@@ -82,3 +82,16 @@ it('keeps plain heads and the given within-day order without a sort', () => {
   expect(screen.queryAllByRole('button', { name: /^Sort by / })).toHaveLength(0);
   expect(displayed()).toEqual(['day-2026-11-24', '10', '9', 'day-2026-11-23', 'till', '8']);
 });
+
+it('lists the phone rows in the saved sort too, with day headings only for Date Created, as v2', () => {
+  setWindowWidth(390, 844);
+  const view = render(table({ field: 'total', dir: 'asc' }));
+  const phoneRows = () => Array.from(view.container.querySelectorAll<HTMLElement>('[data-testid]'))
+    .flatMap(({ dataset }) => /^orders-row-(day-[\d-]+|till|\d+)$/.exec(dataset.testid!)?.[1] ?? []);
+  expect(screen.queryByRole('columnheader')).toBeNull();
+  expect(phoneRows()).toEqual(['till', '9', '8', '10']);
+  view.rerender(table({ field: 'date', dir: 'asc' }));
+  expect(phoneRows()).toEqual(['day-2026-11-23', 'till', '8', 'day-2026-11-24', '10', '9']);
+  view.rerender(table(DEFAULT_ORDER_SORT));
+  expect(phoneRows()).toEqual(newest);
+});

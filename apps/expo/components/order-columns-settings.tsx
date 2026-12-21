@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ORDER_COLUMNS, type useOrderColumns } from '../lib/order-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
@@ -10,7 +10,12 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
   const [open, setOpen] = useState(false);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   return <>
-    <IconButton testID="orders-settings-button" accessibilityLabel="Order settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconButton testID="orders-settings-button" accessibilityLabel="Order settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+      </TooltipTrigger>
+      <TooltipContent><Text>Order Settings</Text></TooltipContent>
+    </Tooltip>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="orders-settings-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">

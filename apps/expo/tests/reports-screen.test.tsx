@@ -735,9 +735,33 @@ describe('ReportsScreen', () => {
     expect(headings).not.toContain('Cashiers');
   });
 
+  it('at 390 px the filter action prints with just the printer icon and announces when busy', async () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(390, 844);
+    onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+    document.getElementById('closure-print-frame')?.remove();
+    mount();
+    const actions = within(await screen.findByTestId('sales-filters-actions'));
+    const button = actions.getByTestId('reports-print-summary');
+    expect(actions.getByRole('button', { name: 'Print summary' })).toBe(button);
+    expect(within(button).getByTestId('reports-print-summary-icon').querySelector('svg')).toBeTruthy();
+    expect(button.textContent).toBe('');
+    expect(classes(button)).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']));
+    fireEvent.click(button);
+    expect(actions.getByRole('button', { name: 'Printing…' })).toBe(button);
+    expect(button.textContent).toBe('');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Print summary' })).toBe(button));
+  });
+
   it('Print summary shows v2\'s printer icon before its label', async () => {
+    wideWindow();
     mount();
     const button = await screen.findByTestId('reports-print-summary');
+    expect(within(screen.getByTestId('sales-filters-actions')).getByTestId('reports-print-summary')).toBe(button);
     const icon = within(button).getByTestId('reports-print-summary-icon');
     expect(icon.querySelector('svg')).toBeTruthy();
     const label = within(button).getByText('Print summary');
@@ -845,6 +869,37 @@ describe('ReportsScreen', () => {
     expect(filename).toBe(`top-products-${today}-${today}.csv`);
     // csvFromCells quotes every cell.
     expect(csv.split('\r\n')[0]).toBe('"Product","Qty","Amount"');
+  });
+
+  it('reports a failed CSV export until it succeeds or the panel closes', async () => {
+    const sheet = within(await openProductsReport());
+    const actual = await vi.importActual<typeof import('../lib/reports')>('../lib/reports');
+    const createObjectURL = vi.fn(() => 'blob:report');
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    onTestFinished(() => { click.mockRestore(); });
+    vi.mocked(downloadCsv).withImplementation(actual.downloadCsv, () => {
+      const button = sheet.getByTestId('report-sheet-export');
+      createObjectURL.mockImplementationOnce(() => { throw new Error('Download failed'); });
+      fireEvent.click(button);
+      const error = sheet.getByTestId('report-sheet-export-error');
+      expect(sheet.getByRole('alert')).toBe(error);
+      expect(error.textContent).toBe('Export failed. Try again.');
+      fireEvent.click(button);
+      expect(click).toHaveBeenCalledOnce();
+      expect(sheet.queryByTestId('report-sheet-export-error')).toBeNull();
+      createObjectURL.mockImplementationOnce(() => { throw new Error('Download failed'); });
+      fireEvent.click(button);
+      expect(sheet.getByTestId('report-sheet-export-error')).toBeTruthy();
+    });
+    fireEvent.click(sheet.getByTestId('report-sheet-close'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const orders = within(await screen.findByTestId('report-sheet'));
+    expect(orders.getByTestId('report-sheet-title').textContent).toBe('Orders');
+    expect(orders.queryByTestId('report-sheet-export-error')).toBeNull();
   });
 
   it('narrows Top products to the chosen category until the sheet closes', async () => {
@@ -986,7 +1041,7 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('card-orders-empty').textContent).toBe('Every order is left out');
   });
 
-  it('on a phone the orders-left-out chip sits on its own line under the filters', async () => {
+  it('the orders-left-out chip joins the filter chips at 390 and 1024 px and both presses work on a phone', async () => {
     const { clientWidth, clientHeight } = document.documentElement;
     setWindowWidth(390, 844);
     try {
@@ -997,12 +1052,17 @@ describe('ReportsScreen', () => {
       fireEvent.click(screen.getByTestId('card-orders-open'));
       fireEvent.click(screen.getByTestId('report-sheet-tick'));
       fireEvent.click(screen.getByTestId('report-sheet-close'));
-      const row = screen.getByTestId('reports-filter-row');
-      const chip = screen.getByTestId('reports-orders-left-out');
-      expect(within(row).queryByTestId('reports-orders-left-out')).toBeNull();
-      expect(row.nextElementSibling).toBe(chip.parentElement);
+      const chips = within(screen.getByTestId('sales-filters-chips'));
+      fireEvent.click(chips.getByTestId('reports-orders-left-out'));
+      expect(screen.getByTestId('report-sheet-title').textContent).toBe('Orders');
+      expect(screen.getByTestId('report-sheet-tick').getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(screen.getByTestId('report-sheet-close'));
       act(() => setWindowWidth(1024, 768));
-      expect(within(row).getByTestId('reports-orders-left-out')).toBeTruthy();
+      expect(within(screen.getByTestId('sales-filters-chips')).getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+      act(() => setWindowWidth(390, 844));
+      fireEvent.click(within(screen.getByTestId('sales-filters-chips')).getByTestId('reports-orders-left-out-clear'));
+      expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+      expect(screen.getByTestId('card-orders-figure').textContent).toBe('1');
     } finally {
       act(() => setWindowWidth(clientWidth, clientHeight));
     }
