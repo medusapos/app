@@ -3,8 +3,8 @@ import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, ty
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
-import type { ScaleStep } from '@tallyui/theme';
+import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { cn, type ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
@@ -426,18 +426,27 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
       const state = hardware.lockToDefault
         ? (reader.id === hardware.defaultReader ? 'Set by the store' : null)
         : (reader.id === resolved?.id ? 'Selected' : undefined);
-      return <SettingsRow key={reader.id} label={reader.label} testID={`settings-card-reader-${reader.id}`} divider={index > 0} actionAlign="end" action={
-        <View className="flex-row items-center gap-3">
-          {methodName !== undefined ? <Text testID={`settings-card-reader-${reader.id}-method`} className="text-sm text-muted-foreground">{methodName}</Text> : null}
-          <Text testID={`settings-card-reader-${reader.id}-status`} className="text-sm text-muted-foreground">{reader.status === 'online' ? 'Online' : 'Offline'}</Text>
-          {state === undefined && reader.status === 'online'
-            ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => setSaveFailed(!onChoose(reader.id))}>
+      const online = reader.status === 'online';
+      return <View key={reader.id} testID={`settings-card-reader-${reader.id}`} className={cn('flex-row items-center gap-3 px-4 py-3', index > 0 && 'border-t border-border')}>
+        <View className="text-muted-foreground"><CreditCardIcon size={20} /></View>
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text className="text-sm font-medium text-foreground">{reader.label}</Text>
+            {methodName !== undefined ? <Badge variant="secondary" label={methodName} testID={`settings-card-reader-${reader.id}-method`} /> : null}
+          </View>
+          <View className="flex-row flex-wrap items-center gap-2">
+            <StatusBadge size="caption" variant={online ? 'ok' : 'muted'} label={online ? 'Online' : 'Offline'} testID={`settings-card-reader-${reader.id}-status`} />
+            {state === 'Set by the store' ? <Text testID={`settings-card-reader-${reader.id}-state`} className="text-xs text-muted-foreground">Set by the store</Text> : null}
+          </View>
+        </View>
+        {state === 'Selected'
+          ? <Badge variant="default" label="Selected" testID={`settings-card-reader-${reader.id}-state`} />
+          : state === undefined && online
+            ? <Button variant="ghost" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => setSaveFailed(!onChoose(reader.id))}>
               <TallyText>Use this reader</TallyText>
             </Button>
-            : state == null ? null
-              : <Text testID={`settings-card-reader-${reader.id}-state`} className="text-sm text-foreground">{state}</Text>}
-        </View>
-      } />;
+            : null}
+      </View>;
     }) : <View className="px-4 pb-4">
       <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
     </View>}
