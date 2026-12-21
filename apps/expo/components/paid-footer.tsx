@@ -5,6 +5,7 @@ import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { isPrintCancelled, printFailureText } from '../lib/print-failure';
 import { printerLabel } from './receipt-pickers';
+import { SALE_DONE_TOAST_MS, SaleDoneToast } from './sale-done-toast';
 
 type PrintStatus = 'idle' | 'printing' | 'done' | { failure: string };
 type PrintJob = { status: PrintStatus; printed: boolean; sequence: number; notify?: () => void };
@@ -49,6 +50,11 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
   const ownJob = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
   const job = useRef(existing ?? ownJob.current);
   const [pdf, setPdf] = useState<'idle' | 'making' | 'failed' | 'done'>('idle');
+  useEffect(() => {
+    if (pdf !== 'done') return;
+    const timer = setTimeout(() => setPdf('idle'), SALE_DONE_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [pdf]);
   const makePdf = (make: () => Promise<void>) => {
     setPdf('making');
     // A throw before make's promise exists fails the same way as a rejection, never leaving the button disabled.
@@ -93,6 +99,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {primaryFirst ? doneButton : null}
     {emailReceipt}
     {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
+      {pdf === 'making' ? <Loader size="sm" testID="paid-download-pdf-loading" /> : null}
       <Text>Download PDF</Text>
     </Button> : null}
     <Button variant="outline" testID="paid-print" disabled={status === 'printing'} onPress={() => {
@@ -106,7 +113,9 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {primaryFirst ? null : doneButton}
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
-    {pdf === 'done' ? <Text testID="paid-pdf-done" className="w-full text-sm text-muted-foreground">PDF downloaded</Text> : null}
+    {pdf === 'done' ? <View pointerEvents="box-none" className="absolute inset-x-0 bottom-full items-center px-2 pb-2">
+      <SaleDoneToast text="PDF downloaded" testID="paid-pdf-done" />
+    </View> : null}
     {typeof status === 'object' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">{status.failure}</Text> : null}
     {!onPrintDone && printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
