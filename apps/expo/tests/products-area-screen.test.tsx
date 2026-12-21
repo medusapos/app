@@ -1720,6 +1720,29 @@ describe('a barcode scan', () => {
     expect(toast.getByText('1 product matches')).toBeTruthy();
   });
 
+  it('counts the exact SKU once while the table also shows the longer SKU', () => {
+    mountWith(scanner);
+    scanOnBody('#E2E-4!');
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+    expect(within(screen.getByTestId('scan-toast')).getByText('1 product matches')).toBeTruthy();
+  });
+
+  it('counts a matching SKU hidden by the stock filter', () => {
+    mountWith(scanner);
+    pickStock('in_stock');
+    scanOnBody('#E2E-4B!');
+    expect(rowIds()).toEqual([]);
+    expect(within(screen.getByTestId('scan-toast')).getByText('1 product matches')).toBeTruthy();
+  });
+
+  it('reports no matches for a partial SKU while still filtering the rows', () => {
+    mountWith(scanner);
+    scanOnBody('#2E-4B!');
+    expect(box().value).toBe('2E-4B');
+    expect(rowIds()).toEqual(['p4', 'v4b']);
+    expect(within(screen.getByTestId('scan-toast')).getByText('No products match')).toBeTruthy();
+  });
+
   it('announces a scan with no matching products as an alert', () => {
     mountWith(scanner);
     scanOnBody('#NOPE1!');

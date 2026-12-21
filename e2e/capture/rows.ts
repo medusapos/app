@@ -2309,6 +2309,14 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
+  // AUDIT 30: v2 counts the variants with exactly the scanned code, not the rows that contain it.
+  { id: '12.40', title: 'Products, code scanned', state: 'Products area after a wedge scan of E2E-4: the table lists that product with E2E-4B too, and the toast says 1 product matches', only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, 'E2E-4', { enter: true });
+    await expect(page.getByTestId('scan-toast').filter({ visible: true })).toContainText('1 product matches');
+    await expect(page.getByRole('main', { name: 'Products' }).getByTestId('products-search')).toHaveValue('E2E-4');
+  } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
   { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {
