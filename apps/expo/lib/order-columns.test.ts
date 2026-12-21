@@ -16,14 +16,18 @@ const key = 'medusapos.order-columns.' + baseUrl;
 describe('order-columns', () => {
   it('starts with every column on except the nested addresses, Shipping Address, Register and Receipt', () => {
     expect(loadOrderColumns(fakeStorage(), baseUrl)).toEqual({
-      status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, shipping: false, note: true, date: true, cashier: true, register: false, payment: true, receipt: false,
+      status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, shipping: false, note: true, date: true, createdVia: true, cashier: true, register: false, payment: true, receipt: false,
     });
-    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt']);
+    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
+  });
+
+  it('shows Created Via by default', () => {
+    expect(DEFAULT_ORDER_COLUMNS.createdVia).toBe(true);
   });
 
   it('round-trips a choice even with every switch off', () => {
     const storage = fakeStorage();
-    const settings = { status: false, number: false, customer: false, customerBilling: false, customerShipping: false, billing: false, shipping: false, note: false, date: false, cashier: false, register: false, payment: false, receipt: false };
+    const settings = { status: false, number: false, customer: false, customerBilling: false, customerShipping: false, billing: false, shipping: false, note: false, date: false, createdVia: false, cashier: false, register: false, payment: false, receipt: false };
     saveOrderColumns(storage, baseUrl, settings);
     expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
   });
