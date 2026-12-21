@@ -9,7 +9,9 @@ import {
   PlusIcon, ReceiptIcon,
 } from '@tallyui/components';
 import { couponsEnabled } from './coupon-field';
+import { useFrameRail } from '../lib/frame-rail';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
+import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import type { StoreCoupon } from '../lib/store-coupons';
 import { useShortcut } from '../lib/shortcuts';
 
@@ -30,12 +32,17 @@ const TruckIcon = createSvgIcon('TruckIcon', () => <><Path d="M14 18V6a2 2 0 0 0
   <Path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><Circle cx={17} cy={18} r={2} /><Circle cx={7} cy={18} r={2} /></>);
 
 /** v2's cart "+" menu: Add new customer, then the charges and the order discount (offered on an empty cart too). */
-export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut, storeBaseUrl }: { sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
+export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut, storeBaseUrl, cartSide = 'right', phone = false }: {
+  sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
+  cartSide?: 'left' | 'right'; phone?: boolean;
   /** The session's store base URL (as the user sheet's Medusa Admin link): the Coupon tab's "New coupon" opens Admin there. */
   storeBaseUrl?: string;
   readCoupons?: () => Promise<{ coupons: StoreCoupon[]; truncated: boolean } | null> }) {
   const [kind, setKind] = useState<'custom' | 'fee' | 'discount' | 'shipping' | null>(null);
   const [open, setOpen] = useState(false);
+  const edge = sheetEdge(cartSide, phone);
+  const rail = useFrameRail();
+  const edgeClass = sheetEdgeClass(edge, rail) || undefined;
   const chargesOffered = (sale.capabilities?.orderCreate ?? 0) >= 5;
   const coupons = couponsEnabled(sale.capabilities);
   const [listed, setListed] = useState<StoreCoupon[] | null>(null);
@@ -92,7 +99,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={kind !== null && kind !== 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent side="left" showClose testID="cart-add-dialog">
+      <DialogContent side="right" showClose testID="cart-add-dialog" dataSet={{ side: edge }} className={edgeClass}>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
         {kind !== null && kind !== 'discount' && <ChargeForm layout="dialog" kind={kind} sku currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
@@ -110,7 +117,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
     </Dialog>
     {/* The Coupon tab is the till's only coupon entry: it lists store codes (GET /tally/v1/promotions) and applies a typed code with or without the list. */}
     <Dialog open={kind === 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent side="left" showClose testID="cart-add-discount-sheet">
+      <DialogContent side="right" showClose testID="cart-add-discount-sheet" dataSet={{ side: edge }} className={edgeClass}>
         <DialogHeader><DialogTitle>Add Discount</DialogTitle></DialogHeader>
         <DiscountForm layout="dialog" title="Add Discount" currency={sale.order.currency}
           autoFocus={focusAmount.current}

@@ -665,6 +665,23 @@ export const rows: CaptureRow[] = [
     await page.getByRole('menuitem', { name: 'Add Shipping', exact: true }).click();
     await expect(page.getByTestId('cart-add-dialog').getByRole('heading', { name: 'Add Shipping', exact: true })).toBeVisible();
   } },
+  { id: '05a.3', title: 'Add Discount sheet, cart on the left', state: 'Add Discount open from the cart "+" menu with the cart on the left: the sheet takes the right edge and leaves the cart in view (31a; v2 cart/buttons)', only: ['desktop', 'tablet'], reach: async (page) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-left').click();
+    await page.getByTestId('cart-settings-close').click();
+    await addE2E1(page);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    const sheet = page.getByTestId('cart-add-discount-sheet');
+    await expect(sheet).toBeVisible();
+    const total = (await page.getByTestId('cart-checkout').boundingBox())!;
+    await expect.poll(async () => (await sheet.boundingBox())!.x).toBeGreaterThanOrEqual(total.x + total.width);
+  }, after: async (page) => {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-right').click();
+    await page.getByTestId('cart-settings-close').click();
+  } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
