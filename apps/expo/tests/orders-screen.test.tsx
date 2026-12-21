@@ -15,7 +15,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
-import { formatPaidDate, formatShortDay } from '../lib/format-date';
+import { formatOrderDate, formatShortDay } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { orderPillIcon } from '../components/filter-chip-icons';
@@ -472,7 +472,7 @@ describe('orders table (row 10.1)', () => {
     expect(cell('status')).toBe('Completed');
     expect(cell('number')).toBe(orderReference(order));
     expect(cell('customer')).toBe('Ada Lovelace');
-    expect(cell('date')).toBe(formatPaidDate(order.createdAt));
+    expect(cell('date')).toBe(formatOrderDate(order.createdAt));
     expect(cell('cashier')).toBe('ann@store.test');
     expect(cell('payment')).toBe('Cash');
     expect(cell('total')).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
@@ -482,7 +482,7 @@ describe('orders table (row 10.1)', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('the date cell reads v2\'s "Today · 04:10" for a sale made today, else the medium date and short time, without seconds', async () => {
+  it('the date cell shows Today or a short weekday date and the short time without seconds', async () => {
     const today = sale('Blue shirt', 'applied', { createdAt: new Date().toISOString() });
     const older = sale('Red hat', 'applied', { createdAt: new Date(2025, 0, 15, 10, 30).toISOString() });
     withSales(today, older);
@@ -490,7 +490,7 @@ describe('orders table (row 10.1)', () => {
     const date = (order: PosOrder) => screen.getByTestId(`orders-row-${order.id}-date`).textContent ?? '';
     expect(date(today)).toMatch(/^Today · /);
     expect(date(older)).not.toMatch(/^Today/);
-    expect(date(older)).toBe(formatPaidDate(older.createdAt));
+    expect(date(older)).toBe(formatOrderDate(older.createdAt));
     for (const order of [today, older]) expect(date(order)).not.toMatch(/\d:\d\d:\d\d/);
   });
 
@@ -751,7 +751,7 @@ describe('orders table (row 10.1)', () => {
       expect(layout).toEqual(keep);
       const heading = (day: string) => within(screen.getByTestId(`orders-attention-row-day-${day}`)).getByRole('heading').textContent;
       expect(heading('2026-11-25')).toBe('Today');
-      expect(heading('2026-11-20')).toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(2026, 10, 20, 10, 0)));
+      expect(heading('2026-11-20')).toBe(new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(2026, 10, 20, 10, 0)));
     } finally { vi.useRealTimers(); }
   });
 
@@ -860,7 +860,7 @@ describe('orders on a phone (row 10.5)', () => {
     const order = sale('Blue shirt', 'applied');
     render(<OrdersTable testID="orders" rows={[
       { kind: 'local', key: order.id, order, storeId: 's1', refunds: [{ id: 'r1', amountMinor: 300 }] },
-    ]} formatDate={formatPaidDate} onOpen={vi.fn()} />);
+    ]} formatDate={formatOrderDate} onOpen={vi.fn()} />);
     const total = screen.getByTestId(`orders-row-${order.id}-total`);
     const refunded = screen.getByTestId(`orders-row-${order.id}-refunded`);
     expect(total.textContent).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));

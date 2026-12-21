@@ -24,7 +24,7 @@ import { useAreaState } from '../lib/area-state';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
-import { formatPaidDate } from '../lib/format-date';
+import { formatOrderDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
@@ -248,7 +248,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         requestedFor.current = store.orders;
         store.loadMore();
       }}>
-      <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatPaidDate} />
+      <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatOrderDate} />
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
@@ -262,7 +262,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onHandled={markAttentionHandled}
           onReopen={async (order, options) => { await requestTillReopen(order, options); showSale(); }}
           onResume={async (order) => { await resumeTillSale(order.id); showSale(); }}
-          formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt} days />
+          formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
@@ -272,7 +272,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
       <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
-      <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
+      <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt}
         loadingLabel={firstLoad ? ORDERS_LOADING_TEXT : undefined}
         stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
@@ -312,8 +312,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       refundStamps={tillRefundStamps}
       {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
-      formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
-    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
+      formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
+    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
         if (!order) return false;
