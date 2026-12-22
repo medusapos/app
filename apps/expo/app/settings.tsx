@@ -5,7 +5,7 @@ import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import { cn, type ScaleStep } from '@tallyui/theme';
-import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
+import { analyzeScanTrace, useTillDisplays, useTillPairing, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
@@ -507,6 +507,7 @@ function keyGlyph(key: string) {
 
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
+const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [resetCount, setResetCount] = useState(0);
@@ -572,8 +573,7 @@ function ScannerSection({ session }: { session: Session }) {
     const first = trace.current.length === 0;
     trace.current.push({ key, timeMs });
     setKeyDisplay(previous => (first ? '' : previous) + keyGlyph(key));
-    if (key === 'Enter') finishTrace();
-    else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
+    timer.current = setTimeout(finishTrace, SCANNER_TEST_SETTLE_MS);
   }
   const isWeb = Platform.OS === 'web';
   const readoutProps: ComponentProps<typeof InputField> = {

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
-import { useScanHub, WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
+import { useScanHub } from '@tallyui/pos';
 import { router } from 'expo-router';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
 import { playScanTone } from '../lib/scan-beep';
@@ -509,11 +509,12 @@ describe('SettingsScreen', () => {
     await mount(children);
     vi.useFakeTimers();
     const field = target ?? document.body;
-    return (keys: readonly string[], gap = 10) => {
+    return (keys: readonly string[], gap = 10, settle = true) => {
       for (const key of keys) {
-        vi.setSystemTime(Date.now() + gap);
+        act(() => { vi.advanceTimersByTime(gap); });
         fireEvent.keyDown(field, { key });
       }
+      if (settle) act(() => { vi.advanceTimersByTime(400); });
     };
   }
 
@@ -698,12 +699,23 @@ describe('SettingsScreen', () => {
     expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('12345678');
   });
 
-  it('finishes an unterminated trace after the quiet period', async () => {
+  it('keeps eight letters typed 300 ms apart in one attempt', async () => {
     const press = await mountScannerTest();
-    press([...'E2E12345']);
+    press([...'ABCDEFGH'], 300);
+    expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('typing');
+    expect(screen.getByTestId('barcode-test-history-0-code').textContent).toBe('ABCDEFGH');
+    expect(screen.queryByTestId('barcode-test-history-1-code')).toBeNull();
+  });
+
+  it.each([false, true])('finishes a trace after the quiet period (final Enter: %s)', async (enter) => {
+    const press = await mountScannerTest({ playSound: true });
+    press(enter ? [...'E2E12345', 'Enter'] : [...'E2E12345'], 10, false);
+    act(() => { vi.advanceTimersByTime(399); });
     expect(screen.queryByTestId('barcode-test-headline')).toBeNull();
-    act(() => { vi.advanceTimersByTime(WEDGE_END_OF_SCAN_MS); });
+    expect(playScanTone).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → E2E12345');
+    expect(playScanTone).toHaveBeenCalledTimes(1);
   });
 
   it('saves the suggested threshold, updates the field and verdict, and beeps only for the next scan', async () => {
@@ -726,7 +738,7 @@ describe('SettingsScreen', () => {
 
   it('rechecks both attempts when the threshold is lowered by hand', async () => {
     const press = await mountScannerTest({ avgKeyMs: 48 });
-    press(['1']); press(['2'], 40); press([...'345678', 'Enter']);
+    press(['1'], 10, false); press(['2'], 40, false); press([...'345678', 'Enter']);
     press([...'87654321', 'Enter'], 30);
     expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('scan');
     expect(screen.getByTestId('barcode-test-history-1-result').textContent).toBe('scan');
@@ -764,7 +776,7 @@ describe('SettingsScreen', () => {
 
   it('rejects a fast tail after a hiccup and suggests enough headroom for the broken gap', async () => {
     const press = await mountScannerTest({ playSound: true, avgKeyMs: 24 });
-    press(['2']); press(['0'], 40); press([...'00000000011', 'Enter']);
+    press(['2'], 10, false); press(['0'], 40, false); press([...'00000000011', 'Enter']);
     expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
     expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 48ms/);
     expect(playScanTone).not.toHaveBeenCalled();
@@ -772,7 +784,7 @@ describe('SettingsScreen', () => {
 
   it('accepts fast digits when only Enter arrives late', async () => {
     const press = await mountScannerTest({ avgKeyMs: 24 });
-    press([...'12345678'], 10); press(['Enter'], 30);
+    press([...'12345678'], 10, false); press(['Enter'], 30);
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → 12345678');
     expect(screen.queryByTestId('barcode-test-suggestion-raise-threshold')).toBeNull();
   });
