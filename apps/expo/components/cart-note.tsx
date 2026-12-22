@@ -66,6 +66,9 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   const canPrint = (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') || nativePrintHtml !== undefined;
   const formLayout = { layout: phone ? 'stacked' : 'columns' };
   const formRowClass = phone ? 'flex-col gap-2' : 'flex-row items-start gap-2';
+  // An open sale has no order number yet: the end of its id marked as a draft, as TallyUI's Receipt shows for a live order.
+  const receiptData = receipt && paidReceiptData({ order, store, cashier, registerId, registerName });
+  const draftReceipt = receiptData && { ...receiptData, header: { ...receiptData.header, orderNumber: `${order.id.slice(-8)} (draft)` } };
   const printButton = canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className={phone ? 'w-full flex-row gap-2' : 'flex-row gap-2'} onPress={() => setReceipt(true)}>
     <View className="text-foreground"><PrinterIcon size={16} /></View><Text>Print</Text>
   </Button> : null;
@@ -84,8 +87,8 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
           <View className="text-foreground"><XIcon size={24} /></View>
         </IconButton>
       </View>
-      {receipt ? <ReceiptReprintView testID="cart-note-receipt-view"
-        receipt={paidReceiptData({ order, store, cashier, registerId, registerName })}
+      {draftReceipt ? <ReceiptReprintView testID="cart-note-receipt-view"
+        receipt={draftReceipt}
         onBack={() => { setTab('form'); setReceipt(false); }} /> : <Tabs value={tab} onValueChange={setTab}>
         <View className="flex-1 gap-2">
           {/* TallyUI's TabsList has inline-flex but no flex-row, so a View stacks its triggers in a column. */}

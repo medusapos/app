@@ -323,6 +323,7 @@ it('Print from JSON offers printer and zoom controls and keeps the amount due on
   fireEvent.click(receipt.getByTestId('receipt-template-select'));
   fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
   expect(receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
+  expect(receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('(draft)');
   expect(screen.getByTestId('cart-receipt-not-paid').textContent).toBe(due);
   fireEvent.click(receipt.getByRole('button', { name: 'Back' }));
   expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
