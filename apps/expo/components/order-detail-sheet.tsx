@@ -28,6 +28,7 @@ import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from '.
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
 
 // cart-note.tsx takes the reprint's print stylesheet from here.
@@ -163,9 +164,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           </IconButton>
         </DialogClose>
       </View>
-      {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
-          <TabsTrigger value="view" testID="order-detail-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
-          <TabsTrigger value="json" testID="order-detail-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+      {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
+          <TabsTrigger value="view" testID="order-detail-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
         onBack={() => setReprint(false)} emailReceipt={emailReceipt} notice={notice} />
