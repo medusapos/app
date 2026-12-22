@@ -126,7 +126,7 @@ it('a Receipt dragged away from last stays where it was put, and Total stays bef
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
-  const order: OrderedColumn[] = ['receipt', 'date', 'dateModified', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'total', 'shipping', 'actions'];
+  const order: OrderedColumn[] = ['receipt', 'date', 'dateModified', 'datePaid', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'total', 'shipping', 'actions'];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
   const first = mount('https://a.test');
   act(() => { first.result.current.saveOrder(order); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
@@ -155,26 +155,26 @@ it('a column choice and order saved before Receipt existed keep saved choices wi
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment']));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, dateModified: false, createdVia: true, register: false, total: true, receipt: false, actions: true, totalPayment: false });
-  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, dateModified: false, datePaid: false, createdVia: true, register: false, total: true, receipt: false, actions: true, totalPayment: false });
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
 });
 
 it('inserts Total before Receipt and enables it for a saved Date-first order without Total', () => {
   const url = 'https://before-total.test';
-  const saved = ['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions'];
+  const saved = ['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions'];
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify({ receipt: true, totalPayment: true }));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
   expect(result.current.settings).toMatchObject({ total: true, receipt: true, totalPayment: true });
 });
 
-it('inserts Date Modified and Created Via after Date Created in an order saved before Created Via existed', () => {
+it('inserts Date Modified, Date paid and Created Via after Date Created in an order saved before Created Via existed', () => {
   const url = 'https://before-created-via.test';
   const saved = ['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'];
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(saved));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
 });
 
 it('gives Actions a drag handle and saves its switch without changing other choices', async () => {

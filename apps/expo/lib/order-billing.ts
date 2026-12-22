@@ -30,7 +30,7 @@ export function sameOrderAddress(a: OrderAddress | null | undefined, b: OrderAdd
   return left === right;
 }
 
-const livePayments = (order: unknown) => (order as { payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null)
+const livePayments = (order: unknown) => (order as { payment_collections?: { payments?: { canceled_at?: unknown; captured_at?: unknown }[] }[] } | null)
   ?.payment_collections?.flatMap(collection => collection?.payments ?? []).filter(payment => payment != null && payment.canceled_at == null);
 
 // Mirrors the live-payment check in tally/v1/orders/list.ts, but also names mixed kinds where the plugin names only a single kind.
@@ -64,15 +64,16 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const notes = new Map<string, string | null>();
   const phones = new Map<string, string | null>();
   const modified = new Map<string, string | null>();
+  const paid = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
   const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
   const thumbnails = new Map<string, Map<string, string>>();
-  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered, thumbnails };
+  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...ADDRESS_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...ADDRESS_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
-    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'updated_at', 'items.id', 'items.thumbnail'].join(',');
+    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'payment_collections.payments.captured_at', 'updated_at', 'items.id', 'items.thumbnail'].join(',');
   let response: Response;
   try {
     response = await (context.fetch ?? fetch)(`${context.baseUrl}/admin/orders?${query}&limit=${ids.length}&fields=${fields}`,
@@ -103,6 +104,15 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const updated = order.updated_at;
     modified.set(order.id, typeof updated === 'string' && Number.isFinite(Date.parse(updated)) ? updated : null);
+    let latest: string | null = null;
+    for (const { captured_at } of livePayments(order) ?? []) {
+      if (typeof captured_at !== 'string' || !Number.isFinite(Date.parse(captured_at))) {
+        latest = null;
+        break;
+      }
+      if (latest === null || Date.parse(captured_at) > Date.parse(latest)) latest = captured_at;
+    }
+    paid.set(order.id, latest);
     const cashier = order.metadata?.tally_cashier_ref;
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
     const register = order.metadata?.tally_register_id;
@@ -132,5 +142,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     billing.set(order.id, formatOrderAddress(billingAddress));
     shipping.set(order.id, formatOrderAddress(shippingAddress));
   }
-  return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered, thumbnails };
+  return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails };
 }

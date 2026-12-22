@@ -110,7 +110,7 @@ describe('loadOrderRowDetails', () => {
       + 'billing_address.phone,shipping_address.address_1,shipping_address.address_2,shipping_address.city,shipping_address.province,'
       + 'shipping_address.postal_code,shipping_address.country_code,shipping_address.first_name,shipping_address.last_name,shipping_address.company,'
       + 'metadata,payment_collections.payments.id,'
-      + 'payment_collections.payments.canceled_at,updated_at,items.id,items.thumbnail', { headers: { Authorization: 'Bearer t' }, signal });
+      + 'payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
   });
@@ -143,6 +143,23 @@ describe('loadOrderRowDetails', () => {
     const { context } = contextWith(json({ orders }));
     const { modified } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
     expect([...modified]).toEqual([['web', updated], ['missing', null], ['invalid', null], ['number', null]]);
+  });
+
+  it('records the latest capture only when every non-cancelled payment has a readable capture time', async () => {
+    const first = { captured_at: '2026-11-25T12:15:00+02:00' };
+    const last = { captured_at: '2026-11-25T11:00:00Z' };
+    const orders = [
+      { id: 'one', payment_collections: [{ payments: [first] }] },
+      { id: 'two', payment_collections: [{ payments: [last] }, { payments: [first] }] },
+      { id: 'partial', payment_collections: [{ payments: [first, { captured_at: null }] }] },
+      { id: 'cancelled', payment_collections: [{ payments: [first, { canceled_at: last.captured_at }] }] },
+      { id: 'none', payment_collections: [] },
+      { id: 'invalid', payment_collections: [{ payments: [{ captured_at: 'bad' }, last] }] },
+    ];
+    const { context } = contextWith(json({ orders }));
+    const { paid } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...paid]).toEqual([['one', first.captured_at], ['two', last.captured_at], ['partial', null],
+      ['cancelled', first.captured_at], ['none', null], ['invalid', null]]);
   });
 
   it('P4: reads customer billing phones and excludes the store phone on till sales', async () => {
@@ -265,7 +282,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      addresses: new Map(), phones: new Map(), modified: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(),
+      addresses: new Map(), phones: new Map(), modified: new Map(), paid: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(),
       thumbnails: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });

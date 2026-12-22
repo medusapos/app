@@ -283,7 +283,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <Text testID="orders-attention-title" accessibilityRole="header" className="text-xl font-semibold text-destructive">
           {attention.length === 1 ? '1 sale needs attention' : `${attention.length} sales need attention`}
         </Text>
-        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
+        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} paid={store.paid} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
           onFilterRegister={onFilterRegister}
@@ -318,7 +318,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         paymentKinds={store.paymentKinds}
         registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}
-        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
+        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} paid={store.paid} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
         emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || hasMatchingAttention ? undefined
           : !fallback && store.searchPending ? <Text testID="orders-search-pending"
