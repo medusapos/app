@@ -12,6 +12,8 @@ vi.mock('react-native', async (importOriginal) => {
     ...actual,
     View: (props: React.ComponentProps<typeof actual.View>) =>
       <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} />,
+    Pressable: (props: React.ComponentProps<typeof actual.Pressable>) =>
+      <actual.Pressable {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} />,
     useWindowDimensions: () => ({ width: viewport.width, height: 844, scale: 1, fontScale: 1 }),
   };
 });
