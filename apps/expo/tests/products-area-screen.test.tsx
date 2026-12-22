@@ -1788,7 +1788,7 @@ describe('a barcode scan', () => {
   });
 });
 
-// v2's Expanded rows: a product with several variants is one row; "2 variations ›" opens its variants as rows under it.
+// v2's Expanded rows: a product with several variants is one row; "› 2 variations" opens its variants as rows under it.
 describe('variation sub-rows', () => {
   const rowIds = () => Array.from(document.querySelectorAll('[data-testid^="product-row-"]'))
     .map((row) => row.getAttribute('data-testid')!.replace('product-row-', ''));
@@ -1861,6 +1861,15 @@ describe('variation sub-rows', () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(rowIds()).toEqual(['v1', 'p4']);
+  });
+
+  it('in Expanded rows the chevron comes before the count both closed and open', () => {
+    show();
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(toggle());
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('P1: shows the whole photo across the cell at 80px high', () => {
@@ -2307,6 +2316,8 @@ describe('the Variations choice', () => {
     expect(toggle().hasAttribute('aria-expanded')).toBe(false);
     expect(toggle().textContent).toBe('2 variations');
     expect(toggle().getAttribute('aria-label')).toBe('2 variations, E2E product 4');
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(screen.queryByTestId('products-place')).toBeNull();
     fireEvent.click(toggle());
     expect(screen.getByTestId('products-place-name').textContent).toBe('E2E product 4');
