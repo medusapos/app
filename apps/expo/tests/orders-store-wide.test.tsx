@@ -319,7 +319,7 @@ describe('Orders Register chips', () => {
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   });
 
-  it("R2: this till's unsent sale selects its name and leaves just one option", async () => {
+  it("R2: this till's unsent sale selects its name and keeps the store order's till in the menu", async () => {
     saveTillName(localStorage, context.baseUrl, 'Front counter');
     const mine = { ...sale('Red hat', 'pending'), registerId: 'till-a' };
     withSales(mine);
@@ -331,10 +331,31 @@ describe('Orders Register chips', () => {
     expect(screen.getByTestId('order-filter-register').textContent).toBe('Front counter');
     fireEvent.click(screen.getByTestId('order-filter-register'));
     expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
-      .map(item => item.textContent)).toEqual(['Front counter']);
+      .map(item => item.textContent)).toEqual(['Front counter', 'Till 123456']);
   });
 
-  it('R3: lists this till first, restores the other till on return and drops it on clear', async () => {
+  it('lists both other tills with the Register column off and keeps them after filtering', async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, register: false });
+    const second = { id: 'order_2', metadata: { tally_register_id: 'device-098765' } };
+    listOrders.mockResolvedValue(page([storeOrder(1), storeOrder(2)]));
+    billingFetch.mockResolvedValue(billingAnswer([other, second]));
+    await mount();
+    expect(screen.queryByTestId('orders-row-order_1-register-chip')).toBeNull();
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456', 'Till 098765']);
+    listOrders.mockResolvedValue(page([storeOrder(2)]));
+    billingFetch.mockResolvedValue(billingAnswer([second]));
+    fireEvent.click(screen.getByTestId('order-filter-register-device-098765'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, registerId: 'device-098765' });
+    expect(openButtons()).toEqual(['Open order #1002']);
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456', 'Till 098765']);
+  });
+
+  it('R3: lists this till first, restores the other till on return and keeps it on clear', async () => {
     const view = await mount();
     fireEvent.click(screen.getByTestId('orders-row-order_1-register-chip'));
     await settle();
@@ -350,7 +371,7 @@ describe('Orders Register chips', () => {
     await settle();
     fireEvent.click(screen.getByTestId('order-filter-register'));
     expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
-      .map(item => item.textContent)).toEqual(['This till']);
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456']);
   });
 
   it('R4: shows plain text while details load and when the order has no register', async () => {
