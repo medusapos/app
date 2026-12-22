@@ -52,8 +52,9 @@ export function HealthCollections({ session, counts, salesStuck, storageBytes }:
       <Text className={`${figure} text-muted-foreground`}>Size</Text>
       <View className="w-9" />
     </View>
-    {rows.map(([key, name, caption, coverageText]) => {
+    {rows.map(([key, name, caption, fixedCoverageText]) => {
       const { device, server, size } = counts[key];
+      const coverageText = fixedCoverageText ?? (device === 0 && server === 0 ? '—' : null);
       const id = `health-collection-${key}`;
       const ratio = coverage(device, server);
       const percent = ratio === null ? undefined : Math.round(ratio * 100);
