@@ -1330,6 +1330,7 @@ describe('Product settings sheet', () => {
     click('button');
     const row = screen.getByTestId('product-settings-browse-tiles');
     expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('product-settings-browse-chips').getAttribute('aria-disabled')).toBeNull();
     expect(row.getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
     click('browse-tiles');
     expect(localStorage.getItem(settingsKey)).toBe(saved);
