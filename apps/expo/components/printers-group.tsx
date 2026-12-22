@@ -186,6 +186,7 @@ export function PrintersGroup({ session }: { session: Session }) {
             </DropdownMenu>}</View> : null}
           </View>;
       return <Fragment key={profile.id}>
+        {flat && index > 0 ? <View testID={`${id}-rule`} aria-hidden className="mx-4 border-t border-border" /> : null}
         <View testID={id} className={`gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
           <View className="flex-row items-center gap-3">
             <View testID={`${id}-icon`} className="h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">

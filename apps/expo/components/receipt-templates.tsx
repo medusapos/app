@@ -106,6 +106,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
       </>;
       const printed = rowStatus[template.id];
       return <Fragment key={template.id}>
+        {flat && index > 0 ? <View testID={`settings-receipt-template-${template.id}-rule`} aria-hidden className="mx-4 border-t border-border" /> : null}
         <View testID={`settings-receipt-template-${template.id}`}
           className={`flex-row items-center gap-3 px-4 py-3 ${!flat && index > 0 ? 'border-t border-border' : ''}`}>
           <View className={`flex-row flex-wrap items-center gap-2 ${flat && !phone ? 'w-72 shrink' : 'min-w-0 flex-1'}`}>

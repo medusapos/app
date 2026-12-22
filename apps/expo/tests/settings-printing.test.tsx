@@ -185,6 +185,7 @@ describe('Settings › Printing › Receipt templates', () => {
     ];
     const rows = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}`));
     const actions = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}-actions`));
+    expect(screen.queryByTestId('settings-receipt-template-standard-rule')).toBeNull();
     templateIds.forEach((id, i) => {
       const [name, tag] = expected[i]!;
       const badge = within(rows[i]!).getByTestId(`settings-receipt-template-${id}-format`);
@@ -193,7 +194,13 @@ describe('Settings › Printing › Receipt templates', () => {
       expect(within(rows[i]!).queryByTestId(`settings-receipt-template-${id}-printer`)).toBeNull();
       expect(follows(rows[i]!, actions[i]!)).toBe(true);
       expect(rows[i]!.contains(actions[i]!)).toBe(false);
-      if (i > 0) expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
+      if (i > 0) {
+        expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
+        const rule = screen.getByTestId(`settings-receipt-template-${id}-rule`);
+        expect(classes(rule)).toEqual(expect.arrayContaining(['mx-4', 'border-t', 'border-border']));
+        expect(follows(actions[i - 1]!, rule)).toBe(true);
+        expect(rule.nextElementSibling).toBe(rows[i]);
+      }
       expect(within(actions[i]!).queryByText(tag!)).toBeNull();
       expect(within(actions[i]!).getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Auto — Print dialog');
       const preview = within(actions[i]!).queryByTestId(`settings-receipt-template-${id}-preview`);
@@ -303,6 +310,8 @@ describe('Settings › Printing › Receipt templates', () => {
       vi.mocked(printReceiptPage).mockResolvedValueOnce(undefined);
       await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
       expect(printReceiptPage).toHaveBeenCalledOnce();
+      const status = await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status');
+      expect(follows(status, screen.getByTestId('settings-receipt-template-thermal-58mm-rule'))).toBe(true);
       expect(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')).toBeTruthy();
     } finally { Platform.OS = original; }
   });
@@ -521,6 +530,19 @@ describe('Settings › Printing › Printers, network printers', () => {
       expect(actions.contains(button)).toBe(true);
       expect(follows(line, button)).toBe(true);
     }
+  });
+
+  it('places the second printer’s rule after the first printer’s failure notice', async () => {
+    await printers.insert(counter);
+    const group = within(await openPrinting());
+    const row = await group.findByTestId('settings-printer-counter');
+    expect(group.queryByTestId('settings-printer-system-rule')).toBeNull();
+    const rule = group.getByTestId('settings-printer-counter-rule');
+    expect(classes(rule)).toEqual(expect.arrayContaining(['mx-4', 'border-t', 'border-border']));
+    vi.mocked(printTestPage).mockRejectedValueOnce(new Error('jammed'));
+    await act(async () => { fireEvent.click(group.getByTestId('settings-printer-system-test-print')); });
+    expect(follows(await group.findByTestId('settings-printer-system-print-status-title'), rule)).toBe(true);
+    expect(rule.nextElementSibling).toBe(row);
   });
 
   it('shows the default badge on the default network printer, beside its printer details', async () => {
