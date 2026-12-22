@@ -629,10 +629,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tenderPane = orders === null
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
+    // Hide the empty phone ledger so payment methods follow the amount.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
-      <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender tender={tender} sale={sale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
         legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
