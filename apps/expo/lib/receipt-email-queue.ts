@@ -72,6 +72,12 @@ export function enqueueReceiptEmail(storage: SessionStorage | null, baseUrl: str
   return kept;
 }
 
+export function receiptEmailQueued(storage: SessionStorage | null, baseUrl: string, saleId: string, email: string): boolean {
+  // Read back the queue because browser storage can be full or blocked.
+  email = email.trim();
+  return loadReceiptEmailQueue(storage, baseUrl).some(row => row.status === 'pending' && row.saleId === saleId && row.email === email);
+}
+
 const inFlight = new Set<string>();
 const rowKey = (baseUrl: string, row: QueuedReceiptEmail) => JSON.stringify([baseUrl, row.saleId, row.email, row.queuedAt]);
 

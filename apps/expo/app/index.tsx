@@ -46,7 +46,7 @@ import { countScanMatches, findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
-import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks } from '../lib/refund-checks';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
@@ -1008,8 +1008,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now(), display: 'toast' });
     }}
     queue={(email, attempted) => {
-      enqueueReceiptEmail(defaultStorage(), session.baseUrl, saleId, email, Date.now(), attempted);
-      drainEmails();
+      const storage = defaultStorage();
+      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted);
+      const queued = receiptEmailQueued(storage, session.baseUrl, saleId, email);
+      if (queued) drainEmails();
+      return queued;
     }}
     orderId={paidLive?.serverRefs?.orderId}
     online={online} defaultEmail={paid?.customer?.email

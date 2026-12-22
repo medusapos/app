@@ -182,6 +182,18 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(props.send).not.toHaveBeenCalled();
   });
 
+  it('keeps the email dialog open without draining when the queue cannot be saved', async () => {
+    const props = emailProps();
+    render(sheet(sale(), undefined, props));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(await screen.findByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
+    expect(props.drain).not.toHaveBeenCalled();
+  });
+
   it('R4: the thermal 80mm reprint also offers Email Receipt', async () => {
     saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
     render(sheet(sale(), undefined, emailProps()));
