@@ -363,6 +363,7 @@ describe('productAreaProducts', () => {
     { id: 'size', title: 'Size', values: ['S', 'M', 'L'].map((value) => ({ value })) },
     { id: 'color', title: 'Color', values: [{ value: 'Blue' }, { id: 'red', value: 'Red' }] },
     { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] },
+    { id: 'material', title: 'Material', values: [{ value: 'Cotton' }] },
   ], variants: [['M', 'Red'], ['S', 'Blue'], ['M', 'Blue']].map(([size, color]) => ({
     id: `${size}-${color}`, prices: eur(500), stock: { status: 'in_stock' }, options: [
       { option_id: 'size', value: size }, color === 'Red' ? { id: 'red', value: color } : { option_id: 'color', value: color },
@@ -370,11 +371,12 @@ describe('productAreaProducts', () => {
     ],
   })) };
 
-  it('gives a product its option filters: options with two or more carried values, in option order', () => {
+  it('gives a product its option filters: options with at least one carried value, in option order', () => {
     const [product] = productAreaProducts([hoodie], traits, 'EUR');
     expect(product.optionFilters).toEqual([
       { id: 'size', title: 'Size', values: [{ id: 'S', value: 'S' }, { id: 'M', value: 'M' }] },
       { id: 'color', title: 'Color', values: [{ id: 'Blue', value: 'Blue' }, { id: 'Red', value: 'Red' }] },
+      { id: 'fit', title: 'Fit', values: [{ id: 'Regular', value: 'Regular' }] },
     ]);
     expect(product.variantOptions).toEqual({
       'S-Blue': { size: 'S', color: 'Blue', fit: 'Regular' }, 'M-Red': { size: 'M', color: 'Red', fit: 'Regular' },
