@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -1785,6 +1786,70 @@ describe('a barcode scan', () => {
     expect(rowIds()).toEqual(['p4', 'v4b']);
     expect(playScanTone).not.toHaveBeenCalled();
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+});
+
+describe('Products table row presses', () => {
+  const columnsKey = 'medusapos.products-area-columns.https://store.test';
+  const sheet = 'product-edit-sheet';
+  const catalogue = sale({ traits: medusaProductTraits, products: [
+    { ...medusaProducts[0], variants: [{ ...medusaProducts[0].variants[0], inventory_quantity: 5, barcode: 'code-v1' }] },
+    { id: 'p4', title: 'E2E product 4', categories: [{ id: 'cat_food', name: 'Food' }], variants: [
+      { id: 'v4a', title: 'A', sku: 'E2E-4', prices: [{ amount: 20, currency_code: 'eur' }] },
+      { id: 'v4b', title: 'B', sku: 'E2E-4B', prices: [{ amount: 25, currency_code: 'eur' }] },
+    ] },
+  ] });
+
+  beforeEach(() => {
+    sessionState.session = session;
+    localStorage.setItem(columnsKey, JSON.stringify({ actions: false, barcode: true }));
+  });
+
+  it.each([
+    ['v1', 'Edit E2E product 1'], ['p4', 'Edit E2E product 4'], ['v4b', 'Edit E2E product 4 · B'],
+  ])('with Actions hidden, row %s opens its own sheet', (id, title) => {
+    publishCatalogue(catalogue);
+    mount();
+    if (id === 'v4b') press('product-variations-p4');
+    press(`product-row-${id}`);
+    expect(within(screen.getByTestId(sheet)).getByText(title)).toBeTruthy();
+    if (id === 'v4b') expect(screen.getByTestId(`${sheet}-readonly-sku`).textContent).toContain('E2E-4B');
+  });
+
+  it('with Actions hidden, editors, the variations toggle and a category link leave the sheet closed', async () => {
+    sessionState.session = { ...session, capabilities: { pluginContract: 32 } as Session['capabilities'] };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ permissions: { editProducts: true, editVariants: true } })));
+    const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
+    const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue({ barcode: { value: 'code-v1' } }),
+      update: vi.fn<ProductEdit['update']>().mockResolvedValue({ status: 'saved', snapshot: { barcode: { value: '456' } } }) };
+    publishCatalogue({ ...catalogue, syncContext, productEdit });
+    await mountRead();
+    const barcode = screen.getByTestId('product-edit-barcode');
+    for (const field of [screen.getByTestId('product-edit-basePrice-v1'), screen.getByTestId('product-edit-stockOnHand-v1'), barcode]) {
+      fireEvent.click(field);
+      expect(screen.queryByTestId(sheet)).toBeNull();
+    }
+    await act(async () => { fireEvent.focus(barcode); });
+    fireEvent.change(barcode, { target: { value: '456' } });
+    await act(async () => { fireEvent.keyDown(barcode, { key: 'Enter' }); fireEvent.keyUp(barcode, { key: 'Enter' }); });
+    expect(productEdit.update).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-variations-p4');
+    expect(screen.getByTestId('product-row-v4a')).toBeTruthy();
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-category-p4-cat_food');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect(screen.queryByTestId(sheet)).toBeNull();
+  });
+
+  it('with Actions shown, only the caret opens the product', () => {
+    localStorage.setItem(columnsKey, JSON.stringify({ actions: true }));
+    publishCatalogue(catalogue);
+    mount();
+    press('product-row-v1');
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-open-v1');
+    expect(within(screen.getByTestId(sheet)).getByText('Edit E2E product 1')).toBeTruthy();
   });
 });
 
