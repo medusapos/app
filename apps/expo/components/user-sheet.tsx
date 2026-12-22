@@ -68,7 +68,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
       description={[storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
       signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
-      salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
+      salesToday={orders ? { amountMinor: totals.grossMinor, currency } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },

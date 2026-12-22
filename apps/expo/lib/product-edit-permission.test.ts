@@ -8,15 +8,15 @@ const answering = (response: Response) => vi.fn<typeof fetch>().mockResolvedValu
 
 afterEach(() => { vi.useRealTimers(); });
 
-it('below contract 12 answers false without a request', async () => {
+it('below contract 12 answers unknown without a request', async () => {
   const fetchMock = answering(json({ permissions: { editProducts: true } }));
-  await expect(readEditProducts(session, 11, fetchMock)).resolves.toBe(false);
+  await expect(readEditProducts(session, 11, fetchMock)).resolves.toBe('unknown');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('at contract 12 reads GET /tally/v1/permissions once with the bearer header', async () => {
   const fetchMock = answering(json({ permissions: { editProducts: true } }));
-  await expect(readEditProducts(session, 12, fetchMock)).resolves.toBe(true);
+  await expect(readEditProducts(session, 12, fetchMock)).resolves.toBe('allowed');
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0];
   expect(url).toBe('https://store.test/tally/v1/permissions');
@@ -25,21 +25,29 @@ it('at contract 12 reads GET /tally/v1/permissions once with the bearer header',
   expect(JSON.stringify(init?.headers)).toContain('Bearer jwt');
 });
 
-it.each([
-  ['editProducts: false', () => answering(json({ permissions: { editProducts: false } }))],
-  ['HTTP 403', () => answering(json({ message: 'forbidden' }, 403))],
-  ['a network rejection', () => vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))],
-  ['a body without permissions', () => answering(json({ editProducts: true }))],
-])('answers false for %s', async (_case, fetchMock) => {
-  await expect(readEditProducts(session, 12, fetchMock())).resolves.toBe(false);
+it('answers denied for an explicit false on HTTP 200', async () => {
+  const fetchMock = answering(json({ permissions: { editProducts: false } }));
+  await expect(readEditProducts(session, 12, fetchMock)).resolves.toBe('denied');
 });
 
-it('answers false and aborts the request when the store does not answer within timeoutMs', async () => {
+it.each([
+  ['HTTP 201', () => answering(json({ permissions: { editProducts: false } }, 201))],
+  ['HTTP 500', () => answering(json({ permissions: { editProducts: true } }, 500))],
+  ['HTTP 403', () => answering(json({ message: 'forbidden' }, 403))],
+  ['a thrown fetch', () => vi.fn<typeof fetch>(() => { throw new TypeError('Failed to fetch'); })],
+  ['a network rejection', () => vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))],
+  ['a missing field', () => answering(json({ permissions: {} }))],
+  ['a body without permissions', () => answering(json({ editProducts: true }))],
+])('answers unknown for %s', async (_case, fetchMock) => {
+  await expect(readEditProducts(session, 12, fetchMock())).resolves.toBe('unknown');
+});
+
+it('answers unknown and aborts the request when the store does not answer within timeoutMs', async () => {
   vi.useFakeTimers();
   let signal: AbortSignal | undefined;
   const fetchMock = vi.fn<typeof fetch>((_input, init) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); });
   const read = readEditProducts(session, 12, fetchMock, 1000);
   await vi.advanceTimersByTimeAsync(1000);
-  await expect(read).resolves.toBe(false);
+  await expect(read).resolves.toBe('unknown');
   expect(signal?.aborted).toBe(true);
 });

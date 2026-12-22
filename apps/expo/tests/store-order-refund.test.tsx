@@ -175,7 +175,7 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(sheet.getByTestId('store-order-json-toggle-root')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('store-order-json-mode'));
     expect(JSON.parse(sheet.getByTestId('store-order-json-raw').textContent!).reference).toBe(sale.reference);
-    expect(within(sheet.getByRole('tabpanel')).getByText(`Order #${sale.reference}`)).toBeTruthy();
+    expect(sheet.getByText(`Order #${sale.reference}`).closest('[role="tabpanel"]')).toBeNull();
   });
 
   it('opens the next store order on View after JSON was left open', async () => {
