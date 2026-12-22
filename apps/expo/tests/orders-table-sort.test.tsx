@@ -62,6 +62,16 @@ it('sorts a fully refunded store sale by the total it shows, not the live total 
   expect(displayed()).toEqual(['till', '9', '7', '8', '10']);
 });
 
+it('sorts sales the store has already taken among the rest while it cannot be reached; an unsent one stays on top', () => {
+  if (pinned.kind !== 'local') throw new Error('expected a till row');
+  const till = pinned.order;
+  const applied = (key: string, totalMinor: number): OrdersRow =>
+    ({ kind: 'local', key, order: { ...till, id: key, totalMinor, syncStatus: 'applied' } });
+  render(<OrdersTable testID="orders" rows={[applied('c', 3000), applied('a', 1000), pinned, applied('b', 2000)]} days formatDate={String}
+    onOpen={vi.fn()} columns={DEFAULT_ORDER_COLUMNS} sort={{ field: 'total', dir: 'asc' }} onSortChange={onSortChange} />);
+  expect(displayed()).toEqual(['till', 'a', 'b', 'c']);
+});
+
 it('sorts order numbers numerically', () => {
   render(table({ field: 'number', dir: 'asc' }));
   expect(displayed()).toEqual(['till', '8', '9', '10']);
