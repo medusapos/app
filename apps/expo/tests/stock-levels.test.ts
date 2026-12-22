@@ -96,6 +96,14 @@ describe('withStockEdit', () => {
     expect(await edit.update(context, target, change)).toEqual({ status: 'conflict', snapshot: { ...price, stockOnHand: { quantity: change.to, location: other } } });
   });
 
+  it('K9: a login without the right reports why on read', async () => {
+    const { base, fetchMock } = setUp();
+    const report = vi.fn();
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 'forbidden', message: 'M' }, { status: 403 }));
+    expect(await withStockEdit(base, session, fetchMock, report).read(context, target)).toEqual(price);
+    expect(report.mock.calls).toEqual([["You don't have permission to edit products. An administrator can grant it in Medusa Admin."]]);
+  });
+
   it('K8: only a store configuration refusal reports its message on read', async () => {
     const { base, fetchMock } = setUp();
     const report = vi.fn();
