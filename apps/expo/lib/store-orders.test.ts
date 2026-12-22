@@ -131,4 +131,14 @@ describe('storeOrderDetailFigures', () => {
     });
     expect(storeOrderDetailFigures(order).fees).toBe('€2.25');
   });
+
+  it('leaves the fees row out when the fees come to zero, keeps free shipping and a negative fee', () => {
+    const figures = (feeMinor: number) => storeOrderDetailFigures(storeOrder('order_5', {
+      fees: [{ name: 'Gift wrap', totalMinor: feeMinor, taxMinor: 0 }], shipping: [{ name: 'Courier', totalMinor: 0, taxMinor: 0 }],
+      totalMinor: feeMinor,
+    }));
+    expect(figures(0).fees).toBeUndefined();
+    expect(figures(0).shipping).toBe('€0.00');
+    expect(figures(-150).fees).toBe('-€1.50');
+  });
 });
