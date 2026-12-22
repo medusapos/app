@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -246,6 +246,37 @@ describe('localDay', () => {
 describe('paymentMethodLabel', () => {
   it('capitalises other methods', () => {
     expect(paymentMethodLabel('gift_card')).toBe('Gift_card');
+  });
+});
+
+describe('reportScope', () => {
+  const today = '2026-11-07';
+  const period = (from: string, to: string) => reportScope({
+    preset: 'custom', range: { from, to }, compare: 'previous', status: 'all', cashierId: null, registerId: null,
+  }, [], today, 'en-GB').period;
+
+  it('names today and gives its calendar date', () => {
+    expect(period(today, today)).toBe('Today · Sat 7 Nov');
+  });
+
+  it('names this week and dates both ends without weekday or relative labels', () => {
+    const week = period('2026-11-02', today);
+    expect(week.startsWith('This Week · ')).toBe(true);
+    expect(week).toContain('2');
+    expect(week).toContain('7 Nov');
+    expect(week).not.toMatch(/Today|Mon/);
+  });
+
+  it('names this month and last month with their full month names', () => {
+    expect(period('2026-11-01', today)).toBe('This Month · November');
+    expect(period('2026-10-01', '2026-10-31')).toBe('Last Month · October');
+  });
+
+  it('shows just the dates for a range without a matching preset', () => {
+    const range = period('2026-10-28', '2026-11-03');
+    expect(range).not.toContain(' · ');
+    expect(range).toContain('28 Oct');
+    expect(range).toContain('3 Nov');
   });
 });
 

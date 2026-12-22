@@ -479,6 +479,7 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('20.00')));
     expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
+    expect(screen.getByTestId('reports-cards-currency').textContent).toBe('CurrencyEUR');
     expect(screen.getByTestId('reports-currency-note').textContent).toBe('Other currencies, not in the figures above');
     const usd = closureContext('USD', { name: 'Test shop' }).formatMoney('5.00');
     expect(screen.getByTestId('reports-currency-USD').textContent).toBe(`USD: ${usd} · 1 order · average ${usd}`);
@@ -496,6 +497,7 @@ describe('ReportsScreen', () => {
     await store.orders.insert(order(1200, 'cash'));
     mount();
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    expect(screen.queryByTestId('reports-cards-currency')).toBeNull();
     expect(screen.queryAllByTestId(/^reports-currency-/)).toHaveLength(0);
   });
   it('opens Sales by cashier with the signed-in cashier’s name and keeps Brands hidden', async () => {
@@ -762,9 +764,27 @@ describe('ReportsScreen', () => {
     fireEvent.click(await screen.findByTestId('reports-print-summary'));
     const sheet = within(await screen.findByTestId('receipt-dialog'));
     expect(sheet.getByRole('heading').textContent).toBe('Sales summary');
-    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toBe('Today · All registers · All orders');
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · All registers · Everyone · All orders$/);
     expect(sheet.getByTestId('receipt-print-button').textContent).toBe('Print summary');
     expect(document.getElementById('closure-print-frame')).toBeNull();
+  });
+
+  it('Print summary names the chosen cashier without the email domain on the sheet and printed page', async () => {
+    await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
+    localStorage.setItem('medusapos.cashiers.' + baseUrl, JSON.stringify({ 'ana@store.test': 'Ana Smith@store.test' }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    fireEvent.click(screen.getByTestId('sales-filter-cashier'));
+    fireEvent.click(screen.getByTestId('sales-filter-cashier-option-ana@store.test'));
+    fireEvent.click(screen.getByTestId('reports-print-summary'));
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    const scope = 'All registers · Ana Smith · All orders';
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · All registers · Ana Smith · All orders$/);
+    fireEvent.click(sheet.getByTestId('receipt-print-button'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    expect(frame.contentDocument!.querySelector('p.scope')?.textContent).toBe(scope);
   });
 
   it('Print summary prints the previewed heading and totals', async () => {
