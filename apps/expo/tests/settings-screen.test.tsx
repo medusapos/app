@@ -565,6 +565,19 @@ describe('SettingsScreen', () => {
       [0, 1, 2, 3, 4, 5].map(index => `barcode-test-bar-${index}`));
   });
 
+  it('shows Shift and Enter glyphs only in Keypress Event for a shifted prefix', async () => {
+    const press = await mountScannerTest({ prefix: '$' });
+    press(['Shift', '$', 'A', 'B', 'C', 'Shift', 'Enter']);
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('⇧$ABC⇧↵');
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).not.toMatch(/[⇧↵]/);
+  });
+
+  it('shows Return without ending the trace and omits ArrowLeft from Keypress Event', async () => {
+    const press = await mountScannerTest();
+    press(['A', 'ArrowLeft', 'Return', 'B']);
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('A↵B');
+  });
+
   it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save button", async () => {
     params.section = 'scanner';
     await mount();
