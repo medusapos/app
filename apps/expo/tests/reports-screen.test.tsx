@@ -241,6 +241,36 @@ describe('register strip', () => {
     expect(within(screen.getByTestId('register-strip')).getByTestId('reports-x-print')).toBeTruthy();
   });
 
+  it.each([390, 1024])('keeps drawer signs inside terms only on phones at %i px', (width) => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(width);
+    onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+    openRegister();
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    const terms = { floatMinor: 1000, cashSales: { amountMinor: 3000, count: 2 },
+      cashRefunds: { amountMinor: 500, count: 1 }, lateCashRefunds: { amountMinor: 0, count: 0 },
+      paidIn: { amountMinor: 200, count: 1 }, paidOut: { amountMinor: 100, count: 1 },
+      noSales: 0, otherTenders: {}, sessionSalesMinor: 3000, expected: { cash: 3600 } };
+    render(<RegisterStrip register={{ ...useRegister().register, terms }} ctx={ctx} />);
+    const equation = screen.getByTestId('register-strip-equation');
+    const rows = [
+      ['float', '', 'Opening float', '10.00'],
+      ['cash-sales', '+', 'Cash sales · 2', '30.00'],
+      ['cash-refunds', '−', 'Cash refunds · 1', '5.00'],
+      ['paid-in', '+', 'Paid in · 1', '2.00'],
+      ['paid-out', '−', 'Paid out · 1', '1.00'],
+      ['expected', '=', 'Expected', '36.00'],
+    ] as const;
+    for (const [key, sign, label, amount] of rows) {
+      const term = within(equation).getByTestId(`register-strip-${key}`);
+      expect(term.textContent).toBe((width === 390 ? sign : '') + label + ctx.formatMoney(amount));
+    }
+    expect(equation.textContent).toBe(rows.map(([, sign, label, amount]) => sign + label + ctx.formatMoney(amount)).join(''));
+    if (width === 390) {
+      expect(within(equation).getByTestId('register-strip-expected').getAttribute('data-class')?.split(' ')).toContain('bg-primary');
+    }
+  });
+
   it('shows Closed without an equation when there is no session', () => {
     mount();
     expect(screen.getByTestId('register-strip-status').textContent).toBe('Closed');
