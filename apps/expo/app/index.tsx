@@ -522,8 +522,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (cameraHeight === scannerSettings.cameraHeight) return;
     try { saveScannerSettings({ ...scannerSettings, cameraHeight }); } catch { /* keep the saved height */ }
   };
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
+  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
+  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);

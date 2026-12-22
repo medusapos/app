@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CART_SETTINGS, cartColumnOrder, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, type CartSettings } from './cart-settings';
+import { DEFAULT_CART_SETTINGS, cartColumnOrder, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, useCartSettings, type CartSettings } from './cart-settings';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -11,6 +13,42 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 describe('cart-settings', () => {
+  it('uses the till until a cashier saves a valid value of their own', () => {
+    const url = 'https://a.test';
+    const key = 'medusapos.cart.https://a.test';
+    const till = { ...DEFAULT_CART_SETTINGS, quickDiscounts: [25] };
+    const text = JSON.stringify(till, null, 2);
+    const storage = fakeStorage({ [key]: text });
+    const write = vi.spyOn(storage, 'setItem');
+    expect(loadCartSettings(storage, url, 'ada@test')).toEqual(till);
+    saveCartSettings(storage, url, DEFAULT_CART_SETTINGS, ' Ada@Test ');
+    expect(write).toHaveBeenCalledExactlyOnceWith(key + '|ada@test', JSON.stringify(DEFAULT_CART_SETTINGS));
+    expect(loadCartSettings(storage, url, 'ada@test')).toEqual(DEFAULT_CART_SETTINGS);
+    expect(loadCartSettings(storage, url, 'ben@test')).toEqual(till);
+    expect(storage.getItem(key)).toBe(text);
+    for (const broken of ['not json', '{}']) {
+      storage.setItem(key + '|ada@test', broken);
+      expect(loadCartSettings(storage, url, 'ada@test')).toEqual(till);
+    }
+  });
+
+  it('shares saves and reads the new cashier on the first render after a switch', () => {
+    const storage = fakeStorage();
+    const url = 'https://a.test';
+    const writer = renderHook(() => useCartSettings(storage, url, 'ada@test'));
+    const sides: string[] = [];
+    const reader = renderHook((email: string) => {
+      sides.push(useCartSettings(storage, url, email).settings.cartSide);
+    }, { initialProps: 'ada@test' });
+    act(() => writer.result.current.save({ ...DEFAULT_CART_SETTINGS, cartSide: 'left' }));
+    expect(sides.at(-1)).toBe('left');
+    sides.length = 0;
+    reader.rerender('ben@test');
+    expect(sides[0]).toBe('right');
+    reader.unmount();
+    writer.unmount();
+  });
+
   it('round-trips a saved value', () => {
     const storage = fakeStorage();
     const settings: CartSettings = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: DEFAULT_CART_SETTINGS.columns,

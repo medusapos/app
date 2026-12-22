@@ -1625,6 +1625,7 @@ afterEach(() => {
   cleanup();
   nativeCamera.on = false;
   localStorage.removeItem('medusapos.cart.https://store.test');
+  localStorage.removeItem('medusapos.cart.https://store.test|admin@store.test');
   storeConfig.demo = originalDemoMode;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -1655,7 +1656,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-side-left'));
     fireEvent.click(screen.getByTestId('cart-settings-open-orders-top'));
-    const saved = loadCartSettings(localStorage, 'https://store.test');
+    const saved = loadCartSettings(localStorage, 'https://store.test', 'admin@store.test');
     expect(saved).toMatchObject({ cartSide: 'left', openOrders: 'top' });
 
     const write = vi.spyOn(localStorage, 'setItem');
@@ -1666,7 +1667,7 @@ describe('ProductsScreen cart settings', () => {
       expect(() => act(() => { onValueChange(''); })).not.toThrow();
     }
     expect(write).not.toHaveBeenCalled();
-    expect(loadCartSettings(localStorage, 'https://store.test')).toEqual(saved);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test')).toEqual(saved);
     expect(screen.getByTestId('cart-settings-side-left').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('cart-settings-open-orders-top').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
@@ -1772,7 +1773,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
     for (const key of ['2', '0', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
     expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−20%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([20, 10, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([20, 10, 15]);
   });
 
   it('replaces the held discount with the first digit and removes an emptied key on Done', async () => {
@@ -1786,7 +1787,7 @@ describe('ProductsScreen cart settings', () => {
     expect(field.value).toBe('');
     fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-done'));
     expect(screen.getByTestId('cart-settings-discount-2').textContent).toBe('−15%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 15]);
   });
 
   it('refuses 101 from the quick discount keypad and keeps the stored value', async () => {
@@ -1795,7 +1796,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
     for (const key of ['1', '0', '1', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
     expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
 
   it('discards the keypad edit on Escape and leaves Cart Settings open', async () => {
@@ -1807,7 +1808,7 @@ describe('ProductsScreen cart settings', () => {
     expect(screen.queryByTestId('cart-settings-discount-keypad')).toBeNull();
     expect(screen.getByTestId('cart-settings-sheet')).toBeTruthy();
     expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
 
   it('keeps focus in the quick discount field on a keypad press', async () => {
@@ -1833,7 +1834,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.change(screen.getByLabelText('Quick discount 1'), { target: { value: '0' } });
     fireEvent.keyDown(screen.getByLabelText('Quick discount 1'), { key: 'Enter' });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([10, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([10, 15]);
     const row = within(screen.getByTestId('cart-settings-discounts'));
     expect(row.getAllByTestId(/^cart-settings-discount-/).map((key) => key.textContent)).toEqual(['−10%', '−15%', '']);
     expect(row.getByLabelText('Add quick discount 3')).toBe(row.getByTestId('cart-settings-discount-3'));
@@ -1853,7 +1854,7 @@ describe('ProductsScreen cart settings', () => {
       fireEvent.keyDown(field, { key: 'Enter' });
     }
     expect(screen.getByTestId('cart-settings-discounts-help').textContent).toBe('No quick keys. The price keypad shows the digits only.');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([]);
     fireEvent.click(screen.getByTestId('cart-settings-close'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
     expect(screen.queryAllByTestId(/^price-discount-/)).toHaveLength(0);
@@ -1868,7 +1869,7 @@ describe('ProductsScreen cart settings', () => {
     expect(field.value).toBe('');
     fireEvent.change(field, { target: { value: '25' } });
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([10, 15, 25]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([10, 15, 25]);
   });
 
   it('refuses 101 and keeps the stored quick discount unchanged', async () => {
@@ -1880,7 +1881,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
     expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
 
   it('draws the quick discounts as one joined row', async () => {
@@ -1911,7 +1912,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.change(field, { target: { value: '30' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(within(row).getByTestId('cart-settings-discount-2').textContent).toBe('−30%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 30, 15]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 30, 15]);
   });
 
   it('shows the quick discounts as keys and saves an edited key on Enter', async () => {
@@ -1939,7 +1940,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.change(screen.getByLabelText('Quick discount 3'), { target: { value: '40' } });
     fireEvent.blur(screen.getByLabelText('Quick discount 3'));
     expect(screen.getByTestId('cart-settings-discount-3').textContent).toBe('−40%');
-    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 40]);
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 40]);
   });
 
   it('closes from the title X and lays the footer out as v2 does', async () => {
@@ -1984,7 +1985,7 @@ describe('ProductsScreen cart settings', () => {
     expect(heads()).not.toContain('Regular Price');
     fireEvent.click(column('regularPrice'));
     expect(heads()).toContain('Regular Price');
-    expect(loadCartSettings(localStorage, 'https://store.test').columns.regularPrice).toEqual({ show: true });
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns.regularPrice).toEqual({ show: true });
   });
 
   it('adds the Subtotal head just before Total and saves the switch', async () => {
@@ -1994,7 +1995,7 @@ describe('ProductsScreen cart settings', () => {
     expect(heads()).not.toContain('Subtotal');
     fireEvent.click(column('subtotal'));
     expect(heads()).toEqual(['Qty', 'Item', 'Price', 'Subtotal', 'Total']);
-    expect(loadCartSettings(localStorage, 'https://store.test').columns.subtotal).toEqual({ show: true });
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns.subtotal).toEqual({ show: true });
   });
 
   it('strikes the regular price of a sale line until On Sale is switched off', async () => {
@@ -2009,7 +2010,7 @@ describe('ProductsScreen cart settings', () => {
     expect(column('price-onSale').getAttribute('aria-checked')).toBe('true');
     fireEvent.click(column('price-onSale'));
     expect(within(cartLine('Shirt')).queryByText('€12.00')).toBeNull();
-    expect(loadCartSettings(localStorage, 'https://store.test').columns.price).toEqual({ show: true, onSale: false });
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns.price).toEqual({ show: true, onSale: false });
   });
 
   it('shows a SKU column and hides the Total column, and saves both', async () => {
@@ -2023,7 +2024,7 @@ describe('ProductsScreen cart settings', () => {
     expect(within(cartLine('Shirt')).getByText('BLUE')).toBeTruthy();
     fireEvent.click(column('total'));
     expect(heads()).not.toContain('Total');
-    expect(loadCartSettings(localStorage, 'https://store.test').columns)
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns)
       .toEqual({ ...DEFAULT_CART_SETTINGS.columns, sku: { show: true }, total: { show: false } });
   });
 
@@ -2133,7 +2134,7 @@ describe('ProductsScreen cart settings', () => {
     expect(screen.getAllByTestId(/^cart-settings-sort-(?!items)/).map((item) => item.textContent))
       .toEqual(['Newest at bottom', 'Newest at top', 'Name', 'Price']);
     fireEvent.click(screen.getByTestId('cart-settings-sort-name'));
-    expect(loadCartSettings(localStorage, 'https://store.test').sortItems).toBe('name');
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').sortItems).toBe('name');
     expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Name');
     expect(lineOrder()).toEqual(['Apple', 'Mango', 'Zebra']);
   });
@@ -2143,7 +2144,7 @@ describe('ProductsScreen cart settings', () => {
     await mount();
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
-    expect(loadCartSettings(localStorage, 'https://store.test').sortItems).toBe('newest-top');
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').sortItems).toBe('newest-top');
     expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Newest at top');
   });
 });
@@ -3541,6 +3542,19 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
     saveSession(localStorage, { baseUrl: 'https://store.test', email: 'admin@store.test', token });
     await act(async () => { render(<SessionProvider><SessionProbe /><ProductsScreen /><PortalHost /></SessionProvider>); });
   }
+  it('leaves automatic receipt printing off for the next cashier on the same till', async () => {
+    await mountTill();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-auto-print-receipt'));
+    expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('cart-settings-close'));
+    act(() => { context.signOut(); });
+    const session = { baseUrl: 'https://store.test', email: 'ben@store.test', token: inADay() };
+    vi.mocked(login).mockResolvedValue(session);
+    await act(async () => { await context.signIn(session.baseUrl, session.email, 'password'); });
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('false');
+  });
   it('resumes a stopped product pull after the session is renewed in place, never on mount', async () => {
     const resumePull = vi.fn();
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({
