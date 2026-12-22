@@ -55,7 +55,8 @@ export function PaidAwaiting({ order, posOrder, methods }: { order: SentOrder; p
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
     </Text>)}
     <Text testID="paid-awaiting-status" className="text-center text-muted-foreground">
-      <Text className="text-warning">Awaiting store</Text>
+      {/* v2 (receipt-stage.tsx) draws the prefix in the darker warning text colour, readable on Paper. */}
+      <Text className="text-warning-text">Awaiting store</Text>
       {` · ${line}${count}`}
     </Text>
   </View>;

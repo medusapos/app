@@ -25,6 +25,29 @@ describe('ReceiptPickers', () => {
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
   });
 
+  it('gives both triggers and every template and printer option a 48px minimum height', () => {
+    // react-native-web leaves className off the DOM.
+    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+    function classes(node: Element): string[] {
+      let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+      return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+    }
+
+    render(<><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()} printers={[epson]} /><PortalHost /></>);
+    const template = screen.getByTestId('receipt-template-select');
+    const printer = screen.getByTestId('receipt-printer-select');
+    expect(classes(template)).toContain('min-h-12');
+    expect(classes(printer)).toContain('min-h-12');
+    fireEvent.click(template);
+    for (const item of screen.getAllByTestId(/^receipt-template-option-/)) expect(classes(item)).toContain('min-h-12');
+    fireEvent.click(screen.getByTestId('receipt-template-option-thermal-80mm'));
+    fireEvent.click(printer);
+    const printers = screen.getAllByTestId(/^receipt-printer-option-/);
+    expect(printers.length).toBeGreaterThanOrEqual(2);
+    for (const item of printers) expect(classes(item)).toContain('min-h-12');
+  });
+
   it('lists the four templates and picks the 80mm one', () => {
     const onTemplateChange = mount();
     fireEvent.click(screen.getByTestId('receipt-template-select'));

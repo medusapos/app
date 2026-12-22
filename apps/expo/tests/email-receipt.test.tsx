@@ -37,6 +37,31 @@ function Harness(props: Omit<ComponentProps<typeof EmailReceipt>, 'onSentChange'
 }
 
 describe('EmailReceipt', () => {
+  it('does not focus Email receipt on first render', () => {
+    render(<Harness {...props} />, { wrapper: Host });
+    expect(document.activeElement).not.toBe(screen.getByTestId('receipt-email-open'));
+  });
+
+  it.each(['X', 'Escape'])('returns focus to Email receipt after closing with %s', (action) => {
+    render(<Harness {...props} />, { wrapper: Host });
+    const button = screen.getByTestId('receipt-email-open');
+    fireEvent.click(button);
+    if (action === 'Escape') fireEvent.keyDown(screen.getByTestId('receipt-email-dialog'), { key: 'Escape' });
+    else fireEvent.click(screen.getByTestId('receipt-email-x'));
+    expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('returns focus to Email receipt after a successful send', async () => {
+    render(<Harness {...props} />, { wrapper: Host });
+    const button = screen.getByTestId('receipt-email-open');
+    fireEvent.click(button);
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
+    expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('starts as a button hidden from print, then opens the prefilled Email Receipt dialog without sending', () => {
     const { container } = render(<Harness {...props} />, { wrapper: Host });
     expect(container.firstElementChild?.getAttribute('data-print')).toBe('hide');

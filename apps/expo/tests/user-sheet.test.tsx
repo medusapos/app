@@ -108,21 +108,22 @@ it('shows the signed-in cashier’s sales today on this till in the store curren
   sales.orders = todayOrders([[1200, till, 'EUR', me], [350, till, 'EUR', me], [900, till, 'EUR', me],
     [800, till, 'USD', me], [700, till, 'EUR', 'other@store.test'], [600, till, 'EUR', undefined]]);
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today3 sales€24.50');
-  expect(screen.getByTestId('cashier-sheet-sales-count').textContent).toBe('3 sales');
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€24.50');
+  // v2 shows the label and the amount on one row, with no sales-count line under the label.
+  expect(screen.queryByTestId('cashier-sheet-sales-count')).toBeNull();
   expect(watchFresh).toHaveBeenCalledExactlyOnceWith(useOutboxContext().orders,
     { selector: { createdAt: { $gte: localDayStartIso(presetRange('today', new Date(), 'device').from) } } });
 });
 
 it('shows zero sales today with no orders', async () => {
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today0 sales€0.00');
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€0.00');
 });
 
-it('counts a single sale in the singular', async () => {
+it('shows a single sale as its amount alone', async () => {
   sales.orders = todayOrders([[500, 'register-1', 'EUR', 'admin@store.test']]);
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today1 sale€5.00');
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€5.00');
 });
 
 it('omits sales today and does not subscribe while orders is null', async () => {
@@ -634,7 +635,9 @@ it('holds hand-over and sign-out while a payment is in progress', () => {
     onOpenChange={vi.fn()} onRegister={vi.fn()} onChooseRegister={vi.fn()} signOut={signOut} signOutLocked={false} lockMessage="" /><PortalHost /></>);
   expect(screen.getByTestId('cashier-sheet-hold').textContent).toBe('Finish the payment first');
   expect(screen.queryByTestId('user-sheet-locked')).toBeNull();
-  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-another-account', 'cashier-sheet-sign-out']) {
+  // v2 drops Another account during a payment instead of holding it.
+  expect(screen.queryByTestId('cashier-sheet-another-account')).toBeNull();
+  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-sign-out']) {
     const button = screen.getByTestId(id);
     expect(button.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(button);

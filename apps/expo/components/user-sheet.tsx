@@ -68,7 +68,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
       description={[storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
       signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
-      salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
+      salesToday={orders ? { amountMinor: totals.grossMinor, currency } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
@@ -84,7 +84,8 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         counting: drawerStatus === 'counting',
         cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
-        onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
+        // v2 (user-sheet.tsx:731-759) offers Another account only outside a payment; named cashiers stay, held.
+        onAnotherAccount: paying ? undefined : () => handTo('the next cashier'), disabled: signOutLocked,
       } : undefined}
       awaitingStore={outbox.sales.pending}
       store={storeName ? { name: storeName } : undefined}

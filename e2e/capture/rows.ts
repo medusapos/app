@@ -1026,6 +1026,12 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-open-orders-bottom').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2's Template and Printer selects and their options are 48 px tall (min-h-12).
+  { id: '07.10', title: 'Paid, Template menu open', state: 'Paid screen after a cash sale with the Template menu open: 48 px trigger and options (v2 j2-6)', only: ['phone', 'tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await expect(page.getByTestId('receipt-template-option-thermal-80mm')).toBeVisible();
+  } },
   // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
   { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
@@ -1043,6 +1049,13 @@ export const rows: CaptureRow[] = [
     await completeSale(page);
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
+  } },
+  // AUDIT 13: v2 (receipt-actions.tsx onCloseAutoFocus) puts focus back on Email receipt when its dialog closes.
+  { id: '07e.12', title: 'Paid, Email receipt dialog closed', state: 'Paid screen after Email receipt opened and its X closed it: focus is back on Email receipt', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-x').click();
+    await expect(page.getByTestId('receipt-email-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('receipt-email-open')).toBeFocused();
   } },
   { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
@@ -1075,6 +1088,27 @@ export const rows: CaptureRow[] = [
     await confirmOfflineTake(page);
     await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+  } },
+  { id: '07f.1', title: 'Paid, offline, Paper theme', state: 'Paid while offline in the Paper theme: Awaiting store in the darker warning text colour (v2 off-4)', only: ['tablet'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-paper').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-paper').click();
+    await openArea(page, 'POS');
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await completeSale(page);
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+  }, after: async (page, size) => {
+    await page.context().setOffline(false);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-light').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-light').click();
   } },
   { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
     await page.context().setOffline(true);
@@ -2171,6 +2205,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('products-list')).toBeVisible();
     await expect(page.getByTestId('products-settings-button')).toBeVisible();
   } },
+  // AUDIT 30: v2's phone row opens the product from a press anywhere on it, not only the chevron.
+  { id: '12.42', title: 'Products, phone row press', state: 'Products area on a phone: E2E product 1 pressed on its name, its product sheet open (v2 p1-2)', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-list').getByText('E2E product 1', { exact: true }).click();
+    await expect(page.getByTestId('product-edit-sheet').getByText('Edit E2E product 1', { exact: true })).toBeVisible();
+  } },
   { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
@@ -2648,6 +2688,13 @@ export const rows: CaptureRow[] = [
   { id: '14b', title: 'User menu', state: 'User sheet open', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+  } },
+  { id: '14b.sales', title: 'User menu, sales today', state: "User sheet after two sales: Your sales today and its amount on one row, no sales-count line (v2 j1-3)", only: ['phone', 'tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-2');
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('cashier-sheet-sales-today')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet-sales-count')).toHaveCount(0);
   } },
   // 26d: v2's header line is the store, the register and since when; a named cashier's login email is not on the sheet.
   { id: '14b.name', title: 'User menu, named cashier', state: "User sheet of a cashier with a name: the store and since when under it, no login email (v2 user-sheet)", only: ['tablet'], reach: async (page) => {
