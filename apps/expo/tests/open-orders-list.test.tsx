@@ -127,6 +127,7 @@ it('shows the age of the current sale from when it was opened', () => {
 it('clears the minute interval when the list unmounts', () => {
   const { unmount } = mount();
   unmount();
+  vi.advanceTimersByTime(1); // jsdom queues a zero-delay selectionchange when the current row takes focus.
   expect(vi.getTimerCount()).toBe(0);
 });
 
