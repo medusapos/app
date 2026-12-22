@@ -127,6 +127,8 @@ it('expands phone variations without opening the sheet, then opens the variation
   fireEvent.click(row.getByText('B'));
   const sheet = within(screen.getByTestId(sheetId));
   expect(sheet.getByText('Edit E2E product 4 · B')).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
+  expect(sheet.getByTestId(`${sheetId}-row-sku`)).toBeTruthy();
   expect(within(sheet.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4B')).toBeTruthy();
   const price = sheet.getByTestId(`${sheetId}-row-basePrice`).textContent;
   expect(price).toContain('25');
@@ -165,6 +167,9 @@ it('shows the owning product and its JSON without editing, even when the table c
   fireEvent.click(row.getByRole('button', { name: 'Open product' }));
   const sheet = within(screen.getByTestId(sheetId));
   expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
+  expect(sheet.getByTestId(`${sheetId}-row-basePrice`)).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
+  expect(sheet.getByTestId(`${sheetId}-row-sku`)).toBeTruthy();
   const sku = within(sheet.getByTestId(`${sheetId}-readonly-sku`));
   expect(sku.getByText('E2E-1')).toBeTruthy();
   expect(sku.getByText('Not editable from the till.')).toBeTruthy();
@@ -176,6 +181,20 @@ it('shows the owning product and its JSON without editing, even when the table c
   expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
   expect(productEdit.read).not.toHaveBeenCalled();
   expect(productEdit.update).not.toHaveBeenCalled();
+});
+
+it('shows the regular price above the sale price for a product with a calculated sale', () => {
+  const product = products[0];
+  mount(sale({ products: [{ ...product, variants: [{ ...product.variants[0],
+    calculated_price: { currency_code: 'eur', original_amount: 10, calculated_amount: 8,
+      calculated_price: { price_list_type: 'sale' } } }] }] }));
+  press('product-open-v1');
+  const sheet = within(screen.getByTestId(sheetId));
+  const regular = sheet.getByTestId(`${sheetId}-row-basePrice`);
+  const discounted = sheet.getByTestId(`${sheetId}-row-salePrice`);
+  expect(regular.textContent).toContain('€10.00');
+  expect(discounted.textContent).toContain('€8.00');
+  expect(regular.compareDocumentPosition(discounted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each([
