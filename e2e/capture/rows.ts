@@ -3054,7 +3054,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('barcode-sound').scrollIntoViewIfNeeded();
     await page.addInitScript(flag => {
       if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
-      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.scanner.'))
+      for (const key of Object.keys(localStorage)) if (/^medusapos\.scanner(-sounds)?\./.test(key))
         localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), playSound: false }));
     }, 'capture-15f.1-sound-off');
   } },
