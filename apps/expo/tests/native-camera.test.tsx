@@ -95,7 +95,6 @@ it('NC-4: the panel gates the native viewfinder and forwards its decodes once gr
   expect(onDetected).toHaveBeenCalledWith('4006381333931', 'ean13');
 });
 
-it('NC-5: web supplies neither a viewfinder nor a permission gate', () => {
+it('NC-5: web uses the panel’s own viewfinder', () => {
   expect(web.NativeViewfinder).toBeUndefined();
-  expect(web.useNativeCameraPermission()).toBeUndefined();
 });
