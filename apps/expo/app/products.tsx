@@ -532,12 +532,14 @@ export default function ProductsAreaScreen() {
   }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
-  const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === items) return false;
+  const placeRows = useMemo(() => {
+    if (!place) return [];
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [items, narrowed, place]);
+    const variants = rows.filter((row) => variantIds.has(row.id));
+    return filterProductAreaRows(filterProductAreaRowsByStockStatus(variants, stockStatus), search);
+  }, [place, rows, stockStatus, search]);
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
+  const optionsEmptiedPlace = placeRows.length > 0 && narrowed.length === 0;
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -579,8 +581,8 @@ export default function ProductsAreaScreen() {
     setOnSaleOnly(false);
   };
   const query = search.trim();
-  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
-    activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
+  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label,
+    ...(place ? [] : [onSaleOnly && PRODUCTS_ON_SALE_LABEL, activeTag?.value, activeCollection?.value])].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
