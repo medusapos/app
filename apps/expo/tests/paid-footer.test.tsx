@@ -313,6 +313,16 @@ describe('PaidFooter', () => {
       .toBe("Couldn't print. Try again.");
   });
 
+  it('asks to check the printer before printing again when it answered with a failure', async () => {
+    const error = new NetworkPrintError(new PrintError('failed', 'Epson ePOS HTTP 500'));
+    mount({ print: () => Promise.reject(error) });
+    await act(async () => { fireEvent.click(printButton()); });
+    const failure = screen.getByTestId('paid-print-failed');
+    expect(within(failure).getByText('Print not confirmed')).toBeTruthy();
+    expect(within(failure).getByTestId('paid-print-status').textContent)
+      .toBe("Couldn't confirm the print. Check the printer before printing again.");
+  });
+
   it('keeps a closed auto-print warning hidden after remounting with the same job', async () => {
     const footer = <PaidFooter autoPrint={Promise.reject(new Error('offline'))} print={vi.fn()} newSale={vi.fn()} />;
     const view = render(footer);
