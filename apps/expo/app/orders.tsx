@@ -298,8 +298,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
-    {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
-      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length} of ${store.total}`}</Text>
+    {!fallback && store.loaded ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
+      {store.total !== undefined ? <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">
+        {`Showing ${store.orders.length} of ${store.total}`}</Text> : null}
       <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />

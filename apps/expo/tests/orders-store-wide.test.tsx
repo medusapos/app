@@ -219,6 +219,26 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     expect(within(footer).queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('a page without a total keeps Sync in the footer without a count', async () => {
+    listOrders.mockResolvedValue(page([]));
+    await mount();
+    const footer = screen.getByTestId('orders-footer');
+    const refresh = within(footer).getByTestId('orders-refresh');
+    expect(screen.queryByTestId('orders-count')).toBeNull();
+    listOrders.mockClear();
+    fireEvent.contextMenu(refresh);
+    fireEvent.click(screen.getByTestId('orders-sync-now'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+  });
+
+  it('shows no footer while the first store read is pending', async () => {
+    listOrders.mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    expect(screen.getByTestId('orders-loading')).toBeTruthy();
+    expect(screen.queryByTestId('orders-footer')).toBeNull();
+  });
+
   it('⟳ reads page 1 again', async () => {
     listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(25), { total: 40 })).mockResolvedValueOnce(firstPage);
     await mount();
