@@ -73,16 +73,20 @@ describe('Settings › Tax', () => {
     fireEvent.click(screen.getByTestId('settings-nav-tax'));
     expect(screen.queryByTestId('settings-store')).toBeNull();
     const tax = within(screen.getByTestId('settings-tax'));
+    expect(tax.getByText('Calculation')).toBeTruthy();
     expect(tax.getByText('Read-only. Set per region in Medusa Admin.')).toBeTruthy();
     expect(tax.getByTestId('settings-store-region').textContent).toBe('Europe');
     expect(tax.getByTestId('settings-store-prices-include-tax').textContent).toBe('Yes');
-    const standard = tax.getByTestId('settings-tax-rate-0');
-    const reduced = tax.getByTestId('settings-tax-rate-1');
+    const rates = within(tax.getByTestId('settings-tax-rates'));
+    expect(rates.getByText('Tax Rates')).toBeTruthy();
+    expect(rates.queryByTestId('settings-store-region')).toBeNull();
+    const standard = rates.getByTestId('settings-tax-rate-0');
+    const reduced = rates.getByTestId('settings-tax-rate-1');
     expect(standard.textContent).toBe('25% · Default');
     expect(reduced.textContent).toBe('12.5%');
-    expect(follows(tax.getByText('Standard'), standard)).toBe(true);
-    expect(follows(standard, tax.getByText('Reduced'))).toBe(true);
-    expect(follows(tax.getByText('Reduced'), reduced)).toBe(true);
+    expect(follows(rates.getByText('Standard'), standard)).toBe(true);
+    expect(follows(standard, rates.getByText('Reduced'))).toBe(true);
+    expect(follows(rates.getByText('Reduced'), reduced)).toBe(true);
     expect(tax.queryByTestId('settings-tax-rates-none')).toBeNull();
   });
 
