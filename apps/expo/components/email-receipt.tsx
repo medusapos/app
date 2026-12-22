@@ -27,7 +27,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   defaultEmail?: string;
   onSentChange: (sent: { email: string; queued: boolean } | null) => void;
   send: (orderId: string, email: string) => Promise<void>;
-  queue: (email: string, attempted: boolean) => void;
+  queue: (email: string, attempted: boolean) => boolean;
   onUnauthorized: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -59,6 +59,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   async function submit() {
     const email = text.trim();
     if (sending) return;
+    setMessage(null);
     if (!email) {
       setEmailError('required');
       return;
@@ -68,13 +69,15 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
       return;
     }
     if (willQueue) {
-      queue(email, false);
+      if (!queue(email, false)) {
+        setMessage(RECEIPT_EMAIL_FAILED);
+        return;
+      }
       onSentChange({ email, queued: true });
       setOpen(false);
       return;
     }
     setSending(true);
-    setMessage(null);
     try {
       await send(orderId, email);
       onSentChange({ email, queued: false });
@@ -82,7 +85,10 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
     } catch (error) {
       const kind = retryableReceiptEmailError(error);
       if (kind === 'retry') {
-        queue(email, true);
+        if (!queue(email, true)) {
+          setMessage(RECEIPT_EMAIL_FAILED);
+          return;
+        }
         onSentChange({ email, queued: true });
         setOpen(false);
         return;
