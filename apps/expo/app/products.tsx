@@ -609,7 +609,10 @@ export default function ProductsAreaScreen() {
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} onKeyPress={onSearchKeyPress} placeholder="Search Products"
         accessibilityLabel="Search Products" testID="products-search" />
       <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+        if (variations === productSettings.variations) return;
         openPlace(null);
+        setOpenChoices({});
+        setExpandedOptions({});
         saveProductSettings({ ...productSettings, variations });
       }} />
       {!openMenu && <AreaAccountButton />}

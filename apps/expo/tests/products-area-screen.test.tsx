@@ -2025,15 +2025,16 @@ describe('the Variations choice', () => {
     render(<><ProductsAreaScreen /><PortalHost /></>);
   };
 
+  const hoodie = { id: 'p6', title: 'Hoodie', options: [
+    { id: 'size', title: 'Size', values: [{ value: 'S' }, { value: 'M' }] },
+    { id: 'color', title: 'Color', values: [{ value: 'Blue' }, { value: 'Red' }] },
+  ], variants: ['S', 'M'].flatMap((size) => ['Blue', 'Red'].map((color) => ({
+    id: `${size}-${color}`, title: `${size} ${color}`, prices: eur(1000),
+    stock: { status: size === 'S' && color === 'Red' ? 'out_of_stock' as const : 'in_stock' as const },
+    options: [{ option_id: 'size', value: size }, { option_id: 'color', value: color }],
+  }))) };
+
   describe("v2's option filters in place", () => {
-    const hoodie = { id: 'p6', title: 'Hoodie', options: [
-      { id: 'size', title: 'Size', values: [{ value: 'S' }, { value: 'M' }] },
-      { id: 'color', title: 'Color', values: [{ value: 'Blue' }, { value: 'Red' }] },
-    ], variants: ['S', 'M'].flatMap((size) => ['Blue', 'Red'].map((color) => ({
-      id: `${size}-${color}`, title: `${size} ${color}`, prices: eur(1000),
-      stock: { status: size === 'S' && color === 'Red' ? 'out_of_stock' as const : 'in_stock' as const },
-      options: [{ option_id: 'size', value: size }, { option_id: 'color', value: color }],
-    }))) };
     const jacket: Doc = { id: 'p7', title: 'Jacket', variants: [
       { id: 'v7', title: 'Default', prices: eur(1000), stock: { status: 'in_stock' } }] };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
@@ -2437,6 +2438,31 @@ describe('the Variations choice', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle());
     expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+  });
+
+  it('switching from Expanded rows to Open in place and back closes all products and clears their options', () => {
+    show([products[1], hoodie]);
+    press('product-variations-p4');
+    press('product-option-p6-Size-M');
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'p6', 'M-Blue', 'M-Red']);
+    press('products-settings-button');
+    press('products-settings-variations-list');
+    press('products-settings-variations-popover');
+    press('products-settings-close');
+    expect(rowIds()).toEqual(['p4', 'p6']);
+    press('product-variations-p6');
+    expect(rowIds()).toEqual(['p4', 'p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+    expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size');
+  });
+
+  it('pressing the already chosen Expanded rows keeps the product open with its option', () => {
+    show([hoodie]);
+    press('product-option-p6-Size-M');
+    press('products-settings-button');
+    press('products-settings-variations-popover');
+    press('products-settings-close');
+    expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+    expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size: M');
   });
 
   // #592: the area's Variations save spreads the stored settings, so the Sale's Tile Fields choice survives it.
