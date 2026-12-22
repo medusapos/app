@@ -35,7 +35,7 @@ const sheetId = 'product-edit-sheet';
 
 beforeEach(() => {
   setWindowWidth(1024, 768);
-  vi.mocked(useEditProducts).mockReturnValue(false);
+  vi.mocked(useEditProducts).mockReturnValue('denied');
   const data = new Map([[`medusapos.product-settings.${session.baseUrl}`, JSON.stringify({ variations: 'popover' })]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value), removeItem: (key: string) => data.delete(key) });
@@ -119,7 +119,7 @@ it('shows the override label rather than its key in the Tax row', () => {
 });
 
 it('shows the owning product and its JSON without editing, even when the table can edit', () => {
-  vi.mocked(useEditProducts).mockReturnValue(true);
+  vi.mocked(useEditProducts).mockReturnValue('allowed');
   const productEdit = { read: vi.fn<ProductEdit['read']>(), update: vi.fn<ProductEdit['update']>() };
   mount(sale({ productEdit, syncContext: { connectorId: 'medusa', baseUrl: session.baseUrl, headers: {} } }));
   expect(screen.getByTestId('product-edit-basePrice-v1')).toBeTruthy();

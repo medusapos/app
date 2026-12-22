@@ -148,13 +148,21 @@ test.describe('at 1280 × 800', () => {
     expect(box!.y).toBeLessThan(filters!.y + 44);
     expect(box!.y + box!.height).toBeGreaterThan(filters!.y);
     await button.click();
+    const printSheet = page.getByTestId('receipt-dialog');
+    await expect(printSheet).toBeVisible();
+    await expect(printSheet.getByTestId('print-sheet-template')).toContainText('Sales summary');
+    await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
+    await expect(printSheet.getByTestId('receipt-print-button')).toHaveText('Print summary');
+    await printSheet.getByTestId('receipt-print-button').click();
     const frame = page.frameLocator('#closure-print-frame');
     await expect(frame.locator('h2')).toHaveText('Sales summary');
     // The frame is 0 × 0 (printed, never shown), so read its text rather than its visibility.
     await expect(frame.locator('table.total th')).toHaveText('Total sales');
     await expect(frame.locator('h3').filter({ hasText: /^Cashiers$/ })).toHaveCount(0);
     await expect(frame.locator('h3').filter({ hasText: /^Registers$/ })).toHaveCount(0);
-    await expect(page.getByTestId('reports-print-summary-error')).toHaveCount(0);
+    await expect(page.getByTestId('reports-summary-print-error')).toHaveCount(0);
+    await printSheet.getByTestId('receipt-close-button').click();
+    await expect(printSheet).toHaveCount(0);
   });
 
   test('a Sales card opens its report in the side sheet, which prints it', async ({ page }) => {
