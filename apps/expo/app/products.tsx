@@ -4,7 +4,7 @@ import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
@@ -183,12 +183,13 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   </View>;
 }
 
-function OptionChips({ filters, prefix, chosen, onChange }: {
+function OptionChips({ filters, prefix, chosen, onChange, compact }: {
+  compact?: boolean;
   filters: ProductItem['optionFilters']; prefix: string; chosen: OptionChoices; onChange: (next: OptionChoices) => void;
 }) {
   return <>{filters.map((filter) => {
     const id = `${prefix}-option-${filter.id}`;
-    return <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={chosen[filter.id] ?? null}
+    return <ProductsTagsChip key={filter.id} compact={compact} tags={filter.values} selectedId={chosen[filter.id] ?? null}
       onSelect={(value) => {
         const next = { ...chosen };
         if (value === null) delete next[filter.id]; else next[filter.id] = value;
@@ -503,11 +504,13 @@ export default function ProductsAreaScreen() {
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [placeSearch, setPlaceSearch] = useState('');
+  const [placeSearchRemoved, setPlaceSearchRemoved] = useState(false);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
   const openPlace = useCallback((id: string | null, options?: Record<string, string>) => {
     setPlaceId(id);
     setPlaceSearch(options ? '' : search);
+    setPlaceSearchRemoved(false);
     setPlaceOptions(options ?? {});
   }, [search]);
   // v2: a search change closes the product in place; restoring it does not reopen it.
@@ -532,12 +535,13 @@ export default function ProductsAreaScreen() {
   }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
+  const placeRows = place && placeSearchRemoved ? chipRows : items;
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === items) return false;
+    if (!place || narrowed === placeRows) return false;
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [items, narrowed, place]);
+    return placeRows.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
+  }, [placeRows, narrowed, place]);
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -578,7 +582,12 @@ export default function ProductsAreaScreen() {
     setStockStatus(null);
     setOnSaleOnly(false);
   };
-  const query = search.trim();
+  const query = place && placeSearchRemoved ? '' : search.trim();
+  const showPlaceSearch = useMemo(() => {
+    if (!place || !query) return false;
+    const matches = new Set(items);
+    return chipRows.some((row) => owners.get(row.id) === place.id && !matches.has(row));
+  }, [place, query, items, chipRows, owners]);
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
@@ -591,8 +600,18 @@ export default function ProductsAreaScreen() {
   </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
     : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
-  const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
-    <OptionChips filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
+  const filters = place && (place.optionFilters.length || showPlaceSearch) ? { filterSlot: <View
+    testID="products-place-options" className="min-h-9 flex-row flex-wrap items-center gap-2">
+    {showPlaceSearch ? <View testID="products-place-search" className="h-8 flex-row items-center rounded-full border border-primary/30 bg-primary/10 pl-3">
+      <SearchIcon size={16} className="text-primary" />
+      <Text className="pl-1.5 pr-[3px] text-sm text-primary">{query}</Text>
+      <Pressable testID="products-place-search-remove" role="button" accessibilityLabel="Remove search"
+        hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} onPress={() => setPlaceSearchRemoved(true)}
+        className="h-8 items-center justify-center pl-[3px] pr-3 text-primary">
+        <XIcon size={14} />
+      </Pressable>
+    </View> : null}
+    <OptionChips compact filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
   </View> } : {};
   return <ExpandedOptions.Provider value={{ choices: expandedOptions, change: (id, next) => setExpandedOptions((choices) => ({ ...choices, [id]: next })) }}>
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>

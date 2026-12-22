@@ -2038,6 +2038,28 @@ describe('the Variations choice', () => {
       { id: 'v7', title: 'Default', prices: eur(1000), stock: { status: 'in_stock' } }] };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
+    const ownClasses = (node: Element) => {
+      type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+      const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (node as unknown as Record<string, Fiber>)[key].return;
+      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+      return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps?.className : '';
+    };
+
+    it('uses compact option chips in place and keeps Tags and expanded row chips full height', () => {
+      storage();
+      show([{ ...hoodie, tags: [{ id: 'tag_organic', value: 'Organic' }] }]);
+      press('product-variations-p6');
+      const size = ownClasses(screen.getByTestId('products-option-size'));
+      expect(size).toContain('h-[30px]');
+      expect(size).not.toContain('min-h-11');
+      expect(ownClasses(screen.getByTestId('products-tags'))).toContain('min-h-11');
+      press('products-settings-button');
+      press('products-settings-variations-popover');
+      press('products-settings-close');
+      press('product-variations-p6');
+      expect(ownClasses(screen.getByTestId('product-p6-option-size'))).toContain('min-h-11');
+    });
 
     it('searching for Jacket closes Hoodie in place and shows only Jacket', () => {
       storage();
@@ -2350,6 +2372,47 @@ describe('the Variations choice', () => {
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
     expectStock('In Stock');
+  });
+
+  it('removes the search for this visit only and applies it again on reopening p4', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
+    fireEvent.click(toggle());
+    const chip = screen.getByTestId('products-place-search');
+    expect(chip.textContent).toBe('E2E-4B');
+    expect(within(chip).getByRole('button', { name: 'Remove search' })).toBe(screen.getByTestId('products-place-search-remove'));
+    expect(rowIds()).toEqual(['v4b']);
+    press('products-place-search-remove');
+    expect(rowIds()).toEqual(['v4a', 'v4b']);
+    expect(footer()).toBe('Showing 2 of 2');
+    expect(screen.queryByTestId('products-place-search')).toBeNull();
+    expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
+    expect(screen.getByTestId('products-place')).toBeTruthy();
+    press('products-place-back');
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('products-place-search').textContent).toBe('E2E-4B');
+    expect(rowIds()).toEqual(['v4b']);
+  });
+
+  it('shows no search chip when the product name matches both variants', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E product 4' } });
+    fireEvent.click(toggle());
+    expect(rowIds()).toEqual(['v4a', 'v4b']);
+    expect(screen.queryByTestId('products-place-search')).toBeNull();
+  });
+
+  it('names only the stock pill when it leaves no variants after removing the search in place', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
+    fireEvent.click(toggle());
+    press('products-place-search-remove');
+    pickStock('out_of_stock');
+    expect(rowIds()).toEqual([]);
+    expect(screen.getByTestId('products-no-match').textContent).toBe(PRODUCTS_NONE_MATCH(2, ['Out of Stock']));
   });
 
   it('on web Escape in place goes back to the list and keeps the search and the chips', () => {
