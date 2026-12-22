@@ -99,6 +99,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const page = paging.query === query ? paging.page : 1;
   const attempt = paging.attempt;
   const [result, setResult] = useState<{ orders: StoreOrder[]; hasMore: boolean; total?: number; unreadable: number } | null>(null);
+  const [unfiltered, setUnfiltered] = useState<{ context: SyncContext; total?: number }>();
   const [loading, setLoading] = useState(true);
   // A refused list read stays distinct from a list failure until a later read succeeds.
   const [refused, setRefused] = useState(false);
@@ -188,14 +189,16 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setLoading(false);
       return;
     }
+    const filterQuery = orderFiltersQuery(filters, 'device');
     const readPage = (page: number, perPage: number) => listOrders(filters.registerId || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {
       page, perPage, ...(debounced ? { search: debounced } : {}),
-      ...orderFiltersQuery(filters, 'device') });
+      ...filterQuery });
     readPage(page, STORE_ORDERS_PER_PAGE).then((answer) => {
       if (current !== request.current) return;
+      if (!debounced && Object.keys(filterQuery).length === 0) setUnfiltered({ context, total: answer.total });
       setResult((before) => page === 1 || !before
         ? { orders: answer.orders, hasMore: answer.hasMore, total: answer.total, unreadable: answer.unreadable ?? 0 }
         // A sale between offset reads can push a listed order onto the next page.
@@ -287,9 +290,11 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     readBilling([id]);
     return order;
   }, [connector, registerContext, readBilling]);
+  const storeTotal = unfiltered?.context === context ? unfiltered.total : undefined;
   return {
     refused, refresh,
-    orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
+    orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore,
+    total: storeTotal !== undefined && result?.total !== undefined ? Math.max(storeTotal, result.total) : result?.total,
     // v2's pending searching state is never shown for Load more.
     searching: loading && page === 1 && (result?.orders.length ?? 0) > 0,
     loadingMore: loading && page > 1 && (result?.orders.length ?? 0) > 0,
