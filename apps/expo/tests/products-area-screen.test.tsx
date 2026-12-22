@@ -102,6 +102,8 @@ const classes = (node: Element) => {
   }
   return found.join(' | ');
 };
+// The node's own classes only: the first entry that is not the css-… class react-native-web puts in the DOM.
+const ownClasses = (node: Element) => classes(node).split(' | ').find((entry) => !entry.startsWith('css-')) ?? '';
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
   press('filter-chip-group-stock');
@@ -847,8 +849,8 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale());
       mount();
       for (const id of ['product-stock-v1', 'product-stock-status-v1']) {
-        // The first entry is the cell's own; the row and the page above it have items-center of their own.
-        expect(classes(screen.getByTestId(id).closest('[role="cell"]')!).split(' | ')[0]).toContain('items-center');
+        // Its own classes: the row and the page above it have items-center too.
+        expect(ownClasses(screen.getByTestId(id).closest('[role="cell"]')!)).toContain('items-center');
       }
     });
 
@@ -2902,8 +2904,8 @@ describe('the Stock count edit', () => {
     setUp();
     await mountRead();
     expect(await screen.findByTestId('product-edit-stockOnHand-v1')).toBeTruthy();
-    const field = classes(screen.getByTestId('product-edit-stockOnHand-v1'));
-    expect(field.split(' | ')[0]).toContain('text-center');
+    const field = ownClasses(screen.getByTestId('product-edit-stockOnHand-v1'));
+    expect(field).toContain('text-center');
     expect(field).not.toContain('text-right');
     fireEvent.click(screen.getByTestId('product-variations-p4'));
     expect(screen.getByTestId('product-edit-stockOnHand-v4a')).toBeTruthy();
