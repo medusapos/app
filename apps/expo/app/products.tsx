@@ -177,7 +177,7 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   const lines = [['sku', on.productSku, row.sku], ['barcode', on.productBarcode, row.barcode],
     ['attributes', on.productAttributes, row.attributes]] as const;
   return <View className={row.sub ? 'pl-6' : undefined}>
-    <Text>{row.label}</Text>
+    <Text className="font-semibold">{row.label}</Text>
     {lines.map(([line, shown, value]) => shown && value
       ? <Text key={line} className="text-sm text-muted-foreground" testID={`product-line-${line}-${row.id}`}>{value}</Text> : null)}
   </View>;
@@ -435,8 +435,10 @@ export default function ProductsAreaScreen() {
   const traits = ready?.traits;
   const openSheet = useMemo(() => {
     if (!productDoc || !traits) return;
-    if (!openVariantId) return { doc: productDoc, traits };
-    const variant = (productDoc as MedusaProductDocument).variants?.find(({ id }) => id === openVariantId);
+    const variants = (productDoc as MedusaProductDocument).variants;
+    if (!openVariantId) return { doc: productDoc,
+      traits: variants && variants.length > 1 ? { ...traits, getPrices: () => [] } : traits };
+    const variant = variants?.find(({ id }) => id === openVariantId);
     if (!variant || variationName === undefined) return;
     return { doc: { ...productDoc, variants: [variant] }, traits: { ...traits, getName: () => variationName } };
   }, [productDoc, traits, openVariantId, variationName]);
