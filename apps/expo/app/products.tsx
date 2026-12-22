@@ -269,7 +269,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'type', header: 'Type', flex: 1.5, sortValue: (row) => row.type,
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
-  { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
+  { id: 'barcode', header: 'Barcode', flex: 2.5, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
   { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
   { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
