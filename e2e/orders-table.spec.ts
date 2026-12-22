@@ -155,7 +155,7 @@ test('ArrowDown moves to the second displayed order and Enter opens its sheet', 
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('store-order-detail').getByText(`Order ${number}`, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('store-order-detail-sheet').getByText(`Order ${number}`, { exact: true })).toBeVisible();
 });
 
 test('pressing a Completed badge filters out the pending web order without opening a sheet', async ({ page }) => {
