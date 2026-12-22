@@ -124,6 +124,42 @@ describe('storeOrderDetailFigures', () => {
     expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'incl. VAT 20%', amount: '€2.00' }]);
   });
 
+  it('shows each named tax with its rate and amount without changing the order labels', () => {
+    const order = storeOrder('order_5', {
+      taxLines: [
+        { label: 'US', ratePpm: 100_000, amountMinor: 100 },
+        { label: 'US AL', ratePpm: 20_000, amountMinor: 20 },
+      ], taxMinor: 120, totalMinor: 1120,
+    });
+    expect(storeOrderDetailFigures(order).taxLines).toEqual([
+      { label: 'US 10%', amount: '€1.00' },
+      { label: 'US AL 2%', amount: '€0.20' },
+    ]);
+    expect(order.taxLines.map((line) => line.label)).toEqual(['US', 'US AL']);
+  });
+
+  it('keeps decimal places in the store tax rate', () => {
+    const order = storeOrder('order_6', {
+      taxLines: [{ label: 'US NY', ratePpm: 88_750, amountMinor: 71 }], taxMinor: 71, totalMinor: 871,
+    });
+    expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'US NY 8.875%', amount: '€0.71' }]);
+  });
+
+  it('puts incl. before the tax name and rate when prices include tax', () => {
+    const order = storeOrder('order_7', {
+      pricesIncludeTax: true,
+      taxLines: [{ label: 'US', ratePpm: 100_000, amountMinor: 100 }], taxMinor: 100, totalMinor: 1100,
+    });
+    expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'incl. US 10%', amount: '€1.00' }]);
+  });
+
+  it('keeps the Tax exempt label for an exempt store order', () => {
+    const order = storeOrder('order_8', {
+      taxExempt: true, taxLines: [{ label: 'US', ratePpm: 100_000, amountMinor: 0 }],
+    });
+    expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'Tax exempt', amount: '€0.00' }]);
+  });
+
   it('shows one fees row for all receipt fees', () => {
     const order = storeOrder('order_3', {
       fees: [{ name: 'Handling', totalMinor: 150, taxMinor: 0 }, { name: 'Gift wrap', totalMinor: 75, taxMinor: 0 }],
