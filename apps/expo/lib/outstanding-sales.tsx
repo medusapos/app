@@ -38,7 +38,8 @@ export function OutstandingSalesProvider({ orders, children }: {
         if (ids.length !== refused.size || ids.some(id => !refused.has(id))) {
           refused = new Set(ids);
           successorWatch?.unsubscribe();
-          successors = [];
+          // Until the new watch answers, the known successors stay: a replaced refusal must not flash as open.
+          if (!ids.length) successors = [];
           successorWatch = ids.length ? watchFresh(orders, { selector: { saleId: { $in: ids } } })
             .subscribe(rows => { successors = rows; publish(); }) : undefined;
         }

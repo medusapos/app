@@ -64,6 +64,16 @@ it('watches refused and pending sales and their overlapping successors once per 
   expect(seen).toHaveBeenLastCalledWith([]);
 });
 
+it('keeps the known successors while another refusal starts a new watch', () => {
+  render(tree(orders));
+  act(() => watches[0].next([refused]));
+  act(() => watches[1].next([successor]));
+  const other = { id: 'four', syncStatus: 'rejected' } as PosOrder;
+  act(() => watches[0].next([refused, other]));
+  expect(watches[1].unsubscribe).toHaveBeenCalledTimes(1);
+  expect(seen).toHaveBeenLastCalledWith([refused, other, successor]);
+});
+
 it('drops both watches and their sales on the first render for another collection', () => {
   const view = render(tree(orders));
   act(() => watches[0].next([refused]));
