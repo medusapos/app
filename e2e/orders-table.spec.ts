@@ -96,6 +96,20 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   expect(headersAbove).toEqual([`orders-row-day-${today}`, `orders-row-day-${today}`]);
 });
 
+test('the tablet card reaches the footer when a search matches one order', async ({ page }) => {
+  const email = `fill-${crypto.randomUUID()}@example.com`;
+  const web = await createStoreOnlyOrder(token, 'E2E-3', email);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await openArea(page, 'Orders');
+  await page.getByTestId('orders-search').fill(email);
+  await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of \d/);
+  await expect(page.getByTestId(`orders-row-${web.id}`)).toBeVisible();
+  const card = (await page.getByTestId('orders-table-card').boundingBox())!;
+  const scroll = (await page.getByTestId('orders-scroll').boundingBox())!;
+  expect(Math.abs(card.y + card.height - (scroll.y + scroll.height))).toBeLessThanOrEqual(24);
+});
+
 test('Orders keeps the headings visible and sortable at the bottom of the list', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 360 });
