@@ -121,6 +121,18 @@ it('uses the stored split for the paid receipt and summary', async () => {
   expect(within(end).getByTestId('paid-summary')).toBeTruthy();
 });
 
+it('puts the whole paid pane on the card surface, as its footer is', async () => {
+  await mount();
+  await payCash();
+  const pane = screen.getByTestId('paid-pane');
+  // React Native Web drops className from the DOM. Read the pane's own View.
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(pane).find((name) => name.startsWith('__reactFiber$'))!;
+  let fiber = (pane as unknown as Record<string, Fiber>)[key].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  expect(fiber?.memoizedProps?.className?.split(/\s+/)).toEqual(['flex-1', 'bg-card']);
+});
+
 it.each([['left', 'row-reverse'], ['right', 'row']] as const)('keeps the paid summary on the %s', async (cartSide, direction) => {
   saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, cartSide });
   await mount();

@@ -1046,7 +1046,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const leadInset = topInset + (paidHeadline ? 0 : 52);
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts
   // the next sale as New sale does; the bar and the ✕ are screen only, not printed.
-  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1">
+  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1 bg-card">
     {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
     {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
       {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
