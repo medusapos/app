@@ -47,7 +47,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
   const hidden = settings.filterBar.hidden;
   const draggable = filterBarOrder !== undefined && saveFilterBarOrder !== undefined;
   const rows = draggable ? filterBarOrder : [...FILTER_BAR_IDS];
-  const { boxes, drag, startDrag } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
+  const { boxes, drag, gripProps } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
   const sortField = viewState.sort?.field ?? 'name';
   return <>
     <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
@@ -109,7 +109,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
               {draggable && <View testID={`product-settings-filter-bar-drag-${id}`} accessibilityLabel={`Drag to move ${FILTER_BAR_LABELS[id]}`}
                 className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                {...gripProps(id)}>
                 <GripVerticalIcon size={16} />
               </View>}
               <Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}

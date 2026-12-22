@@ -24,7 +24,7 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
 export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOrder, phone = false, variations, onVariationsChange }:
   ReturnType<typeof useProductsAreaColumns> & { phone?: boolean; variations: 'list' | 'popover'; onVariationsChange: (variations: 'list' | 'popover') => void }) {
   const [open, setOpen] = useState(false);
-  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
+  const { boxes, drag, gripProps } = useColumnDrag(open, order, saveOrder);
   return <>
     <Tooltip>
       <TooltipTrigger asChild>
@@ -63,7 +63,7 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
                 {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
                 <View testID={`products-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                   className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                  onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                  {...gripProps(id)}>
                   <GripVerticalIcon size={16} />
                 </View>
                 <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}

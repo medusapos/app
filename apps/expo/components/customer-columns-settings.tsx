@@ -15,7 +15,7 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 // v2's customers table settings sheet: which columns the table shows.
 export function CustomerColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useCustomerColumns>) {
   const [open, setOpen] = useState(false);
-  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
+  const { boxes, drag, gripProps } = useColumnDrag(open, order, saveOrder);
   const shown = CUSTOMER_COLUMNS.filter(({ id }) => id !== 'actions' && settings[id]).length;
   return <>
     <Tooltip>
@@ -44,7 +44,7 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
               <View testID={`customers-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                 className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                {...gripProps(id)}>
                 <GripVerticalIcon size={16} />
               </View>
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
