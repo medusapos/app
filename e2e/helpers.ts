@@ -705,11 +705,12 @@ export async function discount(page: Page, opener: 'line' | 'order', type: 'Perc
   else await page.getByTestId('add-discount-submit').click();
 }
 
-/** Presses the refund form's Confirm. TallyUI ignores a press in the first 500 ms after Confirm appears (6.51.0). */
+/** Presses Confirm in the refund's own dialog, over the refund modal (6.52.0). TallyUI ignores a press in its first 500 ms. */
 export async function confirmRefund(modal: Locator) {
-  await expect(modal.getByTestId('refund-confirm')).toBeVisible();
+  const confirm = modal.page().getByTestId('refund-confirm');
+  await expect(confirm).toBeVisible();
   await modal.page().waitForTimeout(600);
-  await modal.getByTestId('refund-confirm').click();
+  await confirm.click();
 }
 
 /**

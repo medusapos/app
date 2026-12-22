@@ -179,7 +179,8 @@ it('SC-6: the wide row updates after confirming and forgetting a display', async
   fireEvent.change(screen.getByTestId(/^check-input-/), { target: { value: checkCode } });
   fireEvent.click(screen.getByText('Confirm'));
   await vi.waitFor(() => expect(detail.textContent).toBe('Paired'));
-  await vi.waitFor(() => expect(screen.getByText('Forget')).toBeTruthy());
+  await vi.waitFor(() => expect(screen.getByTestId(/^display-menu-/)).toBeTruthy());
+  fireEvent.click(screen.getByTestId(/^display-menu-/));
   fireEvent.click(screen.getByText('Forget'));
   fireEvent.click(screen.getByTestId(/^forget-confirm-/));
   await vi.waitFor(() => expect(detail.textContent).toBe('Not paired'));
@@ -391,7 +392,8 @@ it('SX-6: an expired code from before an advertisement change does not reappear 
 
   act(() => mergeCapabilities({ orderCreate: 7, customerDisplay: { iceServers: [], snapshot: false } }));
   await vi.waitFor(() => expect(screen.queryByTestId('pairing-error')).toBeNull());
-  await vi.waitFor(() => expect(screen.getByText('Forget')).toBeTruthy());
+  await vi.waitFor(() => expect(screen.getByTestId(/^display-menu-/)).toBeTruthy());
+  fireEvent.click(screen.getByTestId(/^display-menu-/));
   fireEvent.click(screen.getByText('Forget'));
   fireEvent.click(screen.getByTestId(/^forget-confirm-/));
   await vi.waitFor(() => expect(localStorage.getItem('medusapos.display-paired.https://store.test')).toBe('0'));

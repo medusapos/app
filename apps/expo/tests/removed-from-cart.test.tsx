@@ -30,7 +30,9 @@ vi.mock('../lib/store-settings', async (original) => ({
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 const record = vi.fn(async (_order: PosOrder) => {});
-const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+// TallyUI 6.52.0 names a line's total button with its amount: "Shirt, €12.00, actions".
+const actionsOf = (name: string) => new RegExp(`^${name}, .*actions$`);
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 function openMenu(name?: string) {
   fireEvent.click(screen.getByTestId('cart-add-menu'));
   if (name) fireEvent.click(screen.getByRole('menuitem', { name }));
@@ -74,7 +76,7 @@ async function start() {
 }
 
 function removeShirt() {
-  click('Edit total of Shirt');
+  click(actionsOf('Shirt'));
   click('Remove Shirt');
 }
 
@@ -83,9 +85,9 @@ it('puts the removed Shirt back on Undo', async () => {
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   removeShirt();
   expect(screen.getByTestId('removed-toast').textContent).toContain('Shirt removed from cart');
-  expect(screen.queryByRole('button', { name: 'Edit total of Shirt' })).toBeNull();
+  expect(screen.queryByRole('button', { name: actionsOf('Shirt') })).toBeNull();
   fireEvent.click(screen.getByTestId('removed-toast-undo'));
-  expect(screen.getByRole('button', { name: 'Edit total of Shirt' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: actionsOf('Shirt') })).toBeTruthy();
   expect(screen.queryByTestId('removed-toast')).toBeNull();
 });
 
@@ -100,7 +102,7 @@ it.each([
   fireEvent.change(form.getByLabelText(nameLabel), { target: { value: name } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
-  click(`Edit total of ${name}`);
+  click(actionsOf(name));
   click(`Remove ${name}`);
   expect(screen.getByTestId('removed-toast').textContent).toContain(`${name} removed from cart`);
   expect(screen.queryByTestId(row)).toBeNull();
@@ -115,5 +117,5 @@ it('dismisses the toast without putting Shirt back', async () => {
   removeShirt();
   fireEvent.click(screen.getByTestId('removed-toast-close'));
   expect(screen.queryByTestId('removed-toast')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Edit total of Shirt' })).toBeNull();
+  expect(screen.queryByRole('button', { name: actionsOf('Shirt') })).toBeNull();
 });

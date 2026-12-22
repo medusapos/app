@@ -19,7 +19,7 @@ export const OPEN_SESSION: RegisterSession = {
 export function openRegisterFixture({ enabled = true }: { enabled?: boolean } = {}): RegisterContextValue {
   const saleSession = { id: OPEN_SESSION.id, sessions: { storageInstance: { findDocumentsById: async () => [OPEN_SESSION] } } };
   const register = {
-    session: OPEN_SESSION, movements: [], expected: { cash: 10000 }, salesCount: 0, overdue: false, lastClosure: null,
+    session: OPEN_SESSION, movements: [], expected: { cash: 10000 }, heldCashMinor: 0, salesCount: 0, overdue: false, lastClosure: null,
     lastClosed: null, varianceThreshold: undefined, enabled, blind: false,
     // Rendered as open; the stamp reads it by primary key.
     saleSession,

@@ -48,7 +48,7 @@ describe('dumpAppStore', () => {
       expect(dump.stored).toStrictEqual([
         { name: 'cash_movements', version: 0 }, { name: 'closures', version: 0 }, { name: 'drafts', version: 0 },
         { name: 'pos_orders', version: 32 }, { name: 'pos_refunds', version: 2 }, { name: 'printer_profiles', version: 0 },
-        { name: 'register_commands', version: 0 }, { name: 'register_sessions', version: 2 },
+        { name: 'register_commands', version: 0 }, { name: 'register_sessions', version: 3 },
         { name: 'request_metrics', version: 0 },
       ]);
       for (const name of Object.keys(inserted) as (keyof typeof inserted)[]) {
