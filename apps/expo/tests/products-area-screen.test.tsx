@@ -2649,17 +2649,30 @@ describe('the Variations choice', () => {
       expect(screen.getByTestId('products-place-options')).toBeTruthy();
     });
 
-    it('with an option chosen, On sale that leaves the product nothing names On sale, not the options', () => {
+    it('with an option chosen, On Sale keeps the matching variations in place', () => {
       openHoodie();
       pick('size', 'M');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
       press('filter-chip-onSale');
-      expect(rowIds()).toEqual([]);
-      expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['On Sale']))).toBeTruthy();
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+      expect(screen.queryByTestId('products-no-match')).toBeNull();
       expect(screen.queryByText(PRODUCTS_NONE_WITH_OPTIONS)).toBeNull();
       expect(screen.getByTestId('products-place-options')).toBeTruthy();
       press('filter-chip-onSale');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+    });
+
+    it('options still narrow Hoodie when the category excludes it from the list', () => {
+      storage();
+      show([{ ...jacket, categories: [{ id: 'coats', name: 'Coats' }] }, hoodie]);
+      press('product-variations-p6');
+      pickCategory('coats');
+      pick('size', 'S');
+      expect(rowIds()).toEqual(['S-Blue', 'S-Red']);
+      pickStock('in_stock');
+      pick('color', 'Red');
+      expect(rowIds()).toEqual([]);
+      expect(screen.getByText(PRODUCTS_NONE_WITH_OPTIONS)).toBeTruthy();
     });
 
     it('going back or opening the product again starts with no choice; the list, Expanded rows and p4 show no option chips', () => {
@@ -2773,6 +2786,51 @@ describe('the Variations choice', () => {
     expect(rowIds()).toEqual(['v1', 'p4']);
     expect(toggle().hasAttribute('aria-expanded')).toBe(false);
     expect(footer()).toBe('Showing 2 of 2');
+  });
+
+  describe('list filters with p4 open in place', () => {
+    beforeEach(async () => {
+      storage([`medusapos.pricing.${session.baseUrl}`, JSON.stringify(pricing)]);
+      vi.stubGlobal('fetch', async () => Response.json({ collections: [{ id: 'pcol_featured', title: 'Featured' }] }));
+      show([
+        { ...products[0], categories: [{ id: 'cat_drinks', name: 'Drinks' }], tags: [{ id: 'tag_organic', value: 'Organic' }],
+          collection_id: 'pcol_featured', variants: [{ ...products[0].variants[0],
+            prices: [...eur(1000), { amount: 800, currency: 'EUR', kind: 'sale' }] }] },
+        { ...products[1], variants: products[1].variants.map((variant) => ({ ...variant, stock: { status: 'out_of_stock', quantity: 0 } })) },
+      ]);
+      await screen.findByTestId('products-collections');
+      fireEvent.click(toggle());
+    });
+
+    it.each([
+      ['Category', () => pickCategory('cat_drinks')],
+      ['Tags', () => { press('products-tags'); press('products-tag-tag_organic'); }],
+      ['Collections', () => { press('products-collections'); press('products-collection-pcol_featured'); }],
+      ['On Sale', () => press('filter-chip-onSale')],
+    ] as const)('%s keeps both variations and filters the list on Back', (_, choose) => {
+      choose();
+      expect(rowIds()).toEqual(['v4a', 'v4b']);
+      expect(footer()).toBe('Showing 2 of 2');
+      press('products-place-back');
+      expect(rowIds()).toEqual(['v1']);
+      expect(footer()).toBe('Showing 1 of 3');
+    });
+
+    it('names only In Stock when p4 has no stock and list filters are selected', () => {
+      pickCategory('cat_drinks');
+      press('products-tags');
+      press('products-tag-tag_organic');
+      press('products-collections');
+      press('products-collection-pcol_featured');
+      press('filter-chip-onSale');
+      pickStock('in_stock');
+      expect(rowIds()).toEqual([]);
+      expect(screen.getByTestId('products-no-match').textContent).toBe(PRODUCTS_NONE_MATCH(2, ['In Stock']));
+      press('products-clear-filters');
+      expect(rowIds()).toEqual(['v4a', 'v4b']);
+      press('products-place-back');
+      expect(rowIds()).toEqual(['v1', 'p4']);
+    });
   });
 
   it('in place the In Stock pill narrows the variants, and n counts them of the product', () => {

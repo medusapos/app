@@ -603,13 +603,15 @@ export default function ProductsAreaScreen() {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Opened by an option, or with its search chip removed, the product shows its rows without the search.
   const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);
-  const placeRows = ignoreSearch ? chipRows : items;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
-  const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === placeRows) return false;
+  // Category, Tags, Collection and On Sale are about the list behind the open product.
+  const placeStockRows = useMemo(() => {
+    if (!place) return [];
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return placeRows.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [placeRows, narrowed, place]);
+    return filterProductAreaRowsByStockStatus(rows.filter((row) => variantIds.has(row.id)), stockStatus);
+  }, [place, rows, stockStatus]);
+  const placeRows = useMemo(() => ignoreSearch ? placeStockRows : filterProductAreaRows(placeStockRows, search), [ignoreSearch, placeStockRows, search]);
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
+  const optionsEmptiedPlace = placeRows.length > 0 && narrowed.length === 0;
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -642,13 +644,9 @@ export default function ProductsAreaScreen() {
     resetFilters();
   };
   const query = ignoreSearch ? '' : search.trim();
-  const showPlaceSearch = useMemo(() => {
-    if (!place || !query) return false;
-    const matches = new Set(items);
-    return chipRows.some((row) => owners.get(row.id) === place.id && !matches.has(row));
-  }, [place, query, items, chipRows, owners]);
-  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
-    activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
+  const showPlaceSearch = !!place && !!query && placeRows.length < placeStockRows.length;
+  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label,
+    ...(place ? [] : [onSaleOnly && PRODUCTS_ON_SALE_LABEL, activeTag?.value, activeCollection?.value])].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
