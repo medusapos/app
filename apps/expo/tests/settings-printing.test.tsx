@@ -606,6 +606,26 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Print dialog'));
   });
 
+  it('Add printer explains browser support before Name on the web', async () => {
+    const group = await openPrinting();
+    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    const dialog = within(await screen.findByTestId('printer-dialog'));
+    const notice = dialog.getByTestId('printer-form-web-notice');
+    expect(notice.textContent).toBe('Web browsers can print directly to Epson and Star Micronics printers over the network.');
+    expect(follows(notice, dialog.getByTestId('printer-form-name'))).toBe(true);
+  });
+
+  it('Add printer omits the browser notice on iOS', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    try {
+      const group = await openPrinting();
+      fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+      const dialog = within(await screen.findByTestId('printer-dialog'));
+      expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
+    } finally { Platform.OS = original; }
+  });
+
   it('Add printer saves an Epson printer with Open Cash Drawer on, and lists it', async () => {
     const group = await openPrinting();
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
