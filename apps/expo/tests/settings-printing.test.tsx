@@ -369,6 +369,20 @@ describe('Settings › Printing › Printers', () => {
     } finally { open.mockRestore(); }
   });
 
+  it.each(['fine', 'coarse'])('sizes Having trouble? for a %s pointer', async (pointer) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: pointer === 'fine' && (query === '(pointer: fine)' || query === '(hover: hover)'),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const link = within(await openPrinting()).getByTestId('printing-having-trouble');
+    if (pointer === 'fine') {
+      expect(classes(link)).toContain('h-auto');
+      expect(classes(link)).not.toContain('h-11');
+    } else {
+      expect(classes(link)).toContain('h-11');
+    }
+  });
+
   it('shows Having trouble? on Android', async () => {
     const original = Platform.OS;
     Platform.OS = 'android';
@@ -475,6 +489,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(empty).getByText('No printers configured')).toBeTruthy();
     expect(within(empty).getByText('Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.')).toBeTruthy();
     expect(classes(add)).toContain('bg-primary');
+    expect(classes(add)).toContain('h-9');
+    expect(add.nextElementSibling).toBe(group.getByTestId('printing-having-trouble'));
   });
 
   it('never flashes first-printer guidance while a till with a network printer is still reading its list', async () => {
