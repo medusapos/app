@@ -16,7 +16,7 @@ import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRe
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
-import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
+import { openDrawerOn, printDiagnosticPage, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
 import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
 
@@ -66,7 +66,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
   const pending = useRef(new Set<string>());
   const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
-  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
+  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string; page?: string } | null>(null);
+  const testPages = useRef(0);
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
@@ -106,8 +107,8 @@ export function PrintersGroup({ session }: { session: Session }) {
       toast.show(`${printerAcknowledgesJob(profile) ? 'Printed on' : 'Sent to'} ${profile.name}`);
     }, (error: unknown) => settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
-  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
-  const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
+  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing({ printer }); };
+  const closeForm = () => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing(null); };
   const save = async (draft: PrinterFormDraft) => {
     if (!collection) return 'The printer was not saved. Try again.';
     const refused = await savePrinter(collection, draft, editing?.printer?.id);
@@ -124,13 +125,17 @@ export function PrintersGroup({ session }: { session: Session }) {
     setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
     const settle = (status: PrintStatus, message: string) => {
       actions.delete(kind);
-      if (opening.current === mine) setFormTest({ status, message });
+      if (actions !== formPending.current) return;
+      // A later drawer action can own the status while this page still counts.
+      const page = kind === 'test' && status === 'sent'
+        ? `Test page ${++testPages.current} · ${draft.columns ?? 42} characters per line` : undefined;
+      if (opening.current === mine) setFormTest({ status, message, page });
     };
     const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
       : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_PRINT_FAILED);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printDiagnosticPage(profile, new Date().toLocaleString()), `Sent to ${draft.name}`, NETWORK_PRINT_FAILED);
   const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
@@ -249,6 +254,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
+          {formTest?.page ? <Text testID="printer-form-test-page" className="text-sm text-muted-foreground">{formTest.page}</Text> : null}
         </ScrollView>
       </DialogContent>
     </Dialog> : null}
