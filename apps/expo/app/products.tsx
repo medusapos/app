@@ -594,6 +594,15 @@ export default function ProductsAreaScreen() {
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
     <OptionChips filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
   </View> } : {};
+  const syncingRows = ready?.syncing && place === null && listItems.length === 0;
+  const loadingRows = loaded?.status === 'loading' || syncingRows
+    ? <View className="flex-1" testID={syncingRows ? 'products-syncing-rows' : 'products-loading'}>
+      {phone ? <ListSkeleton label={PRODUCTS_LOADING} /> :
+        <Card className="mx-4 flex-1 overflow-hidden" accessibilityRole="progressbar" accessibilityLabel={PRODUCTS_LOADING} aria-busy>
+          <ProductTable loading items={[]} sort={sort} onSortChange={setSort}
+            columns={syncingRows ? tableColumns as ProductTableColumn[] : tableColumns.map((column) => ({ ...column, sortValue: undefined }))} />
+        </Card>}
+    </View> : null;
   return <ExpandedOptions.Provider value={{ choices: expandedOptions, change: (id, next) => setExpandedOptions((choices) => ({ ...choices, [id]: next })) }}>
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
@@ -656,7 +665,8 @@ export default function ProductsAreaScreen() {
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
-    {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
+    {loadingRows}
+    {ready && !syncingRows && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem, index) => {
         const footer = variationsFooterAt(listItems, index);
         const variation = variationIds.has(item.id);
@@ -671,7 +681,7 @@ export default function ProductsAreaScreen() {
         </> : row;
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
-    {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
+    {ready && !syncingRows && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
@@ -690,12 +700,6 @@ export default function ProductsAreaScreen() {
         : PRODUCTS_SHOWING(shown, rows.length)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
-    </View> : null}
-    {loaded?.status === 'loading' ? <View className="flex-1" testID="products-loading">
-      {phone ? <ListSkeleton label={PRODUCTS_LOADING} /> :
-        <Card className="mx-4 flex-1 overflow-hidden" accessibilityRole="progressbar" accessibilityLabel={PRODUCTS_LOADING} aria-busy>
-          <ProductTable loading items={[]} columns={tableColumns.map((column) => ({ ...column, sortValue: undefined }))} />
-        </Card>}
     </View> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
       <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>

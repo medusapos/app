@@ -343,6 +343,53 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByText(/No products match/)).toBeNull();
   });
 
+  it('shows loading rows for an unmatched search until sync ends or a match arrives', () => {
+    sessionState.session = session;
+    const partial = sale({ products: [products[1]], syncing: true });
+    publishCatalogue(partial);
+    mount();
+    press('product-table-sort-name');
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-1' } });
+    const loading = within(screen.getByTestId('products-syncing-rows'));
+    expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
+    expect(loading.getByTestId('product-table-sort-name-desc')).toBeTruthy();
+    expect(loading.getAllByTestId('product-table-skeleton-row').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('products-loading')).toBeNull();
+    expect(screen.queryByTestId('products-no-match')).toBeNull();
+    expect(screen.queryByTestId('products-clear-filters')).toBeNull();
+    act(() => publishCatalogue({ ...partial, syncing: false }));
+    expect(screen.getByTestId('products-no-match')).toBeTruthy();
+    expect(screen.getByTestId('products-clear-filters')).toBeTruthy();
+    expect(screen.queryByTestId('products-syncing-rows')).toBeNull();
+    act(() => publishCatalogue(sale({ syncing: true })));
+    expect(screen.getByTestId('product-row-v1')).toBeTruthy();
+    expect(screen.queryByTestId('products-syncing-rows')).toBeNull();
+  });
+
+  it.each([1024, 390])('shows loading rows for an empty catalogue while syncing at width %i', (width) => {
+    setWindowWidth(width, 844);
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [], syncing: true }));
+    mount();
+    const loading = within(screen.getByTestId('products-syncing-rows'));
+    expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
+    expect(loading.getAllByTestId(width === 390 ? 'list-skeleton-line' : 'product-table-skeleton-row').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('products-empty')).toBeNull();
+  });
+
+  it('keeps the no-match message when a search stops matching the variants open in place during sync', () => {
+    localStorage.removeItem(EXPANDED_ROWS[0]);
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [{ ...products[1], title: 'Hat' }], syncing: true }));
+    mount();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
+    press('product-variations-p4');
+    act(() => publishCatalogue(sale({ syncing: true })));
+    expect(screen.getByTestId('products-place-back')).toBeTruthy();
+    expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“hat”']))).toBeTruthy();
+    expect(screen.queryByTestId('products-syncing-rows')).toBeNull();
+  });
+
   it('loads skeleton rows under the saved columns in order without changing the saved sort on press', () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, price: false }));
     localStorage.setItem('medusapos.products-area-column-order.https://store.test', JSON.stringify(['image', 'sku', 'name']));
