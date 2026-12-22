@@ -121,13 +121,14 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
   for (const word of words) {
     const escaped = word.replace(/[\\%_]/g, '\\$&')
+    const phoneDigits = /^\d+$/.test(word) ? "or regexp_replace(a.phone, '[^0-9]', '', 'g') like :pattern" : ''
     candidates.whereRaw(`(ord.email ilike :pattern or ord.metadata->>'tally_client_id' ilike :suffix
       or exists (
         select 1 from customer as c where c.id = ord.customer_id and c.deleted_at is null
           and (c.first_name ilike :pattern or c.last_name ilike :pattern or c.company_name ilike :pattern or c.email ilike :pattern)
       ) or exists (
         select 1 from order_address as a where a.id in (ord.billing_address_id, ord.shipping_address_id) and a.deleted_at is null
-          and (a.first_name ilike :pattern or a.last_name ilike :pattern or a.company ilike :pattern or a.phone ilike :pattern)
+          and (a.first_name ilike :pattern or a.last_name ilike :pattern or a.company ilike :pattern or a.phone ilike :pattern ${phoneDigits})
       ) or exists (
         select 1 from order_item as item
         join order_line_item as line on line.id = item.item_id and line.deleted_at is null
