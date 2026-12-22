@@ -96,7 +96,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   shipping?: string;
 }) {
   const { session } = useSession();
-  const [reprint, setReprint] = useState(initialView === 'receipt');
+  const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(initialView === 'receipt' ? 'direct' : false);
   const orders = useOutboxOrders();
   const sessions = orders ? registerCollections(orders).sessions : null;
   const registers = useRegisterList();
@@ -119,7 +119,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
   });
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(initialView === 'receipt'); setTab('view'); setSent(null); }, [order?.id, initialView]);
+  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); setSent(null); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
@@ -152,7 +152,11 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       if (result === null) setSent(null);
       else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
     }} /> : undefined;
-  return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+  return <><Dialog open={order !== null} onOpenChange={(open) => {
+    if (open) return;
+    if (reprint === 'fromOrder') setReprint(false);
+    else onClose();
+  }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-between px-4 pt-4">
@@ -222,7 +226,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         } : undefined}
         syncDisabled={syncing}
         onClose={onClose}
-        onReceipt={() => setReprint(true)} />
+        onReceipt={() => setReprint('fromOrder')} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

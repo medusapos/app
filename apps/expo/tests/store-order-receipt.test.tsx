@@ -54,8 +54,8 @@ function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
   };
 }
 
-function sheet(order: StoreOrder | null, cashier?: string) {
-  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} onClose={vi.fn()} formatDate={formatDate} />
+function sheet(order: StoreOrder | null, cashier?: string, initialView?: 'detail' | 'receipt', onClose = vi.fn()) {
+  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} initialView={initialView} onClose={onClose} formatDate={formatDate} />
     <PortalHost /></SessionProvider>;
 }
 
@@ -151,6 +151,40 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     rerender(sheet(storeOrder({ id: 'order_2', reference: '1003' })));
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+  });
+
+  it.each(['X', 'Escape'])("%s returns from Receipt to the order's View, then closes the sheet", async (action) => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'detail', onClose));
+    await openReceipt();
+    const dismiss = action === 'Escape'
+      ? () => fireEvent.keyDown(screen.getByTestId('store-order-detail-sheet'), { key: 'Escape' })
+      : () => fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    dismiss();
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    dismiss();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismissing an initialView receipt closes the sheet on the first press', async () => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'receipt', onClose));
+    await screen.findByTestId('store-order-receipt-view');
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("after Back from an initialView receipt, dismissing a new receipt returns to the order's View", async () => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'receipt', onClose));
+    fireEvent.click(within(await screen.findByTestId('store-order-receipt-view')).getByRole('button', { name: 'Back' }));
+    await openReceipt();
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('the footer has no Email Receipt', async () => {

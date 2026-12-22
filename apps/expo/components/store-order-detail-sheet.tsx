@@ -86,8 +86,8 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
-  const [reprint, setReprint] = useState(false);
-  useEffect(() => { setTab('view'); setReprint(initialView === 'receipt'); }, [order?.id, initialView]);
+  const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(false);
+  useEffect(() => { setTab('view'); setReprint(initialView === 'receipt' ? 'direct' : false); }, [order?.id, initialView]);
   const [sync, setSync] = useState<'idle' | 'pending' | 'failed'>('idle');
   const pending = useRef<Promise<boolean> | null>(null);
   useEffect(() => {
@@ -129,7 +129,11 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? 'Refund it in Medusa Admin.'
     : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
-  return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+  return <><Dialog open={order !== null} onOpenChange={(open) => {
+    if (open) return;
+    if (reprint === 'fromOrder') setReprint(false);
+    else onClose();
+  }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
       {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2"><Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
         <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
@@ -192,7 +196,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onRefund={onRefund}
         onSync={refresh} syncDisabled={sync === 'pending'}
         onClose={onClose}
-        onReceipt={() => setReprint(true)} />
+        onReceipt={() => setReprint('fromOrder')} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
         <EditView order={order} edit={edit} />

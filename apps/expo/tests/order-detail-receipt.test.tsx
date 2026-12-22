@@ -72,8 +72,8 @@ describe('order detail Receipt (row 10.3)', () => {
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
   function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail'],
-    initialView?: 'detail' | 'receipt') {
-    return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
+    initialView?: 'detail' | 'receipt', onClose = vi.fn()) {
+    return <SessionProvider><OrderDetailSheet order={order} onClose={onClose} formatDate={formatDate} onRetry={vi.fn()}
       onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} /><PortalHost /></SessionProvider>;
   }
 
@@ -120,6 +120,26 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(await screen.findByTestId('order-detail-receipt-view')).toBeTruthy();
     const footer = within(screen.getByTestId('paid-footer'));
     expect(footer.getByTestId('receipt-email-open')).toBeTruthy();
+  });
+
+  it('dismissing an initialView receipt closes the sheet on the first press', async () => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'receipt', onClose));
+    await screen.findByTestId('order-detail-receipt-view');
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Back from an initialView receipt, dismissing a new receipt returns to detail', async () => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'receipt', onClose));
+    fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('Back from a reprint opened by initialView returns to the order detail', async () => {
@@ -368,6 +388,22 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+  });
+
+  it.each(['X', 'Escape'])('%s returns from Receipt to detail, then closes the sheet', async (action) => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'detail', onClose));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    const dismiss = action === 'Escape'
+      ? () => fireEvent.keyDown(screen.getByTestId('order-detail-sheet'), { key: 'Escape' })
+      : () => fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    dismiss();
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    dismiss();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('re-opening the sheet after a close starts on the order detail', async () => {
