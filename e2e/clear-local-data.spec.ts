@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, openArea, signIn, test } from './helpers';
+import { addE2E1, openArea, signIn, storeRegister, test } from './helpers';
 
 // Wipe tests assert the exact stored keys, so the suite's Scale seed must not reappear after the wipe reloads the app.
 test.use({ freshScale: true });
@@ -62,6 +62,7 @@ test('after a wipe the open server session is taken over, not lost', async ({ pa
   await page.getByTestId('clear-local-data-confirm').click();
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
 
+  const wiped = (await storeRegister()).session?.id;
   // Not openRegister: it would close the server session first. The new device id's open is refused.
   await signIn(page, 'Europe', false);
   await page.getByTestId('header-register-state').click();
@@ -73,6 +74,11 @@ test('after a wipe the open server session is taken over, not lost', async ({ pa
   await card.getByTestId('register-conflict-take-over').click();
   await expect(page.getByTestId('header-register-state')).toHaveCount(0);
   await expect(card).toHaveCount(0);
+  // The store holds the new session before the test ends; later, it would open register 1 under the next test (#1767).
+  await expect.poll(async () => {
+    const { session } = await storeRegister();
+    return session?.status === 'open' && session.id !== wiped;
+  }).toBe(true);
 });
 
 test.describe('with a parked sale', () => {
