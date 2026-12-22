@@ -654,7 +654,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     } finally { Platform.OS = original; }
   });
 
-  it('Add printer saves an Epson printer with Open Cash Drawer on, and lists it', async () => {
+  it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {
     const group = await openPrinting();
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
@@ -664,8 +664,15 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-xl');
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
+    expect(dialog.getByText('IP Address')).toBeTruthy();
+    expect(dialog.getByText('Paper width')).toBeTruthy();
+    expect(dialog.getByText('Receipt language')).toBeTruthy();
+    expect(dialog.getByText('Printer Language')).toBeTruthy();
+    expect(dialog.getByText('Test Print')).toBeTruthy();
+    expect(dialog.getByRole('switch', { name: 'Auto-cut paper' })).toBeTruthy();
+    expect(dialog.getByRole('switch', { name: 'Set as default' })).toBeTruthy();
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
-    fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
     expect(dialog.getByTestId('printer-form-drawer-pin2')).toBeTruthy();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     const confirmation = within(await dialog.findByTestId('printer-saved'));
@@ -686,10 +693,10 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
-      .toBe('Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.');
+      .toBe('Pick the printer for each receipt on the paid screen. A network printer with Auto-open cash drawer on opens the cash drawer.');
   });
 
-  it('Add printer saves a Star printer in Star Line Mode with Open Cash Drawer on', async () => {
+  it('Add printer saves a Star printer in Star Line Mode with Auto-open cash drawer on', async () => {
     const group = await openPrinting();
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
@@ -697,7 +704,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
     fireEvent.click(dialog.getByTestId('printer-form-language-star-line'));
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
-    fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     fireEvent.click(await dialog.findByTestId('printer-saved-done'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());

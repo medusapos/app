@@ -4,7 +4,7 @@ import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -22,6 +22,18 @@ import { RefundProcessedToast, useRefundProcessedToast } from './refund-processe
 
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 const PHONE_BREAKPOINT = 600;
+
+// WCPOS v2's printer field and switch names.
+const PRINTER_FORM_RESOURCES = {
+  en: {
+    'printer_form.address': 'IP Address',
+    'printer_form.paper_width': 'Paper width',
+    'printer_form.receipt_language': 'Receipt language',
+    'printer_form.auto_cut': 'Auto-cut paper',
+    'printer_form.open_cash_drawer': 'Auto-open cash drawer',
+    'printer_form.set_as_default': 'Set as default',
+  },
+};
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -223,7 +235,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     })}
     {toast.text ? <RefundProcessedToast testID={toast.testID} text={toast.text} /> : null}
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
-      Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.
+      Pick the printer for each receipt on the paid screen. A network printer with Auto-open cash drawer on opens the cash drawer.
     </Text> : null}
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
@@ -268,7 +280,9 @@ export function PrintersGroup({ session }: { session: Session }) {
           {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
           {web ? <Notice tone="info" testID="printer-form-web-notice"
             title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
-          <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
+            <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          </I18nProvider>
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
