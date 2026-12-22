@@ -4041,6 +4041,55 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     noShirtLine();
   });
 
+  it('warns and leaves the barcode in search with an empty cart when two published products match', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'published',
+        variants: [{ id: 'red', title: 'Red', barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.getAttribute('role')).toBe('alert');
+    expect(within(toast).getByText('Several matches')).toBeTruthy();
+    expect(within(toast).getByText(`2 products match — ${barcode}`)).toBeTruthy();
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(barcode);
+  });
+
+  it('adds the barcode match once when another product has the same code as its SKU', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'published',
+        variants: [{ id: 'red', title: 'Red', sku: barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Cap' })).toBeNull();
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+  });
+
+  it('adds the published product when a draft shares its barcode', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'draft',
+        variants: [{ id: 'red', title: 'Red', barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
   it('A1a shows the unknown wedge code in the blurred sale search', async () => {
     await mount();
     blurSearch();
