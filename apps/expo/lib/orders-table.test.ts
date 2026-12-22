@@ -22,6 +22,28 @@ describe('ordersTableCells', () => {
     expect(ordersTableCells(sale(['cash'], { customer: {} })).customer).toBe('Guest');
   });
 
+  it('uses the customer name, then the sale’s billing and shipping names before the email', () => {
+    const billing = { firstName: ' Ada ', lastName: ' Lovelace ' };
+    const shipping = { firstName: ' Grace ' };
+    const customer = { name: ' ', email: ' mail@store.test ', billing, shipping };
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, name: ' Ann ' } })).customer).toBe('Ann');
+    expect(ordersTableCells(sale(['cash'], { customer })).customer).toBe('Ada Lovelace');
+    const blank = { firstName: ' ', lastName: ' ' };
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, billing: blank } })).customer).toBe('Grace');
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, billing: blank, shipping: blank } })).customer).toBe('mail@store.test');
+    expect(ordersTableCells(sale(['cash'], { customer: { name: ' ', email: ' ' } })).customer).toBe('Guest');
+  });
+
+  it('prefers the sale’s own shipping name to the store billing name and uses the store names before email', () => {
+    const stored = { billing: { firstName: 'Alan', lastName: 'Turing' }, shipping: { lastName: 'Hopper' } };
+    const customer = { email: 'mail@store.test', shipping: { lastName: ' Lovelace ' } };
+    expect(ordersTableCells(sale(['cash'], { customer }), {}, stored).customer).toBe('Lovelace');
+    expect(ordersTableCells(sale(['cash'], { customer: null }), {}, stored).customer).toBe('Alan Turing');
+    const linked = sale(['cash'], { customer: { email: customer.email, billing: { firstName: ' ' } } });
+    expect(ordersTableCells(linked, {}, stored).customer).toBe('Alan Turing');
+    expect(ordersTableCells(linked, {}, { ...stored, billing: null }).customer).toBe('Hopper');
+  });
+
   it('cashier is the known name, else the cashierRef, else a dash', () => {
     const names = { 'ann@store.test': 'Ann Archer', 'ben@store.test': '' };
     expect(ordersTableCells(sale(['cash'], { cashierRef: 'ann@store.test' }), names).cashier).toBe('Ann Archer');
@@ -186,6 +208,25 @@ describe('storeOrderTableCells', () => {
   const payment = { method: 'pp_system_default', amountMinor: 100 };
   const webOrder = { ...storeOrder('order_1'), payments: [payment] };
   const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
+
+  it('uses the customer name, then billing, shipping, email and Guest in order', () => {
+    const stored = { billing: { firstName: ' Ada ', lastName: ' Lovelace ' }, shipping: { firstName: ' Grace ' } };
+    const order = { ...webOrder, customer: { name: ' ', email: ' mail@store.test ' } };
+    const named = { ...webOrder, customer: { name: ' Ann ' } };
+    expect(storeOrderTableCells(named, undefined, undefined, {}, stored).customer).toBe('Ann');
+    expect(storeOrderTableCells(order, undefined, undefined, {}, stored).customer).toBe('Ada Lovelace');
+    const blank = { firstName: ' ', lastName: ' ' };
+    expect(storeOrderTableCells(order, undefined, undefined, {}, { ...stored, billing: blank }).customer).toBe('Grace');
+    expect(storeOrderTableCells(order, undefined, undefined, {}, { billing: blank, shipping: blank }).customer).toBe('mail@store.test');
+    expect(storeOrderTableCells({ ...webOrder, customer: { email: ' ' } }).customer).toBe('Guest');
+  });
+
+  it('names a guest from the billing address when available', () => {
+    const stored = { billing: { firstName: 'Ada', lastName: 'Lovelace' }, shipping: null };
+    expect(storeOrderTableCells(webOrder).customer).toBe('Guest');
+    expect(storeOrderTableCells(webOrder, undefined, undefined, {}, stored).customer).toBe('Ada Lovelace');
+    expect(storeOrderTableCells(webOrder, undefined, undefined, {}, { billing: { lastName: ' Hopper ' }, shipping: null }).customer).toBe('Hopper');
+  });
 
   it('storeOrderPaymentLabel uses the row kind only for a till payment without its own kind', () => {
     expect(storeOrderPaymentLabel(tillOrder, payment, ['cash'])).toBe('Cash');

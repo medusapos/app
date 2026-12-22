@@ -7,6 +7,7 @@ import {
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader, formatShortDay } from '../lib/format-date';
+import type { OrderRowAddresses } from '../lib/order-billing';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
@@ -19,6 +20,7 @@ import { ListSkeleton } from './list-skeleton';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
+const NO_ADDRESSES: ReadonlyMap<string, OrderRowAddresses> = new Map();
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // The wide table follows v2's column weights. Compact rows reserve space for the status badge.
@@ -59,6 +61,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onFilterStatus,
   onFilterRegister,
   cashierNames,
+  addresses = NO_ADDRESSES,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
@@ -69,6 +72,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
+  addresses?: ReadonlyMap<string, OrderRowAddresses>;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   modified?: ReadonlyMap<string, string | null>;
   shipping?: ReadonlyMap<string, string | null>;
@@ -110,10 +114,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
     setHandlingIds(new Set(handling.current));
   }, [items]);
-  const cellsFor = useCallback((item: OrdersRow) => item.kind === 'local'
-    ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
-    : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
-  [cashierNames, paymentKinds, cashiers]);
+  const cellsFor = useCallback((item: OrdersRow) => {
+    const storeId = item.kind === 'store' ? item.order.id : item.storeId;
+    const stored = storeId === undefined ? undefined : addresses.get(storeId);
+    return item.kind === 'local'
+      ? { ...ordersTableCells(item.order, cashierNames, stored), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
+      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames, stored), retryable: false };
+  }, [cashierNames, paymentKinds, cashiers, addresses]);
   // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
   const active = sort;
   const groups = useMemo(() => {
