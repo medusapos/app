@@ -103,9 +103,9 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
       const reason = card.reason?.trim();
       return <View key={card.id} testID={id} className="overflow-hidden rounded-md border border-border">
         {/* As in v2 (orders/view/sections/refunds.tsx), let long refund references wrap beside the amount. */}
-        <View className="flex-row items-start justify-between gap-3 bg-destructive/10 p-2">
+        <View className={`flex-row items-start justify-between gap-3${reason || card.lines?.length ? ' border-b border-border/60' : ''} bg-destructive/5 px-3 py-2.5`}>
           <View className="min-w-0 flex-1">
-            <Text testID={`${id}-title`} className="text-sm text-foreground">
+            <Text testID={`${id}-title`} className="text-xs font-medium tabular-nums text-foreground">
               {card.pending || !card.id ? `Refund ${cards.length - i}` : `Refund #${card.id}`}</Text>
             {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatRefundAge(card.stamp.createdAt, now)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
@@ -115,9 +115,9 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
             {formatDate && card.stamp?.by ? <Text testID={`${id}-by`} className="text-right text-xs text-muted-foreground">{`By ${card.stamp.by}`}</Text> : null}
           </View>
         </View>
-        {reason ? <Text testID={`${id}-reason`} className="border-t border-border p-2 text-sm italic text-muted-foreground">
+        {reason ? <Text testID={`${id}-reason`} className={`px-3 py-2 text-xs italic text-foreground/80${card.lines?.length ? ' border-b border-border/60' : ''}`}>
           {`“${reason}”`}</Text> : null}
-        {card.lines?.length ? <View className="gap-1 border-t border-border p-2">
+        {card.lines?.length ? <View className="gap-1 px-3 py-2">
           <View className="flex-row items-baseline gap-2 border-b border-border/40 pb-1">
             <Text className="flex-1 text-xs text-muted-foreground">PRODUCT</Text>
             <Text className="w-8 text-right text-xs text-muted-foreground">QTY</Text>
