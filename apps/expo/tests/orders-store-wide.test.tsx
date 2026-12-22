@@ -1642,7 +1642,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'totalPayment', 'receipt', 'actions'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'totalPayment', 'receipt', 'actions'].map((id) => `orders-settings-column-${id}`));
     expect(sheet.getByTestId('orders-settings-drag-total')).toBeTruthy();
     expect(sheet.queryByTestId('orders-settings-total')).toBeNull();
     expect(heads()).toContain('Cashier');
@@ -1670,6 +1670,48 @@ describe('Order Settings (row 10.1)', () => {
     expect([cell('order_1', 'dateModified'), cell('order_2', 'dateModified')]).toStrictEqual([formatOrderDate(first), formatOrderDate(second)]);
     expect(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'))
       .toBe(screen.getByTestId('orders-row-order_1-date').getAttribute('data-class'));
+  });
+
+  it('enabling Date paid shows the store capture time after Date Modified and leaves unpaid orders empty', async () => {
+    const reads = holdBilling();
+    const captured_at = '2026-11-26T14:15:00Z';
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
+    await mount();
+    expect(heads()).not.toContain('Date paid');
+    open();
+    expect(column('datePaid').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(column('dateModified'));
+    fireEvent.click(column('datePaid'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    expect(heads()[heads().indexOf('Date Modified') + 1]).toBe('Date paid');
+    expect(cell('order_1', 'datePaid')).toBe('');
+    await act(async () => { reads[0]!(billingAnswer([
+      { id: 'order_1', payment_collections: [{ payments: [{ captured_at }] }] },
+      { id: 'order_2', payment_collections: [{ payments: [{ captured_at: null }] }] },
+    ])); });
+    await settle();
+    expect(cell('order_1', 'datePaid')).toBe(formatOrderDate(captured_at));
+    expect(cell('order_2', 'datePaid')).toBe('');
+    expect(screen.getByTestId('orders-row-order_1-datePaid').getAttribute('data-class'))
+      .toBe(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'));
+    expect(within(screen.getByRole('columnheader', { name: 'Date paid' })).queryByRole('button')).toBeNull();
+    expect(billingFetch).toHaveBeenCalledOnce();
+  });
+
+  it('shows the latest payment time for an unsent till sale only when payments cover the total', async () => {
+    const unsent = sale('Red hat', 'pending');
+    const partial = sale('Blue shirt', 'pending');
+    const takenAt = '2026-11-24T11:15:00.000Z';
+    unsent.payments = [
+      { ...unsent.payments[0], amountMinor: 700, takenAt },
+      { ...unsent.payments[0], id: 'second', amountMinor: 500, takenAt: '2026-11-24T11:10:00.000Z' },
+    ];
+    partial.payments = [{ ...partial.payments[0], amountMinor: 700, takenAt }];
+    withSales(unsent, partial);
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, datePaid: true });
+    await mount();
+    expect(cell(unsent.id, 'datePaid')).toBe(formatOrderDate(takenAt));
+    expect(cell(partial.id, 'datePaid')).toBe('');
   });
 
   it('M4: a matched till sale uses its store order’s modified date and an unsent sale has an empty cell', async () => {

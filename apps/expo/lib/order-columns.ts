@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
-export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'customerShipping' | 'billing' | 'shipping' | 'note' | 'date' | 'dateModified' | 'createdVia' | 'cashier' | 'register' | 'payment' | 'total' | 'receipt' | 'actions' | 'totalPayment';
+export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'customerShipping' | 'billing' | 'shipping' | 'note' | 'date' | 'dateModified' | 'datePaid' | 'createdVia' | 'cashier' | 'register' | 'payment' | 'total' | 'receipt' | 'actions' | 'totalPayment';
 export const ORDER_COLUMNS: { id: OrderColumn; label: string; parent?: OrderColumn }[] = [
   { id: 'status', label: 'Status' }, { id: 'number', label: 'Order Number' }, { id: 'customer', label: 'Customer' },
   { id: 'customerBilling', label: 'Billing Address', parent: 'customer' }, { id: 'customerShipping', label: 'Shipping Address', parent: 'customer' },
   { id: 'billing', label: 'Billing Address' },
   { id: 'shipping', label: 'Shipping Address' }, { id: 'note', label: 'Customer Note' },
-  { id: 'date', label: 'Date Created' }, { id: 'dateModified', label: 'Date Modified' },
+  { id: 'date', label: 'Date Created' }, { id: 'dateModified', label: 'Date Modified' }, { id: 'datePaid', label: 'Date paid' },
   { id: 'createdVia', label: 'Created Via' }, { id: 'cashier', label: 'Cashier' }, { id: 'register', label: 'Register' },
   { id: 'payment', label: 'Payment Method' }, { id: 'total', label: 'Total' }, { id: 'receipt', label: 'Receipt' },
   { id: 'actions', label: 'Actions' },
@@ -18,8 +18,8 @@ export type OrderColumnSettings = Record<OrderColumn, boolean>;
 // v2 shows Billing Address and Customer Note by default, but neither address under Customer.
 export const DEFAULT_ORDER_COLUMNS: OrderColumnSettings = {
   status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, note: true, date: true, createdVia: true, cashier: true, payment: true, total: true, actions: true,
-  // v2 has Shipping Address, Date Modified, Register and Receipt off at first.
-  shipping: false, dateModified: false, register: false, receipt: false,
+  // v2 has Shipping Address, Date Modified, Date paid, Register and Receipt off at first.
+  shipping: false, dateModified: false, datePaid: false, register: false, receipt: false,
   // v2's Total › Payment Method starts off.
   totalPayment: false,
 };

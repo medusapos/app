@@ -14,12 +14,12 @@ const baseUrl = 'https://a.test';
 const key = 'medusapos.order-columns.' + baseUrl;
 
 describe('order-columns', () => {
-  it('starts with every column on except the nested options, Shipping Address, Date Modified, Register and Receipt', () => {
+  it('starts with every column on except the nested options, Shipping Address, Date Modified, Date paid, Register and Receipt', () => {
     expect(loadOrderColumns(fakeStorage(), baseUrl)).toEqual({
-      status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, shipping: false, note: true, date: true, dateModified: false, createdVia: true, cashier: true, register: false, payment: true, total: true, receipt: false,
+      status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, shipping: false, note: true, date: true, dateModified: false, datePaid: false, createdVia: true, cashier: true, register: false, payment: true, total: true, receipt: false,
       actions: true, totalPayment: false,
     });
-    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
   });
 
   it('starts with Payment Method under Total off and outside the drag order', () => {
@@ -37,7 +37,7 @@ describe('order-columns', () => {
 
   it('round-trips a choice even with every switch off', () => {
     const storage = fakeStorage();
-    const settings = { status: false, number: false, customer: false, customerBilling: false, customerShipping: false, billing: false, shipping: false, note: false, date: false, dateModified: false, createdVia: false, cashier: false, register: false, payment: false, total: false, receipt: false, actions: false, totalPayment: false };
+    const settings = { status: false, number: false, customer: false, customerBilling: false, customerShipping: false, billing: false, shipping: false, note: false, date: false, dateModified: false, datePaid: false, createdVia: false, cashier: false, register: false, payment: false, total: false, receipt: false, actions: false, totalPayment: false };
     saveOrderColumns(storage, baseUrl, settings);
     expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
   });

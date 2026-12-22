@@ -302,12 +302,12 @@ it.each([
   { heads: 'sortable', sorting: { sort: { field: 'date', dir: 'desc' } as const, onSortChange: vi.fn() } },
 ])('matches $heads header and cell widths with every column enabled at 768 px', ({ sorting }) => {
   setWindowWidth(768, 1024);
-  const columns = { ...receiptTable.columns, customerBilling: true, customerShipping: true, shipping: true, dateModified: true, register: true };
+  const columns = { ...receiptTable.columns, customerBilling: true, customerShipping: true, shipping: true, dateModified: true, datePaid: true, register: true };
   render(<OrdersTable {...receiptTable} columns={columns} {...sorting} onOpen={vi.fn()} />);
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
-    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
+    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
     'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-20', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
