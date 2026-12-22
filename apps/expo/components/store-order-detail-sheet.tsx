@@ -186,6 +186,10 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
           <Text className="mt-2 text-base font-semibold text-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
+          {order.payments.length === 0 && ['pending', 'on-hold'].includes(storeOrderStatus(order.status))
+            && order.totalMinor > 0 && order.needsPayment !== false && !order.paymentRecordUnreadable
+            && refundedMinor === null && order.refunds.length === 0
+            ? <Text testID="store-order-detail-no-payments" className="text-sm text-muted-foreground">No payments yet</Text> : null}
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
             section currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),

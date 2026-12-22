@@ -55,6 +55,29 @@ describe('store order detail payments', () => {
   it('keeps the Payment heading when there are no payments', async () => {
     const sheet = await openSheet({ payments: [] });
     expect(sheet.getByText('Payment')).toBeTruthy();
+    expect(sheet.queryByText('No payments yet')).toBeNull();
+  });
+
+  it.each([
+    ['pending till', { status: 'pending' }],
+    ['pending web', { status: 'pending', clientOrderId: undefined }],
+    ['requires_action', { status: 'requires_action' }],
+  ] as const)('shows No payments yet for a %s order without payments', async (_, overrides) => {
+    const sheet = await openSheet({ payments: [], ...overrides });
+    expect(sheet.getByText('Payment')).toBeTruthy();
+    expect(sheet.getByTestId('store-order-detail-no-payments').textContent).toBe('No payments yet');
+  });
+
+  it.each<[string, Partial<StoreOrder>]>([
+    ['canceled', { status: 'canceled' }],
+    ['a zero total', { totalMinor: 0 }],
+    ['no payment needed', { needsPayment: false }],
+    ['an unreadable payment record', { paymentRecordUnreadable: true }],
+    ['one refund', { refunds: [{ id: 'refund_1', amountMinor: 300 }] }],
+    ['one payment', { payments: [cash] }],
+  ])('omits No payments yet for %s', async (_, overrides) => {
+    const sheet = await openSheet({ status: 'pending', payments: [], ...overrides });
+    expect(sheet.queryByText('No payments yet')).toBeNull();
   });
 
   it('does not mark a till order paid in full while the store says it still needs payment', async () => {
