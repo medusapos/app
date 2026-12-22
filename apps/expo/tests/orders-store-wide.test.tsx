@@ -1374,6 +1374,22 @@ describe('Sync a saved store order (AUDIT 18)', () => {
     expect(refundReads()).toBe(2);
   });
 
+  it('Y10 dates a refund that only the sheet\'s fresh copy knows', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+    billingFetch.mockImplementation(async url => url.includes('payment_collections.payments.refunds.created_at')
+      ? Response.json({ order: { payment_collections: [{ payments: [{ refunds: [{ id: 'ref_new', created_at: '2026-11-20T10:00:00.000Z' }] }] }] } })
+      : billingAnswer([]));
+    // The list was read before the refund was made on another till.
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1, { clientOrderId: 'sale-1', refunds: [{ id: 'ref_new', amountMinor: 500 }] })]);
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'sale-1' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    await settle();
+    expect(screen.getByTestId('store-order-refunds-card-0-title').textContent).toBe('Refund #ref_new');
+    expect(screen.getByTestId('store-order-refunds-card-0-date')).toBeTruthy();
+  });
+
   it('Y7 hides Sync without getOrders', async () => {
     await open(null);
     expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('order-detail-sync')).toBeNull();
