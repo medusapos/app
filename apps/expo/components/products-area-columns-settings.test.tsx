@@ -14,13 +14,15 @@ vi.mock('@tallyui/components', async (importOriginal) => {
   return { ...actual, ToggleGroup: (props: ToggleGroupProps) => {
     toggleGroups.push(props);
     return <actual.ToggleGroup {...props} />;
-  } };
+  }, DialogFooter: (props: React.ComponentProps<typeof actual.DialogFooter>) =>
+    <actual.DialogFooter {...props} testID={props.bordered ? 'bordered-footer' : undefined} /> };
 });
 
 // jsdom gives react-native-web no window width; a tablet's, so the table (not the phone list) renders.
+let windowWidth: number;
 vi.mock('react-native', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-native')>(),
-  useWindowDimensions: () => ({ width: 1024, height: 768, scale: 1, fontScale: 1 }),
+  useWindowDimensions: () => ({ width: windowWidth, height: 768, scale: 1, fontScale: 1 }),
 }));
 vi.mock('expo-router',() => ({ Redirect: () => null, usePathname: () => '/products', Stack: { Screen: () => null },
   useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
@@ -64,6 +66,7 @@ const heads = () => screen.getAllByRole('columnheader').map((head) => head.textC
 
 // A fresh store per test; jsdom here has no localStorage of its own.
 beforeEach(() => {
+  windowWidth = 1024;
   toggleGroups.length = 0;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -93,6 +96,22 @@ it('shows Product Settings on hover and opens the sheet on press', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows a Columns heading and keeps Restore and Close in the bordered footer', () => {
+  openSheet();
+  expect(screen.getByRole('heading', { name: 'Columns' })).toBeTruthy();
+  const footer = screen.getByTestId('bordered-footer');
+  expect(footer.contains(screen.getByTestId('products-settings-restore'))).toBe(true);
+  expect(footer.contains(screen.getByTestId('products-settings-close'))).toBe(true);
+});
+
+it('omits the Columns heading on a phone', () => {
+  windowWidth = 390;
+  render(<><ProductsAreaScreen /><PortalHost /></>);
+  fireEvent.click(screen.getByTestId('products-settings-button'));
+  expect(column('image')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Columns' })).toBeNull();
 });
 
 it('D1 lists Date Created and Date Modified off, and adds their headers before Open product when enabled', () => {

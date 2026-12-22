@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, type useProductsAreaColumns } from '../lib/products-area-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './product-settings';
@@ -40,10 +40,10 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        <ScrollView className="flex-1" contentContainerClassName="gap-4">
-          {phone && <SwitchRow testID="products-settings-column-image" label="Image" checked={settings.image}
+        <ScrollView className="flex-1">
+          {phone && <SwitchRow className="p-2 rounded" testID="products-settings-column-image" label="Image" checked={settings.image}
             onCheckedChange={(on) => save({ ...settings, image: on })} />}
-          <Text>Variations</Text>
+          <Text className="mb-2 text-sm font-medium text-foreground">Variations</Text>
           <ToggleGroup type="single" variant="outline" attached aria-label="Variations" value={variations}
             onValueChange={(choice) => { if (choice === 'list' || choice === 'popover') onVariationsChange(choice); }}>
             {(['list', 'popover'] as const).map((choice) => <ToggleGroupItem key={choice} value={choice}
@@ -51,12 +51,12 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
               <Text>{choice === 'list' ? 'Open in place' : 'Expanded rows'}</Text>
             </ToggleGroupItem>)}
           </ToggleGroup>
-          {!phone && <Text>Columns</Text>}
+          {!phone && <Text role="heading" className="mt-4 mb-1 text-sm font-semibold text-foreground">Columns</Text>}
           {!phone && order.map((id) => {
             const label = PRODUCTS_AREA_COLUMNS.find((column) => column.id === id)?.label ?? id;
             const moving = drag?.id === id;
             // Product's sub-switches move with its row.
-            return <View key={id} className={`gap-4${moving ? ' bg-card' : ''}`}
+            return <View key={id} className={`p-2 rounded${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
               <View className="flex-row items-center gap-3">
@@ -69,17 +69,17 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
                 <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
                   onCheckedChange={(on) => save({ ...settings, [id]: on })} />
               </View>
-              {id === 'name' && settings.name ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="pl-9" label={line.label}
+              {id === 'name' && settings.name ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="ml-7 p-2" label={line.label}
                 testID={`products-settings-product-${line.id.slice('product'.length).toLowerCase()}`} checked={settings[line.id]}
                 onCheckedChange={(on) => save({ ...settings, [line.id]: on })} />) : null}
             </View>;
           })}
         </ScrollView>
-        <View className="flex-row justify-between gap-2">
+        <DialogFooter bordered className="flex-row justify-between sm:justify-between gap-2">
           {/* v2: Restore puts the columns back; Variations stays as chosen. */}
           <RestoreDefaultsButton testID="products-settings-restore" onPress={reset} />
           <Button variant="outline" testID="products-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
-        </View>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   </>;
