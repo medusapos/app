@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { TextProps, ViewProps } from 'react-native';
 import { orderReference } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
-import { buildReceiptData, createOrderBuilder, type Discount, displayLineTotalMinor, finalizeOrder } from '@tallyui/pos';
+import { buildReceiptData, couponPricingBasis, createOrderBuilder, type Discount, displayLineTotalMinor, finalizeOrder } from '@tallyui/pos';
 import { PaidSummary } from '../components/paid-summary';
 import { SummaryPayments } from '../components/summary-payments';
 
@@ -223,4 +223,69 @@ it('leaves both order discount amounts empty and shows their combined discount',
 it('omits all discount rows without a discount', () => {
   const { summary } = renderSummary([]);
   expect(summary.queryByText(/^(Order discount$|Discount$|Discount \()/)).toBeNull();
+});
+
+it('keeps fees then shipping after the sorted products, with only their sums below Subtotal', () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
+  for (const name of ['Shirt', 'Hat']) {
+    builder.addLine({ productId: name, name, unitPrice: { amount: 1000, currency: 'EUR' } });
+  }
+  builder.addFee({ name: 'Wrapping', amountMinor: 125, amountIncludesTax: true });
+  builder.addFee({ name: 'Handling', amountMinor: 250 });
+  builder.addShipping({ name: 'Courier', amountMinor: 500, amountIncludesTax: true });
+  builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+  const order = builder.getSnapshot();
+  const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 5, chargeTaxMode: true } });
+  const props = { order, posOrder, storeName: 'Store', taxLabel: () => 'VAT', awaiting: false };
+  const { rerender } = render(<PaidSummary {...props} />);
+  const scroll = within(screen.getByTestId('paid-summary-scroll'));
+  const names = () => scroll.getAllByText(/^(Shirt|Hat|Wrapping|Handling|Courier|Subtotal|Fees|Shipping)$/).map(item => item.textContent);
+  const charges = ['Wrapping', 'Handling', 'Courier', 'Subtotal', 'Fees', 'Shipping'];
+  expect(names()).toEqual(['Shirt', 'Hat', ...charges]);
+  for (const [id, name, price, total] of [
+    ['fee-0', 'Wrapping', '€1.25', '€1.00'],
+    ['fee-1', 'Handling', '€2.50', '€2.50'],
+    ['shipping-0', 'Courier', '€5.00', '€4.00'],
+  ]) {
+    const row = within(scroll.getByTestId(`paid-summary-${id}`));
+    expect(row.getByText(name)).toBeTruthy();
+    expect(row.getByTestId('cart-line-quantity').textContent).toBe('');
+    expect(row.getByTestId('cart-line-price').textContent).toBe(price);
+    expect(row.getByTestId('cart-line-price').nextElementSibling!.textContent).toBe(total);
+  }
+  expect(scroll.getByText('Fees').nextElementSibling!.textContent).toBe('€3.50');
+  expect(scroll.getByText('Shipping').nextElementSibling!.textContent).toBe('€4.00');
+  rerender(<PaidSummary {...props} sortItems="name" />);
+  expect(names()).toEqual(['Hat', 'Shirt', ...charges]);
+});
+
+it.each(['none', 'line', 'order'])('shows each coupon saving once with additional discount type %s', (discount) => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  const lineId = builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  if (discount === 'line') builder.applyLineDiscount(lineId, { type: 'fixed', value: 150 });
+  if (discount === 'order') builder.applyOrderDiscount({ type: 'fixed', value: 300 });
+  const codes = discount === 'order' ? ['save2'] : ['save2', 'extra'];
+  builder.setCoupons(codes, { kind: 'store-priced', basis: couponPricingBasis(builder.getSnapshot()),
+    priced: new Map(codes.map(code => [code, { couponId: code, lines: [{ lineId, amountMinor: code === 'save2' ? 200 : 75 }] }])) });
+  builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+  const order = builder.getSnapshot();
+  const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 6 } });
+  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={() => 'VAT'} awaiting={false} />);
+  const summary = within(screen.getByTestId('paid-summary'));
+  let previous = summary.getByText('Subtotal');
+  for (const code of codes) {
+    const row = summary.getByTestId(`paid-summary-coupon-${code}`);
+    expect(previous.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(row).getByTestId('discount-chip').textContent).toBe(code.toUpperCase());
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(row.textContent).toBe(code === 'save2' ? 'SAVE2−€2.00' : 'EXTRA−€0.75');
+    previous = row;
+  }
+  if (discount === 'line') expect(summary.getByText('Discount').nextElementSibling!.textContent).toBe('−€1.50');
+  else expect(summary.queryByText('Discount')).toBeNull();
+  if (discount === 'order') {
+    const label = summary.getByText('Order discount');
+    expect(previous.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(label.nextElementSibling!.textContent).toBe('−€3.00');
+  }
 });
