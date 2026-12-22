@@ -142,3 +142,53 @@ describe('scanner-settings', () => {
     expect(loadScannerSettings(storage, 'https://a.test')).toEqual(DEFAULT_SCANNER_SETTINGS);
   });
 });
+
+describe('cashier scanner sounds', () => {
+  const baseUrl = 'https://a.test', email = 'a@store.test', other = 'b@store.test';
+  const tillKey = `medusapos.scanner.${baseUrl}`, cashierKey = `medusapos.scanner-sounds.${baseUrl}|${email}`;
+  const sounds = { playSound: true, soundTheme: 'soft', soundVolume: 0.3, soundSuccess: false, soundFailure: false, soundHaptic: false } as const;
+  const till = { ...DEFAULT_SCANNER_SETTINGS, ...sounds };
+
+  it('inherits the till sounds until the cashier saves their own', () => {
+    const storage = fakeStorage({ [tillKey]: JSON.stringify(till) });
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual(till);
+    const muted = { ...till, playSound: false };
+    saveScannerSettings(storage, baseUrl, muted, ' A@STORE.TEST ');
+    expect(JSON.parse(storage.getItem(cashierKey)!)).toEqual({ ...sounds, playSound: false });
+    expect(JSON.parse(storage.getItem(tillKey)!)).toEqual(till);
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual(muted);
+    expect(loadScannerSettings(storage, baseUrl, other)).toEqual(till);
+    expect(loadScannerSettings(storage, 'https://b.test', email)).toEqual(DEFAULT_SCANNER_SETTINGS);
+  });
+
+  it('saves a shared threshold without creating cashier sounds', () => {
+    const storage = fakeStorage({ [tillKey]: JSON.stringify(till) });
+    const next = { ...till, avgKeyMs: 60 };
+    saveScannerSettings(storage, baseUrl, next, email);
+    expect(JSON.parse(storage.getItem(tillKey)!)).toEqual(next);
+    expect(storage.getItem(cashierKey)).toBeNull();
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual(next);
+    expect(loadScannerSettings(storage, baseUrl, other)).toEqual(next);
+  });
+
+  it('rejects a sound change alongside an invalid threshold before writing either key', () => {
+    const storage = fakeStorage();
+    expect(() => saveScannerSettings(storage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 5, playSound: true }, email))
+      .toThrow(/Threshold/);
+    expect(storage.getItem(tillKey)).toBeNull();
+    expect(storage.getItem(cashierKey)).toBeNull();
+  });
+
+  it('inherits only missing or invalid sound fields and ignores cashier thresholds', () => {
+    const shared = { ...DEFAULT_SCANNER_SETTINGS, soundVolume: 0.25 };
+    const storage = fakeStorage({ [tillKey]: JSON.stringify(shared), [cashierKey]: JSON.stringify({ ...sounds, soundVolume: 9, avgKeyMs: 300 }) });
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual({ ...shared, ...sounds, soundVolume: 0.25 });
+    storage.setItem(cashierKey, JSON.stringify({ soundTheme: 'checkout' }));
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual({ ...shared, soundTheme: 'checkout' });
+  });
+
+  it('inherits the till sounds when the cashier record is broken JSON', () => {
+    const storage = fakeStorage({ [tillKey]: JSON.stringify(till), [cashierKey]: '{' });
+    expect(loadScannerSettings(storage, baseUrl, email)).toEqual(till);
+  });
+});

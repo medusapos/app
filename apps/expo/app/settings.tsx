@@ -509,7 +509,7 @@ function keyGlyph(key: string) {
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
 function ScannerSection({ session }: { session: Session }) {
-  const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);

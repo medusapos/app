@@ -26,7 +26,7 @@ function openScannerGuide(): void {
  * `hid` and `serial` default to the browser's (absent on native); they are props for tests. */
 export function DeviceScannerProvider({ children, hid, serial }: { children: ReactNode; hid?: HidLike; serial?: SerialLike }) {
   const { session } = useSession();
-  const { settings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '');
+  const { settings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
   const profiles = useMemo(() => scannerProfileStoreFor(defaultStorage()), []);
   return <ScanHubProvider profiles={profiles} settings={{ prefix: settings.prefix, suffix: settings.suffix, minChars: settings.minChars }}
     onError={onError} {...(hid ? { hid } : {})} {...(serial ? { serial } : {})}>{children}</ScanHubProvider>;

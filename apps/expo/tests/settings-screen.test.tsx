@@ -44,6 +44,14 @@ vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const baseUrl = 'https://store.test';
+const email = 'admin@store.test';
+
+function signInAs(cashierEmail: string) {
+  saveSession(localStorage, {
+    baseUrl, email: cashierEmail,
+    token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature`,
+  });
+}
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -52,10 +60,7 @@ beforeEach(() => {
     setItem: (key: string, value: string) => { data.set(key, value); },
     removeItem: (key: string) => { data.delete(key); },
   });
-  saveSession(localStorage, {
-    baseUrl, email: 'admin@store.test',
-    token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature`,
-  });
+  signInAs(email);
 });
 
 afterEach(() => { paging.enabled = false; cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); delete params.section; });
@@ -76,7 +81,7 @@ function TillNameReader() {
 }
 
 function Reader({ label }: { label: string }) {
-  const { settings } = useScannerSettings(localStorage, baseUrl);
+  const { settings } = useScannerSettings(localStorage, baseUrl, email);
   return <span aria-label={label}>{settings.avgKeyMs}</span>;
 }
 
@@ -339,10 +344,10 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
     fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 24, playSound: true });
+    expect(loadScannerSettings(localStorage, baseUrl, email)).toMatchObject({ avgKeyMs: 24, playSound: true });
     fireEvent.change(threshold, { target: { value: '120' } });
     expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
-    expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(120);
+    expect(loadScannerSettings(localStorage, baseUrl, email).avgKeyMs).toBe(120);
   });
 
   it('B5 a refused threshold keeps its message when another field saves, until the threshold itself saves', async () => {
@@ -426,13 +431,28 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('barcode-sound')).toBeTruthy();
     expect(screen.queryByTestId('settings-scanner-sound')).toBeNull();
     fireEvent.click(screen.getByTestId('barcode-sound-enabled'));
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, minChars: 6, playSound: true });
+    expect(loadScannerSettings(localStorage, baseUrl, email)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, minChars: 6, playSound: true });
     expect(screen.getByTestId('barcode-sound-enabled').getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId('barcode-sound-options')).toBeTruthy();
     expect(screen.queryByTestId('barcode-sound-haptic')).toBeNull();
     fireEvent.click(screen.getByTestId('barcode-sound-theme-soft'));
-    expect(loadScannerSettings(localStorage, baseUrl).soundTheme).toBe('soft');
+    expect(loadScannerSettings(localStorage, baseUrl, email).soundTheme).toBe('soft');
     expect((screen.getByLabelText('Barcode Minimum Length') as HTMLInputElement).value).toBe('6');
+  });
+
+  it('shows the next cashier their own sound switch and the threshold saved by the first cashier', async () => {
+    params.section = 'scanner';
+    const first = await mount();
+    const sound = () => screen.getByRole('switch', { name: 'Play a sound on scan' });
+    const threshold = () => screen.getByLabelText('Barcode Average Time Input Threshold (ms)') as HTMLInputElement;
+    fireEvent.click(sound());
+    fireEvent.change(threshold(), { target: { value: '60' } });
+    expect(sound().getAttribute('aria-checked')).toBe('true');
+    first.unmount();
+    signInAs('other@store.test');
+    await mount();
+    expect(sound().getAttribute('aria-checked')).toBe('false');
+    expect(threshold().value).toBe('60');
   });
 
   it('previews the requested theme and outcome at the stored volume even with failure sound off', async () => {
@@ -448,7 +468,7 @@ describe('SettingsScreen', () => {
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundVolume: 0.3 });
     await mount();
     fireEvent.keyDown(within(screen.getByTestId('barcode-sound-volume')).getByRole('slider'), { key: 'ArrowRight' });
-    expect(loadScannerSettings(localStorage, baseUrl).soundVolume).toBe(0.35);
+    expect(loadScannerSettings(localStorage, baseUrl, email).soundVolume).toBe(0.35);
   });
 
   it('on iOS the Failure vibration switch saves soundHaptic', async () => {
@@ -459,7 +479,7 @@ describe('SettingsScreen', () => {
     try {
       await mount();
       fireEvent.click(screen.getByTestId('barcode-sound-haptic'));
-      expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundHaptic: false });
+      expect(loadScannerSettings(localStorage, baseUrl, email)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundHaptic: false });
     } finally { Platform.OS = original; }
   });
 

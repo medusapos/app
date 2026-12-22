@@ -508,7 +508,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
-  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const cameraHeight = useCameraHeight(defaultStorage(), session.baseUrl, session.email, scannerSettings.cameraHeight);
   const onTooShort = (code: string) => {
     if (counting) return scanToast.show({ kind: 'counting' });
