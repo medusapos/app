@@ -66,6 +66,7 @@ describe('EmailReceipt', () => {
     const { container } = render(<Harness {...props} />, { wrapper: Host });
     expect(container.firstElementChild?.getAttribute('data-print')).toBe('hide');
     expect(screen.getByTestId('receipt-email-open')).toBeTruthy();
+    expect(classes(screen.getByTestId('receipt-email-open'))).toContain('h-11');
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     expect(screen.queryByLabelText('Email Address')).toBeNull();
     fireEvent.click(screen.getByTestId('receipt-email-open'));

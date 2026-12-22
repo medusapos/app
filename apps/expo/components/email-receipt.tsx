@@ -94,7 +94,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
     }
   }
   return <View dataSet={{ print: 'hide' }} className="max-w-full shrink items-start gap-2">
-    <Button ref={openButton} variant="outline" testID="receipt-email-open" onPress={openDialog}>
+    <Button ref={openButton} variant="outline" className="h-11" testID="receipt-email-open" onPress={openDialog}>
       <Text>Email receipt</Text>
     </Button>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
