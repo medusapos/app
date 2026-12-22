@@ -91,6 +91,7 @@ const sale = (over: Partial<CatalogueSnapshot> = {}): CatalogueSnapshot =>
 // The Category pill's menu renders in a portal.
 const mount = () => render(<><ProductsAreaScreen /><PortalHost /></>);
 const press = (testID: string) => fireEvent.click(screen.getByTestId(testID));
+const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
   press('filter-chip-group-stock');
@@ -148,8 +149,6 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
-  const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
-
   describe('date columns', () => {
     const newer = '2021-06-02T12:05:00Z';
     const older = '2021-06-02T13:04:00+01:00';
@@ -1614,6 +1613,20 @@ describe('on a phone', () => {
     for (const id of ['v1', 'p4', 'v4a', 'v4b']) {
       expect(within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`)).toBeTruthy();
     }
+  });
+
+  it('restores and saves Name ascending after sorting the table by Price', () => {
+    setWindowWidth(1024, 768);
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    expect(order()).toEqual(['product-row-p4', 'product-row-v1']);
+    press('products-settings-button');
+    press('products-settings-restore');
+    expect(order()).toEqual(['product-row-v1', 'product-row-p4']);
+    expect(JSON.parse(localStorage.getItem('medusapos.products-sort.' + session.baseUrl)!)).toEqual({ field: 'name', dir: 'asc' });
   });
 
   it('rows are not press targets and each carries a button to open its product or variation', () => {

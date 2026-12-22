@@ -608,7 +608,11 @@ export default function ProductsAreaScreen() {
       <OfflineMark testID="products-offline" />
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} onKeyPress={onSearchKeyPress} placeholder="Search Products"
         accessibilityLabel="Search Products" testID="products-search" />
-      <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+      <ProductsAreaColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(NAME_SORT);
+      }} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
         openPlace(null);
         saveProductSettings({ ...productSettings, variations });
       }} />
