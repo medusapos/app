@@ -30,11 +30,38 @@ function classes(node: Element): string[] {
   return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
 }
 
+it('focuses the current sale on opening and leaves focus alone on ticks and sales changes', () => {
+  const { rerender } = mount();
+  expect(document.activeElement).toBe(screen.getByTestId('open-orders-row-current'));
+  const guest = screen.getByTestId('open-orders-row-guest');
+  act(() => { guest.focus(); });
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(document.activeElement).toBe(guest);
+  const changed = sales.map((sale) => ({ ...sale, current: sale.id === 'ada' }));
+  rerender(<OpenOrdersList sales={changed} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(document.activeElement).toBe(guest);
+});
+
+it('leaves focus on the body when there is no current sale', () => {
+  render(<OpenOrdersList sales={[sales[0]]} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(document.activeElement).toBe(document.body);
+});
+
 it('marks the current order with a primary bar and press feedback', () => {
   mount();
   const row = screen.getByTestId('open-orders-row-current');
   expect(row.getAttribute('aria-selected')).toBe('true');
-  expect(classes(row)).toEqual(expect.arrayContaining(['border-l-2', 'border-l-primary', 'pl-2.5', 'bg-muted', 'active:bg-accent', 'min-h-14']));
+  expect(classes(row)).toEqual(expect.arrayContaining(['border-l-2', 'border-l-primary', 'pl-2.5', 'bg-muted', 'active:bg-accent']));
+  expect(classes(row)).not.toContain('min-h-14');
+  expect(row.style.minHeight).not.toBe('');
+});
+
+it('uses a 36 px avatar, semibold name, small items and a compact trailing column', () => {
+  mount();
+  expect(classes(screen.getByTestId('open-orders-row-ada-avatar'))).toEqual(expect.arrayContaining(['h-9', 'w-9']));
+  expect(classes(screen.getByTestId('open-orders-row-ada-who'))).toContain('font-semibold');
+  expect(classes(screen.getByTestId('open-orders-row-ada-items'))).toEqual(expect.arrayContaining(['text-xs', 'text-muted-foreground']));
+  expect(classes(screen.getByTestId('open-orders-row-ada-total').parentElement!)).toContain('gap-0.5');
 });
 
 it('reserves the same bar inset without highlighting a non-current order', () => {
@@ -100,6 +127,7 @@ it('shows the age of the current sale from when it was opened', () => {
 it('clears the minute interval when the list unmounts', () => {
   const { unmount } = mount();
   unmount();
+  vi.advanceTimersByTime(1); // jsdom queues a zero-delay selectionchange when the current row takes focus.
   expect(vi.getTimerCount()).toBe(0);
 });
 

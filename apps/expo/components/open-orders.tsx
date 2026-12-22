@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import { Avatar, createSvgIcon, IconButton, ListRow, OpenSaleTabs, XIcon } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
@@ -42,6 +42,10 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
   sales: TillOpenSale[]; currency: string; onSelect: (id: string) => void; onClose: () => void;
 }) {
   const [nowMs, setNowMs] = useState(Date.now);
+  const currentRow = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web') (currentRow.current as unknown as HTMLElement)?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     const interval = setInterval(() => setNowMs(Date.now()), AGE_TICK_MS);
     return () => clearInterval(interval);
@@ -60,9 +64,10 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
         const stale = isOpenOrderStale(since, nowMs);
         const ageColor = stale ? 'text-warning-text' : 'text-muted-foreground';
         return <ListRow key={sale.id} testID={`open-orders-row-${sale.id}`} selected={sale.current} onPress={() => onSelect(sale.id)}
-          leading={<Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)} testID={`open-orders-row-${sale.id}-avatar`} />}
+          size="sm" ref={sale.current ? currentRow : undefined}
+          leading={<Avatar className="h-9 w-9" tone="primary" fallback={customerInitials(sale.customerName)} testID={`open-orders-row-${sale.id}-avatar`} />}
           trailing={
-            <View className="items-end">
+            <View className="items-end gap-0.5">
               <Text testID={`open-orders-row-${sale.id}-total`} numberOfLines={1} className="font-semibold text-foreground tabular-nums">
                 {formatMoney({ amount: sale.totalMinor, currency })}
               </Text>
@@ -76,10 +81,10 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
               </View>
             </View>
           }>
-          <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">
+          <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-semibold text-foreground">
             {sale.customerName ?? 'Guest'}
           </Text>
-          <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
+          <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-xs text-muted-foreground">
             {openOrderItems(sale)}
           </Text>
         </ListRow>;
