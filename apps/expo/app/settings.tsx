@@ -371,6 +371,8 @@ function CustomerDisplaySection({ session }: { session: Session }) {
   const { pairing, service, startPairing } = useCustomerDisplay();
   const pairingView = useTillPairing(pairing);
   const [expired, setExpired] = useState(false);
+  // v2 reads paired displays on open. A service started later for pairing lists them itself.
+  useEffect(() => { void service?.refresh().catch(() => {}); }, []);
   useEffect(() => { if (!pairing) return;
     const { phase } = pairing;
     setExpired(phase.phase === 'idle' && phase.error === 'expired');
