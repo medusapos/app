@@ -55,3 +55,19 @@ Rows from TallyUI's host-row list for medusapos (`PARITY.md` at
   is not already saving. A part-paid sale still asks first. This is a
   `TenderPane` change in TallyUI for every host; the app adopts it at
   the bump that ships it.
+
+## Decided by the MedusaPOS lane, not the front desk
+
+Small choices the front desk left to the lane. The front desk can
+overrule any of them.
+
+- **2026-12-22, refused payments are shown to every cashier (AUDIT 18).**
+  Different. v2 shows a refused payment only to the cashier who took the
+  sale. This till shows it to every cashier who signs in there, so an
+  unsettled payment does not disappear from the next cashier or the
+  manager.
+- **2026-12-22, direct scanner profiles belong to the till (AUDIT 25).**
+  Different. v2 keeps them per cashier. The scanner is the till's
+  hardware, and the browser's permission for it belongs to the till's
+  browser. Per cashier, everyone would have to pair the same scanner
+  again.

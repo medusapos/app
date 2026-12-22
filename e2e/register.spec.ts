@@ -88,6 +88,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
       await checkout.click();
       await expect(alert).toHaveCount(0);
       await tenderPane(page);
+      // The till's open reaches the store before the test ends; later, it would open register 1 under the next test (#1767).
+      await expect.poll(async () => (await storeRegister('register-1')).session?.status).toBe('open');
     });
   });
 }
