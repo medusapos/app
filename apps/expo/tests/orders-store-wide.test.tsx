@@ -21,7 +21,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT }
+import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
   from '../app/orders';
 import { setWindowWidth } from './window-width';
 
@@ -1202,6 +1202,7 @@ describe('Orders states', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.getByTestId('orders-searching-line')).toBeTruthy();
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
     expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
     expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('opacity-60');
     expect(openButtons()).toEqual(['Open order #1001']);
@@ -1236,9 +1237,40 @@ describe('Orders states', () => {
     await mount();
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
+  });
+
+  it('replaces Searching… with no matches and Clear filters when the search returns empty', async () => {
+    let finish!: (answer: StoreOrderPage) => void;
+    await mount();
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    await act(async () => { finish(page([])); });
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    expect(screen.getByTestId('orders-clear-filters')).toBeTruthy();
+  });
+
+  it('removes Searching… when the search fails with a network error', async () => {
+    let fail!: (error: CustomerServiceError) => void;
+    await mount();
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((_, reject) => { fail = reject; }));
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    await act(async () => { fail(new CustomerServiceError('network', 'offline')); });
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
   });
 
   it('shows Loading orders… under the till\'s unsent sales while the first page is on its way', async () => {
