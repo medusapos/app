@@ -1258,6 +1258,51 @@ describe('Sync a saved store order (AUDIT 18)', () => {
     expect(JSON.parse(sheet.getByTestId('store-order-json-raw').textContent!)).toMatchObject({ totalMinor: 4200, status: 'requires_action' });
   });
 
+  it('rereads page 1 when Sync completes a Pending order and keeps its sheet open', async () => {
+    const pending = storeOrder(1, { status: 'pending' });
+    const other = storeOrder(2, { status: 'pending' });
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1)]);
+    listOrders.mockResolvedValue(page([other], { total: 2, hasMore: true }));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_2-status-chip'));
+    await settle();
+    listOrders.mockResolvedValueOnce(page([pending], { total: 2 }));
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25, status: 'pending' });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockClear().mockImplementationOnce(() => new Promise<StoreOrderPage>(resolve => { finish = resolve; }));
+    fireEvent.click(sync());
+    await settle();
+    expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25, status: 'pending' });
+    expect(cell('order_1', 'status')).toBe('Completed');
+    expect(sync().getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => finish(page([other], { total: 1 })));
+    expect(screen.queryByTestId('orders-row-order_1')).toBeNull();
+    expect(screen.getByTestId('orders-count').textContent).toMatch(/^Showing 1 of \d$/);
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-status').textContent).toBe('Completed');
+  });
+
+  it('updates the row without rereading the list when Sync still matches Status', async () => {
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1, { totalMinor: 4200 })]);
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-status-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'completed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    listOrders.mockClear();
+    fireEvent.click(sync());
+    await settle();
+    expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 4200, currency: 'EUR' }));
+    expect(listOrders).not.toHaveBeenCalled();
+  });
+
   it('Y2 reads the note again for the open order', async () => {
     billingFetch.mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'Old note' } }]))
       .mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'New note' } }]));
