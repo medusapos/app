@@ -1343,6 +1343,38 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     });
 
+    it('hides the Collection column by default even when collection titles are known', async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      await screen.findByTestId('products-collections');
+      expect(screen.queryByRole('columnheader', { name: 'Collection' })).toBeNull();
+    });
+
+    it('shows unsortable Collection titles on products only and filters without opening the product', async () => {
+      stub();
+      localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ collection: true }));
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      await screen.findByTestId('products-collections');
+      const header = screen.getByRole('columnheader', { name: 'Collection' });
+      expect(within(header).queryByRole('button')).toBeNull();
+      const index = screen.getAllByRole('columnheader').indexOf(header);
+      const cell = (row: string) => within(screen.getByTestId(`product-row-${row}`)).getAllByRole('cell')[index];
+      expect(within(cell('v1')).getByTestId('product-collection-v1-pcol_featured').textContent).toBe('Featured');
+      expect(cell('v6').textContent).toBe('');
+      expect(cell('v7').textContent).toBe('');
+      expect(within(cell('p4')).getByRole('button', { name: 'Summer' })).toBe(screen.getByTestId('product-collection-p4-pcol_summer'));
+      press('product-collection-p4-pcol_summer');
+      expect(chip().getAttribute('aria-label')).toBe('Collection: Summer');
+      expect(rowIds()).toEqual(['p4']);
+      expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+      press('product-variations-p4');
+      expect(cell('v4a').textContent).toBe('');
+    });
+
     it('the Collections chip leads with the folder icon and no check', async () => {
       stub();
       sessionState.session = session;

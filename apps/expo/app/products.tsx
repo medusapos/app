@@ -102,6 +102,8 @@ const sheetEdit: ProductEditController = {
 const StockEditing = createContext(false);
 const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
+const ProductCollections = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void; variationIds: ReadonlySet<string> }>(
+  { names: new Map(), select: () => {}, variationIds: new Set() });
 const ProductStockFilter = createContext<(status: StockLevel['status']) => void>(() => {});
 
 function CategoriesCell({ row }: { row: ProductAreaItem }) {
@@ -118,6 +120,15 @@ function TagsCell({ row }: { row: ProductAreaItem }) {
   return ids.length ? <Text numberOfLines={1} className="text-sm"><Text className="text-sm text-muted-foreground">Tags </Text>
     {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
       testID={`product-tag-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
+}
+
+function CollectionCell({ row }: { row: ProductAreaItem }) {
+  const { names, select, variationIds } = useContext(ProductCollections);
+  const id = row.collectionId;
+  if (!id || (row.kind === 'variant' && variationIds.has(row.id))) return null;
+  const title = names.get(id);
+  return title ? <Text role="button" numberOfLines={1} className="text-sm"
+    testID={`product-collection-${row.id}-${id}`} onPress={() => select(id)}>{title}</Text> : null;
 }
 
 // v2's cells/barcode.tsx, through TallyUI's Barcode column. Each variant row represents one variant.
@@ -298,6 +309,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'category', header: 'Categories', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
+  { id: 'collection', header: 'Collection', flex: 1.5, render: (row) => <CollectionCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
@@ -542,8 +554,9 @@ export default function ProductsAreaScreen() {
   // Keep the selected title with its id so the first rows are filtered while Medusa supplies the titles.
   const collectionIds = useMemo(() => ready ? productCollectionIds(ready.products) : [], [ready]);
   const collectionTitles = useProductCollections(session?.baseUrl, collectionIds);
-  const collections = useMemo(() => ready ? listProductCollections(ready.products, collection && !collectionTitles.has(collection.id)
-    ? new Map(collectionTitles).set(collection.id, collection.value) : collectionTitles) : [], [ready, collectionTitles, collection]);
+  const collectionNames = useMemo(() => collection && !collectionTitles.has(collection.id)
+    ? new Map(collectionTitles).set(collection.id, collection.value) : collectionTitles, [collectionTitles, collection]);
+  const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionNames) : [], [ready, collectionNames]);
   const activeCollection = collections.find((item) => item.id === collection?.id) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
   const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
@@ -627,6 +640,7 @@ export default function ProductsAreaScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  const selectCollection = (id: string | null) => setCollection(collections.find((item) => item.id === id) ?? null);
   const resetFilters = () => {
     setOnSaleOnly(false);
     setStockStatus(null);
@@ -683,6 +697,7 @@ export default function ProductsAreaScreen() {
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
+  <ProductCollections.Provider value={{ names: collectionNames, select: selectCollection, variationIds }}>
   <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
   <ProductEditing.Provider value={{ edit, denied: editProducts === 'denied' }}>
   <BarcodeEditing.Provider value={offline ? null : renderBarcode}>
@@ -727,7 +742,7 @@ export default function ProductsAreaScreen() {
       {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
         {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={selectTag} /> : null}
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId}
-          onSelect={(id) => setCollection(collections.find((item) => item.id === id) ?? null)}
+          onSelect={selectCollection}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
       {activeFilterCount >= 2 && <Button size="sm" variant="ghost" testID="products-filter-clear-all" onPress={resetFilters}>
@@ -804,6 +819,6 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></BarcodeEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
+  </View></StockEditing.Provider></BarcodeEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductCollections.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
   </ExpandedOptions.Provider>;
 }
