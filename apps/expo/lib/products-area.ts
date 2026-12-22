@@ -341,13 +341,11 @@ export function variationsFooterAt(items: ProductAreaItem[], index: number): { p
   return null;
 }
 
-/** v2's Open in place: the product's variant rows left in `shown`, as plain rows labelled by the variant title, by `sort`. */
-export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductAreaProduct, sort: ProductSort | null,
-  valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
-  const titles = new Map(product.variants.map(({ id, title }) => [id, title]));
-  const items = shown.filter((row) => titles.has(row.id))
-    .map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: false, label: titles.get(row.id)! }));
-  return sortProducts(items, sort, valueOf);
+/** v2's Open in place: plain rows labelled by variant title, in the product's own order. */
+export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductAreaProduct): ProductAreaItem[] {
+  const rows = new Map(shown.map((row) => [row.id, row]));
+  return product.variants.filter(({ id }) => rows.has(id))
+    .map(({ id, title }): ProductAreaItem => ({ ...rows.get(id)!, kind: 'variant', sub: false, label: title }));
 }
 
 /** The product row's toggle: "2 variations", or "1 of 2 variations" while the filters leave fewer. */
@@ -385,10 +383,14 @@ export function filterProductAreaRowsByStockStatus(rows: ProductAreaRow[], statu
   return rows.filter((row) => row.stockStatus === status);
 }
 
-/** Only rows on a Medusa sale price list (`onSale`) when `onSaleOnly`; off returns the same array. */
-export function filterProductAreaRowsOnSale(rows: ProductAreaRow[], onSaleOnly: boolean): ProductAreaRow[] {
+/** On Sale keeps every variant of a product with a sale price on any variant. */
+export function filterProductAreaRowsOnSale(rows: ProductAreaRow[], products: ProductAreaProduct[], onSaleOnly: boolean): ProductAreaRow[] {
   if (!onSaleOnly) return rows;
-  return rows.filter((row) => row.onSale);
+  const ids = new Set(rows.filter((row) => row.onSale).map((row) => row.id));
+  for (const { variants } of products) {
+    if (variants.some(({ id }) => ids.has(id))) variants.forEach(({ id }) => ids.add(id));
+  }
+  return rows.filter((row) => ids.has(row.id));
 }
 
 // The Products area's category choice per store on this device, kept apart from the Sale's catalogue view.

@@ -221,14 +221,17 @@ describe('filterProductAreaRowsOnSale', () => {
       stock: { status: 'in_stock' } },
     { id: 'mug-b', title: 'B', prices: eur(600), stock: { status: 'in_stock' } },
   ] };
-  const rows = productAreaRows([mug], traits, 'EUR');
+  const docs = [mug, { id: 'cup', title: 'Cup', variants: [
+    { ...mug.variants[1], id: 'cup-a', title: 'A' }, { ...mug.variants[1], id: 'cup-b' }] }];
+  const rows = productAreaRows(docs, traits, 'EUR');
+  const products = productAreaProducts(docs, traits, 'EUR');
 
   it('returns the same array when off', () => {
-    expect(filterProductAreaRowsOnSale(rows, false)).toBe(rows);
+    expect(filterProductAreaRowsOnSale(rows, products, false)).toBe(rows);
   });
 
-  it('keeps only rows on sale when on', () => {
-    expect(filterProductAreaRowsOnSale(rows, true).map((r) => r.id)).toEqual(['mug-a']);
+  it('keeps both mug variants and drops the cup with no variant on sale', () => {
+    expect(filterProductAreaRowsOnSale(rows, products, true).map((r) => r.id)).toEqual(['mug-a', 'mug-b']);
   });
 });
 
@@ -616,27 +619,24 @@ describe('productAreaPlaceItems', () => {
     { id: 'mug-b', title: 'B', sku: 'MUG-B', prices: eur(600), stock: { status: 'out_of_stock', quantity: 0 } }] };
   const rows = productAreaRows([shirt, mug], traits, 'EUR');
   const [product] = productAreaProducts([shirt, mug], traits, 'EUR');
-  const valueOf = (item: ProductAreaItem, field: string) =>
-    field === 'name' ? (item.kind === 'product' ? item.name : item.label) : undefined;
   const ids = (items: ProductAreaItem[]) => items.map((item) => item.id);
 
   it("gives only the product's shown variants, as plain rows labelled by title", () => {
-    const items = productAreaPlaceItems(rows, product, { field: 'name', dir: 'asc' }, valueOf);
+    const items = productAreaPlaceItems(rows, product);
     expect(items).toEqual([
       { ...rows[1], kind: 'variant', sub: false, label: 'A' },
       { ...rows[2], kind: 'variant', sub: false, label: 'B' },
     ]);
-    expect(ids(productAreaPlaceItems(rows.filter((row) => row.id !== 'mug-a'), product, null, valueOf))).toEqual(['mug-b']);
+    expect(ids(productAreaPlaceItems(rows.filter((row) => row.id !== 'mug-a'), product))).toEqual(['mug-b']);
   });
 
-  it('sorts them ascending and descending', () => {
+  it('keeps variant order even when the rows arrive reversed', () => {
     const reversed = [rows[2], rows[0], rows[1]];
-    expect(ids(productAreaPlaceItems(reversed, product, { field: 'name', dir: 'asc' }, valueOf))).toEqual(['mug-a', 'mug-b']);
-    expect(ids(productAreaPlaceItems(rows, product, { field: 'name', dir: 'desc' }, valueOf))).toEqual(['mug-b', 'mug-a']);
+    expect(ids(productAreaPlaceItems(reversed, product))).toEqual(['mug-a', 'mug-b']);
   });
 
   it('gives nothing for an empty shown list', () => {
-    expect(productAreaPlaceItems([], product, { field: 'name', dir: 'asc' }, valueOf)).toEqual([]);
+    expect(productAreaPlaceItems([], product)).toEqual([]);
   });
 });
 

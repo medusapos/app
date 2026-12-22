@@ -492,10 +492,10 @@ export default function ProductsAreaScreen() {
   const activeCollection = collections.find((item) => item.id === collection?.id) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
   const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
-  const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
-    filterProductAreaRowsByCollection(filterProductAreaRowsByTag(filterProductAreaRowsByCategory(rows, activeId), activeTagId),
-      activeCollectionId), stockStatus), onSaleOnly),
-  [rows, activeId, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
+  const chipRows = useMemo(() => filterProductAreaRowsByStockStatus(filterProductAreaRowsByCollection(
+    filterProductAreaRowsByTag(filterProductAreaRowsByCategory(filterProductAreaRowsOnSale(rows, products, onSaleOnly), activeId),
+      activeTagId), activeCollectionId), stockStatus),
+  [rows, products, activeId, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
   const items = useMemo(() => filterProductAreaRows(chipRows, search), [chipRows, search]);
   // v2's Variations choice is the Sale's own setting: 'list' opens a product in place, 'popover' is Expanded rows here.
   const { settings: productSettings, save: saveProductSettings } = useProductSettings(defaultStorage(), session?.baseUrl ?? '');
@@ -544,7 +544,7 @@ export default function ProductsAreaScreen() {
     const matches = filterPlaceRowsByOptions(items, product, chosen);
     return matches === items ? product : { ...product, optionMatches: new Set(matches.map((row) => row.id)) };
   }), [inPlace, products, expandedOptions, items]);
-  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
+  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place)
     : productAreaItems(items, expandedProducts, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, expandedProducts, sort, isOpen, stockStatus]);
   const shown = inPlace ? items.length : listItems.reduce((count, item) => count + (item.kind === 'product' ? item.shown : item.sub ? 0 : 1), 0);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
@@ -672,9 +672,10 @@ export default function ProductsAreaScreen() {
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
+      <ProductTable testID="products-table" items={listItems}
+        columns={place ? tableColumns.map((column) => ({ ...column, sortValue: undefined, resizable: false })) : tableColumns as ProductTableColumn[]}
         resizableColumns
-        sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
+        sort={place ? null : sort} onSortChange={place ? undefined : setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
