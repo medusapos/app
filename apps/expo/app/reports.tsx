@@ -219,7 +219,8 @@ export default function ReportsScreen() {
                 size={width < PHONE_BREAKPOINT ? 'icon' : 'default'} className="min-h-11 min-w-11" accessibilityLabel="Print summary"
                 onPress={() => {
                   const { period, registerLabel, statusLabel } = reportScope(filters, registers, today, ctx.locale);
-                  const summaryScope = `${registerLabel} · ${statusLabel}`;
+                  const cashierLabel = filters.cashierId === null ? 'Everyone' : (cashierName(filters.cashierId) ?? filters.cashierId).split('@')[0];
+                  const summaryScope = `${registerLabel} · ${cashierLabel} · ${statusLabel}`;
                   setSummaryPrintError(null);
                   setSummaryPrint({
                     scope: `${period} · ${summaryScope}`,
@@ -238,6 +239,10 @@ export default function ReportsScreen() {
                 {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">Print summary</Text> : null}
               </Button> : null} />
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
+            {otherCurrencies.length > 0 ? <View testID="reports-cards-currency" className="flex-row items-center gap-2">
+              <Text className="text-sm text-muted-foreground">Currency</Text>
+              <Text className="text-sm font-semibold">{currency}</Text>
+            </View> : null}
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
             <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName}
               onOpenCard={(card) => { if (isPanelCard(card)) { setPanelExportError(null); setOpenCard(card); } }}

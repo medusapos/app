@@ -2476,6 +2476,17 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
     await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
   } },
+  // AUDIT 17: v2's print-scope.ts names the period with its dates, the register, the cashier and the status.
+  { id: '13.7.1', title: 'Reports: Print summary, this week and a cashier', state: "Print summary pressed with This Week and the signed-in cashier chosen: the scope line reads 'This Week · its dates · All registers · the cashier · All orders'", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('sales-filter-period').click();
+    await page.getByTestId('sales-filter-period-thisWeek').click();
+    await page.getByTestId('sales-filter-cashier').click();
+    await page.getByTestId(/^sales-filter-cashier-option-.+@/).first().click();
+    await page.getByTestId('reports-print-summary').click();
+    await expect(page.getByTestId('receipt-dialog').getByTestId('reports-summary-sheet-scope')).toHaveText(/^This Week · .+ · All registers · [^@]+ · All orders$/);
+  } },
   { id: '13b', title: 'Closure history', state: 'Closures view after a close', reach: async (page) => {
     await closeRegister(page);
     await openArea(page, 'Reports');

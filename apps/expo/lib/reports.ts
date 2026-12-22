@@ -1,7 +1,8 @@
 import type { SalesFilters } from '@tallyui/components';
 import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, inRange, minorToDecimal, productCategories, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, inRange, minorToDecimal, presetRange, productCategories, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
+import { COUPON_DATE_PRESET_LABELS } from './coupon-filters';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
 
 export function localDay(at: Date): string {
@@ -20,14 +21,29 @@ export function paymentMethodLabel(method: string): string {
 // The Sales room's status menu; the printed summary's scope line reads the same labels.
 export const STATUS_OPTIONS = [{ value: 'all', label: 'All orders' }, { value: 'applied', label: 'Synced' }, { value: 'pending', label: 'Not sent' }];
 
-/** What a report covers: the period as the closures list names days, the register and the status filter. */
+/** What a report covers: the preset and dates, the register and the status filter. */
 export function reportScope(filters: SalesFilters, registers: { id: string; name: string }[], today: string, locale: string): {
   period: string; registerLabel: string; statusLabel: string;
 } {
   const { from, to } = filters.range;
+  const now = new Date(`${today}T12:00:00`);
+  const preset = DATE_PRESETS.find((candidate) => {
+    const range = presetRange(candidate, now, 'device');
+    return range.from === from && range.to === to;
+  });
+  const start = new Date(`${from}T00:00:00Z`);
+  let dates: string;
+  if (preset === 'thisMonth' || preset === 'lastMonth') {
+    dates = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'long' }).format(start);
+  } else if (from === to) {
+    dates = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(start);
+  } else {
+    const end = new Date(`${to}T00:00:00Z`);
+    const format = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'short' });
+    dates = format.formatRange?.(start, end) ?? `${format.format(start)} – ${format.format(end)}`;
+  }
   return {
-    period: from === to ? closureDayLabel(from, today, locale)
-      : `${closureDayLabel(from, today, locale)} – ${closureDayLabel(to, today, locale)}`,
+    period: preset ? `${COUPON_DATE_PRESET_LABELS[preset]} · ${dates}` : dates,
     registerLabel: filters.registerId === null ? 'All registers'
       : registers.find((r) => r.id === filters.registerId)?.name ?? '',
     statusLabel: STATUS_OPTIONS.find((option) => option.value === filters.status)?.label ?? '',
