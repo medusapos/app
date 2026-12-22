@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantSummary } from '@tallyui/core';
 import { SCAN_ADDED_TOAST_MS, SCAN_ALERT_TOAST_MS, ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
@@ -91,6 +91,28 @@ describe('ScanToast', () => {
     expect(toast.textContent).toContain('AB9 — not in this store');
   });
 
+  it('reads Scanning unavailable with the code as an alert and offers View status', () => {
+    const onViewStatus = vi.fn();
+    render(<ScanToast toast={{ kind: 'unavailable', code: 'AB9' }} onViewStatus={onViewStatus} />);
+    const toast = screen.getByRole('alert');
+    expect(toast.textContent).toContain('Scanning unavailable');
+    expect(toast.textContent).toContain('AB9 — Not on this device, and the store can’t be searched while offline');
+    const button = screen.getByTestId('scan-toast-view-status');
+    expect(button.textContent).toBe('View status');
+    fireEvent.click(button);
+    expect(onViewStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits View status when Scanning unavailable has no handler', () => {
+    render(<ScanToast toast={{ kind: 'unavailable', code: 'AB9' }} />);
+    expect(screen.queryByTestId('scan-toast-view-status')).toBeNull();
+  });
+
+  it('omits View status for Barcode not found even with a handler', () => {
+    render(<ScanToast toast={{ kind: 'not-found', code: 'AB9' }} onViewStatus={vi.fn()} />);
+    expect(screen.queryByTestId('scan-toast-view-status')).toBeNull();
+  });
+
   it('announces counting politely with just the drawer notice', () => {
     render(<ScanToast toast={{ kind: 'counting' }} />);
     const toast = screen.getByTestId('scan-toast');
@@ -119,6 +141,7 @@ describe('useScanToast', () => {
   it.each([
     [{ kind: 'too-short', code: 'AB', minChars: 5 }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'not-found', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'unavailable', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'added', description: 'Shirt' }, SCAN_ADDED_TOAST_MS, 2_500],
   ] as const)('%j stays visible until its timeout', (toast, duration, expectedMs) => {

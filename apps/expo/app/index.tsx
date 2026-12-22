@@ -539,7 +539,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: 'not-found', code }); return; }
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
     if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
@@ -807,7 +807,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (counting) { scanToast.show({ kind: 'counting' }); return; }
         const hit = findScanTarget(entries, allEntries, code)?.entry;
         if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
-        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
+        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
@@ -1230,7 +1230,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
-            {scanToastShown && <ScanToast toast={scanToast.toast!} />}
+            {scanToastShown && <ScanToast toast={scanToast.toast!} onViewStatus={() => {
+              clearScanToast();
+              router.push({ pathname: '/health', params: { section: 'database' } });
+            }} />}
             {removedShown && <RemovedToast toast={removedToast.toast!} onUndo={removedToast.undo} onClose={removedToast.close} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
