@@ -6,7 +6,6 @@ const PREFIX = 'medusapos.cashiers.'; // Emails and display names only, never a 
 const MAX_CASHIERS = 50; // Keep the 50 most recently remembered cashiers per store.
 const SIGN_INS = 'medusapos.cashier-signins.';
 const MAX_SIGN_INS = 200; // Keep the newest 200 sign-ins per store.
-const MAX_HAND_TO = 8; // v2 lists this device's accounts; eight keeps the sheet short.
 
 export function loadCashierNames(storage: SessionStorage | null, baseUrl: string): Record<string, string> {
   try {
@@ -55,7 +54,7 @@ const localPart = (ref: string) => ref.split('@').find((part) => part) ?? '';
 export function handToCashiers(signIns: readonly { email: string; at: string }[], names: Record<string, string>, currentEmail: string): { email: string; name: string }[] {
   const emails = new Set([...signIns].sort((first, second) => second.at.localeCompare(first.at)).map(({ email }) => email));
   emails.delete(currentEmail);
-  return [...emails].slice(0, MAX_HAND_TO).map((email) => {
+  return [...emails].map((email) => {
     const name = names[email];
     return { email, name: localPart(typeof name === 'string' && name.trim() ? name.trim() : email) };
   });

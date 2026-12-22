@@ -40,6 +40,18 @@ describe('openerName', () => {
   it('names another opener by the stored id', () => {
     expect(openerName('ana@store.test', 'admin@store.test', 'Alex Shopkeeper')).toBe('ana@store.test');
   });
+  it('trims another opener’s remembered name', () => {
+    expect(openerName('ana@store.test', 'admin@store.test', 'Alex', { 'ana@store.test': ' Ana Silva ' })).toBe('Ana Silva');
+  });
+  it('falls back to the id for a blank remembered name', () => {
+    expect(openerName('ana@store.test', 'admin@store.test', 'Alex', { 'ana@store.test': '   ' })).toBe('ana@store.test');
+  });
+  it('prefers the signed-in cashier’s display name to a remembered name', () => {
+    expect(openerName('admin@store.test', 'admin@store.test', 'Alex', { 'admin@store.test': 'Old Name' })).toBe('Alex');
+  });
+  it('ignores inherited properties', () => {
+    expect(openerName('constructor', 'admin@store.test', 'Alex', {})).toBe('constructor');
+  });
   it('is null without an opener', () => {
     for (const openedBy of [undefined, null, ''])
       expect(openerName(openedBy, 'admin@store.test', 'Alex Shopkeeper')).toBeNull();

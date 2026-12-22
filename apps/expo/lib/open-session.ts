@@ -31,7 +31,8 @@ export function openSessionOf(register: Pick<RegisterContextValue['register'],
  * The session opener's name as the app shows it: `opened_by` is the opener's cashier id, which this app records as the
  * cashier's email, so the signed-in cashier's own session reads as their display name. `null` without an opener.
  */
-export function openerName(openedBy: string | null | undefined, signedInEmail: string, displayName: string): string | null {
+export function openerName(openedBy: string | null | undefined, signedInEmail: string, displayName: string, names: Record<string, string> = {}): string | null {
   if (!openedBy) return null;
-  return openedBy === signedInEmail ? displayName : openedBy;
+  if (openedBy === signedInEmail) return displayName;
+  return Object.hasOwn(names, openedBy) ? names[openedBy].trim() || openedBy : openedBy;
 }
