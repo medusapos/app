@@ -15,7 +15,7 @@ import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type Catalog
 import { formatRecordAge } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
-  PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
+  PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EDIT_DENIED, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
@@ -3507,6 +3507,8 @@ describe('the Stock count edit', () => {
     expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
     expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
+    // A login that lost the right is told once, above the table.
+    expect(screen.queryByTestId('products-stock-setup')?.textContent).toBe(level === 403 ? PRODUCTS_EDIT_DENIED : undefined);
   });
 
   it('S6: -1 and 1.5 show the error line and write nothing', async () => {

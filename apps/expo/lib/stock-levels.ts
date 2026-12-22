@@ -1,5 +1,6 @@
 import type { ProductEdit } from '@tallyui/core';
 import { authHeaders } from './pos-connector';
+import { PRODUCTS_EDIT_DENIED } from './products-area';
 import type { Session } from './session';
 const refusals: Record<number, 'invalid' | 'forbidden' | 'not_found' | undefined> = { 400: 'invalid', 403: 'forbidden', 404: 'not_found', 422: 'invalid' };
 // Shorter than TallyUI's 15 s read timeout so a hung stock route never fails a price read.
@@ -7,7 +8,7 @@ export const STOCK_READ_TIMEOUT_MS = 8000;
 
 /** Add the till location's fresh count to connector snapshots and submit absolute stock edits there. */
 export function withStockEdit(base: ProductEdit, session: Pick<Session, 'baseUrl' | 'token'>, fetchImpl = globalThis.fetch,
-  onStoreConfiguration?: (message: string) => void): ProductEdit {
+  onUnavailable?: (message: string) => void): ProductEdit {
   const request = (query: string, body?: string, signal?: AbortSignal) => fetchImpl(`${session.baseUrl}/tally/v1/stock-levels${query}`, {
     method: body ? 'POST' : 'GET', headers: { ...authHeaders(session.token), 'Content-Type': 'application/json' }, body, signal });
   const get = (id?: string) => {
@@ -20,8 +21,10 @@ export function withStockEdit(base: ProductEdit, session: Pick<Session, 'baseUrl
     const read = request(`?variantId=${encodeURIComponent(id)}`, undefined, controller.signal).then(async response => {
       if (response.status === 422) {
         const body = await response.json();
-        if (body?.code === 'store_configuration' && typeof body.message === 'string') onStoreConfiguration?.(body.message);
+        if (body?.code === 'store_configuration' && typeof body.message === 'string') onUnavailable?.(body.message);
       }
+      // The login lost the right while the screen was open: say why the count can't be changed.
+      if (response.status === 403) onUnavailable?.(PRODUCTS_EDIT_DENIED);
       const level = response.status === 200 ? await response.json() : undefined;
       return level && { quantity: level.stockedQuantity, location: level.location };
     }).catch(() => undefined);
