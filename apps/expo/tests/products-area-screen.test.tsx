@@ -2123,6 +2123,43 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
     });
 
+    it('reopening an expanded row clears the size choice when the search finds only S Blue', () => {
+      show([hoodie]);
+      press('product-option-p6-Size-M');
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6']);
+      press('product-variations-p6');
+      expect(screen.queryByTestId('product-option-filters-p6')).toBeNull();
+      press('product-variations-p6');
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size');
+      expect(screen.getByTestId('product-p6-option-color').textContent).toBe('Color');
+    });
+
+    it('reopening an expanded row keeps Size M when the search finds the whole product by title', () => {
+      show([hoodie]);
+      press('product-option-p6-Size-M');
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'Hoodie' } });
+      press('product-variations-p6');
+      expect(rowIds()).toEqual(['p6']);
+      press('product-variations-p6');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size: M');
+    });
+
+    it('reopening one product during a variation search keeps the other product’s choice', () => {
+      show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
+        variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
+      press('product-option-p6-Size-M');
+      press('product-option-p7-Size-M');
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'p7']);
+      press('product-variations-p6');
+      press('product-variations-p6');
+      expect(rowIds()).toEqual(['p6', 'S-Blue', 'p7']);
+      expect(screen.getByTestId('product-p7-option-size').textContent).toBe('Size: M');
+    });
+
     it('keeps expanded choices separate by product across closing and reopening', () => {
       show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
         variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);

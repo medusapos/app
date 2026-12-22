@@ -527,9 +527,19 @@ export default function ProductsAreaScreen() {
     if (inPlace) openPlace(id, option);
     else {
       if (option) setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      else if (!isOpen(id) && searching) {
+        const product = products.find((entry) => entry.id === id);
+        if (product && items.filter((row) => owners.get(row.id) === id).length < product.variants.length) {
+          setExpandedOptions((choices) => {
+            const next = { ...choices };
+            delete next[id];
+            return next;
+          });
+        }
+      }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
-  }, [inPlace, isOpen, openPlace]);
+  }, [inPlace, isOpen, items, openPlace, owners, products, searching, setExpandedOptions, setOpenChoices, setSearch]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
