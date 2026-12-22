@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCashierColumnStorage } from './cashier-storage-key';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
@@ -29,7 +30,8 @@ export function saveCouponColumns(storage: SessionStorage | null, baseUrl: strin
 }
 
 const listeners = new Set<() => void>();
-export function useCouponColumns(storage: SessionStorage | null, baseUrl: string) {
+export function useCouponColumns(storeStorage: SessionStorage | null, baseUrl: string, email = '') {
+  const storage = useCashierColumnStorage(storeStorage, email);
   const [settings, setSettings] = useState(() => loadCouponColumns(storage, baseUrl));
   const [order, setOrder] = useState(() => loadColumnOrder(storage, ORDER_PREFIX + baseUrl, DEFAULT_COUPON_COLUMN_ORDER));
   useEffect(() => {

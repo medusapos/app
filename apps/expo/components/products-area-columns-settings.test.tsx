@@ -26,7 +26,7 @@ vi.mock('expo-router',() => ({ Redirect: () => null, usePathname: () => '/produc
   useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({
-  session: { baseUrl: 'https://store.test', token: 't' },
+  session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' },
   signOut: () => {}, reportUnauthorized: () => {}, reportNoPosAccess: () => {}, mergeCapabilities: () => {},
 }) }));
 // The Sale holds a ready catalogue for the store, so the area reads nothing itself.
@@ -53,6 +53,7 @@ vi.mock('@tallyui/pos', async (importOriginal) => ({
 }));
 
 const KEY = 'medusapos.products-area-columns.https://store.test';
+const CASHIER_KEY = KEY + '|admin@store.test';
 const IDS = ['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice',
   'dateCreated', 'dateModified', 'actions'] as const;
 const column = (id: string) => screen.getByTestId(`products-settings-column-${id}`);
@@ -131,7 +132,7 @@ it('hides Product and its sub-switches together and keeps their choices', () => 
   expect(screen.getByTestId('product-row-p1').textContent).toContain('€3.00');
   expect(screen.getByTestId('product-row-p2').textContent).toContain('€2.00');
   for (const [line] of LINES) expect(screen.queryByTestId(`products-settings-product-${line}`)).toBeNull();
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toEqual({ ...DEFAULT_PRODUCTS_AREA_COLUMNS, name: false, productSku: true });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toEqual({ ...DEFAULT_PRODUCTS_AREA_COLUMNS, name: false, productSku: true });
   fireEvent.click(column('name'));
   expect(heads()).toContain('Product');
   for (const [line] of LINES) expect(subSwitch(line).getAttribute('aria-checked')).toBe(String(line === 'sku'));
@@ -157,7 +158,7 @@ it("shows v2's Type column right after Product when its switch goes on, each row
   expect(heads()).toEqual(['', 'Product', 'Type', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price', '']);
   expect(screen.getByTestId('product-type-p1').textContent).toBe('Hot drinks');
   expect(screen.getByTestId('product-type-p2').textContent).toBe('');
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ type: true });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toMatchObject({ type: true });
 });
 
 it("adds each Product sub-switch's line under the variant row's name, apart from the SKU and Barcode columns", () => {
@@ -177,7 +178,7 @@ it("adds each Product sub-switch's line under the variant row's name, apart from
   expect(screen.queryByTestId('product-line-attributes-p2')).toBeNull();
   // The standalone columns stay as they were: SKU on, Barcode off.
   expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price', '']);
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null'))
     .toMatchObject({ productSku: true, productBarcode: true, productAttributes: true, sku: true, barcode: false });
   fireEvent.click(subSwitch('barcode'));
   expect(screen.queryByTestId('product-line-barcode-p1')).toBeNull();
@@ -200,7 +201,7 @@ it("shows v2's Regular price and Sale price columns when their switches go on, a
   expect(screen.getByTestId('product-sale-price-p2').textContent).toBe('€2.00');
   expect(screen.getByTestId('product-regular-price-p1').textContent).toBe('€3.00');
   expect(screen.getByTestId('product-sale-price-p1').textContent).toBe('–');
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ regularPrice: true, salePrice: true });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toMatchObject({ regularPrice: true, salePrice: true });
 });
 
 it('shows the ID and Barcode columns, in v2\'s order, when their switches go on, and saves the choice', () => {
@@ -213,10 +214,10 @@ it('shows the ID and Barcode columns, in v2\'s order, when their switches go on,
   const row = screen.getByTestId('product-row-p1');
   expect(row.textContent).toContain('p1');
   expect(row.textContent).toContain('4006381333931');
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ id: true, barcode: true });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toMatchObject({ id: true, barcode: true });
 });
 
-it('hides the SKU column when its switch goes off, keeps Product, and saves the choice for the store', () => {
+it('hides the SKU column when its switch goes off, keeps Product, and saves the choice for the cashier', () => {
   localStorage.setItem(KEY, JSON.stringify({ sku: true }));
   openSheet();
   expect(heads()).toContain('SKU');
@@ -224,7 +225,7 @@ it('hides the SKU column when its switch goes off, keeps Product, and saves the 
   expect(column('sku').getAttribute('aria-checked')).toBe('false');
   expect(heads()).not.toContain('SKU');
   expect(heads()).toContain('Product');
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ sku: false });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toMatchObject({ sku: false });
 });
 
 it('D7 honours a stored choice on first render, and Restore Default Settings turns both dates back off', () => {
@@ -257,7 +258,7 @@ it('hides the image column and its empty head when Image goes off, and saves the
   expect(column('image').getAttribute('aria-checked')).toBe('false');
   expect(screen.getByTestId('products-table').querySelectorAll('[data-testid^="product-image-"]')).toHaveLength(0);
   expect(heads()).toEqual(['Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price', '']);
-  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ image: false });
+  expect(JSON.parse(localStorage.getItem(CASHIER_KEY) ?? 'null')).toMatchObject({ image: false });
 });
 
 // v2's Variations choice leads the sheet; it is the Sale's own setting, so it is stored under the Sale's key.
@@ -375,5 +376,5 @@ it('Restore Default Settings brings back the default head order and the default 
   expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price', '']);
   expect(handles()).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice',
     'salePrice', 'dateCreated', 'dateModified', 'actions']);
-  expect(JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
+  expect(JSON.parse(localStorage.getItem(ORDER_KEY + '|admin@store.test') ?? 'null')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
 });

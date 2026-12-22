@@ -81,7 +81,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
   const createdCustomer = useRef<Customer | null>(null);
-  const columns = useCustomerColumns(defaultStorage(), session.baseUrl);
+  const columns = useCustomerColumns(defaultStorage(), session.baseUrl, session.email);
   const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCashierColumnStorage } from './cashier-storage-key';
 import { columnDropIndex, loadColumnOrder, moveColumn } from './column-order';
 import type { SessionStorage } from './session';
 
@@ -60,10 +61,11 @@ export const moveProductsAreaColumn = moveColumn<ProductsAreaColumn>;
 export const productsAreaDropIndex = columnDropIndex;
 
 const listeners = new Set<() => void>();
-export function useProductsAreaColumns(storage: SessionStorage | null, baseUrl: string): {
+export function useProductsAreaColumns(storeStorage: SessionStorage | null, baseUrl: string, email = ''): {
   settings: ProductsAreaColumnSettings; save: (next: ProductsAreaColumnSettings) => void; reset: () => void;
   order: ProductsAreaColumn[]; saveOrder: (next: ProductsAreaColumn[]) => void;
 } {
+  const storage = useCashierColumnStorage(storeStorage, email);
   const [settings, setSettings] = useState(() => loadProductsAreaColumns(storage, baseUrl));
   const [order, setOrder] = useState(() => loadProductsAreaColumnOrder(storage, baseUrl));
   useEffect(() => {

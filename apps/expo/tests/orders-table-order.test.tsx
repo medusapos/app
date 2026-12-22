@@ -172,7 +172,7 @@ it('gives Actions a drag handle and saves its switch without changing other choi
   const key = `medusapos.order-columns.${url}`;
   const settings = { ...DEFAULT_ORDER_COLUMNS, cashier: false, receipt: true };
   window.sessionStorage.setItem(key, JSON.stringify(settings));
-  const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
+  const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url, 'admin@store.test'));
   render(<><OrderColumnsButton {...result.current} /><PortalHost /></>);
   fireEvent.click(screen.getByTestId('orders-settings-button'));
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
@@ -180,7 +180,7 @@ it('gives Actions a drag handle and saves its switch without changing other choi
   const toggle = sheet.getByRole('switch', { name: 'Actions', checked: true });
   expect(toggle).toBe(sheet.getByTestId('orders-settings-column-actions'));
   fireEvent.click(toggle);
-  expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ ...settings, actions: false });
+  expect(JSON.parse(window.sessionStorage.getItem(key + '|admin@store.test')!)).toEqual({ ...settings, actions: false });
 });
 
 it('restores the Customer Note head after its switch is turned off', () => {

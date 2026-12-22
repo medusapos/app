@@ -12,11 +12,11 @@ vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: 
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers, createCustomer: vi.fn(), updateCustomer: vi.fn() }) }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({
-  session: { baseUrl: 'https://store.test', token: 't' }, reportUnauthorized: vi.fn(),
+  session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' }, reportUnauthorized: vi.fn(),
 }) }));
 
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
-const KEY = 'medusapos.customer-columns.https://store.test';
+const KEY = 'medusapos.customer-columns.https://store.test|admin@store.test';
 const column = (id: string) => screen.getByTestId(`customers-settings-column-${id}`);
 const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
 
@@ -58,7 +58,7 @@ it('shows Customer Settings on hover and opens the sheet on press', async () => 
   expect(screen.getByTestId('customers-settings-sheet')).toBeTruthy();
 });
 
-it('hides the Email column when its switch goes off, and saves the choice for the store', async () => {
+it('hides the Email column when its switch goes off, and saves the choice for the cashier', async () => {
   await showAda();
   expect(heads()).toContain('Email');
   fireEvent.click(column('email'));
