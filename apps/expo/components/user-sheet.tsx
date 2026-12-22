@@ -81,7 +81,9 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const since = signedInAt ? formatClosureDate(signedInAt, closureContext(currency, { name: storeName })).time : null;
   const opener = openerName(register.session?.opened_by, session.email, displayName);
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
-  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
+  // A refused sale is left out: v2 counts completed orders only, and taken again as a new sale it would count twice.
+  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email && order.syncStatus !== 'rejected'),
+    filters, currency).figures.totals;
   return <>
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
       description={[storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
