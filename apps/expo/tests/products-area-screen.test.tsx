@@ -91,6 +91,17 @@ const sale = (over: Partial<CatalogueSnapshot> = {}): CatalogueSnapshot =>
 // The Category pill's menu renders in a portal.
 const mount = () => render(<><ProductsAreaScreen /><PortalHost /></>);
 const press = (testID: string) => fireEvent.click(screen.getByTestId(testID));
+// react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors.
+type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
+const classes = (node: Element) => {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const found: string[] = [];
+  for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
+    const className = fiber.memoizedProps?.className;
+    if (typeof className === 'string') found.push(className);
+  }
+  return found.join(' | ');
+};
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
   press('filter-chip-group-stock');
@@ -831,6 +842,16 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
     });
 
+    it('centres the Stock and Stock status cells', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      for (const id of ['product-stock-v1', 'product-stock-status-v1']) {
+        // The first entry is the cell's own; the row and the page above it have items-center of their own.
+        expect(classes(screen.getByTestId(id).closest('[role="cell"]')!).split(' | ')[0]).toContain('items-center');
+      }
+    });
+
     it('under On Backorder a mixed product row reads its shown backorder sub-row (#1328)', () => {
       sessionState.session = session;
       publishCatalogue(sale());
@@ -891,18 +912,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
       mountTags();
-      // react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors;
-      // a node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
-      type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
-      const classes = (node: Element) => {
-        const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
-        const found: string[] = [];
-        for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
-          const className = fiber.memoizedProps?.className;
-          if (typeof className === 'string') found.push(className);
-        }
-        return found.join(' | ');
-      };
+      // A node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
       const label = (text: string) => within(chip()).getByText(text);
       expect(classes(label('Tags'))).toContain('rounded-full border border-border bg-card');
       expect(classes(label('Tags'))).toContain('min-h-11 flex-row items-center gap-1.5 pl-3 pr-3');
@@ -2892,6 +2902,9 @@ describe('the Stock count edit', () => {
     setUp();
     await mountRead();
     expect(await screen.findByTestId('product-edit-stockOnHand-v1')).toBeTruthy();
+    const field = classes(screen.getByTestId('product-edit-stockOnHand-v1'));
+    expect(field.split(' | ')[0]).toContain('text-center');
+    expect(field).not.toContain('text-right');
     fireEvent.click(screen.getByTestId('product-variations-p4'));
     expect(screen.getByTestId('product-edit-stockOnHand-v4a')).toBeTruthy();
     expect(screen.queryByTestId('product-edit-stockOnHand-v4b')).toBeNull();
