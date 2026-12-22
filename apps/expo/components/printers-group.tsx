@@ -245,6 +245,9 @@ export function PrintersGroup({ session }: { session: Session }) {
           </DialogClose>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
+          {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
+          {web ? <Notice tone="info" testID="printer-form-web-notice"
+            title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
           <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
