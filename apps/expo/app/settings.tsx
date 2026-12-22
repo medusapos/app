@@ -251,19 +251,23 @@ function StoreSection({ session }: { session: Session }) {
 function TaxSection({ session }: { session: Session }) {
   const [held] = useState(() => ({ settings: loadCachedSettings(defaultStorage(), session.baseUrl), pricing: loadCachedPricing(defaultStorage(), session.baseUrl) }));
   const taxRates = held.settings?.taxRates;
-  return <SettingsGroup title="Tax" description="Read-only. Set per region in Medusa Admin." testID="settings-tax">
-    <SettingsRow label="Region" action={
-      <Text testID="settings-store-region" className="max-w-40 text-right text-sm text-foreground">{held.settings?.regions?.find((region) => region.id === held.pricing?.pricingContext?.region_id)?.name || UNKNOWN}</Text>
-    } aside={<AdminLink session={session} label="Region" page="regions" testID="settings-store-region-admin" />} />
-    <SettingsRow label="Prices include tax" divider action={
-      <Text testID="settings-store-prices-include-tax" className="max-w-40 text-right text-sm text-foreground">{held.pricing?.pricesIncludeTax === true ? 'Yes' : held.pricing?.pricesIncludeTax === false ? 'No' : UNKNOWN}</Text>
-    } aside={<AdminLink session={session} label="Prices include tax" page="regions" testID="settings-store-prices-include-tax-admin" />} />
-    {taxRates?.length ? taxRates.map((taxRate, index) => <SettingsRow key={index} label={taxRate.name} divider action={
-      <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{`${taxRate.rate !== undefined ? `${taxRate.rate}%` : UNKNOWN}${taxRate.isDefault ? ' · Default' : ''}`}</Text>
-    } aside={<AdminLink session={session} label={taxRate.name} page="taxRegions" testID={`settings-tax-rate-${index}-admin`} />} />) : <SettingsRow label="Tax rates" divider action={
-      <Text testID="settings-tax-rates-none" className="max-w-40 text-right text-sm text-foreground">{taxRates ? 'None' : UNKNOWN}</Text>
-    } aside={<AdminLink session={session} label="Tax rates" page="taxRegions" testID="settings-tax-rates-admin" />} />}
-  </SettingsGroup>;
+  return <View testID="settings-tax" className="gap-6">
+    <SettingsGroup title="Calculation" description="Read-only. Set per region in Medusa Admin.">
+      <SettingsRow label="Region" action={
+        <Text testID="settings-store-region" className="max-w-40 text-right text-sm text-foreground">{held.settings?.regions?.find((region) => region.id === held.pricing?.pricingContext?.region_id)?.name || UNKNOWN}</Text>
+      } aside={<AdminLink session={session} label="Region" page="regions" testID="settings-store-region-admin" />} />
+      <SettingsRow label="Prices include tax" divider action={
+        <Text testID="settings-store-prices-include-tax" className="max-w-40 text-right text-sm text-foreground">{held.pricing?.pricesIncludeTax === true ? 'Yes' : held.pricing?.pricesIncludeTax === false ? 'No' : UNKNOWN}</Text>
+      } aside={<AdminLink session={session} label="Prices include tax" page="regions" testID="settings-store-prices-include-tax-admin" />} />
+    </SettingsGroup>
+    <SettingsGroup divider title="Tax Rates" testID="settings-tax-rates">
+      {taxRates?.length ? taxRates.map((taxRate, index) => <SettingsRow key={index} label={taxRate.name} divider={index > 0} action={
+        <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{`${taxRate.rate !== undefined ? `${taxRate.rate}%` : UNKNOWN}${taxRate.isDefault ? ' · Default' : ''}`}</Text>
+      } aside={<AdminLink session={session} label={taxRate.name} page="taxRegions" testID={`settings-tax-rate-${index}-admin`} />} />) : <SettingsRow label="Tax rates" action={
+        <Text testID="settings-tax-rates-none" className="max-w-40 text-right text-sm text-foreground">{taxRates ? 'None' : UNKNOWN}</Text>
+      } aside={<AdminLink session={session} label="Tax rates" page="taxRegions" testID="settings-tax-rates-admin" />} />}
+    </SettingsGroup>
+  </View>;
 }
 function RegisterSection({ session }: { session: Session }) {
   const { tillName, save } = useTillName(defaultStorage(), session.baseUrl);
