@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // at2b: on a native till (iOS here, once Android) receipts print the chosen template's page through the OS print dialog
 // (nativePrintHtml, expo-print, faked): the paid screen and its auto-print, the Orders reprint and the cart note's receipt.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Platform } from 'react-native';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
@@ -21,7 +21,7 @@ import { useOutboxContext, useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 import { savePrintingSettings } from '../lib/printing-settings';
 import {
-  receiptPrintPage, receiptTemplatePage, sampleReceipt, saveReceiptPrinter, saveReceiptTemplate, standardReceiptPage,
+  giftReceiptPage, receiptPrintPage, receiptTemplatePage, sampleReceipt, saveReceiptPrinter, saveReceiptTemplate, standardReceiptPage,
 } from '../lib/receipt-templates';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
@@ -144,7 +144,27 @@ describe("the paid screen on an iOS till", () => {
   }
   const printed = () => vi.mocked(receiptPrintPage).mock.calls.at(-1)![1] as ReceiptData;
 
-  it('prints the awaiting line on the Standard page for an offline sale', async () => {
+  it('previews and prints Gift without prices, then switches back to Standard', async () => {
+    await completeSale();
+    fireEvent.click(await screen.findByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+    const gift = await screen.findByTestId('gift-receipt');
+    expect(screen.queryByTestId('paid-receipt')).toBeNull();
+    expect(gift.textContent).toContain('Shirt');
+    expect(within(gift).getByText('1')).toBeTruthy();
+    for (const price of ['12.5', '€', 'Total']) expect(gift.textContent).not.toContain(price);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(native.print).toHaveBeenLastCalledWith(giftReceiptPage(printed()));
+
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-standard'));
+    expect(await screen.findByTestId('paid-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('gift-receipt')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(native.print).toHaveBeenLastCalledWith(standardReceiptPage(printed()));
+  });
+
+  it('prints the awaiting line on the Standard page and shows it on Gift for an offline sale', async () => {
     shelf.state = 'offline';
     const outbox = useOutboxContext();
     vi.mocked(outbox.record).mockImplementation(async (order) => {
@@ -153,6 +173,9 @@ describe("the paid screen on an iOS till", () => {
     await completeSale();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledWith(expect.stringContaining('<body><div data-receipt-awaiting-store="">Awaiting store · not yet confirmed</div>'));
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+    expect((await screen.findByTestId('gift-receipt')).textContent).toMatch(/^Awaiting store · not yet confirmed/);
   });
 
   it('prints the Standard page through the OS print dialog and says so', async () => {
@@ -208,9 +231,28 @@ describe("the paid screen on an iOS till", () => {
 });
 
 describe('the Orders reprint on an iOS till', () => {
+  it('shows the customer, options and note on Gift without prices', async () => {
+    const receipt = {
+      ...sample, header: { ...sample.header, customer: 'Sam Lee', cashierKind: 'till' as const, cashier: 'Front' },
+      lineItems: [{ ...sample.lineItems[0]!, sku: 'BLUE', attributes: { Colour: 'Blue' } }, sample.lineItems[1]!],
+      footer: { note: 'Happy birthday!' },
+    };
+    await act(async () => { render(<><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+    const text = (await screen.findByTestId('gift-receipt')).textContent;
+    for (const value of ['Till Front', 'Customer Sam Lee', 'Sample item', 'Colour: Blue', 'BLUE', 'A message for you', 'Happy birthday!']) {
+      expect(text).toContain(value);
+    }
+    expect(text).not.toMatch(/€|Total|5\.00|7\.50|10\.00|17\.50/);
+    expect(screen.queryByTestId('receipt-order')).toBeNull();
+  });
+
   it("prints that receipt's page for the chosen template", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-58mm');
     await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    expect(screen.getByTestId('receipt-order').textContent).toContain('Sample');
+    expect(screen.queryByTestId('gift-receipt')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
@@ -223,6 +265,15 @@ describe('the Orders reprint on an iOS till', () => {
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(standardReceiptPage(sample));
   });
+});
+
+it('keeps the web reprint of Gift in the HTML frame', async () => {
+  Platform.OS = 'web';
+  await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+  fireEvent.click(screen.getByTestId('receipt-template-select'));
+  fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+  expect((await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc')).toContain('Gift Receipt');
+  expect(screen.queryByTestId('gift-receipt')).toBeNull();
 });
 
 describe("the cart note on an iOS till", () => {

@@ -58,6 +58,7 @@ import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
 import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
+import { GiftReceiptPreview } from '../components/gift-receipt-preview';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
@@ -1028,7 +1029,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const label = paidPrintedLabel(networkPrinter, Platform.OS);
     if (saleId && saleId === currentSaleId.current && label) setLastPrint({ saleId, label });
   };
-  // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
+  // A native till sends the chosen template's page to the OS print dialog (at2b).
   const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
     : nativeArgs ? () => printSalePage(receiptPrintPage(receiptTemplateId, paidReceiptData(nativeArgs)))
@@ -1073,6 +1074,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
+        : Platform.OS !== 'web' && receiptTemplateId === 'gift' && paidArgs ? <GiftReceiptPreview receipt={paidReceiptData(paidArgs)} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
