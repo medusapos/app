@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Platform, Pressable, type TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type TextInput, View } from 'react-native';
 import { IconButton, Input, InputField, XIcon } from '@tallyui/components';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
@@ -40,9 +40,10 @@ export default function LoginScreen() {
   // The gate remounts the Stack after sign-in; that remount must not land back here.
   if (session) return <Redirect href="/" />;
 
-  return (
-    <View className="flex-1 justify-center bg-background px-6">
-      <Stack.Screen options={{ title: 'Sign in' }} />
+  return <KeyboardAvoidingView behavior="padding" className="flex-1 bg-background">
+    <Stack.Screen options={{ title: 'Sign in' }} />
+    <ScrollView testID="login-scroll" keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 16 }}>
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
         <Text className="text-foreground">Backend URL</Text>
         <Input className="h-auto border-border">
@@ -87,6 +88,6 @@ export default function LoginScreen() {
           <Text className="text-center text-sm text-muted-foreground">Send feedback</Text>
         </Pressable>
       </View>
-    </View>
-  );
+    </ScrollView>
+  </KeyboardAvoidingView>;
 }
