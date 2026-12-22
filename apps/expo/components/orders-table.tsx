@@ -44,9 +44,14 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 
 // v2's POS source badge marks orders made at a till.
 export function PosSourceBadge({ testID }: { testID: string }) {
-  return <View testID={testID} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-foreground">
-    <CashRegisterIcon size={16} />
-  </View>;
+  return <Tooltip delayDuration={150}>
+    <TooltipTrigger asChild openOnPress onPress={(event) => event.stopPropagation()}>
+      <Pressable testID={testID} accessibilityLabel="Made at the POS" role={undefined} accessibilityRole="image"
+        focusable={Platform.OS === 'web' ? false : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}
+        className="text-foreground"><CashRegisterIcon size={16} /></Pressable>
+    </TooltipTrigger>
+    <TooltipContent><TableText testID={`${testID}-text`}>POS Store</TableText></TooltipContent>
+  </Tooltip>;
 }
 
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
