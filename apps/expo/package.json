@@ -27,6 +27,7 @@
     "@tallyui/primitives": "6.52.0",
     "@tallyui/storage-sqlite": "6.52.0",
     "@tallyui/theme": "6.52.0",
+    "barcode-detector": "3.2.3",
     "expo": "~54.0.0",
     "expo-audio": "~1.1.1",
     "expo-camera": "~17.0.10",
