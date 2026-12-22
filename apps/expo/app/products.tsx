@@ -7,7 +7,7 @@ import {
   Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
-import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
+import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
@@ -440,15 +440,21 @@ export default function ProductsAreaScreen() {
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
   const variationName = openVariantId ? rows.find(({ id }) => id === openVariantId)?.name : undefined;
   const traits = ready?.traits;
+  const currency = ready?.currency;
   const openSheet = useMemo(() => {
     if (!productDoc || !traits) return;
+    let doc = productDoc;
+    const sheetTraits = { ...traits };
     const variants = (productDoc as MedusaProductDocument).variants;
-    if (!openVariantId) return { doc: productDoc,
-      traits: variants && variants.length > 1 ? { ...traits, getPrices: () => [] } : traits };
-    const variant = variants?.find(({ id }) => id === openVariantId);
-    if (!variant || variationName === undefined) return;
-    return { doc: { ...productDoc, variants: [variant] }, traits: { ...traits, getName: () => variationName } };
-  }, [productDoc, traits, openVariantId, variationName]);
+    if (openVariantId) {
+      const variant = variants?.find(({ id }) => id === openVariantId);
+      if (!variant || variationName === undefined) return;
+      doc = { ...productDoc, variants: [variant] };
+      sheetTraits.getName = () => variationName;
+    } else if (variants && variants.length > 1) sheetTraits.getPrices = () => [];
+    if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
+    return { doc, traits: sheetTraits };
+  }, [productDoc, traits, currency, openVariantId, variationName]);
   useEffect(() => {
     if (openProductId === null) return;
     if (openSheet) {
