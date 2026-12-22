@@ -66,6 +66,16 @@ it('starts the id runner alongside replication, with a suppressed start pass and
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
+it('syncNow checks the ids again, so a product deleted in Medusa leaves the till', async () => {
+  const { result, reconcileIds, reSync, finishInitial, unmount } = await mount(async () => pass(false));
+  await finishInitial();
+  expect(reconcileIds).toHaveBeenCalledTimes(1);
+  act(() => result.current.syncNow());
+  expect(reSync).toHaveBeenCalledTimes(1);
+  expect(reconcileIds).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
 it('warns and records a braked start pass in the e2e debug snapshot', async () => {
   process.env.EXPO_PUBLIC_E2E_DEBUG = '1';
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
