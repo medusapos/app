@@ -1,7 +1,7 @@
 // v2's settled paid-screen headline: a tick, the change or amount paid, and the paid-with line. Screen only.
 import type { JSX } from 'react';
 import { View } from 'react-native';
-import { CheckIcon, Text } from '@tallyui/components';
+import { Text, ToneDisc } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { changeDueMinor } from '../lib/change-due';
@@ -27,10 +27,7 @@ export function PaidChange({ order, posOrder, methods }: { order: SentOrder; pos
   const { label, count } = sentPaymentDisplay(posOrder);
   const line = change > 0 ? `${paid} · tendered ${money(cashTenderedMinor(posOrder.payments))} in cash` : label;
   return <View testID="paid-change-due" className="items-center gap-3">
-    {/* The icon strokes in currentColor, so the circle's text-success colours the tick. */}
-    <View testID="paid-change-tick" className="h-24 w-24 items-center justify-center rounded-full bg-success/15 text-success">
-      <CheckIcon size={40} strokeWidth={3} />
-    </View>
+    <ToneDisc testID="paid-change-tick" size="lg" tone="ok" />
     <Text testID="paid-change-figure" accessibilityRole="header" className="text-center text-5xl font-bold tabular-nums text-foreground">
       {change > 0 ? `Change ${money(change)}` : paid}
     </Text>

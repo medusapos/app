@@ -3,7 +3,7 @@
 import { useRef, type JSX } from 'react';
 import { View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Text, createSvgIcon } from '@tallyui/components';
+import { Text, ToneDisc, createSvgIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, type OutboxState, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { cashTenderedMinor, sentPaymentDisplay } from './paid-change';
@@ -44,10 +44,7 @@ export function PaidAwaiting({ order, posOrder, methods }: { order: SentOrder; p
   const line = changeDue ? `Paid ${paid} · tendered ${money(cashTenderedMinor(posOrder.payments))} in cash`
     : label;
   return <View testID="paid-awaiting" className="items-center gap-3">
-    {/* The icon strokes in currentColor, so the circle's text-warning colours the clock. */}
-    <View testID="paid-awaiting-clock" className="h-24 w-24 items-center justify-center rounded-full bg-warning/15 text-warning">
-      <ClockIcon size={40} strokeWidth={2} />
-    </View>
+    <ToneDisc testID="paid-awaiting-clock" size="lg" tone="warning" icon={ClockIcon} />
     <Text testID="paid-awaiting-figure" accessibilityRole="header" className="text-center text-5xl font-bold tabular-nums text-foreground">
       {changeDue ? `Change ${money(change)}` : `Paid ${paid}`}
     </Text>
