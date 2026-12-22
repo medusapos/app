@@ -20,7 +20,8 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
   outbox: SwitchWarningInput['outbox']; parkedSales: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
 }) {
-  const { register, registerName, registers, boundRegisterId, unbind } = useRegister();
+  const { register, registerPending, registerName, registers, boundRegisterId, unbind } = useRegister();
+  const signOutDisabled = signOutLocked || paying || (registerPending && !!boundRegisterId);
   const severalRegisters = registers.length > 1;
   const sheetRegisterName = severalRegisters ? registerName ?? undefined : undefined;
   // Any session, even a closed one with an unfinished closure: unbinding would strand it.
@@ -103,9 +104,9 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
         {countError !== null && <Text testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
       </>}
-      showClose showHeaderClose signOutDisabled={signOutLocked || paying} onOpenChange={onOpenChange}
+      showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
       onSignOut={() => {
-        if (signOutLocked || paying) return;
+        if (signOutDisabled) return;
         if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) signOut();
         // As v2: the confirm opens over the sheet, so Cancel returns to it.
         else setConfirm({ kind: 'signOut' });
