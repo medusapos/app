@@ -136,13 +136,13 @@ export async function submitSignIn(page: Page, as = credentials) {
   await page.goto('/login');
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Backend URL', { exact: true })).toBeEditable();
+  await expect(page.getByLabel("Your store's address", { exact: true })).toBeEditable();
   await expect(async () => {
-    await page.getByLabel('Backend URL', { exact: true }).clear();
-    await page.getByLabel('Backend URL', { exact: true }).fill(backend);
+    await page.getByLabel("Your store's address", { exact: true }).clear();
+    await page.getByLabel("Your store's address", { exact: true }).fill(backend);
     await page.getByLabel('Email', { exact: true }).fill(as.email);
     await page.getByLabel('Password', { exact: true }).fill(as.password);
-    await expect(page.getByLabel('Backend URL', { exact: true })).toHaveValue(backend, { timeout: 1000 });
+    await expect(page.getByLabel("Your store's address", { exact: true })).toHaveValue(backend, { timeout: 1000 });
     await expect(page.getByLabel('Email', { exact: true })).toHaveValue(as.email, { timeout: 1000 });
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue(as.password, { timeout: 1000 });
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({ timeout: 1000 });

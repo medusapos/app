@@ -54,9 +54,9 @@ describe('Send feedback link', () => {
     expect(screen.getByRole('link', { name: 'Send feedback' })).toBeTruthy();
   });
 
-  it('renders on the sign-in screen and opens the issue form with the typed backend URL', () => {
+  it.each(['https://store.example.com', 'store.example.com/admin'])('includes only the host from the typed store address %s', (address) => {
     render(<SessionProvider><LoginScreen /></SessionProvider>);
-    fireEvent.change(screen.getByLabelText('Backend URL'), { target: { value: 'https://store.example.com' } });
+    fireEvent.change(screen.getByLabelText("Your store's address"), { target: { value: address } });
     fireEvent.click(screen.getByRole('link', { name: 'Send feedback' }));
     expect(window.open).toHaveBeenCalledTimes(1);
     expect(window.open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener,noreferrer');

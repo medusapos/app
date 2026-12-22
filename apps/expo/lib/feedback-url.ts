@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
+import { withDefaultScheme } from './session';
 
 // The GitHub issue-form field ids double as prefill query params; see
 // .github/ISSUE_TEMPLATE/tester-feedback.yml.
@@ -23,7 +24,7 @@ export type FeedbackUrlOptions = {
 function backendHost(backendUrl: string | undefined): string {
   if (!backendUrl) return '';
   try {
-    return new URL(backendUrl).host;
+    return new URL(withDefaultScheme(backendUrl)).host;
   } catch {
     return '';
   }

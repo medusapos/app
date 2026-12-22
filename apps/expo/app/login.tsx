@@ -45,9 +45,9 @@ export default function LoginScreen() {
     <ScrollView testID="login-scroll" keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 16 }}>
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
-        <Text className="text-foreground">Backend URL</Text>
+        <Text className="text-foreground">{"Your store's address"}</Text>
         <Input className="h-auto border-border">
-          <Input.Field ref={urlRef} accessibilityLabel="Backend URL" value={baseUrl} autoFocus={initialFocus === 'url'}
+          <Input.Field ref={urlRef} accessibilityLabel="Your store's address" placeholder="mystore.com" value={baseUrl} autoFocus={initialFocus === 'url'}
             onChangeText={(value) => { setBaseUrl(value); setError(null); }}
             autoCapitalize="none" autoCorrect={false} keyboardType="url" className="py-2" />
           {baseUrl !== '' && !signingIn && (
