@@ -645,6 +645,17 @@ export const rows: CaptureRow[] = [
       await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
       await expect(page.getByTestId('customer-dropdown-address').locator('svg').locator('..')).toHaveClass(index ? /text-foreground/ : /text-muted-foreground/);
     } })),
+  // AUDIT 9: v2's chip prefers the billing name to the account name (pos/cart/customer.tsx).
+  { id: '04a.7', title: 'Cart chip, billing name', state: "Cart customer Ada Lovelace whose billing address names Grace Hopper: the chip shows 'Grace Hopper' and GH", reach: async (page, size) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await admin('POST', `/admin/customers/${await customer(email)}/addresses`, { first_name: 'Grace', last_name: 'Hopper',
+      address_1: '1 Market St', city: 'Copenhagen', country_code: 'dk', is_default_billing: true });
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(new RegExp(`, ${email}$`)).click();
+    await expect(page.getByRole('button', { name: 'Customer: Grace Hopper', exact: true })).toBeVisible();
+  } },
   { id: '04b', title: 'New customer', state: 'New-customer form', reach: async (page, size) => {
     await cart(page, size);
     await page.getByTestId('cart-add-menu').click();
