@@ -705,6 +705,13 @@ export async function discount(page: Page, opener: 'line' | 'order', type: 'Perc
   else await page.getByTestId('add-discount-submit').click();
 }
 
+/** Presses the refund form's Confirm. TallyUI ignores a press in the first 500 ms after Confirm appears (6.51.0). */
+export async function confirmRefund(modal: Locator) {
+  await expect(modal.getByTestId('refund-confirm')).toBeVisible();
+  await modal.page().waitForTimeout(600);
+  await modal.getByTestId('refund-confirm').click();
+}
+
 /**
  * Refunds in the Orders sheet's refund form (#569): the first line's `units`, or every line's whole remaining quantity,
  * then the reason, Process Refund and its confirmation. Polled as text, so a refusal fails with the form's own message.
@@ -729,7 +736,7 @@ export async function refundInModal(page: Page, { units, reason, adjustment }: {
   await expect.poll(messages).toBe('');
   const totalMinor = Number(((await modal.getByTestId('refund-total').textContent()) ?? '').replace(/\D/g, ''));
   await modal.getByTestId('refund-submit').click();
-  await modal.getByTestId('refund-confirm').click();
+  await confirmRefund(modal);
   await expect.poll(async () => await modal.count() === 0 ? 'closed' : await messages() || 'open', { timeout: 15_000 }).toBe('closed');
   return totalMinor;
 }
