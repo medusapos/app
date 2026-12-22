@@ -204,6 +204,9 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   </View>;
 }
 
+// v2 shows a product option with this many values or fewer as a plain list, a longer one with a search box.
+const OPTION_PLAIN_UP_TO = 10;
+
 function OptionChips({ filters, prefix, chosen, onChange, compact }: {
   compact?: boolean;
   filters: ProductItem['optionFilters']; prefix: string; chosen: OptionChoices; onChange: (next: OptionChoices) => void;
@@ -216,7 +219,8 @@ function OptionChips({ filters, prefix, chosen, onChange, compact }: {
         if (value === null) delete next[filter.id]; else next[filter.id] = value;
         onChange(next);
       }} copy={{ id, item: `${id}-value`, icon: 'check', label: filter.title,
-        chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />;
+        chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true,
+        plainUpTo: OPTION_PLAIN_UP_TO }} />;
   })}</>;
 }
 

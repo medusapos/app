@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { CheckIcon, Popover, PopoverContent, PopoverTrigger, SearchInput, Text, XIcon } from '@tallyui/components';
 import { FolderIcon } from './filter-chip-icons';
@@ -9,14 +9,26 @@ import {
 import { matchesWords } from '../lib/search-words';
 
 // The chip's words and testID stems (`<id>`, `<id>-menu`, `<id>-search`, `<id>-remove`, `<item>-<entry id>`).
+// `plainUpTo`: the longest list that opens without a search box; absent, the list always has one.
 export type ChipCopy = { id: string; item: string; label: string; chosen: string; remove: string; search: string;
-  none: string; titled?: boolean; icon: 'check' | 'folder' };
+  none: string; titled?: boolean; icon: 'check' | 'folder'; plainUpTo?: number };
 const TAGS_COPY: ChipCopy = { id: 'products-tags', item: 'products-tag', icon: 'folder', label: PRODUCTS_TAGS_LABEL, chosen: 'Tag',
   remove: 'Remove tag', search: PRODUCTS_TAGS_SEARCH, none: PRODUCTS_TAGS_NONE };
 // The Collections chip: the same chip over the catalogue's Medusa product collections.
 export const PRODUCTS_COLLECTIONS_COPY: ChipCopy = { id: 'products-collections', item: 'products-collection',
   label: PRODUCTS_COLLECTIONS_LABEL, chosen: 'Collection', remove: 'Remove collection', search: PRODUCTS_COLLECTIONS_SEARCH,
   none: PRODUCTS_COLLECTIONS_NONE, icon: 'folder' };
+
+// Web, a list without a search box: opens on the chosen value, else the first. The menu is not placed yet at this point, so the
+// page must not scroll to it; only the list itself scrolls, when the chosen value sits below its fold.
+const focusChosen = (menu: View | null) => {
+  const node = menu as unknown as HTMLElement | null;
+  const row = node?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? node?.querySelector<HTMLElement>('[role="radio"]');
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  const list = row.parentElement?.parentElement;
+  if (list) list.scrollTop = Math.max(0, row.offsetTop + row.offsetHeight - list.clientHeight);
+};
 
 // v2's Tags pill: a list of the catalogue's tags with a search box; one tag at a time, its value on the chip with a cross.
 export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY, compact }: {
@@ -32,7 +44,9 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY,
     setOpen(next);
     if (!next) setSearch('');
   };
-  const query = search.trim();
+  const plain = copy.plainUpTo !== undefined && tags.length <= copy.plainUpTo;
+  const chip = useRef<View>(null);
+  const query = plain ? '' : search.trim();
   const shown = query ? tags.filter((tag) => matchesWords(query, [tag.value])) : tags;
   const webKeys = Platform.OS === 'web' && {
     // Capture before react-native-web's TextInput stops keydown from bubbling.
@@ -55,10 +69,11 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY,
       else if (index === 0) input?.focus();
       else rows[index - 1].focus();
     },
+    ...(plain && { ref: focusChosen, onEscapeKeyDown: () => chip.current?.focus() }),
   };
   return <View className={`flex-row items-center rounded-full border ${selected ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
     <Popover open={open} onOpenChange={openChange}>
-      <PopoverTrigger asChild>
+      <PopoverTrigger asChild ref={chip}>
         <Pressable testID={copy.id} role="button" hitSlop={compact ? { top: 7, bottom: 7 } : undefined}
           className={`${height} flex-row items-center gap-1.5 pl-3 ${selected ? 'pr-[3px]' : 'pr-3'}`}
           accessibilityLabel={selected ? `${copy.chosen}: ${selected.value}` : copy.label}>
@@ -71,8 +86,8 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY,
         </Pressable>
       </PopoverTrigger>
       <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }} {...webKeys}>
-        <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
-          accessibilityLabel={copy.search} testID={`${copy.id}-search`} />
+        {plain ? null : <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
+          accessibilityLabel={copy.search} testID={`${copy.id}-search`} />}
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
           {shown.length ? shown.map((tag) => <Pressable key={tag.id} testID={`${copy.item}-${tag.id}`} role="radio"
             aria-checked={tag.id === selected?.id} className={`rounded-md px-2 py-2 ${tag.id === selected?.id ? 'bg-muted' : ''}`}
