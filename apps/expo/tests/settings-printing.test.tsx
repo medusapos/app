@@ -554,10 +554,16 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(group.queryByTestId('settings-printer-kitchen-default')).toBeNull();
     const counterMenu = group.getByRole('button', { name: 'More actions for Counter' });
     fireEvent.click(counterMenu);
+    const counterActions = within(screen.getByRole('menu'));
+    expect(counterActions.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy setup report', 'Delete']);
+    expect(counterActions.getByRole('separator').nextElementSibling).toBe(screen.getByTestId('settings-printer-counter-delete'));
     expect(screen.getByTestId('settings-printer-counter-delete')).toBeTruthy();
     expect(screen.queryByTestId('settings-printer-counter-set-default')).toBeNull();
     fireEvent.click(counterMenu);
     fireEvent.click(group.getByRole('button', { name: 'More actions for Kitchen' }));
+    const kitchenActions = within(screen.getByRole('menu'));
+    expect(kitchenActions.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy setup report', 'Set Default', 'Delete']);
+    expect(kitchenActions.getByRole('separator').nextElementSibling).toBe(screen.getByTestId('settings-printer-kitchen-delete'));
     const setDefault = screen.getByTestId('settings-printer-kitchen-set-default');
     expect(setDefault.textContent).toBe('Set Default');
     fireEvent.click(setDefault);

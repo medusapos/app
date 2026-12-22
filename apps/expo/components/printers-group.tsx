@@ -4,7 +4,7 @@ import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, TrashIcon, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -174,13 +174,17 @@ export function PrintersGroup({ session }: { session: Session }) {
                 </IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {profile.isDefault !== true ? <>
-                  <DropdownMenuItem testID={`${id}-set-default`} onPress={() => setDefault(profile)}><Text>Set Default</Text></DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </> : null}
-                <DropdownMenuItem testID={`${id}-copy-report`} onPress={() => copyReport(profile)}><Text>Copy setup report</Text></DropdownMenuItem>
-                <DropdownMenuItem testID={`${id}-delete`} onPress={() => setDeleting(profile)}>
-                  <Text className="text-destructive">Delete</Text>
+                <DropdownMenuItem testID={`${id}-copy-report`} className="gap-2" onPress={() => copyReport(profile)}>
+                  <View className="text-foreground"><InfoCircleIcon size={16} /></View><Text>Copy setup report</Text>
+                </DropdownMenuItem>
+                {profile.isDefault !== true ? (
+                  <DropdownMenuItem testID={`${id}-set-default`} className="gap-2" onPress={() => setDefault(profile)}>
+                    <View className="text-foreground"><FeaturedIcon size={16} /></View><Text>Set Default</Text>
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem testID={`${id}-delete`} className="gap-2" onPress={() => setDeleting(profile)}>
+                  <View className="text-destructive"><TrashIcon size={16} /></View><Text className="text-destructive">Delete</Text>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>}</View> : null}
