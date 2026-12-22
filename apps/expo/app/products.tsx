@@ -30,11 +30,11 @@ import { formatRecordAge } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
-  PRODUCTS_ADMIN_NOTE_EDIT_STOCK, PRODUCTS_EDIT_DENIED,
+  PRODUCTS_EDIT_DENIED,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
-  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
+  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
@@ -641,7 +641,9 @@ export default function ProductsAreaScreen() {
       </Button>}
     </ScrollView> : null}
     <View className="px-4 pb-2">
-      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit && !phone ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
+      <Text className="text-sm text-muted-foreground" testID="products-admin-note">
+        {phone ? PRODUCTS_ADMIN_NOTE : productsAdminNote({ prices: !!edit, stock: stockEdit, barcodes: !!barcodeController && !offline })}
+      </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}

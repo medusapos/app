@@ -13,7 +13,7 @@ import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type Catalog
 import { formatRecordAge } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
-  PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
+  PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, loadProductsAreaCategory, saveProductsAreaCategory, saveProductsAreaTag,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
@@ -2519,6 +2519,22 @@ describe('the Type column', () => {
   });
 });
 
+it.each([
+  [{ prices: false, stock: false, barcodes: false }, PRODUCTS_ADMIN_NOTE],
+  [{ prices: true, stock: false, barcodes: false },
+    'Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: true, barcodes: false },
+    'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.'],
+  [{ prices: false, stock: false, barcodes: true },
+    'Barcodes can be edited here. Edit names, prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: false, barcodes: true },
+    'Regular prices and barcodes can be edited here. Edit names, sale prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: true, barcodes: true },
+    'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.'],
+])('productsAdminNote describes the available edits for %j', (edits, expected) => {
+  expect(productsAdminNote(edits)).toBe(expected);
+});
+
 describe('the Barcode column edit', () => {
   const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
   const target = { productId: 'p1', variantId: 'v1' };
@@ -2551,6 +2567,7 @@ describe('the Barcode column edit', () => {
     await mountRead();
     press('product-variations-p4');
     for (const id of ['v1', 'v4a', 'v4b']) expect(input(id).value).toBe('code-' + id);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe('Barcodes can be edited here. Edit names, prices and stock in Medusa Admin.');
     expect(row('p4').queryByTestId('product-edit-barcode')).toBeNull();
     expect(screen.queryAllByTestId(/^product-edit-basePrice-/)).toHaveLength(0);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/tally/v1/permissions'))).toHaveLength(1);
@@ -2592,6 +2609,7 @@ describe('the Barcode column edit', () => {
     vi.mocked(useNetworkOnline).mockReturnValue(source !== 'network');
     setUp({ pullOffline: source === 'catalogue' });
     await mountRead();
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
     expect(screen.queryByTestId('product-edit-barcode')).toBeNull();
     expect(row('v1').getByText('code-v1')).toBeTruthy();
   });
@@ -2647,7 +2665,7 @@ describe('the Regular price edit', () => {
     expect(screen.queryByTestId('product-edit-basePrice-p4')).toBeNull();
     expect(screen.getByTestId('product-regular-price-p4').textContent).toBe('€20.00 – €25.00');
     expect((screen.getByTestId('product-edit-basePrice-v1') as HTMLInputElement).value).toBe('€10.00');
-    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE_EDIT);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.');
   });
 
   it('on a phone, where nothing is edited, the note says so', async () => {

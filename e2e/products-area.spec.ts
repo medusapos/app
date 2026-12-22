@@ -749,7 +749,7 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
     await signIn(page);
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-admin-note')).toHaveText(
-      'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.');
+      'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.');
     await page.getByTestId('products-search').fill('E2E-4B');
     const input = page.getByTestId(`product-edit-stockOnHand-${bId}`);
     await input.click();
