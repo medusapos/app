@@ -3428,6 +3428,27 @@ describe('ProductsScreen camera scan', () => {
       expect(toast.textContent).toContain('Shirt');
     });
 
+    it('shows the device-only scan note when the products pull is offline', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline' }));
+      await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Offline — only products already on this device will scan.');
+    });
+
+    it('with products synced, shows the note only while the open scanner is offline', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('scanner-viewfinder')).toBeTruthy();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
+      act(() => { window.dispatchEvent(new Event('offline')); });
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Offline — only products already on this device will scan.');
+      act(() => { window.dispatchEvent(new Event('online')); });
+      expect(screen.getByTestId('scanner-viewfinder')).toBeTruthy();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
+    });
+
     it('on iOS the scanner asks for the camera until permission is granted', async () => {
       const requestPermission = vi.fn().mockResolvedValue(undefined);
       permissions.mockReturnValue([{ granted: false, canAskAgain: true }, requestPermission]);
