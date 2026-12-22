@@ -366,7 +366,7 @@ export default function ProductsAreaScreen() {
   const [search, setSearch] = useAreaState(session, 'products.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box": a scan typed into the box,
   // or with nothing editable focused, becomes the search text without its prefix and suffix. It never touches a cart.
-  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '');
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
   const scanToast = useScanToast();
   const pathname = usePathname();
   const onScan = (code: string) => {

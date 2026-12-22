@@ -90,7 +90,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useAreaState(session, 'orders.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box".
-  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const pathname = usePathname();
   const onScan = (code: string) => { playScanFeedback(scannerSettings, 'success'); setSearch(code); };
   const scanToast = useScanToast();
