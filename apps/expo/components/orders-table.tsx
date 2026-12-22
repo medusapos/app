@@ -116,6 +116,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   [cashierNames, paymentKinds, cashiers]);
   // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
   const active = sort;
+  const [hoveredField, setHoveredField] = useState<OrderSort['field'] | null>(null);
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
@@ -291,16 +292,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         {visible.map((field) => {
           const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
           if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
-          const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
-          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
+          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>
+            <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>
+          </TableHead>;
           const dir = active.field === field ? active.dir : null;
           return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
+            <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
+              className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : ''}`}
+              onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
               onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
-              {text}{dir && <View testID={`orders-sort-${field}-${dir}`} className="ml-1 shrink-0">
-                {dir === 'asc'
-                  ? <ChevronUpIcon size={14} className="text-muted-foreground" />
-                  : <ChevronDownIcon size={14} className="text-muted-foreground" />}
+              <TableText numberOfLines={1} className={`min-w-0 shrink${field === 'total' ? ' text-right' : ''}`}>{label}</TableText>
+              {(dir || hoveredField === field) && <View testID={`orders-sort-${field}-${dir ?? 'hover'}`} className="ml-1 shrink-0">
+                {dir === 'desc'
+                  ? <ChevronDownIcon size={14} className="text-foreground" />
+                  : <ChevronUpIcon size={14} className={dir ? 'text-foreground' : 'text-muted-foreground'} />}
               </View>}
             </Pressable>
           </TableHead>;
