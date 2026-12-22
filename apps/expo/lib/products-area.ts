@@ -157,7 +157,7 @@ export const PRODUCTS_COLLECTIONS_LABEL = 'Collections';
 export const PRODUCTS_COLLECTIONS_SEARCH = 'Search Collections';
 export const PRODUCTS_COLLECTIONS_NONE = 'No collections match.';
 // The footer under the list: rows shown after the search and chips, of the sellable catalogue's rows.
-export const PRODUCTS_SHOWING = (shown: number, total: number) => `Showing ${shown} of ${total}`;
+export const PRODUCTS_SHOWING = (shown: number, total: number) => `Showing ${shown.toLocaleString()} of ${total.toLocaleString()}`;
 export const PRODUCTS_SCAN_MATCHES = (count: number): string =>
   count === 0 ? 'No products match' : count === 1 ? '1 product matches' : `${count} products match`;
 

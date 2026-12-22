@@ -25,6 +25,28 @@ async function longPress(element: HTMLElement) {
   fireEvent.click(element);
 }
 
+it.each([true, false])('spins the glyph only while syncing (syncing=%s)', (syncing) => {
+  mount({ syncing, testID: 'custom-refresh' });
+  const glyph = screen.getByTestId('custom-refresh-glyph');
+  // React Native Web drops className in jsdom, so read the View's props.
+  type Fiber = { memoizedProps: { className?: string }; return: Fiber | null };
+  const key = Object.keys(glyph).find((name) => name.startsWith('__reactFiber$'))!;
+  let fiber = (glyph as unknown as Record<string, Fiber>)[key].return;
+  while (fiber && !fiber.memoizedProps.className) fiber = fiber.return;
+  expect(fiber?.memoizedProps.className?.split(/\s+/).includes('animate-spin')).toBe(syncing);
+});
+
+it('shows the sync tooltip on hover without opening the menu', async () => {
+  const button = mount();
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Press to sync, long press for more options');
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
 it('a tap syncs once and opens no menu', () => {
   const button = mount();
   expect(button.getAttribute('aria-label')).toBe('Sync products');
