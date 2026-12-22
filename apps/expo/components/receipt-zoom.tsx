@@ -3,14 +3,14 @@ import { Platform, ScrollView, View } from 'react-native';
 import { IconButton, Text } from '@tallyui/components';
 import {
   canZoomIn, canZoomOut, fittedZoomPercent, RECEIPT_ZOOM_BOX, RECEIPT_ZOOM_CONTROL, RECEIPT_ZOOM_SCALE,
-  setReceiptZoom, stepReceiptZoom, useReceiptZoom,
+  stepReceiptZoom,
 } from '../lib/receipt-zoom';
 
 // TallyUI's Receipt and ThermalPaidReceipt both use max-w-md.
 const RECEIPT_COLUMN_WIDTH = 448;
 
 export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: { scrollTestID?: string } }) {
-  const picked = useReceiptZoom();
+  const [picked, setPicked] = useState<number | null>(null);
   const [column, setColumn] = useState(0);
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const shown = picked ?? fittedZoomPercent(column, natural.width);
@@ -30,12 +30,12 @@ export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: 
   const control = <View testID="receipt-zoom-control" dataSet={{ print: RECEIPT_ZOOM_CONTROL }}
     className={`flex-row items-stretch overflow-hidden rounded-lg border border-border bg-background/95 ${frame ? 'absolute right-2 top-2 z-10' : 'self-end'}`}>
     <IconButton testID="receipt-zoom-out" accessibilityLabel="Zoom out" className="h-7 w-7" disabled={!canZoomOut(shown)}
-      onPress={() => setReceiptZoom(stepReceiptZoom(shown, picked !== null, -1))}><Text>−</Text></IconButton>
+      onPress={() => setPicked(stepReceiptZoom(shown, picked !== null, -1))}><Text>−</Text></IconButton>
     <View className="min-w-11 items-center justify-center border-x border-border px-2">
       <Text testID="receipt-zoom-percent" className="text-xs tabular-nums text-foreground">{shown}%</Text>
     </View>
     <IconButton testID="receipt-zoom-in" accessibilityLabel="Zoom in" className="h-7 w-7" disabled={!canZoomIn(shown)}
-      onPress={() => setReceiptZoom(stepReceiptZoom(shown, picked !== null, 1))}><Text>+</Text></IconButton>
+      onPress={() => setPicked(stepReceiptZoom(shown, picked !== null, 1))}><Text>+</Text></IconButton>
   </View>;
 
   const content = <View className="w-full" onLayout={({ nativeEvent }) => setColumn(nativeEvent.layout.width)}>

@@ -14,7 +14,7 @@ import { openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 import { enqueueReceiptEmail, receiptEmailQueueKey, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
-import { RECEIPT_ZOOM_PRINT_RULES, setReceiptZoom } from '../lib/receipt-zoom';
+import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { useRegisterList } from '../lib/register-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -47,7 +47,6 @@ const settings: StoreSettings = {
 const PRINT_STYLE_ID = 'order-receipt-print-style';
 
 beforeEach(() => {
-  setReceiptZoom(null);
   vi.mocked(printSalePage).mockClear();
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -237,7 +236,7 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(control.compareDocumentPosition(receipt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(receipt.closest('[data-print="zoom-scale"]')).not.toBeNull();
     expect(screen.getByTestId('paid-footer').closest('[data-print="zoom-box"]')).toBeNull();
-    act(() => setReceiptZoom(130));
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('receipt-zoom-in'));
     expect(screen.getByTestId('receipt-zoom-percent').textContent).toBe('130%');
   });
 
@@ -318,9 +317,12 @@ describe('order detail Receipt (row 10.3)', () => {
   it("choosing 58mm in the reprint's picker shows the 58mm page and saves the choice", async () => {
     render(sheet(sale()));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    fireEvent.click(screen.getByTestId('receipt-zoom-in'));
+    expect(screen.getByTestId('receipt-zoom-percent').textContent).toBe('110%');
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
     expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
+    expect(screen.getByTestId('receipt-zoom-percent').textContent).toBe('110%');
     expect(loadReceiptTemplate(localStorage, 'https://store.test')).toBe('thermal-58mm');
   });
 

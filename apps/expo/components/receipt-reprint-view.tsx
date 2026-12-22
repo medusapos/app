@@ -62,10 +62,10 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   return <View testID={testID} className="flex-1 min-h-0">
     <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
       {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
-      {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
-        : <ReceiptZoom><View ref={receiptRef}>
+      <ReceiptZoom>{page ? <ThermalPaidReceipt page={page} />
+        : <View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
-        </View></ReceiptZoom>}
+        </View>}</ReceiptZoom>
     </ScrollView>
     {page ?
       <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary
