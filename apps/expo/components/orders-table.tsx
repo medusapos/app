@@ -44,6 +44,12 @@ export const PHONE_BREAKPOINT = 600;
 // Store orders carry metadata.tally_client_id as clientOrderId only when a till created them.
 export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' || !!item.order.clientOrderId;
 
+// Pending sales are the outbox's to settle. A store order left behind stays under attention unless an admin
+// reject cancelled it (TallyUI#2447).
+export function canMarkHandled(order: PosOrder): boolean {
+  return order.syncStatus !== 'pending' && (storeOrderLeft(order) === undefined || adminRejected(order));
+}
+
 // v2's POS source badge marks orders made at a till.
 export function PosSourceBadge({ testID }: { testID: string }) {
   return <Tooltip delayDuration={150}>
@@ -210,10 +216,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       },
       open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order) };
   };
-  // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
-  // the stamp, so neither gets the button.
-  // An admin reject cancels the store order (TallyUI#2447), so that sale gets Handled.
-  const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && (storeOrderLeft(order) === undefined || adminRejected(order));
+  const handleable = (order: PosOrder) => !!onHandled && canMarkHandled(order);
   const syncNotices = (order: PosOrder, row: string, retryable: boolean) => {
     const state = reopens.get(order.id);
     const setState = (next: ReopenState) => setReopens((current) => new Map(current).set(order.id, next));

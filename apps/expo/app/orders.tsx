@@ -14,7 +14,7 @@ import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
-import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
+import { canMarkHandled, OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { RefundChecksBlock } from '../components/refund-checks-block';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -186,10 +186,16 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const fallback = store.failure !== null;
   const lastScrollY = useRef(0);
   const requestedFor = useRef<typeof store.orders | null>(null);
-  const attentionRows = useMemo<OrdersRow[]>(() => attention.map((order) => ({
-    kind: 'local', key: order.id, order,
-    storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
-  })), [attention, store.orders, fallback]);
+  const [showAllAttention, setShowAllAttention] = useState(false);
+  const attentionRows = useMemo<OrdersRow[]>(() => {
+    let handleable = 0;
+    const visible = showAllAttention ? attention : attention.filter(order => !canMarkHandled(order) || ++handleable <= 3);
+    return visible.map((order) => ({
+      kind: 'local', key: order.id, order,
+      storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
+    }));
+  }, [attention, store.orders, fallback, showAllAttention]);
+  const hiddenAttention = attention.length - attentionRows.length;
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
     const attended = new Set(attention.map((order) => order.id));
@@ -286,6 +292,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onReopen={async (order, options) => { await requestTillReopen(order, options); showSale(); }}
           onResume={async (order) => { await resumeTillSale(order.id); showSale(); }}
           formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt} days />
+        {hiddenAttention > 0 ? <Button size="sm" variant="link" className="self-start" testID="orders-attention-more"
+          onPress={() => setShowAllAttention(true)}><ButtonText>{`and ${hiddenAttention} more`}</ButtonText></Button> : null}
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
