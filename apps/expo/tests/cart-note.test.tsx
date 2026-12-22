@@ -246,6 +246,11 @@ it('on a phone, the footer and note field stay stacked', async () => {
   expect(footer.getAttribute('data-layout')).toBe('stacked');
   expect(within(footer).getAllByRole('button').map((button) => button.textContent)).toEqual(['Print', 'Close', 'Void']);
   expect(screen.getByTestId('order-form-note-row').getAttribute('data-layout')).toBe('stacked');
+  fireEvent.click(screen.getByTestId('cart-note-print'));
+  expect(screen.queryByTestId('cart-note-void')).toBeNull();
+  expect(within(footer).getByTestId('cart-note-close')).toBeTruthy();
+  fireEvent.click(within(screen.getByTestId('cart-note-receipt-view')).getByRole('button', { name: 'Back' }));
+  expect(screen.getByTestId('cart-note-void')).toBeTruthy();
 });
 
 it('on a tablet, the form has label columns, a compact Custom field button and a footer row', async () => {
@@ -287,6 +292,8 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   const receipt = screen.getByTestId('cart-note-receipt-view');
   const sheet = within(screen.getByTestId('cart-note-sheet'));
   expect(sheet.getByRole('heading', { name: 'Receipt' })).toBeTruthy();
+  expect(sheet.queryByTestId('cart-note-void')).toBeNull();
+  expect(within(sheet.getByTestId('cart-note-footer')).getByTestId('cart-note-close')).toBeTruthy();
   const warning = sheet.getByTestId('cart-receipt-not-paid');
   expect(warning.textContent).toBe(`Not paid · ${formatMoney({ amount: 1500, currency: 'EUR' })} due`);
   expect(receipt.contains(warning)).toBe(false);
@@ -295,6 +302,7 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   expect(within(receipt).getByTestId('receipt-register').textContent).toBe('Register: Front till');
   fireEvent.click(within(receipt).getByRole('button', { name: 'Back' }));
   expect(sheet.getByRole('heading', { name: 'Order details' })).toBeTruthy();
+  expect(sheet.getByTestId('cart-note-void')).toBeTruthy();
   expect(sheet.queryByTestId('cart-receipt-not-paid')).toBeNull();
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(field()).toBeTruthy();

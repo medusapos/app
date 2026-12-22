@@ -73,7 +73,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   const printButton = canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className={phone ? 'w-full flex-row gap-2' : 'flex-row gap-2'} onPress={() => setReceipt(true)}>
     <View className="text-foreground"><PrinterIcon size={16} /></View><Text>Print</Text>
   </Button> : null;
-  const voidButton = onVoid ? <Button variant="outline" testID="cart-note-void" className={phone ? 'w-full border-destructive' : 'border-destructive'}
+  const voidButton = onVoid && !receipt ? <Button variant="outline" testID="cart-note-void" className={phone ? 'w-full border-destructive' : 'border-destructive'}
     onPress={() => { onOpenChange(false); onVoid(); }}><Text className="text-destructive">Void</Text></Button> : null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge, rail)}>
