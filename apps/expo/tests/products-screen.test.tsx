@@ -4985,6 +4985,18 @@ describe('ProductsScreen sale filter pills', () => {
       expect(hidden()).toEqual(['tag']);
     });
 
+    it('switching On Sale off in the Filter bar sheet turns its filter off too', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-onSale'));
+      expect(tiles()).toEqual(['Apple']);
+      menu('inStock');
+      choose('inStock', 'customise');
+      fireEvent.click(screen.getByTestId('product-settings-filter-bar-onSale'));
+      expect(hidden()).toEqual(['onSale']);
+      expect(stored().onSale).toBe(false);
+      expect(tiles()).toEqual(all);
+    });
+
     it('Hide from bar on In Stock takes the pill off and keeps out-of-stock products hidden', async () => {
       await mount();
       fireEvent.click(screen.getByTestId('filter-chip-inStock'));
