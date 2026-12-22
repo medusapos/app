@@ -9,7 +9,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
-import { localDayStartIso, salesRoomFigures } from '../lib/reports';
+import { localDay, localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
 
@@ -29,11 +29,28 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const switchBlocked = !online ? 'Needs the store to switch' : sessionExists ? 'Close the register first' : undefined;
   const { orders } = useOutboxContext();
   const [sales, setSales] = useState<PosOrder[]>([]);
+  const [day, setDay] = useState<string>();
   const filters = useMemo<SalesFilters>(() => ({
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     // The local outbox holds only this till's sales, recorded under the device id, not the bound register's id.
     status: 'all', cashierId: null, registerId: null,
-  }), [open]);
+  }), [open, day]);
+  useEffect(() => {
+    if (!open) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkDay = () => {
+      const now = new Date();
+      const today = localDay(now);
+      if (today !== filters.range.from) {
+        setDay(today);
+        return;
+      }
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(checkDay, midnight.getTime() - now.getTime());
+    };
+    checkDay();
+    return () => clearTimeout(timer);
+  }, [open, filters.range.from]);
   useEffect(() => {
     if (!open || !orders) return;
     const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe(setSales);
