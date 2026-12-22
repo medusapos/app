@@ -609,6 +609,41 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('shows a loader in the list while page 2 is pending and hides it during refresh', async () => {
+    const firstPage = page([storeOrder(3), storeOrder(2)], { hasMore: true, total: 3 });
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockResolvedValueOnce(firstPage)
+      .mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    await mount();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 3');
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(within(screen.getByTestId('orders-scroll')).getByTestId('orders-loading-more')).toBeTruthy();
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 3');
+    finish(page([storeOrder(1)], { total: 3 }));
+    await settle();
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+    finish(firstPage);
+    await settle();
+  });
+
+  it('leaves no loader when page 2 fails', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(2)], { hasMore: true, total: 2 }))
+      .mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+  });
+
   it('Load more counts and shows an order only once when pages overlap', async () => {
     const all = Array.from({ length: 41 }, (_, index) => storeOrder(41 - index, { placedAt: '2026-11-24T09:00:00.000Z' }));
     listOrders.mockResolvedValueOnce(page(all.slice(0, 25), { hasMore: true, total: 41 }))

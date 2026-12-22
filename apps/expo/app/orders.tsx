@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname, type Href } from 'expo-router';
-import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Loader, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
@@ -297,6 +297,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {firstLoad && rows.length > 0 ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
+      {!fallback && store.loadingMore ? <Loader size="sm" className="self-center" testID="orders-loading-more" /> : null}
       {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
