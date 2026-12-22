@@ -341,13 +341,33 @@ describe('order detail Receipt (row 10.3)', () => {
   it('keeps the footer and Print outside the scrolling receipt', async () => {
     render(sheet(sale()));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
-    const receipt = within(await screen.findByTestId('order-detail-receipt-view'));
-    const scroll = within(receipt.getByTestId('order-detail-receipt-view-scroll'));
+    const view = await screen.findByTestId('order-detail-receipt-view');
+    const receipt = within(view);
+    const scrollView = receipt.getByTestId('order-detail-receipt-view-scroll');
+    const scroll = within(scrollView);
     expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-zoom-control')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-template-select')).toBeTruthy();
     expect(receipt.getByTestId('paid-footer')).toBeTruthy();
     expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('receipt-zoom-control')).toBeNull();
+    expect(scroll.queryByTestId('receipt-template-select')).toBeNull();
     expect(scroll.queryByTestId('paid-footer')).toBeNull();
     expect(scroll.queryByTestId('paid-print')).toBeNull();
+    const printable = view.querySelector('[data-print="receipt"]');
+    expect(printable?.contains(scrollView)).toBe(true);
+    expect(printable?.contains(receipt.getByTestId('receipt-template-select'))).toBe(false);
+    expect(printable?.contains(receipt.getByTestId('paid-footer'))).toBe(false);
+  });
+
+  it('unclips the scrolling receipt frame in print', async () => {
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    const css = document.getElementById(PRINT_STYLE_ID)?.textContent;
+    const rule = css?.match(/\[data-print="receipt"\]\s+\[data-print="scroll"\]\s*\{([^}]*)\}/)?.[1];
+    expect(rule).toContain('overflow: visible');
+    expect(rule).toContain('height: auto');
   });
 
   it('Print receipt on the reprint calls window.print once', async () => {
