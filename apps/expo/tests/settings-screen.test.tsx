@@ -561,6 +561,11 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → ABC');
     expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('ABC');
     expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('#ABC!↵');
+    for (const label of ['Detected Barcode', 'Keypress Event']) {
+      const field = screen.getByLabelText(label) as HTMLInputElement;
+      expect(field.getAttribute('aria-disabled')).toBe('true');
+      expect(field.disabled).toBe(false);
+    }
     expect(screen.getAllByTestId(/^barcode-test-bar-\d+$/).map(bar => bar.dataset.testid)).toEqual(
       [0, 1, 2, 3, 4, 5].map(index => `barcode-test-bar-${index}`));
   });
