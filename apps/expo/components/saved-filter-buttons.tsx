@@ -126,7 +126,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
   matchNames: (filters: SavedFilters, search?: string) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
   onAdd: (name: string, filters: SavedFilters, search?: string) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
-  // v2's Customise filter bar in each saved button's menu: the app opens its Product settings sheet.
+  // v2's Customise filter bar in each saved button's menu opens the Filter bar sheet.
   onCustomise?: () => void;
 }) {
   const [editing, setEditing] = useState<SavedFilterButton | null>(null);

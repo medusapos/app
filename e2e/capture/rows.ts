@@ -461,6 +461,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02a.6', title: 'Add quick filter, starters', state: 'Product settings › Filter bar › Add quick filter: the four starters and Start from scratch', reach: async (page) => {
     await page.getByTestId('product-settings-button').click();
+    await page.getByTestId('product-settings-customise-filter-bar').click();
     await page.getByTestId('product-settings-add-quick-filter').click();
     await expect(page.getByTestId('quick-filter-starter-tag')).toBeVisible();
   } },
@@ -546,6 +547,7 @@ export const rows: CaptureRow[] = [
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
       await page.getByTestId('product-settings-button').click();
+      await page.getByTestId('product-settings-customise-filter-bar').click();
       const collection = page.getByTestId('product-settings-filter-bar-drag-collection');
       await collection.scrollIntoViewIfNeeded();
       const from = await collection.boundingBox();
@@ -556,7 +558,7 @@ export const rows: CaptureRow[] = [
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
       await page.mouse.up();
       await expect(page.getByTestId(/^product-settings-filter-bar-drag-/).first()).toHaveAttribute('data-testid', 'product-settings-filter-bar-drag-collection');
-      await page.getByTestId('product-settings-close').click();
+      await page.getByTestId('filter-bar-close').click();
       const lefts: number[] = [];
       for (const chip of ['group-collection', 'inStock', 'onSale', 'group-tag']) lefts.push((await page.getByTestId(`filter-chip-${chip}`).boundingBox())!.x);
       expect(lefts).toEqual([...lefts].sort((a, b) => a - b));

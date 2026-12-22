@@ -1,14 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import {
   DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TABLE_COLUMN_CHOICES, TILE_FIELDS, UNDER_NAME_LINES, type CatalogueViewState, type TileField,
 } from '@tallyui/pos';
-import { FILTER_BAR_IDS, type FilterBarId, type useProductSettings } from '../lib/product-settings';
+import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
 import { RestoreDefaultsButton } from './restore-defaults-button';
-import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { FilterBarSheet, type FilterBarOptions } from './filter-bar-sheet';
 
 // v2's words for the Tile Fields switches.
 const TILE_FIELD_LABELS: Record<TileField, string> = {
@@ -16,8 +16,6 @@ const TILE_FIELD_LABELS: Record<TileField, string> = {
 };
 // v2's words for Columns (columns-form.tsx): the lines under Product Name, then the optional columns.
 const COLUMN_LABELS = { stock: 'Stock', sku: 'SKU', barcode: 'Barcode', categories: 'Categories', type: 'Type', category: 'Category' } as const;
-// v2's words for the Filter bar switches.
-const FILTER_BAR_LABELS: Record<FilterBarId, string> = { inStock: 'In Stock', onSale: 'On Sale', tag: 'Tag', collection: 'Collection' };
 const SORT_LABELS: Record<string, string> = { name: 'Name', sku: 'SKU', barcode: 'Barcode', price: 'Price', stock: 'Stock', category: 'Category' };
 
 // Auto is the slider's first stop.
@@ -30,32 +28,25 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={18} x2={21} y2={18} /><Circle cx={8} cy={18} r={2} />
 </>);
 
+export type ProductSettingsSheet = 'product' | 'filterBar' | 'closed';
+
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
-  settings, save, reset, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder, addQuickFilter }: ReturnType<typeof useProductSettings> & {
+  settings, save, reset, categoryCount, sheet: sheetProp, onSheetChange, ...filterBar }: ReturnType<typeof useProductSettings> & FilterBarOptions & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
   showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; categoryCount?: number;
-  // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
-  // switched off here is put back to how the panel starts; without it the switch only takes the filter off the bar.
-  open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
-  // filterBarOrder/saveFilterBarOrder: v2's drag handles on the Filter bar rows; without them the rows keep the bar's default order.
-  filterBarOrder?: FilterBarId[]; saveFilterBarOrder?: (next: FilterBarId[]) => void;
-  addQuickFilter?: ReactNode;
+  sheet?: ProductSettingsSheet; onSheetChange?: (sheet: ProductSettingsSheet) => void;
 }) {
-  const [ownOpen, setOwnOpen] = useState(false);
-  const open = openProp ?? ownOpen;
-  const setOpen = onOpenChange ?? setOwnOpen;
-  const hidden = settings.filterBar.hidden;
-  const draggable = filterBarOrder !== undefined && saveFilterBarOrder !== undefined;
-  const rows = draggable ? filterBarOrder : [...FILTER_BAR_IDS];
-  const { boxes, drag, startDrag } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
+  const [ownSheet, setOwnSheet] = useState<ProductSettingsSheet>('closed');
+  const sheet = sheetProp ?? ownSheet;
+  const setSheet = onSheetChange ?? setOwnSheet;
   const sortField = viewState.sort?.field ?? 'name';
   return <>
-    <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setSheet('product')}><SlidersIcon /></IconButton>
+    <Dialog open={sheet === 'product'} onOpenChange={(open) => setSheet(open ? 'product' : 'closed')}>
       <DialogContent side="right" testID="product-settings-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">
           <DialogTitle>Product settings</DialogTitle>
-          <IconButton testID="product-settings-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => setOpen(false)}>
+          <IconButton testID="product-settings-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => setSheet('closed')}>
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
@@ -101,30 +92,12 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               checked={showOutOfStock} onCheckedChange={onShowOutOfStockChange} />
             <Label nativeID="product-settings-out-of-stock-label">Show out-of-stock products</Label>
           </View>
-          {/* v2's Filter bar, beside the stock switch so Customise filter bar lands on it. On Sale shows even with nothing on sale. */}
           <View testID="product-settings-filter-bar" className="gap-4">
             <Text>Filter bar</Text>
-            {rows.map((id) => {
-              const moving = drag?.id === id;
-              return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
-                style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
-                onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
-              {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
-              {draggable && <View testID={`product-settings-filter-bar-drag-${id}`} accessibilityLabel={`Drag to move ${FILTER_BAR_LABELS[id]}`}
-                className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
-                <GripVerticalIcon size={16} />
-              </View>}
-              <Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
-                checked={!hidden.includes(id)} onCheckedChange={(on) => {
-                  if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
-                  else if (hideFilter) hideFilter(id);
-                  else save({ ...settings, filterBar: { hidden: [...hidden, id] } });
-                }} />
-              <Label nativeID={`product-settings-filter-bar-${id}-label`}>{FILTER_BAR_LABELS[id]}</Label>
-            </View>;
-            })}
-            {addQuickFilter}
+            <Text className="text-sm text-muted-foreground">Choose which filters appear on the bar and add quick filters that apply several conditions at once.</Text>
+            <Button variant="outline" testID="product-settings-customise-filter-bar" onPress={() => setSheet('filterBar')}>
+              <Text>Customise filter bar</Text>
+            </Button>
           </View>
           {/* v2 puts Sort Direction beside Sort By; on a narrow sheet it wraps under it. */}
           <View testID="product-settings-sort-row" className="flex-row flex-wrap gap-4">
@@ -190,9 +163,11 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             onViewStateChange({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: DEFAULT_CATALOGUE_SORT, categoryId: viewState.categoryId });
             onShowOutOfStockChange(false); reset();
           }} />
-          <Button variant="outline" testID="product-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
+          <Button variant="outline" testID="product-settings-close" onPress={() => setSheet('closed')}><Text>Close</Text></Button>
         </View>
       </DialogContent>
     </Dialog>
+    <FilterBarSheet open={sheet === 'filterBar'} onOpenChange={(open) => setSheet(open ? 'filterBar' : 'closed')}
+      settings={settings} save={save} {...filterBar} />
   </>;
 }

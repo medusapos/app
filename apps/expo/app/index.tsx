@@ -60,7 +60,7 @@ import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
-import { ProductSettingsButton } from '../components/product-settings';
+import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
 import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
 } from '../components/register';
@@ -736,8 +736,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
   };
   // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
-  // the panel starts; Customise filter bar opens Product settings on its Filter bar switches.
-  const [productSettingsOpen, setProductSettingsOpen] = useState(false);
+  // the panel starts.
+  const [settingsSheet, setSettingsSheet] = useState<ProductSettingsSheet>('closed');
   const hidden = productSettings.filterBar.hidden;
   const hideFilter = (id: FilterBarId) => {
     saveProductSettings({ ...productSettings, filterBar: { hidden: [...hidden.filter((item) => item !== id), id] } });
@@ -747,7 +747,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   const barMenu = (id: string) => (FILTER_BAR_IDS as readonly string[]).includes(id) ? [
     { key: 'hide', label: 'Hide from bar', onSelect: () => hideFilter(id as FilterBarId) },
-    { key: 'customise', label: 'Customise filter bar', onSelect: () => setProductSettingsOpen(true) },
+    { key: 'customise', label: 'Customise filter bar', onSelect: () => setSettingsSheet('filterBar') },
   ] : [];
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
@@ -756,7 +756,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     categoryCount={catalogueLoaded || categoryCount > 0 ? categoryCount : undefined}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
-    open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
+    sheet={settingsSheet} onSheetChange={setSettingsSheet} hideFilter={hideFilter}
     addQuickFilter={<AddQuickFilter matchNames={matchNames} onAdd={savedButtons.add} options={() => {
       const groups = listTermGroups(sorted, catalogueTraits);
       return { category: listCategories(sorted, catalogueTraits), tag: groups.find(({ id }) => id === 'tag')?.terms ?? [],
@@ -826,7 +826,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
           onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
-          onCustomise={() => setProductSettingsOpen(true)} />
+          onCustomise={() => setSettingsSheet('filterBar')} />
       </>}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
