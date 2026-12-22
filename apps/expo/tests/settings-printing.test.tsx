@@ -620,6 +620,14 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
     expect(dialog.getByTestId('printer-form-drawer-pin2')).toBeTruthy();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    const confirmation = within(await dialog.findByTestId('printer-saved'));
+    expect(confirmation.getByText('Counter is set up')).toBeTruthy();
+    expect(confirmation.queryByText('It is your default printer.')).toBeNull();
+    expect(confirmation.getByText('Name, address and cash drawer are under the printer’s row in Settings.')).toBeTruthy();
+    expect(dialog.queryByTestId('printer-form')).toBeNull();
+    const done = confirmation.getByTestId('printer-saved-done');
+    expect(document.activeElement).toBe(done);
+    fireEvent.click(done);
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     const [profile] = await saved();
     expect(profile).toMatchObject({ name: 'Counter', connectionType: 'network', vendor: 'epson', address: '10.0.0.5', port: 9100,
@@ -643,9 +651,34 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    fireEvent.click(await dialog.findByTestId('printer-saved-done'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     const [profile] = await saved();
     expect(profile).toMatchObject({ vendor: 'star', language: 'star-line', autoOpenDrawer: true });
+  });
+
+  it('adding a default printer confirms it is the default and clears the test print message', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-default'));
+    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(await dialog.findByTestId('printer-form-test-status')).toBeTruthy();
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    expect(await dialog.findByText('It is your default printer.')).toBeTruthy();
+    expect(dialog.queryByTestId('printer-form-test-status')).toBeNull();
+    fireEvent.click(dialog.getByTestId('printer-saved-done'));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    expect((await saved())[0]?.isDefault).toBe(true);
+  });
+
+  it('closing the sheet while an add is saving keeps it closed when the printer is saved', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-save'));
+    expect(dialog.getByTestId('printer-form-save').getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(dialog.getByTestId('printer-dialog-close'));
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
+    expect(await within(screen.getByTestId('settings-printers')).findByText('Counter')).toBeTruthy();
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
   });
 
   it('shows a refusal in the form and saves nothing', async () => {
