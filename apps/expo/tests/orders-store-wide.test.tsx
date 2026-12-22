@@ -412,7 +412,8 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25 });
     expect(openButtons()).toEqual(['Open order #1002', 'Open order #1001']);
     expect(cell('order_2', 'status')).toBe('On hold');
-    expect(cell('order_2', 'number')).toBe('#1002');
+    // v2's Order column has no "#"; the row's label keeps it.
+    expect(cell('order_2', 'number')).toBe('1002');
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
     expect(cell('order_2', 'date')).toBe(formatOrderDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');

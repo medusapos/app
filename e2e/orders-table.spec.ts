@@ -173,7 +173,8 @@ for (const phone of [false, true]) test(`ArrowDown moves to the second displayed
   // The focus target: on a mouse with Actions shown the chevron, not the row, is the Open button (v2 orders/cells/actions.tsx).
   const rows = table.locator('[data-order-row]');
   await expect(rows.nth(1)).toBeVisible();
-  const number = await rows.nth(1).getByTestId(/-number$/).innerText();
+  // The wide column shows a store order's bare number (v2); the sheet title and phone rows keep the #.
+  const number = (await rows.nth(1).getByTestId(/-number$/).innerText()).replace(/^(\d+)$/, '#$1');
   await table.getByTestId(/^orders-row-day-/).first().click();
   await page.keyboard.press('ArrowDown');
   await expect(rows.first()).toBeFocused();
