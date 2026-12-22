@@ -92,7 +92,8 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     return () => { if (current.notify === notify) current.notify = undefined; onPrintDoneRef.current?.(false); };
   }, [autoPrint]);
   const doneFirst = primaryFirst || printPrimary;
-  const doneButton = <Button testID="paid-new-sale" variant={printPrimary ? 'outline' : 'default'} size={printPrimary ? undefined : 'lg'} onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : 'shrink-0'}>
+  const doneButton = <Button testID="paid-new-sale" variant={printPrimary ? 'outline' : 'default'} size={printPrimary ? undefined : 'lg'} onPress={newSale} disabled={autoPrintPending}
+    className={`${primaryFirst ? 'w-full' : 'shrink-0'}${printPrimary ? ' h-11' : ''}`}>
     {autoPrintPending ? <Loader size="sm" testID="paid-new-sale-loading" /> : null}
     <Text>{doneLabel}</Text>
   </Button>;
@@ -101,11 +102,11 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     className="flex-row flex-wrap items-center gap-2 border-t border-border bg-card p-3">
     {doneFirst ? doneButton : null}
     {emailReceipt}
-    {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
+    {downloadPdf ? <Button variant="outline" className="h-11" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
       {pdf === 'making' ? <Loader size="sm" testID="paid-download-pdf-loading" /> : null}
       <Text>Download PDF</Text>
     </Button> : null}
-    <Button variant={printPrimary ? 'default' : 'outline'} size={printPrimary ? 'lg' : undefined} testID="paid-print" disabled={status === 'printing'} onPress={() => {
+    <Button variant={printPrimary ? 'default' : 'outline'} size={printPrimary ? 'lg' : undefined} className={printPrimary ? undefined : 'h-11'} testID="paid-print" disabled={status === 'printing'} onPress={() => {
       let result: void | Promise<void>;
       // A throw before print's promise exists fails the same way as a rejection.
       try { result = print(); } catch (error) { result = Promise.reject(error); }

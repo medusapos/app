@@ -203,6 +203,8 @@ describe('PaidFooter', () => {
     mount();
     expect(screen.getByTestId('paid-new-sale').getAttribute('data-size')).toBe('lg');
     expect(screen.getByTestId('paid-print').getAttribute('data-size')).not.toBe('lg');
+    expect(screen.getByTestId('paid-new-sale').dataset.class?.split(/\s+/)).not.toContain('h-11');
+    expect(screen.getByTestId('paid-print').dataset.class?.split(/\s+/)).toContain('h-11');
     expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('default');
     expect(screen.getByTestId('paid-print').dataset.variant).toBe('outline');
   });
@@ -214,6 +216,10 @@ describe('PaidFooter', () => {
     expect(buttons[0]).toBe(screen.getByTestId('paid-new-sale'));
     expect(buttons.at(-1)).toBe(screen.getByTestId('paid-print'));
     expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('outline');
+    expect(screen.getByTestId('paid-new-sale').dataset.size).not.toBe('lg');
+    expect(screen.getByTestId('paid-new-sale').dataset.class?.split(/\s+/)).toContain('h-11');
+    expect(printButton().dataset.class?.split(/\s+/)).not.toContain('h-11');
+    expect(screen.getByTestId('paid-download-pdf').dataset.class?.split(/\s+/)).toContain('h-11');
     expect(printButton().dataset.variant).toBe('default');
     expect(printButton().dataset.size).toBe('lg');
   });
@@ -521,6 +527,7 @@ describe('PaidFooter', () => {
     expect(within(screen.getByTestId('paid-footer')).getAllByRole('button').map((button) => button.textContent))
       .toEqual(['email slot', 'Download PDF', 'Print receipt', 'New sale']);
     expect(screen.getByTestId('paid-download-pdf').textContent).toBe('Download PDF');
+    expect(screen.getByTestId('paid-download-pdf').dataset.class?.split(/\s+/)).toContain('h-11');
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
