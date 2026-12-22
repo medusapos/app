@@ -112,6 +112,16 @@ const cell = (key: string, name: string) => screen.getByTestId(`orders-row-${key
 const openButtons = () => within(screen.getByTestId('orders-table')).getAllByRole('button', { name: /^Open order / })
   .map((button) => button.getAttribute('aria-label'));
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(() => {
   // These are the table's tests; below 600 px Orders draws phone rows (orders-screen.test.tsx).
   setWindowWidth(1024, 768);
@@ -318,6 +328,8 @@ describe('Orders Register chips', () => {
   it('R1: filters by the full register id without opening the store order', async () => {
     await mount();
     const chip = screen.getByTestId('orders-row-order_1-register-chip');
+    expect(classes(chip)).toEqual(expect.arrayContaining(['h-8', 'px-2.5']));
+    expect(classes(within(chip).getByText('Till 123456'))).toContain('text-sm');
     expect(chip.textContent).toBe('Till 123456');
     expect(chip.getAttribute('aria-label')).toBe('Filter orders by Till 123456');
     fireEvent.click(chip);
@@ -785,7 +797,10 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(screen.getByTestId('order-filter-status'));
     fireEvent.click(screen.getByTestId('order-filter-status-pending'));
     await settle();
-    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    const chip = screen.getByTestId('orders-row-order_1-customer-chip');
+    expect(classes(chip)).toEqual(expect.arrayContaining(['h-8', 'px-2.5']));
+    expect(classes(within(chip).getByText('Ada Lovelace'))).toContain('text-sm');
+    fireEvent.click(chip);
     await settle();
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, customerId: 'ada', status: 'pending' });
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
