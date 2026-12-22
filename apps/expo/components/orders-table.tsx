@@ -334,7 +334,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={columnClass[id]}>{statusBadge}</TableCell>;
-              case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number}</Text></TableCell>;
+              // v2's Order column shows a store order's bare number; labels, phone rows and till references keep the "#".
+              case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={columnClass[id]}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
