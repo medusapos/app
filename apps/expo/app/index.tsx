@@ -884,6 +884,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {/* v2's chip drops its search list in place, Guest first; a new customer stays under the "+" menu. */}
       {connector.searchCustomers && <CustomerDropdown testID="customer-chip" className="min-w-0 shrink"
         selected={sale.order.customer ?? null} online={online}
+        // As in v2's cart/customer.tsx, the chip prefers the name on the sale's addresses.
+        addresses={sale.order.addresses ?? (sale.order.customer?.billing || sale.order.customer?.shipping
+          ? { billing: sale.order.customer.billing, shipping: sale.order.customer.shipping }
+          : undefined)}
         search={(q, page) => connector.searchCustomersPage
           ? connector.searchCustomersPage(syncContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
           // A connector without searchCustomersPage can only search the first page.
