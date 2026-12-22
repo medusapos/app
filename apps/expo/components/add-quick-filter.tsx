@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import {
-  Button, Dialog, DialogContent, DialogTitle, IconButton, Input, PlusIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
+  Button, Dialog, DialogContent, DialogTitle, IconButton, Input, ListRow, PlusIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
@@ -38,9 +38,10 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
     setStep('editor');
   };
   return <>
-    <Pressable role="button" testID="product-settings-add-quick-filter" className="min-h-11 flex-row items-center gap-2" onPress={() => setStep('starters')}>
-      <View className="text-primary"><PlusIcon size={16} /></View><Text className="text-primary">Add quick filter</Text>
-    </Pressable>
+    <ListRow size="sm" testID="product-settings-add-quick-filter" onPress={() => setStep('starters')}
+      leading={<View className="text-primary"><PlusIcon size={16} /></View>}>
+      <Text className="font-medium text-primary">Add quick filter</Text>
+    </ListRow>
     <Dialog open={step !== null} onOpenChange={(open) => { if (!open) setStep(null); }}>
       {lists && <DialogContent side="right" testID="add-quick-filter-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">

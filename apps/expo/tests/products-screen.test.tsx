@@ -4789,21 +4789,21 @@ describe('ProductsScreen sale filter pills', () => {
       expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-group-tag']);
     });
 
-    it('Customise filter bar opens Product settings, where switching On Sale back on returns it to the bar', async () => {
+    it('Customise filter bar opens the Filter bar sheet, where switching On Sale back on returns it to the bar', async () => {
       await mount();
       menu('onSale');
       choose('onSale', 'hide');
       menu('inStock');
       choose('inStock', 'customise');
-      const sheet = within(screen.getByTestId('product-settings-sheet'));
-      expect(sheet.getByTestId('product-settings-filter-bar')).toBeTruthy();
+      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      const sheet = within(screen.getByTestId('filter-bar-sheet'));
       const onSaleSwitch = sheet.getByTestId('product-settings-filter-bar-onSale');
       expect(onSaleSwitch.getAttribute('aria-checked')).toBe('false');
       expect(sheet.getByTestId('product-settings-filter-bar-inStock').getAttribute('aria-checked')).toBe('true');
       fireEvent.click(onSaleSwitch);
       expect(hidden()).toEqual([]);
-      fireEvent.click(screen.getByTestId('product-settings-close'));
-      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      fireEvent.click(screen.getByTestId('filter-bar-close'));
+      expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
       expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
     });
 
@@ -4834,9 +4834,28 @@ describe('ProductsScreen sale filter pills', () => {
   // v2's Filter bar drag handles (AUDIT 3) set one order for all pills, kept per store on this device.
   describe('the filter bar order', () => {
     const orderKey = 'medusapos.filter-bar-order.https://store.test';
-    const handles = () => within(screen.getByTestId('product-settings-sheet')).getAllByTestId(/^product-settings-filter-bar-drag-/)
+    const handles = () => within(screen.getByTestId('filter-bar-sheet')).getAllByTestId(/^product-settings-filter-bar-drag-/)
       .map((handle) => handle.dataset.testid!.slice('product-settings-filter-bar-drag-'.length));
-    const openSheet = () => fireEvent.click(screen.getByTestId('product-settings-button'));
+    const openSheet = () => {
+      fireEvent.click(screen.getByTestId('product-settings-button'));
+      fireEvent.click(screen.getByTestId('product-settings-customise-filter-bar'));
+    };
+
+    it('opens the four switches in bar order in a separate Filter bar sheet from Product settings', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-settings-button'));
+      const settings = within(screen.getByTestId('product-settings-sheet'));
+      expect(settings.queryByTestId('product-settings-filter-bar-onSale')).toBeNull();
+      const block = within(settings.getByTestId('product-settings-filter-bar'));
+      fireEvent.click(block.getByTestId('product-settings-customise-filter-bar'));
+      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      const sheet = within(screen.getByTestId('filter-bar-sheet'));
+      expect(handles()).toEqual(DEFAULT_FILTER_BAR_ORDER);
+      expect(sheet.getAllByRole('switch').map((control) => control.dataset.testid))
+        .toEqual(DEFAULT_FILTER_BAR_ORDER.map((id) => `product-settings-filter-bar-${id}`));
+      fireEvent.click(sheet.getByTestId('filter-bar-close'));
+      expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
+    });
 
     it('draws the bar and the sheet rows in the stored order', async () => {
       localStorage.setItem(orderKey, JSON.stringify(['collection', 'onSale', 'tag', 'inStock']));
@@ -4901,10 +4920,11 @@ describe('ProductsScreen sale filter pills', () => {
       localStorage.setItem(orderKey, JSON.stringify(['tag', 'onSale', 'inStock', 'collection']));
       await mount();
       expect(pills()).toEqual(['filter-chip-group-tag', 'filter-chip-onSale', 'filter-chip-inStock']);
-      openSheet();
+      fireEvent.click(screen.getByTestId('product-settings-button'));
       fireEvent.click(screen.getByTestId('product-settings-restore'));
       expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-group-tag']);
       expect(JSON.parse(localStorage.getItem(orderKey)!)).toEqual(DEFAULT_FILTER_BAR_ORDER);
+      fireEvent.click(screen.getByTestId('product-settings-customise-filter-bar'));
       expect(handles()).toEqual(DEFAULT_FILTER_BAR_ORDER);
     });
   });
