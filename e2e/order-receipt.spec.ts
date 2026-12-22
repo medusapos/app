@@ -13,7 +13,7 @@ test('JSON shows the sale under the same reference without RxDB internals', asyn
   await openArea(page, 'Orders');
   await page.getByRole('button', { name: /^Open order / }).first().click();
   const sheet = page.getByTestId('order-detail-sheet');
-  const header = sheet.getByTestId('order-detail').getByText(/^Order /);
+  const header = sheet.getByText(/^Order /);
   await expect(header).toBeVisible();
   const reference = await header.innerText();
   await sheet.getByTestId('order-detail-tab-json').click();
@@ -24,7 +24,8 @@ test('JSON shows the sale under the same reference without RxDB internals', asyn
   await json.getByTestId('order-detail-json-toggle-root.lines.0').click();
   await expect(json).toContainText('E2E product 2');
   await expect(json).not.toContainText('_rev');
-  await expect(sheet.getByRole('tabpanel').getByText(reference, { exact: true })).toBeVisible();
+  // The order number stays above the tabs while JSON shows (v2).
+  await expect(sheet.getByText(reference, { exact: true })).toBeVisible();
   await sheet.getByTestId('order-detail-json-mode').click();
   const raw = sheet.getByTestId('order-detail-json-raw');
   await expect(raw).toContainText('E2E product 2');

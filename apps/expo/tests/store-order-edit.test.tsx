@@ -52,6 +52,18 @@ function saveBilling() {
   fireEvent.click(screen.getByTestId(`${form}-billing-save`));
 }
 
+it.each(['view', 'json', 'edit'])('shows the store order number once as the dialog title above %s', async selected => {
+  const name = `Order #${order.reference}`;
+  render(sheet(order, options()));
+  fireEvent.click(await screen.findByTestId(`store-order-tab-${selected}`));
+  if (selected === 'edit') await screen.findByTestId(form);
+  const title = screen.getByText(name, { ignore: '[data-testid="store-order-json"] *' });
+  expect(title.closest('[role="tabpanel"], [role="dialog"]')).toBe(screen.getByRole('dialog', { name }));
+  let fiber = Reflect.get(title, Object.keys(title).find(key => key.startsWith('__reactFiber$'))!).return;
+  while (!fiber.memoizedProps?.className) fiber = fiber.return;
+  expect(fiber.memoizedProps.className).not.toContain('sr-only');
+});
+
 it('S1 omits Edit without the edit prop', async () => {
   render(sheet(order));
   await screen.findByTestId('store-order-tab-view');

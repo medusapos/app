@@ -1808,6 +1808,18 @@ export const rows: CaptureRow[] = [
     await expect(pending).toHaveCount(0);
     await expect(chip).toBeVisible();
   } },
+  { id: '10.0k', title: 'Orders on a phone: keyboard focus', state: 'Orders on a phone after ArrowDown twice: the second order carries the focus ring (Enter opens it), as the wide table', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    const table = page.getByTestId('orders-table');
+    const rows = table.getByRole('button', { name: /^Open order / });
+    await expect(rows.nth(1)).toBeVisible();
+    await table.getByTestId(/^orders-row-day-/).first().click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+  } },
   { id: '10.13', title: 'Order Settings, Receipt', state: 'Order Settings scrolled to its end: Receipt listed after Payment Method, off (v2 or-3, Receipt off at first)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
