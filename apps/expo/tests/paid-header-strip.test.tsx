@@ -16,7 +16,6 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
 import { printerProfilesOf } from '../lib/printers';
 import { downloadReceiptPdf } from '../lib/receipt-pdf';
-import { getReceiptZoom, setReceiptZoom } from '../lib/receipt-zoom';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
@@ -62,7 +61,6 @@ let store: Awaited<ReturnType<typeof openOrderStore>>;
 let baseUrl: string;
 const record = vi.fn(async (_order: PosOrder) => {});
 beforeEach(async () => {
-  setReceiptZoom(null);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -344,7 +342,7 @@ it('downloads the same receipt column and file name before and after picking a z
   expect(receipt.contains(within(screen.getByTestId('paid-pane')).getByTestId('receipt-zoom-control'))).toBe(false);
   await click('paid-download-pdf');
   await click('receipt-zoom-in');
-  expect(getReceiptZoom()).toBe(110);
+  expect(screen.getByTestId('receipt-zoom-percent').textContent).toBe('110%');
   await click('paid-download-pdf');
   const calls = vi.mocked(downloadReceiptPdf).mock.calls;
   expect(calls).toHaveLength(2);

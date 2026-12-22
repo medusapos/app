@@ -3,14 +3,14 @@ import { Platform, ScrollView, View } from 'react-native';
 import { IconButton, Text, Tooltip, TooltipContent, TooltipTrigger } from '@tallyui/components';
 import {
   canZoomIn, canZoomOut, fittedZoomPercent, RECEIPT_ZOOM_BOX, RECEIPT_ZOOM_CONTROL, RECEIPT_ZOOM_SCALE,
-  setReceiptZoom, stepReceiptZoom, useReceiptZoom,
+  stepReceiptZoom,
 } from '../lib/receipt-zoom';
 
 // TallyUI's Receipt and ThermalPaidReceipt both use max-w-md.
 const RECEIPT_COLUMN_WIDTH = 448;
 
 export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: { scrollTestID?: string } }) {
-  const picked = useReceiptZoom();
+  const [picked, setPicked] = useState<number | null>(null);
   const [column, setColumn] = useState(0);
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const shown = picked ?? fittedZoomPercent(column, natural.width);
@@ -32,7 +32,7 @@ export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: 
     <Tooltip>
       <TooltipTrigger asChild>
         <IconButton testID="receipt-zoom-out" accessibilityLabel="Zoom out" className="h-7 w-7" disabled={!canZoomOut(shown)}
-          onPress={() => setReceiptZoom(stepReceiptZoom(shown, picked !== null, -1))}><Text>−</Text></IconButton>
+          onPress={() => setPicked(stepReceiptZoom(shown, picked !== null, -1))}><Text>−</Text></IconButton>
       </TooltipTrigger>
       <TooltipContent><Text>Zoom out</Text></TooltipContent>
     </Tooltip>
@@ -42,7 +42,7 @@ export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: 
     <Tooltip>
       <TooltipTrigger asChild>
         <IconButton testID="receipt-zoom-in" accessibilityLabel="Zoom in" className="h-7 w-7" disabled={!canZoomIn(shown)}
-          onPress={() => setReceiptZoom(stepReceiptZoom(shown, picked !== null, 1))}><Text>+</Text></IconButton>
+          onPress={() => setPicked(stepReceiptZoom(shown, picked !== null, 1))}><Text>+</Text></IconButton>
       </TooltipTrigger>
       <TooltipContent><Text>Zoom in</Text></TooltipContent>
     </Tooltip>
