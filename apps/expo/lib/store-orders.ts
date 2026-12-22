@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
@@ -215,6 +215,11 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 
   const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
+  // The list and its filters can change while Sync waits for the order.
+  const currentList = useRef({ result, status: filters.status, retry });
+  useLayoutEffect(() => {
+    currentList.current = { result, status: filters.status, retry };
+  }, [result, filters.status, retry]);
   const refresh = useCallback(async (id: string): Promise<StoreOrder | null> => {
     if (!connector.getOrders) return null;
     const reads = billingReads.current;
@@ -229,6 +234,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     if (!reads.live || !order) return null;
     setResult(before => before?.orders.some(item => item.id === id)
       ? { ...before, orders: before.orders.map(item => item.id === id ? order : item) } : before);
+    const list = currentList.current;
+    if (list.status !== undefined && order.status !== list.status && list.result?.orders.some(item => item.id === id)) {
+      list.retry();
+    }
     readBilling([id]);
     return order;
   }, [connector, registerContext, readBilling]);
