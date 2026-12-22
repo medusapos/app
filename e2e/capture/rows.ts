@@ -1904,6 +1904,18 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-receipt-view')).toBeVisible();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
   }, after: clearOrderColumns },
+  // AUDIT 18: v2 (receipt/print-sheet.tsx) keeps Print and Close below the scrolling receipt, always in view.
+  { id: '10.13.13', title: 'Orders reprint on a phone', state: "A till sale's reprint on a phone: the receipt scrolls above, Print receipt and Back stay in view below it", only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('order-detail-receipt-view-scroll')).toBeVisible();
+    await expect(sheet.getByTestId('paid-print')).toBeInViewport();
+    await expect(sheet.getByTestId('paid-new-sale')).toBeInViewport();
+  } },
   { id: '10.13.3', title: "Orders reprint from a store order's Receipt button", state: "A web order's printer button pressed: the store order's sheet opens on its reprint, as v2's Receipt on every row (A3)", only: ['tablet'], reach: async (page, size) => {
     const web = await placeWebOrder(await adminToken(), 'E2E-2');
     await rows.find(row => row.id === '10.13.1')!.reach(page, size);
