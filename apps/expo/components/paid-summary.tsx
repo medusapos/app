@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { CartColumnHeads, type CartColumnSettings, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text, useT } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
+import { couponDiscountMinor, CouponRow } from './coupon-field';
 import { orderDiscountInRowMinor, orderDiscountLabel } from './order-discount-row';
 import { SummaryPayments } from './summary-payments';
 import { type CartSortItems, sortCartLines } from '../lib/cart-settings';
@@ -31,7 +32,11 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
   const receipt = buildReceiptData(order, { storeName, paymentMethods: methods }, posOrder);
   const { totals } = receipt;
   const lineOrder = { ...order, customer: null };
-  const discountMinor = totals.discountMinor - orderDiscountInRowMinor(order);
+  const discountMinor = totals.discountMinor - orderDiscountInRowMinor(order) - couponDiscountMinor(lineOrder);
+  const fees = order.display.fees ?? receipt.fees;
+  const shipping = order.display.shipping ?? receipt.shipping;
+  const feesMinor = fees.reduce((sum, fee) => sum + fee.amountMinor, 0);
+  const shippingMinor = shipping.reduce((sum, charge) => sum + charge.amountMinor, 0);
   const paidMinor = capturedMinor(posOrder.payments);
   // TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero.
   const payments = posOrder.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0));
@@ -59,16 +64,24 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
         lineTotal={{ amount: displayLineTotalMinor(lineOrder, line.id), currency: order.currency }}
         sku={line.sku} imageUrl={line.imageUrl} />
     </View>)}
+    {fees.map((fee, index) => <CartLine key={index} testID={`paid-summary-fee-${index}`}
+      columns={columns} name={fee.name} quantity={1} quantitySlot={<></>}
+      unitPrice={{ amount: order.fees?.[index]?.amountMinor ?? fee.amountMinor, currency: order.currency }}
+      lineTotal={{ amount: fee.amountMinor, currency: order.currency }} />)}
+    {shipping.map((charge, index) => <CartLine key={index} testID={`paid-summary-shipping-${index}`}
+      columns={columns} name={charge.name} quantity={1} quantitySlot={<></>}
+      unitPrice={{ amount: order.shipping?.[index]?.amountMinor ?? charge.amountMinor, currency: order.currency }}
+      lineTotal={{ amount: charge.amountMinor, currency: order.currency }} />)}
     <OrderSummaryLine label="Subtotal" amount={formatMoney({ amount: totals.subtotalMinor, currency: order.currency })!} />
+    {order.display.coupons?.map(({ code, amountMinor }) => <CouponRow key={code} testID={`paid-summary-coupon-${code}`}
+      code={code} amountMinor={amountMinor} currency={order.currency} />)}
     {order.discounts.map(discount => <OrderSummaryLine key={discount.id}
       label={orderDiscountLabel(discount, order.discounts.length, discountLabel(discount, order.currency, formatMoney))}
       amount={order.discounts.length === 1 ? `−${formatMoney({ amount: order.display.orderDiscountMinor, currency: order.currency })}` : ''} />)}
     {discountMinor > 0 && <OrderSummaryLine label="Discount"
       amount={`−${formatMoney({ amount: discountMinor, currency: order.currency })}`} />}
-    {receipt.fees.map((fee, index) => <OrderSummaryLine key={index} label={fee.name}
-      amount={formatMoney({ amount: fee.amountMinor, currency: order.currency })!} />)}
-    {receipt.shipping.map((shipping, index) => <OrderSummaryLine key={index} label={shipping.name}
-      amount={formatMoney({ amount: shipping.amountMinor, currency: order.currency })!} />)}
+    {feesMinor !== 0 && <OrderSummaryLine label="Fees" amount={formatMoney({ amount: feesMinor, currency: order.currency })!} />}
+    {shippingMinor !== 0 && <OrderSummaryLine label="Shipping" amount={formatMoney({ amount: shippingMinor, currency: order.currency })!} />}
     {totals.taxLines.map((line, index) => <View key={index} testID={`paid-summary-tax-${index}`}
       className="flex-row items-center justify-between gap-1.5">
       <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
