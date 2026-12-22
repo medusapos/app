@@ -12,7 +12,7 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
-import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
+import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -74,7 +74,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const dialog = web || nativePrintHtml !== undefined;
   const orders = useOutboxOrders();
   const collection = orders ? printerProfilesOf(orders) : undefined;
-  const profiles = usePrinterProfiles(orders);
+  const { profiles, reading } = usePrinterProfilesRead(orders);
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
   const toast = useRefundProcessedToast('settings-test-print-toast');
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
@@ -172,11 +172,12 @@ export function PrintersGroup({ session }: { session: Session }) {
     } catch (error) { console.warn('Could not set the default printer:', error); }
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
-  // usePrinterProfiles hands out the constant itself until the till's list is read; a stored profile is never that object.
+  const canAddPrinter = networkable && collection && !reading;
+  // An empty collection also uses the built-in constant. Only a stored profile enables guidance.
   const noNetworkPrinters = networkRows.length === 0 && profiles[0] !== BUILT_IN_PRINTER;
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
   return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
-    {profiles.map((profile, index) => {
+    {!reading && profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = networkable && !profile.isBuiltIn && profile.connectionType === 'network';
       const printable = (dialog && profile.connectionType === 'system') || network;
@@ -249,7 +250,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
     </Text> : null}
-    {networkable && collection && noNetworkPrinters ? <EmptyState testID="settings-printers-empty" icon={PrinterIcon}
+    {canAddPrinter && noNetworkPrinters ? <EmptyState testID="settings-printers-empty" icon={PrinterIcon}
       title="No printers configured"
       description="Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.">
       <Button testID="settings-printers-guide" variant="link" size="sm" role="link" className="h-11 px-0" onPress={openPrinterGuide}>
@@ -258,7 +259,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Button>
     </EmptyState> : null}
     <View className="items-start gap-2 px-4 pt-3 pb-4">
-      {networkable && collection ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
+      {canAddPrinter ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
         testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
         <View className={noNetworkPrinters ? 'text-primary-foreground' : 'text-foreground'}><PlusIcon size={16} /></View>
         <Text>Add printer</Text>

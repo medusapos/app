@@ -507,6 +507,31 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(seen).not.toContain(true);
   });
 
+  it('keeps the Printers heading and help link while waiting to show the saved default and Add printer', async () => {
+    await printers.insert(counter);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const query = printers.storageInstance.query.bind(printers.storageInstance);
+    const read = vi.spyOn(printers.storageInstance, 'query').mockImplementation(async (request) => {
+      await pending;
+      return query(request);
+    });
+    try {
+      const group = within(await openPrinting());
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      expect(group.getByText('Printers')).toBeTruthy();
+      expect(group.getByText('Devices receipts can be sent to.')).toBeTruthy();
+      expect(group.getByTestId('printing-having-trouble')).toBeTruthy();
+      expect(group.queryAllByTestId(/^settings-printer-/)).toHaveLength(0);
+      expect(group.queryByText('Default')).toBeNull();
+      expect(group.queryByTestId('settings-printers-empty')).toBeNull();
+      expect(group.queryByTestId('settings-add-printer')).toBeNull();
+    } finally { release(); read.mockRestore(); }
+    const row = within(await screen.findByTestId('settings-printer-counter'));
+    expect(row.getByTestId('settings-printer-counter-default').textContent).toBe('Default');
+    expect(screen.getByTestId('settings-add-printer')).toBeTruthy();
+  });
+
   it('opens the receipt printer guide in a new tab from the empty state', async () => {
     const empty = await within(await openPrinting()).findByTestId('settings-printers-empty');
     const link = within(empty).getByRole('link', { name: 'Open the printer guide' });
@@ -677,8 +702,9 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {
     const group = await openPrinting();
+    const add = await within(group).findByRole('button', { name: 'Add printer' });
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(add);
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Add printer')).toBeTruthy();
     expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-[800px]');
@@ -719,7 +745,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer saves a Star printer in Star Line Mode with Auto-open cash drawer on', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
@@ -759,7 +785,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('shows a refusal in the form and saves nothing', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Back' } });
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.9' } });
@@ -939,7 +965,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   async function addPrinterForm() {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));

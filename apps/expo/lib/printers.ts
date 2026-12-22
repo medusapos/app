@@ -35,6 +35,10 @@ const byShelf = (a: PrinterProfile, b: PrinterProfile) =>
 
 /** This till's printers, live: built-in first, then by name. Without a collection, just the built-in. Never writes. */
 export function usePrinterProfiles(orders: RxCollection<PosOrder> | null): PrinterProfile[] {
+  return usePrinterProfilesRead(orders).profiles;
+}
+
+export function usePrinterProfilesRead(orders: RxCollection<PosOrder> | null) {
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const [seen, setSeen] = useState<{ collection: PrinterProfileCollection; profiles: PrinterProfile[] } | null>(null);
   useEffect(() => {
@@ -45,7 +49,8 @@ export function usePrinterProfiles(orders: RxCollection<PosOrder> | null): Print
     return () => subscription.unsubscribe();
   }, [collection]);
   // An empty live list (the built-in insert failed on open) shows the built-in alone, as no collection does.
-  return collection && seen?.collection === collection && seen.profiles.length > 0 ? seen.profiles : [BUILT_IN_PRINTER];
+  const profiles = collection && seen?.collection === collection ? seen.profiles : undefined;
+  return { profiles: profiles?.length ? profiles : [BUILT_IN_PRINTER], reading: !!collection && profiles === undefined };
 }
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
