@@ -17,6 +17,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
 
@@ -119,7 +120,9 @@ const submit = async (form: Awaited<ReturnType<typeof modal>>) => {
   fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
   await waitFor(() => expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(form.getByTestId('refund-submit'));
-  fireEvent.click(await form.findByTestId('refund-confirm'));
+  const confirm = await form.findByTestId('refund-confirm');
+  passConfirmGuard();
+  fireEvent.click(confirm);
 };
 const record = (status: PosRefund['status'], lines: OrderRefundEnvelope['payload']['lines'], totalMinor: number): PosRefund => {
   const createdAt = '2026-11-30T10:00:00.000Z';

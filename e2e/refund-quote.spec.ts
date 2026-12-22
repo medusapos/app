@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
-  adminToken, backend, captureCommands, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, test,
+  adminToken, backend, captureCommands, confirmRefund, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, test,
 } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -53,7 +53,7 @@ test("the till shows and sends the store's figure, never the estimate", async ({
     await page.screenshot({ path: test.info().outputPath('quote-ready.png') });
 
     await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
+    await confirmRefund(modal);
     await expect(modal).toHaveCount(0);
     expect(refunds).toHaveLength(1);
     expect(refunds[0]).toMatchObject({ payload: { totalMinor }, status: 'applied' });
@@ -93,14 +93,14 @@ test('a stale figure is requoted and confirmed again', async ({ page }) => {
     await modal.getByTestId('refund-reason').fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-estimate-label')).toHaveCount(0);
     await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
+    await confirmRefund(modal);
     await expect(modal.getByTestId('refund-error')).toHaveText(figureChanged);
     await expect.poll(async () => minorOf(await modal.getByTestId('refund-total').textContent()) === realMinor
       && await modal.getByTestId('refund-estimate-label').count() === 0).toBe(true);
     await page.screenshot({ path: test.info().outputPath('quote-figure-changed.png') });
 
     await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
+    await confirmRefund(modal);
     await expect(modal).toHaveCount(0);
     expect(refunds).toHaveLength(2);
     expect(refunds[0]).toMatchObject({ payload: { totalMinor: staleMinor }, code: 'amount_mismatch' });

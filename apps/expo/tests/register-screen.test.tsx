@@ -334,8 +334,10 @@ describe('the register on the sale screen', () => {
     const { movements } = registerCollections(store.orders);
     const [paidIn] = (await movements.find().exec()).map((doc) => doc.toJSON());
     expect(paidIn).toMatchObject({ session_id: session.id, type: 'paid_in', amountMinor: 500, reason: 'Change', created_by: 'admin@store.test' });
-    fireEvent.click(panel.getByTestId('register-panel-movements'));
-    expect((await panel.findByTestId(`movement-row-${paidIn.id}`)).textContent).toBe('Paid in · €5.00 · Change');
+    fireEvent.click(panel.getByTestId('register-panel-expected'));
+    const row = await panel.findByTestId(`movement-row-${paidIn.id}`);
+    expect(row.textContent).toBe('Change');
+    expect(row.parentElement!.textContent).toContain('€5.00');
     await act(async () => { fireEvent.click(panel.getByTestId(`movement-void-${paidIn.id}`)); });
     await waitFor(() => expect(panel.queryByTestId(`movement-row-${paidIn.id}`)).toBeNull());
     const rows = (await movements.find().exec()).map((doc) => doc.toJSON());
