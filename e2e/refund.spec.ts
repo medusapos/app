@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, captureCommands, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, captureCommands, closeOrderDetail, confirmRefund, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Partial refunds (#569): order.refund v1 for this till's synced sale, from the Orders sheet's refund form. E2E-1's stock
 // (50) is shared across specs, so each test puts it back where it found it.
@@ -109,7 +109,7 @@ test('A refund with no lines, then the last units: Refund is offered again; no t
     await expect(modal.getByTestId('refund-invalid')).toHaveCount(0);
     await expect(modal.getByTestId('refund-submit')).toBeEnabled();
     await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
+    await confirmRefund(modal);
     await expect(modal).toHaveCount(0, { timeout: 15_000 });
     expect(refunds[1].payload.totalMinor).toBe(totalMinor - 100);
     expect(first + second).toBe(totalMinor);

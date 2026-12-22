@@ -141,6 +141,22 @@ describe('Closures stat cards', () => {
     expect(detail('discrepancy')).toBe('5 short · 1 exact');
   });
 
+  it('colours a positive discrepancy green when online and fully loaded', () => {
+    render(<ClosuresStats stats={{ ...balanced, varianceMinor: 100 }} ctx={ctx} online more={false} />);
+    expect(value('discrepancy').getAttribute('data-class')).toContain('text-success');
+  });
+
+  it.each([
+    { varianceMinor: -100, online: true, more: true },
+    { varianceMinor: 100, online: true, more: true },
+    { varianceMinor: 100, online: false, more: false },
+  ])('keeps discrepancy plain for $varianceMinor with online=$online and more=$more', ({ varianceMinor, online, more }) => {
+    render(<ClosuresStats stats={{ ...balanced, varianceMinor }} ctx={ctx} online={online} more={more} />);
+    const tone = value('discrepancy').getAttribute('data-class');
+    expect(tone).not.toContain('text-success');
+    expect(tone).not.toContain('text-destructive');
+  });
+
   it('hides all figures, details and discrepancy tone offline', () => {
     const stats = { ...balanced, varianceMinor: -100, activityMinor: 100 };
     render(<ClosuresStats stats={stats} ctx={ctx} online={false} />);

@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -171,6 +171,17 @@ describe('closureDayLabel', () => {
     expect(closureDayLabel('2026-11-09', today, 'en-GB')).toBe('Yesterday');
     expect(closureDayLabel('2026-11-08', today, 'en-GB')).toBe(new Intl.DateTimeFormat('en-GB',
       { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date('2026-11-08T00:00:00Z')));
+  });
+});
+
+describe('closureDayHeading', () => {
+  it('names today and yesterday and includes the full weekday and year for earlier days', () => {
+    expect(closureDayHeading(today, today, 'en-GB')).toBe('Today');
+    expect(closureDayHeading('2026-11-09', today, 'en-GB')).toBe('Yesterday');
+    const heading = closureDayHeading('2026-11-07', today, 'en-GB');
+    expect(heading).toContain('Saturday');
+    expect(heading).toContain('7 Nov');
+    expect(heading).toContain('2026');
   });
 });
 

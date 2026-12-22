@@ -22,6 +22,8 @@ const payIn = { commandId: 'cmd-pay', movementId: 'm1', label: { text: 'Pay in',
 beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('localStorage', sessionStorage); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+const none = { amountMinor: 0, count: 0 };
+
 async function mount(rows: RefusedRegisterRow[], forbidden = false, overrides: Partial<ReturnType<typeof useRegister>['register']> = {}) {
   const fixture = openRegisterFixture();
   const movement = { session_id: OPEN_SESSION.id, created_at_gmt: OPEN_SESSION.opened_at_gmt };
@@ -31,7 +33,11 @@ async function mount(rows: RefusedRegisterRow[], forbidden = false, overrides: P
     register: { ...fixture.register, movements: [
       { ...movement, id: 'm1', type: 'paid_in', amountMinor: 500, reason: 'Change' },
       { ...movement, id: 'm2', type: 'paid_out', amountMinor: 200, reason: 'Supplies' },
-    ], ...overrides },
+    ],
+    // The side panel lists movements under the expected cash, from these terms (TallyUI 6.51.0).
+    terms: { floatMinor: 10000, cashSales: none, cashRefunds: none, lateCashRefunds: none, paidIn: { amountMinor: 500, count: 1 },
+      paidOut: { amountMinor: 200, count: 1 }, noSales: 0, otherTenders: {}, sessionSalesMinor: 0, expected: { cash: 10300 } },
+    ...overrides },
     registerOutbox: { ...fixture.registerOutbox, requeue, state: { ...fixture.registerOutbox.state,
       refused: forbidden ? { status: 403, reason: 'forbidden' } : undefined } },
   });
@@ -42,7 +48,7 @@ async function mount(rows: RefusedRegisterRow[], forbidden = false, overrides: P
 }
 
 function expandMovements() {
-  fireEvent.click(screen.getByTestId('register-panel-movements'));
+  fireEvent.click(screen.getByTestId('register-panel-expected'));
   expect(screen.getByTestId('movement-row-m1')).toBeTruthy();
   expect(screen.getByTestId('movement-row-m2')).toBeTruthy();
 }

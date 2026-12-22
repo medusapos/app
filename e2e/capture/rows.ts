@@ -653,6 +653,17 @@ export const rows: CaptureRow[] = [
       await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
       await expect(page.getByTestId('customer-dropdown-address').locator('svg').locator('..')).toHaveClass(index ? /text-foreground/ : /text-muted-foreground/);
     } })),
+  // AUDIT 9: v2's chip prefers the billing name to the account name (pos/cart/customer.tsx).
+  { id: '04a.7', title: 'Cart chip, billing name', state: "Cart customer Ada Lovelace whose billing address names Grace Hopper: the chip shows 'Grace Hopper' and GH", reach: async (page, size) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await admin('POST', `/admin/customers/${await customer(email)}/addresses`, { first_name: 'Grace', last_name: 'Hopper',
+      address_1: '1 Market St', city: 'Copenhagen', country_code: 'dk', is_default_billing: true });
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(new RegExp(`, ${email}$`)).click();
+    await expect(page.getByRole('button', { name: 'Customer: Grace Hopper', exact: true })).toBeVisible();
+  } },
   { id: '04b', title: 'New customer', state: 'New-customer form', reach: async (page, size) => {
     await cart(page, size);
     await page.getByTestId('cart-add-menu').click();
@@ -2646,6 +2657,25 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Reports');
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-stat-sessions-detail')).toHaveText(/^\d+ loaded · more to load$/);
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
+  // AUDIT 17: v2's closures-table.tsx day headings carry the full weekday and year; closure-stats.tsx greens an over.
+  { id: '13b.16', title: 'Closure history, earlier day over', state: "Closures view with the store's closures moved three days back and one of them €2.00 over: the full date heads that day, and Discrepancy is green", reach: async (page) => {
+    await closeRegister(page);
+    const counter = await openStoreRegister('Counter till');
+    await closeStoreRegister();
+    const last = (await storeRegister()).counters!.lastClosureNumber;
+    const closureId = await submitStoreClosure(counter, last + 1);
+    const day = new Date(Date.now() - 3 * 86_400_000).toLocaleDateString('sv-SE');
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      const answer = await route.fetch();
+      const body = await answer.json();
+      return route.fulfill({ response: answer, json: { ...body, more: false, closures: body.closures
+        .map((closure: { closureId: string }) => ({ ...closure, businessDay: day, counted: { cash: 10000 }, expected: { cash: 10000 }, variance: { cash: 0 },
+          ...(closure.closureId === closureId ? { counted: { cash: 10200 }, variance: { cash: 200 } } : {}) })) } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId(`earlier-closure-${closureId}-result`)).toHaveText('Over');
   }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.

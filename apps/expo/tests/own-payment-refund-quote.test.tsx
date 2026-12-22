@@ -11,6 +11,7 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { REFUND_QUOTE_DEBOUNCE_MS } from '../lib/refund-quote';
 import { useRegister } from '../lib/register-context';
 import { cases } from './fixtures/own-payment-quote-replay.json';
+import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: {
@@ -87,7 +88,9 @@ for (const [reference, units] of Object.entries(cases)) {
       expect(form.getByTestId('refund-total').textContent).toBe(formatMoney({ amount: serverMinor, currency: order.currency }));
       expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true');
       fireEvent.click(form.getByTestId('refund-submit'));
-      fireEvent.click(await form.findByTestId('refund-confirm'));
+      const confirm = await form.findByTestId('refund-confirm');
+      passConfirmGuard();
+      fireEvent.click(confirm);
       await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
       const { payload } = send.mock.calls[0][0][0];
       expect(payload).toMatchObject({ orderId: order.id, lines: [selection], destination: 'original_method', totalMinor: serverMinor, adjustmentMinor: 0 });

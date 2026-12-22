@@ -19,6 +19,7 @@ import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
@@ -114,7 +115,9 @@ const reason = (form: Awaited<ReturnType<typeof modal>>, value = ' Damaged ') =>
 const submit = async (form: Awaited<ReturnType<typeof modal>>) => {
   await waitFor(() => expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(form.getByTestId('refund-submit'));
-  fireEvent.click(await form.findByTestId('refund-confirm'));
+  const confirm = await form.findByTestId('refund-confirm');
+  passConfirmGuard();
+  fireEvent.click(confirm);
 };
 const parked = (reason: string, message: string) => async (batch: OrderRefundEnvelope[]): Promise<TransportOutcome> => ({
   kind: 'retry', reason: `needs_admin:${reason}`, needsAdmin: { id: batch[0].id, reason, message },
@@ -744,7 +747,7 @@ describe('Refund form across a reread (#636)', () => {
     await view.answer();
     const current = await modal();
     const confirm = current.queryByTestId('refund-confirm');
-    if (confirm) fireEvent.click(confirm);
+    if (confirm) { passConfirmGuard(); fireEvent.click(confirm); }
     else {
       plus(current, 'line_1');
       reason(current, 'Damaged');

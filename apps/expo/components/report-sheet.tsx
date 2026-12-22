@@ -63,7 +63,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
       <ScrollView className="flex-1" contentContainerClassName="px-4">
         {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border">
           <View className="size-12 items-center justify-center">
-            <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders" checked={leftOutCount === 0}
+            <Checkbox testID="report-sheet-tick-all" className="size-11" accessibilityLabel="All orders" checked={leftOutCount === 0}
               indeterminate={leftOutCount > 0 && leftOutCount < tickIds.length} onCheckedChange={onToggleAll} />
           </View>
           <Text className="flex-1 font-semibold">All orders</Text>
@@ -75,7 +75,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
             return <View key={tickIds[r]} testID="report-sheet-row"
               className={`min-h-12 flex-row items-center gap-3 border-b border-border py-2${leftOut ? ' opacity-50' : ''}`}>
               <View className="size-12 items-center justify-center">
-                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${order}`}
+                <Checkbox testID="report-sheet-tick" className="size-11" accessibilityLabel={`Include ${order}`}
                   checked={!leftOut} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
               </View>
               <View className="min-w-0 flex-1">

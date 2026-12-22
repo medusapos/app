@@ -274,10 +274,20 @@ export function closureDays(rows: ClosureTableRow[]): ClosureDay[] {
   return days;
 }
 
-export function closureDayLabel(day: string, today: string, locale: string): string {
+function relativeClosureDay(day: string, today: string) {
   if (day === today) return 'Today';
   if (day === dayBefore(today)) return 'Yesterday';
-  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+  return null;
+}
+
+export function closureDayLabel(day: string, today: string, locale: string): string {
+  return relativeClosureDay(day, today) ?? new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+    .format(new Date(`${day}T00:00:00Z`));
+}
+
+export function closureDayHeading(day: string, today: string, locale: string): string {
+  return relativeClosureDay(day, today) ?? new Intl.DateTimeFormat(locale,
+    { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })
     .format(new Date(`${day}T00:00:00Z`));
 }
 
