@@ -2305,6 +2305,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
   } },
+  // AUDIT 30: v2's variable-product-row/variations/footer.tsx ends an expanded product with "Showing n of m".
+  { id: '12.43', title: 'Products, phone expanded variations count', state: 'Products on a phone, E2E product 4 expanded: its two variations, then "Showing 2 of 2" under the last one (v2 variations footer)', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await expect(page.getByTestId(/^products-variations-showing-/)).toHaveText('Showing 2 of 2');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
+  } },
   { id: '12.39', title: 'Products, expanded rows filtered by an option', state: "Products area in Expanded rows: value B pressed on E2E product 4: only that variation is listed under it, with the option's pill (v2 variable product row)",
     only: ['tablet', 'phone'], reach: async (page, size) => {
     await openArea(page, 'Products');
