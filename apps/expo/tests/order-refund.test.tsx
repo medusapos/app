@@ -874,7 +874,7 @@ describe('needs_admin (#545)', () => {
     reason(form);
     await submit(form);
     fireEvent.click(await screen.findByTestId('refund-needs-admin-check-again'));
-    expect((await screen.findByTestId('order-refund-error')).textContent).toBe('The store did not answer. Try again.');
+    expect((await screen.findByTestId('order-refund-error')).textContent).toBe('The store did not answer. The refund may have gone through. Retry here to check the same refund.');
     expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('money_unconfirmed'));
     expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Store response');
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();

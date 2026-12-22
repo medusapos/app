@@ -39,7 +39,7 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
     // TallyUI exports no cashier text for refund codes, so the store's own message shows.
     case 'rejected': return outcome.error.message;
     // An unknown answer leaves the envelope available for retry.
-    case 'unknown': return 'The store did not answer. Try again.';
+    case 'unknown': return 'The store did not answer. The refund may have gone through. Retry here to check the same refund.';
     case 'refused': return `The store refused the refund (${outcome.reason}). Try again.`;
     case 'unauthorized': return 'Sign in again, then try again.';
   }

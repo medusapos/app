@@ -136,7 +136,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         <View className="text-warning"><WarningIcon size={24} /></View>
         <View className="flex-1">
           <ToastTitle className="text-foreground">Couldn't refresh this order.</ToastTitle>
-          <ToastDescription className="text-foreground">The copy on this device is unchanged.</ToastDescription>
+          <ToastDescription className="text-foreground">The copy on this device is unchanged. Check your connection and try again.</ToastDescription>
         </View>
       </Toast></View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
