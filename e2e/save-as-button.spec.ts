@@ -128,3 +128,31 @@ test('Product settings adds category and Low stock quick filters to the Sale bar
     await expect(saved).toHaveCount(0);
   }
 });
+
+test('on a short window Save as button and Edit quick filter keep their foot in view while the body scrolls', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 360, height: 480 });
+  // "E2E" matches all five seeded products, so the matches line has its five names under it.
+  await page.getByPlaceholder('Search products', { exact: true }).fill('E2E');
+  const expectFootStays = async (foot: string, matches: string) => {
+    await expect(page.getByTestId(foot)).toBeInViewport({ ratio: 1 });
+    await page.getByTestId(matches).scrollIntoViewIfNeeded();
+    await expect(page.getByTestId(matches)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId(foot)).toBeInViewport({ ratio: 1 });
+  };
+  await page.getByTestId('save-as-button').click();
+  await page.getByTestId('save-as-row-search').click();
+  await page.getByTestId('save-as-name').fill('All E2E');
+  await expect(page.getByTestId('save-as-matches')).toHaveText('5 products match on this device');
+  await expectFootStays('save-as-add', 'save-as-matches');
+  await page.getByTestId('save-as-add').click();
+  const saved = page.getByTestId('saved-filter-0');
+  await saved.click({ button: 'right' });
+  await page.getByTestId('saved-filter-edit').click();
+  await expectFootStays('edit-quick-filter-done', 'edit-quick-filter-matches');
+  await page.getByTestId('edit-quick-filter-done').click();
+  await saved.click({ button: 'right' });
+  await page.getByTestId('saved-filter-remove').click();
+  await page.getByTestId('delete-quick-filter-confirm').click();
+  await expect(saved).toHaveCount(0);
+});

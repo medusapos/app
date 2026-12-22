@@ -338,3 +338,17 @@ it('hides the conditions heading and usual order only when the sort is all the b
   click('edit-quick-filter-order');
   expect(get('edit-quick-filter-order-default').textContent).toBe("The grid's usual order");
 });
+
+const inBody = (body: string, id: string) => get(body).contains(get(id));
+
+it('Save as button scrolls its fields and keeps the title row and the foot outside', () => {
+  mount(); click('save-as-button');
+  for (const id of ['save-as-name', 'save-as-matches']) expect(inBody('save-as-body', id), id).toBe(true);
+  for (const id of ['save-as-close', 'save-as-cancel', 'save-as-add']) expect(inBody('save-as-body', id), id).toBe(false);
+});
+
+it('Edit quick filter scrolls its fields and keeps the title row and the foot outside', async () => {
+  await openEditor();
+  for (const id of ['edit-quick-filter-name', 'edit-quick-filter-matches']) expect(inBody('edit-quick-filter-body', id), id).toBe(true);
+  for (const id of ['edit-quick-filter-close', 'edit-quick-filter-done']) expect(inBody('edit-quick-filter-body', id), id).toBe(false);
+});

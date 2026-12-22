@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   Button, Checkbox, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -69,6 +69,7 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
       <DialogTitle>{`Edit “${button.name}”`}</DialogTitle>
       <IconButton testID="edit-quick-filter-close" accessibilityLabel="Close" onPress={onClose}><XIcon size={24} /></IconButton>
     </View>
+    <ScrollView testID="edit-quick-filter-body" keyboardShouldPersistTaps="handled" className="-mx-1 flex-1" contentContainerClassName="gap-4 px-1 pt-1">
     <View className="gap-1.5">
       <Text className="text-sm font-medium">Button name</Text>
       <Input><Input.Field testID="edit-quick-filter-name" accessibilityLabel="Button name" value={name} onChangeText={(text) => {
@@ -112,6 +113,7 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
         </SelectContent>
       </Select>
     </View>
+    </ScrollView>
     <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
       <Button testID="edit-quick-filter-done" onPress={onClose}><Text>Done</Text></Button>
     </View>
@@ -164,6 +166,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
           <DialogTitle>Save as button</DialogTitle>
           <IconButton testID="save-as-close" accessibilityLabel="Close" onPress={() => setOpen(false)}><XIcon size={24} /></IconButton>
         </View>
+        <ScrollView testID="save-as-body" keyboardShouldPersistTaps="handled" className="-mx-1 flex-1" contentContainerClassName="gap-4 px-1 pt-1">
         <View className="gap-1.5">
           <Text className="text-sm font-medium">Button name</Text>
           <Input><Input.Field testID="save-as-name" accessibilityLabel="Button name" autoFocus placeholder={namePlaceholder} value={name} onChangeText={setName} /></Input>
@@ -194,6 +197,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
           <Text testID="save-as-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
           {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
         </View>
+        </ScrollView>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="save-as-cancel" onPress={() => setOpen(false)}><Text>Cancel</Text></Button>
           <Button testID="save-as-add" disabled={!name.trim() || (!anyFilter(kept) && !searchTicked)} onPress={() => {
