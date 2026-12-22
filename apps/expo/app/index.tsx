@@ -1078,7 +1078,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} topInset={paidHeadline ? 0 : leadInset} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
-      <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
+      <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }} enlarge={!!thermalArgs}>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : Platform.OS !== 'web' && receiptTemplateId === 'gift' && paidArgs ? <GiftReceiptPreview receipt={paidReceiptData(paidArgs)} />
         : Platform.OS !== 'web' && thermalArgs ? <NativeThermalReceipt receipt={paidReceiptData(thermalArgs)} paper={thermalArgs.paper} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>

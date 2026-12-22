@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { IconButton, Text, Tooltip, TooltipContent, TooltipTrigger } from '@tallyui/components';
 import {
   canZoomIn, canZoomOut, fittedZoomPercent, RECEIPT_ZOOM_BOX, RECEIPT_ZOOM_CONTROL, RECEIPT_ZOOM_SCALE,
@@ -8,12 +8,16 @@ import {
 
 // TallyUI's Receipt and ThermalPaidReceipt both use max-w-md.
 const RECEIPT_COLUMN_WIDTH = 448;
+// An enlarged preview's height follows the pane's width, so a classic scrollbar that came and went with the height would
+// change the width back and forth. Its space is always kept (web only).
+const STABLE_GUTTER = { scrollbarGutter: 'stable' } as ViewStyle;
 
-export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: { scrollTestID?: string } }) {
+// `enlarge`: until the cashier picks a size, a preview narrower than the pane grows to fill it.
+export function ReceiptZoom({ children, frame, enlarge = false }: { children: ReactNode; frame?: { scrollTestID?: string }; enlarge?: boolean }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [column, setColumn] = useState(0);
   const [natural, setNatural] = useState({ width: 0, height: 0 });
-  const shown = picked ?? fittedZoomPercent(column, natural.width);
+  const shown = picked ?? fittedZoomPercent(column, natural.width, enlarge);
   const scale = shown / 100;
   const scaled = scale !== 1 && column > 0 && natural.width > 0;
   const scaledWidth = natural.width * scale;
@@ -58,7 +62,8 @@ export function ReceiptZoom({ children, frame }: { children: ReactNode; frame?: 
   if (!frame) return content;
   return <View dataSet={{ print: 'scroll' }} className="relative min-h-0 flex-1 rounded-md border border-border bg-muted">
     {control}
-    <ScrollView testID={frame.scrollTestID} dataSet={{ print: 'scroll' }} className="min-h-0 flex-1" contentContainerClassName="p-3">
+    <ScrollView testID={frame.scrollTestID} dataSet={{ print: 'scroll' }} className="min-h-0 flex-1" contentContainerClassName="p-3"
+      style={enlarge && Platform.OS === 'web' ? STABLE_GUTTER : undefined}>
       {content}
     </ScrollView>
   </View>;

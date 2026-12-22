@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { PAID_PRINT_CSS } from '../lib/paid-print-style';
 import { fittedZoomPercent, stepReceiptZoom } from '../lib/receipt-zoom';
@@ -14,6 +14,11 @@ it('fits measured receipts without enlarging them and waits at 100% for both wid
   expect(fittedZoomPercent(0, 448)).toBe(100);
   expect(fittedZoomPercent(600, 0)).toBe(100);
 });
+
+it.each([[600, 448, 133], [2000, 448, 200], [300, 448, 66], [0, 448, 100], [600, 0, 100]])(
+  'enlarging fits %i over %i at %i percent', (available, natural, expected) => {
+    expect(fittedZoomPercent(available, natural, true)).toBe(expected);
+  });
 
 it.each([
   [65, false, 70, 60], [100, false, 110, 90], [70, true, 80, 60],
@@ -110,4 +115,45 @@ it('each preview keeps its own pick', () => {
   unmount();
   render(preview);
   expect(percent()).toBe('100%');
+});
+
+// jsdom lays nothing out: react-native-web's onLayout comes from a stubbed ResizeObserver and offsetWidth/Height.
+describe('with measured layouts', () => {
+  const reports = new Map<Element, () => void>();
+  beforeEach(() => vi.stubGlobal('ResizeObserver', class {
+    constructor(private notify: (entries: { target: Element }[]) => void) {}
+    observe(target: Element) { reports.set(target, () => this.notify([{ target }])); }
+    unobserve(target: Element) { reports.delete(target); }
+  }));
+  afterEach(() => vi.unstubAllGlobals());
+  const scaled = () => document.querySelector<HTMLElement>('[data-print="zoom-scale"]')!;
+  const layout = async (column: number) => {
+    const pane = scaled().parentElement!.parentElement!.parentElement!;
+    for (const [node, width, height] of [[pane, column, 800], [scaled(), Math.min(column, 448), 554]] as const) {
+      Object.defineProperties(node, { offsetWidth: { value: width, configurable: true }, offsetHeight: { value: height, configurable: true } });
+    }
+    await act(async () => {
+      reports.get(pane)!();
+      reports.get(scaled())!();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  };
+  const zoom = (enlarge: boolean) => <ReceiptZoom enlarge={enlarge}><span>Receipt</span></ReceiptZoom>;
+
+  it('enlarge fills the pane, keeps the laid-out width, steps to the next ten and keeps a pick', async () => {
+    const { rerender } = render(zoom(true));
+    await layout(600);
+    expect(percent()).toBe('133%');
+    expect(scaled().style.width).toBe('448px');
+    rerender(zoom(false));
+    expect(percent()).toBe('100%');
+    rerender(zoom(true));
+    expect(percent()).toBe('133%');
+    fireEvent.click(zoomOut());
+    expect(percent()).toBe('130%');
+    await layout(800);
+    expect(percent()).toBe('130%');
+    rerender(zoom(false));
+    expect(percent()).toBe('130%');
+  });
 });
