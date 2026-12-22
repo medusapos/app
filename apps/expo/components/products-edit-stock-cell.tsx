@@ -13,6 +13,8 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const { id } = row, target = edit.targetOf(row), cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot, stock = snapshot?.stockOnHand;
   const [text, setText] = useState(''), [error, setError] = useState<string>();
+  const [focused, setFocused] = useState(false);
+  const [catalogue, setCatalogue] = useState({ snapshot, stock: row.stock, follow: false });
   const input = useRef<TextInput>(null), cancelling = useRef(false);
   const snapshotText = String(stock?.quantity ?? '');
   const notice = cell?.notice?.field === 'stockOnHand' ? cell.notice : null;
@@ -20,7 +22,13 @@ export function EditableStockCount({ row, edit, readOnly }: {
   useEffect(() => {
     if (notice?.kind === 'refused') setText(snapshotText);
   }, [notice, snapshotText]);
+  if (snapshot !== catalogue.snapshot) {
+    setCatalogue({ snapshot, stock: row.stock, follow: false });
+  } else if (stock && !catalogue.follow && row.stock !== catalogue.stock) {
+    setCatalogue({ snapshot, stock: row.stock, follow: row.stockValue !== stock.quantity });
+  }
   if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
+  const showText = cell.phase === 'saving' || (cell.phase === 'open' && (focused || error || notice || !catalogue.follow));
   const commit = () => {
     if (cell.phase !== 'open' || !stock) return;
     const count = Number(text);
@@ -30,7 +38,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
   return <View className="items-end gap-1">
     <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel="Stock" inputMode="numeric"
       className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums text-foreground ${STANDALONE_FIELD}`}
-      value={cell.phase === 'open' || cell.phase === 'saving' ? text : row.stock} onFocus={() => edit.open(target, 'stockOnHand')}
+      value={showText ? text : row.stock} onFocus={() => { setFocused(true); edit.open(target, 'stockOnHand'); }}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
         setText(snapshotText);
@@ -39,7 +47,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
         input.current?.blur();
         cancelling.current = false;
       }}
-      onBlur={() => { if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
+      onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
     {error ? <Text className="text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
     {notice ? <View className="flex-row items-center gap-2" testID={`product-edit-stock-notice-${id}`}>
