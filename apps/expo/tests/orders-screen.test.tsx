@@ -40,12 +40,13 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// The store is out of reach here, so Orders shows this till's own sales, which these tests pin; the store-wide
+// By default the store is out of reach, so Orders shows this till's own sales, which these tests pin; the store-wide
 // list is orders-store-wide.test.tsx.
+const listOrders = vi.hoisted(() => vi.fn());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   const { CustomerServiceError } = await import('@tallyui/core');
-  const listOrders = () => Promise.reject(new CustomerServiceError('network', 'offline'));
+  listOrders.mockImplementation(() => Promise.reject(new CustomerServiceError('network', 'offline')));
   return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), listOrders }) };
 });
 
@@ -642,6 +643,62 @@ describe('orders table (row 10.1)', () => {
       return markAttentionHandled;
     };
     const handledId = (order: PosOrder) => `orders-attention-row-${order.id}-handled`;
+
+    it('shows the newest three refused sales and expands to all five, keeping hidden sales out of the store-wide table', async () => {
+      listOrders.mockResolvedValueOnce({ orders: [], hasMore: false });
+      const refused = [5, 4, 3, 2, 1].map(day => refusedSale({ createdAt: `2026-11-0${day}T12:00:00Z` }));
+      const waiting = sale('Blue shirt', 'pending');
+      withOrders(...refused, waiting);
+      await mount();
+      const table = within(screen.getByTestId('orders-table'));
+      expect(table.getByTestId(`orders-row-${waiting.id}`)).toBeTruthy();
+      const attention = within(screen.getByTestId('orders-attention'));
+      expect(attention.getAllByRole('button', { name: 'Handled' }).map(button => button.dataset.testid))
+        .toEqual(refused.slice(0, 3).map(handledId));
+      for (const order of refused.slice(3)) {
+        expect(attention.queryByTestId(`orders-attention-row-${order.id}`)).toBeNull();
+        expect(table.queryByTestId(`orders-row-${order.id}`)).toBeNull();
+      }
+      const more = screen.getByTestId('orders-attention-more');
+      expect(more.textContent).toBe('and 2 more');
+      fireEvent.click(more);
+      expect(attention.getAllByRole('button', { name: 'Handled' }).map(button => button.dataset.testid))
+        .toEqual(refused.map(handledId));
+      expect(screen.queryByTestId('orders-attention-more')).toBeNull();
+    });
+
+    it('shows all three refused sales without a more button', async () => {
+      withOrders(refusedSale(), refusedSale(), refusedSale());
+      await mount();
+      expect(screen.getAllByRole('button', { name: 'Handled' })).toHaveLength(3);
+      expect(screen.queryByTestId('orders-attention-more')).toBeNull();
+    });
+
+    it('brings up the fourth sale when the outbox drops a visible one', async () => {
+      const refused = [4, 3, 2, 1].map(day => refusedSale({ createdAt: `2026-11-0${day}T12:00:00Z` }));
+      withOrders(...refused);
+      const { rerender } = render(<SessionProvider><OrdersScreen /><PortalHost /></SessionProvider>);
+      await act(async () => {});
+      expect(screen.getByTestId(handledId(refused[0]))).toBeTruthy();
+      expect(screen.queryByTestId(handledId(refused[3]))).toBeNull();
+      expect(screen.getByTestId('orders-attention-more').textContent).toBe('and 1 more');
+      withOrders(...refused.slice(1));
+      rerender(<SessionProvider><OrdersScreen /><PortalHost /></SessionProvider>);
+      await act(async () => {});
+      expect(screen.getByTestId(handledId(refused[3]))).toBeTruthy();
+      expect(screen.queryByTestId('orders-attention-more')).toBeNull();
+    });
+
+    it('also shows an older sale whose store order was left, outside the three', async () => {
+      const left = refusedSale({ createdAt: '2026-11-01T12:00:00Z',
+        error: { code: 'platform_error', message: 'Refused', data: { orderId: 'order_01' } } });
+      const refused = [5, 4, 3, 2].map(day => refusedSale({ createdAt: `2026-11-0${day}T12:00:00Z` }));
+      withOrders(...refused, left);
+      await mount();
+      expect(screen.getByTestId(`orders-attention-row-${left.id}`)).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: 'Handled' })).toHaveLength(3);
+      expect(screen.getByTestId('orders-attention-more').textContent).toBe('and 1 more');
+    });
 
     it('sits at the right of the notice on a refused sale and calls the outbox once on a double press', async () => {
       const refused = refusedSale();
