@@ -408,9 +408,11 @@ export default function ProductsAreaScreen() {
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
-  // The product types are read from Medusa only while the Type column shows; the hook reads again only when the ids change.
+  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const sort = savedSort ?? NAME_SORT;
+  // Read product types from Medusa when the Type column shows or the list is sorted by Type.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
-  const types = useProductTypes(session, typeIds, columns.settings.type);
+  const types = useProductTypes(session, typeIds, columns.settings.type || sort?.field === 'type');
   const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
@@ -598,8 +600,6 @@ export default function ProductsAreaScreen() {
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
   }, [inPlace, isOpen, openPlace]);
-  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
-  const sort = savedSort ?? NAME_SORT;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Opened by an option, or with its search chip removed, the product shows its rows without the search.
   const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);
