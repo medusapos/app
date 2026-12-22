@@ -42,12 +42,34 @@ it('focuses Backend URL when the default URL is empty', () => {
     useSession.mockReturnValue({ signedOutAs: null });
     render(<LoginScreen />);
     const url = screen.getByLabelText('Backend URL');
+    expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
     expect(document.activeElement).toBe(url);
     fireEvent.change(url, { target: { value: 'h' } });
     expect(document.activeElement).toBe(url);
   } finally {
     storeConfig.defaultBaseUrl = defaultBaseUrl;
   }
+});
+
+it('clears and refocuses the prefilled URL, keeping the email and restoring the expiry notice after an error', async () => {
+  const signIn = vi.fn().mockRejectedValue(new LoginError('invalid_credentials', 'Rejected'));
+  const signedOutAs = { baseUrl: 'https://store.test', email: 'cashier@store.test' };
+  useSession.mockReturnValue({ signIn, signedOutAs, signOutNotice: SESSION_EXPIRED_MESSAGE });
+  render(<LoginScreen />);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Incorrect email or password.')).toBeTruthy();
+
+  const clear = screen.getByRole('button', { name: 'Clear text' });
+  expect(clear).toBe(screen.getByTestId('login-url-clear'));
+  fireEvent.click(clear);
+  const url = screen.getByLabelText<HTMLInputElement>('Backend URL');
+  expect(url.value).toBe('');
+  expect(document.activeElement).toBe(url);
+  expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
+  expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
+  expect(screen.queryByText('Incorrect email or password.')).toBeNull();
+  expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeTruthy();
 });
 
 it.each(['Password', 'Email', 'Backend URL'])('clears a sign-in error when %s is edited', async (field) => {
@@ -89,6 +111,7 @@ it('moves from Email to Password on Enter and submits only once while signing in
   expect(signIn).toHaveBeenCalledTimes(1);
   expect(signIn).toHaveBeenCalledWith(signedOutAs.baseUrl, signedOutAs.email, 'secret');
   const busyButton = screen.getByRole('button', { name: 'Signing in…' });
+  expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
   expect(busyButton.getAttribute('aria-busy')).toBe('true');
   expect(busyButton.getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(password, { key: 'Enter' });
