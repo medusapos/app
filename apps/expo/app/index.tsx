@@ -557,7 +557,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
     if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
       playScanFeedback(scannerSettings, 'failure');
-      scanToast.show({ kind: 'out-of-stock', name: traits.getName(entry.product), code });
+      scanToast.show({ kind: 'out-of-stock', name: scanName(entry), code });
       return;
     }
     playScanFeedback(scannerSettings, 'success');
@@ -565,9 +565,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (typeof added === 'object') clearCatalogueQuery();
     showAdded(entry, added);
   };
+  const scanName = (entry: Parameters<typeof add>[0]) =>
+    scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1);
   const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
-    if (typeof added === 'object') scanToast.show({ kind: 'added',
-      description: scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1) });
+    if (typeof added === 'object') scanToast.show({ kind: 'added', description: scanName(entry) });
     else scanToast.clear();
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
