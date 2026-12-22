@@ -519,6 +519,15 @@ describe('ProductsAreaScreen', () => {
   // on Expanded rows.
   const stubStorage = stubExpandedRows;
 
+  // React Native Web drops Tailwind classes from the DOM. Read the nearest className, before the enclosing cell's.
+  const cellClasses = (node: Element) => {
+    type Fiber = { memoizedProps?: { className?: string } | null; return: Fiber | null };
+    const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+    let fiber = (node as unknown as Record<string, Fiber>)[key].return;
+    while (fiber && !fiber.memoizedProps?.className) fiber = fiber.return;
+    return fiber?.memoizedProps?.className?.split(' ');
+  };
+
   describe('Category cells', () => {
     beforeEach(() => {
       sessionState.session = session;
@@ -538,6 +547,7 @@ describe('ProductsAreaScreen', () => {
     });
 
     it('C2 filters by the second category and saves it for the store', () => {
+      expect(cellClasses(screen.getByTestId('product-category-v5-cat_food'))).toContain('text-sm');
       press('product-category-v5-cat_food');
       expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
       expect(rowIds()).toEqual(['p4', 'v5']);
@@ -891,6 +901,9 @@ describe('ProductsAreaScreen', () => {
         within(screen.getByTestId('product-row-p4')).getByTestId(id).textContent);
       expect(rowIds()).toEqual(['p4', 'v4b']);
       expect(stockCells()).toEqual(['On backorder', 'On backorder']);
+      const badge = screen.getByTestId('product-stock-status-p4');
+      expect(cellClasses(within(badge).getByText('On backorder'))).toEqual(expect.arrayContaining(['shrink', 'text-sm']));
+      expect(cellClasses(badge.firstElementChild!)).toContain('shrink-0');
       press('filter-chip-group-stock-remove');
       expect(stockCells()).toEqual(['In stock', 'In stock']);
     });

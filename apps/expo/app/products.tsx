@@ -104,8 +104,8 @@ const ProductStockFilter = createContext<(status: StockLevel['status']) => void>
 function CategoriesCell({ row }: { row: ProductAreaItem }) {
   const { names, select } = useContext(ProductCategories);
   const ids = row.categoryIds.filter((id) => names.has(id));
-  return ids.length ? <Text numberOfLines={1}>
-    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button"
+  return ids.length ? <Text numberOfLines={1} className="w-full text-sm">
+    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
       testID={`product-category-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
 }
 
@@ -153,11 +153,12 @@ function StockCell({ row }: { row: ProductAreaItem }) {
 function StockStatusCell({ row }: { row: ProductAreaItem }) {
   const select = useContext(ProductStockFilter);
   const option = PRODUCTS_STOCK_FILTER_OPTIONS.find((item) => item.value === row.stockStatus);
-  const badge = <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
-    <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
-    <Text className={row.stockStatus === 'unknown' ? 'text-muted-foreground' : undefined}>{STOCK_STATUS_LABELS[row.stockStatus]}</Text>
+  const badge = <View className="max-w-full flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
+    <View className={`h-2 w-2 shrink-0 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
+    <Text numberOfLines={1} className={`shrink text-sm${row.stockStatus === 'unknown' ? ' text-muted-foreground' : ''}`}>
+      {STOCK_STATUS_LABELS[row.stockStatus]}</Text>
   </View>;
-  return option ? <Pressable testID={`product-stock-filter-${row.id}`} role="button"
+  return option ? <Pressable testID={`product-stock-filter-${row.id}`} role="button" className="max-w-full"
     accessibilityLabel={`Filter by ${option.label}`} onPress={() => select(row.stockStatus)}>{badge}</Pressable> : badge;
 }
 
