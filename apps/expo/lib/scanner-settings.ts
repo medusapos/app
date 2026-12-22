@@ -23,7 +23,7 @@ export function applySoundChange(settings: ScannerSettings, change: ScannerSound
 
 // TU @tallyui/components SCANNER_MIN_HEIGHT, SCANNER_MAX_HEIGHT, SCANNER_DEFAULT_HEIGHT (camera-scanner-panel), copied
 // so this plain module does not load the component bundle.
-const CAMERA_HEIGHT_RANGE = [96, 480] as const;
+export const CAMERA_HEIGHT_RANGE = [96, 480] as const;
 const CAMERA_DEFAULT_HEIGHT = 176;
 
 // Since 2026-12-03, unsaved stores use v2's 24 ms; saved thresholds stay unchanged. The old 100 ms default was for slow Bluetooth HID scanners.
