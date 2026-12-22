@@ -304,7 +304,7 @@ describe('ProductsAreaScreen', () => {
     mount();
     press('product-variations-p4');
     press('product-table-sort-price');
-    expect(order()).toEqual(['product-row-p4', 'product-row-v4a', 'product-row-v4b', 'product-row-v1']);
+    expect(order()).toEqual(['product-row-p4', 'product-row-v4b', 'product-row-v4a', 'product-row-v1']);
   });
 
   it('shows the Offline mark before the search while offline', () => {
@@ -1712,7 +1712,7 @@ describe('on a phone', () => {
     expect(screen.getByTestId('products-list')).toBeTruthy();
     expect(screen.queryByTestId('products-table')).toBeNull();
     openP4();
-    expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    expect(listRowIds()).toEqual(['v1', 'p4', 'v4b', 'v4a']);
     expect(texts('v1')).toEqual(['E2E product 1', 'E2E-1', '€10.00', '5 · In stock']);
     expect(texts('v4b')).toEqual(['B', 'E2E-4B', '€25.00', 'On backorder']);
     const productName = within(screen.getByTestId('product-list-row-p4')).getByText('E2E product 4');
@@ -2281,11 +2281,11 @@ describe('variation sub-rows', () => {
   });
 
   // The header cycles asc, desc, none; the table starts ascending, so one press sorts descending.
-  it('sorting the Product column descending puts p4 first, its sub-rows B then A right under it', () => {
+  it('sorting the Product column descending puts p4 first, its sub-rows A then B right under it', () => {
     show();
     fireEvent.click(toggle());
     fireEvent.click(screen.getByTestId('product-table-sort-name'));
-    expect(rowIds()).toEqual(['p4', 'v4b', 'v4a', 'v1']);
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v1']);
   });
 
   it('on a phone p4 is one list row with the toggle, which shows its sub-rows after it', () => {
@@ -2526,7 +2526,7 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'M-Red']);
       expect(footer()).toBe('Showing 1 of 1');
       press('product-p6-option-size-remove');
-      expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
+      expect(rowIds()).toEqual(['p6', 'S-Red', 'M-Red']);
     });
 
     it('in Expanded rows Collapse closes only its product and reopening shows its chosen option', () => {

@@ -309,7 +309,7 @@ function sortProductAreaItems(items: ProductAreaItem[], sort: ProductSort | null
 }
 
 /** The filtered variant rows as v2's Expanded rows: a product row stands in for its variants, which follow it as sub-rows
- * (only those shown) while it is open. Top-level items, and each product's sub-rows among themselves, follow `sort`. */
+ * (only those shown) while it is open. Top-level items follow `sort` and sub-rows keep catalogue order. */
 export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaProduct[], sort: ProductSort | null,
   isOpen: (productId: string) => boolean, valueOf: (item: ProductAreaItem, field: string) => ProductSortValue,
   stockStatus?: StockLevel['status'] | null): ProductAreaItem[] {
@@ -329,9 +329,12 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
     : { ...entry, kind: 'variant', sub: false, label: entry.name });
   return sortProductAreaItems(items, sort, valueOf).flatMap((item) => {
     if (item.kind !== 'product' || !item.open) return [item];
-    const subs = subRows.get(item.id)!.map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: true,
-      label: item.variants.find(({ id }) => id === row.id)!.title }));
-    return [item, ...sortProductAreaItems(subs, sort, valueOf)];
+    const byId = new Map(subRows.get(item.id)!.map((row) => [row.id, row]));
+    const subs = item.variants.flatMap(({ id, title }): ProductAreaItem[] => {
+      const row = byId.get(id);
+      return row ? [{ ...row, kind: 'variant', sub: true, label: title }] : [];
+    });
+    return [item, ...subs];
   });
 }
 
