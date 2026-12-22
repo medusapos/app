@@ -18,7 +18,7 @@ import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/ti
 import { useAreaState } from '../lib/area-state';
 import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
+import { PRINT_FAILED, printHtml, printXReport, salesSummaryHtml, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
@@ -64,9 +64,9 @@ export default function ReportsScreen() {
   const [xError, setXError] = useState<string | null>(null);
   const [zBusy, setZBusy] = useState(false);
   const [zError, setZError] = useState<string | null>(null);
-  const [summaryBusy, setSummaryBusy] = useState(false);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-  const summaryLabel = summaryBusy ? 'Printing…' : 'Print summary';
+  const [summaryPrint, setSummaryPrint] = useState<{ page: string; scope: string } | null>(null);
+  const [summaryPrinting, setSummaryPrinting] = useState(false);
+  const [summaryPrintError, setSummaryPrintError] = useState<string | null>(null);
   // The Sales card whose report is open, in the side sheet or, on a phone, as a page in place of the Sales room (v2).
   const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
@@ -213,31 +213,28 @@ export default function ReportsScreen() {
               cashierOptions={cashierOptions}
               registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))}
               accessory={leftOutChip}
-              actions={canPrint ? <Button testID="reports-print-summary" variant="outline" disabled={summaryBusy}
-                size={width < PHONE_BREAKPOINT ? 'icon' : 'default'} className="min-h-11 min-w-11" accessibilityLabel={summaryLabel}
-                onPress={async () => {
-                  setSummaryBusy(true);
-                  setSummaryError(null);
+              actions={canPrint ? <Button testID="reports-print-summary" variant="outline"
+                size={width < PHONE_BREAKPOINT ? 'icon' : 'default'} className="min-h-11 min-w-11" accessibilityLabel="Print summary"
+                onPress={() => {
                   const { period, registerLabel, statusLabel } = reportScope(filters, registers, today, ctx.locale);
-                  try {
-                    await printSalesSummary({ figures: summary.figures, context: ctx, notSentCount: summary.notSentCount,
+                  const summaryScope = `${registerLabel} · ${statusLabel}`;
+                  setSummaryPrintError(null);
+                  setSummaryPrint({
+                    scope: `${period} · ${summaryScope}`,
+                    page: salesSummaryHtml({ figures: summary.figures, context: ctx, notSentCount: summary.notSentCount,
                       // Only the Where sold card counts the store's web orders; the summary prints no Where sold and
                       // its registers, cashiers and totals are this till's own sales.
                       registers: summary.byRegister.map(({ key, ...totals }) => ({ ...totals,
                         label: (registers.find(({ id }) => id === key)?.name ?? (key ? key.slice(0, 8) : 'No register')).split('@')[0] })),
                       cashiers: summary.byCashier.map(({ key, ...totals }) => ({ ...totals,
                         label: (cashierOptions.find(({ value }) => value === key)?.label ?? (key || 'No cashier')).split('@')[0] })),
-                      period, scope: `${registerLabel} · ${statusLabel}`, refundsNote: refundsRead.state === 'failed'
-                        ? REFUNDS_FAILED_NOTE : refundsRead.state === 'reading' ? REFUNDS_READING_NOTE : undefined });
-                  } catch (error) {
-                    setSummaryError(error instanceof Error ? error.message : SUMMARY_PRINT_FAILED);
-                  } finally { setSummaryBusy(false); }
+                      period, scope: summaryScope, refundsNote: refundsRead.state === 'failed'
+                        ? REFUNDS_FAILED_NOTE : refundsRead.state === 'reading' ? REFUNDS_READING_NOTE : undefined }),
+                  });
                 }}>
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
-                {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">{summaryLabel}</Text> : null}
+                {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">Print summary</Text> : null}
               </Button> : null} />
-            {canPrint && summaryError ?
-              <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
             <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName}
@@ -322,6 +319,24 @@ export default function ReportsScreen() {
         {Platform.OS === 'web' ? <View className="h-[522px]">
           {panelPrintPage === null ? null
             : <FittedReceiptFrame page={panelPrintPage} title="Report preview" testID="report-print-preview" />}
+        </View> : null}
+      </ReceiptSheet> : null}
+      {summaryPrint ? <ReceiptSheet open title="Sales summary" templates={[{ id: 'summary', title: 'Sales summary' }]}
+        onOpenChange={(open) => { if (!open) { setSummaryPrint(null); setSummaryPrintError(null); } }}
+        printerLabel={Platform.OS === 'web' ? undefined : 'System print dialog'}
+        printLabel="Print summary" printing={summaryPrinting} onPrint={async () => {
+          setSummaryPrinting(true);
+          setSummaryPrintError(null);
+          try {
+            await printHtml(summaryPrint.page, { title: 'Sales summary', failed: SUMMARY_PRINT_FAILED });
+          } catch (error) {
+            setSummaryPrintError(error instanceof Error ? error.message : SUMMARY_PRINT_FAILED);
+          } finally { setSummaryPrinting(false); }
+        }}>
+        <Text testID="reports-summary-sheet-scope" className="text-sm text-muted-foreground">{summaryPrint.scope}</Text>
+        {summaryPrintError ? <Text testID="reports-summary-print-error" accessibilityRole="alert">{summaryPrintError}</Text> : null}
+        {Platform.OS === 'web' ? <View className="h-[522px]">
+          <FittedReceiptFrame page={summaryPrint.page} title="Sales summary preview" testID="reports-summary-preview" />
         </View> : null}
       </ReceiptSheet> : null}
     </> : null}

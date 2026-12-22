@@ -3,36 +3,40 @@ import { PRODUCT_EDIT_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
 
-/** One read of GET /tally/v1/permissions: whether the signed-in user may edit product prices. Never throws; false on any failure. */
+type EditPermission = 'allowed' | 'denied' | 'unknown';
+
+/** One read of GET /tally/v1/permissions. A failed read leaves the permission unknown. */
 export async function readEditProducts(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,
-  fetchImpl = globalThis.fetch, timeoutMs = 5000): Promise<boolean> {
-  if (!(pluginContract >= PRODUCT_EDIT_PLUGIN_CONTRACT)) return false;
+  fetchImpl = globalThis.fetch, timeoutMs = 5000): Promise<EditPermission> {
+  if (!(pluginContract >= PRODUCT_EDIT_PLUGIN_CONTRACT)) return 'unknown';
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const body = await Promise.race([
+    const result = await Promise.race([
       fetchImpl(`${session.baseUrl}/tally/v1/permissions`, { method: 'GET', headers: authHeaders(session.token), signal: controller.signal })
-        .then(response => response.ok ? response.json() : null),
+        .then(async response => response.ok ? { status: response.status, body: await response.json() } : null),
       new Promise<null>(resolve => { timer = setTimeout(() => { controller.abort(); resolve(null); }, timeoutMs); }),
     ]);
-    return body?.permissions?.editProducts === true;
+    const value = result?.body?.permissions?.editProducts;
+    if (value === true) return 'allowed';
+    return result?.status === 200 && value === false ? 'denied' : 'unknown';
   } catch {
-    return false;
+    return 'unknown';
   } finally { clearTimeout(timer); }
 }
 
-/** The read for this session's store, token and plugin contract, once each; false until it answers, and an earlier session's answer is ignored. */
-export function useEditProducts(session: Session | null | undefined): boolean {
+/** Read once per store, token and plugin contract. Ignore answers from earlier sessions. */
+export function useEditProducts(session: Session | null | undefined): EditPermission {
   const baseUrl = session?.baseUrl;
   const token = session?.token;
   const contract = session?.capabilities?.pluginContract ?? 0;
   const request = useMemo(() => baseUrl && token ? { baseUrl, token, contract } : null, [baseUrl, token, contract]);
-  const [allowed, setAllowed] = useState<typeof request>(null);
+  const [answer, setAnswer] = useState<{ request: typeof request; value: EditPermission }>();
   useEffect(() => {
     if (!request) return;
     let active = true;
-    void readEditProducts(request, request.contract).then((value) => { if (active) setAllowed(value ? request : null); });
+    void readEditProducts(request, request.contract).then((value) => { if (active) setAnswer({ request, value }); });
     return () => { active = false; };
   }, [request]);
-  return request !== null && allowed === request;
+  return answer?.request === request ? answer.value : 'unknown';
 }
