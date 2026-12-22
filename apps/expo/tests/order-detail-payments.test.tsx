@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PaymentLegStatus, type PosOrder } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { SummaryPayments } from '../components/summary-payments';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -30,6 +31,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const money = (amount: number) => formatMoney({ amount, currency: 'EUR' });
 
+function classes(node: Element): string[] {
+  let fiber = Reflect.get(node, Object.keys(node).find(key => key.startsWith('__reactFiber$'))!).return;
+  while (!fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber.memoizedProps.className.split(/\s+/);
+}
+
 async function showSale(...payments: (PosOrder['payments'][number] & { status?: PaymentLegStatus })[]) {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
   builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
@@ -42,12 +49,23 @@ async function showSale(...payments: (PosOrder['payments'][number] & { status?: 
 
 it('cash sale with change shows Paid status, the tendered line and Paid in full', async () => {
   await showSale({ id: 'cash', method: 'cash', amountMinor: 1200, tenderedMinor: 2000, changeMinor: 800, status: 'captured' });
+  expect(classes(screen.getByTestId('order-detail-payment-cash'))).toEqual(expect.arrayContaining(['border-b', 'py-2']));
+  expect(classes(screen.getByText('Payment'))).toEqual(expect.arrayContaining(['text-base', 'text-foreground']));
+  expect(classes(screen.getByText('Cash'))).toEqual(expect.arrayContaining(['text-base', 'font-medium']));
+  expect(classes(screen.getByTestId('order-detail-payment-cash-tendered'))).toContain('text-xs');
   expect(screen.getByText('Payment')).toBeTruthy();
   expect(screen.getByText('Cash').getAttribute('data-class')).not.toContain('font-semibold');
   expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
   expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(2000)} · change ${money(800)}`);
   expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
   expect(screen.queryByTestId('order-detail-payment-change-cash')).toBeNull();
+});
+
+it('keeps the paid summary method semibold and its tendered line at the default size', () => {
+  render(<SummaryPayments currency="EUR" totalMinor={1200} paidMinor={1200}
+    payments={[{ id: 'cash', label: 'Cash', amountMinor: 1200, tenderedMinor: 2000, changeMinor: 800 }]} />);
+  expect(classes(screen.getByText('Cash'))).toContain('font-semibold');
+  expect(classes(screen.getByTestId('summary-payment-cash-tendered'))).not.toContain('text-xs');
 });
 
 it('split sale draws each leg with its status, only the cash leg has a tendered line', async () => {
