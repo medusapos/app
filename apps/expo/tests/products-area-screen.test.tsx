@@ -1856,6 +1856,7 @@ describe('variation sub-rows', () => {
     expect(getComputedStyle(variantLabel).whiteSpace).not.toBe('nowrap');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    expect(screen.queryByTestId('product-collapse-p4')).toBeNull();
     expect(cells('v4a')).toEqual(['A', 'E2E-4', '2', 'In stock', '€20.00']);
     expect(cells('v4b')).toEqual(['B', 'E2E-4B', 'On backorder', 'On backorder', '€25.00']);
     fireEvent.click(toggle());
@@ -2123,6 +2124,23 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
     });
 
+    it('in Expanded rows Collapse closes only its product and reopening shows its chosen option', () => {
+      show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
+        variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
+      expect(screen.queryByTestId('product-collapse-p6')).toBeNull();
+      press('product-option-p6-Size-M');
+      press('product-option-p7-Size-S');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
+      const filters = within(screen.getByTestId('product-option-filters-p6'));
+      expect(filters.getByTestId('product-collapse-p6').getAttribute('aria-label')).toBe('Collapse, Hoodie');
+      press('product-collapse-p6');
+      expect(screen.queryByTestId('product-collapse-p6')).toBeNull();
+      expect(rowIds()).toEqual(['p6', 'p7', 'j-S-Blue', 'j-S-Red']);
+      press('product-variations-p6');
+      expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size: M');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
+    });
+
     it('keeps expanded choices separate by product across closing and reopening', () => {
       show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
         variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
@@ -2168,6 +2186,7 @@ describe('the Variations choice', () => {
 
     it('a product in place shows a chip per option; a picked value narrows the variants and reads "Size: M", and its cross takes it off', () => {
       openHoodie();
+      expect(screen.queryByTestId(/^product-collapse-/)).toBeNull();
       const slot = within(screen.getByTestId('products-place-options'));
       const size = slot.getByTestId('products-option-size');
       expect(size.textContent).toBe('Size');

@@ -4,7 +4,7 @@ import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
@@ -211,9 +211,15 @@ function VariationsToggle({ item }: { item: ProductItem }) {
     <Text className="text-sm">{text}</Text>
     <ChevronDownIcon size={14} style={open ? undefined : { transform: [{ rotate: '-90deg' }] }} />
   </Pressable>
-  {open && item.optionFilters.length ? <View className="flex-row flex-wrap gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
-    <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
-      onChange={(next) => change(item.id, next)} />
+  {open && item.optionFilters.length ? <View className="flex-row items-start gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
+    <View className="flex-1 min-w-0 flex-row flex-wrap gap-2">
+      <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
+        onChange={(next) => change(item.id, next)} />
+    </View>
+    <IconButton size="sm" className="shrink-0" testID={`product-collapse-${item.id}`}
+      accessibilityLabel={`Collapse, ${item.name}`} onPress={() => toggle(item.id)}>
+      <ChevronUpIcon size={16} />
+    </IconButton>
   </View> : null}</>;
 }
 
