@@ -21,6 +21,7 @@ type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFa
 
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
+const FILTER_CHIP_CLASS = 'max-w-full self-start rounded-full border border-border h-8 flex-row items-center px-2.5';
 // The wide table follows v2's column weights. Compact rows reserve space for the status badge.
 const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
@@ -338,9 +339,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={columnClass[id]}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                  accessibilityLabel={`Filter orders by ${cells.customer}`} className="max-w-full self-start rounded-full border border-border px-2"
+                  accessibilityLabel={`Filter orders by ${cells.customer}`} className={FILTER_CHIP_CLASS}
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
-                  <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
+                  <Text numberOfLines={1} className="shrink text-sm text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
                 {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground">{address}</Text>}
                 {shippingAddress !== '' && <Text testID={`${row}-customer-shipping`} className="text-sm text-muted-foreground">{shippingAddress}</Text>}
@@ -383,9 +384,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-register`} className={columnClass[id]}>
                   {onFilterRegister && registerId && text && text !== '—' ? <Pressable testID={`${row}-register-chip`}
                     accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                    accessibilityLabel={`Filter orders by ${text}`} className="max-w-full self-start rounded-full border border-border px-2"
+                    accessibilityLabel={`Filter orders by ${text}`} className={FILTER_CHIP_CLASS}
                     onPress={(event) => { event.stopPropagation?.(); onFilterRegister(registerId); }}>
-                    <Text numberOfLines={1} className="text-foreground">{text}</Text>
+                    <Text numberOfLines={1} className="shrink text-sm text-foreground">{text}</Text>
                   </Pressable> : <Text numberOfLines={1} className={muted(text)}>{text}</Text>}
                 </TableCell>;
               }
