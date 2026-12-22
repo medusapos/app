@@ -10,12 +10,12 @@ import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { nativePrintHtml } from '../lib/native-print';
-import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, useReceiptPrinterPick, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
 import { PaidFooter } from './paid-footer';
-import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
+import { chosenNetworkPrinter, ReceiptPickers, resolveReceiptPrinter, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
 
 // While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
@@ -44,11 +44,12 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   useEffect(() => { injectReceiptPrintStyle(); }, []);
   const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber);
   const printers = usePrinterProfiles(useOutboxOrders());
-  const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
+  const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session?.baseUrl ?? '', templateId, receipt.header.orderNumber);
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
   const page = pickers && Platform.OS === 'web' ? receiptHtmlPage(templateId, receipt) : undefined;
-  const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
+  const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers,
+    resolveReceiptPrinter(templateId, printers, printerId, autoId).printer.id) : undefined;
   const printNetwork = paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : undefined;
   // A native till sends the chosen template's page to the OS print dialog (at2b).
   const printNative = nativePrintHtml ? () => printSalePage(receiptPrintPage(templateId, receipt)) : undefined;
@@ -61,7 +62,8 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   })() : undefined;
   return <View testID={testID} className="flex-1 min-h-0">
     <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
-      {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
+      {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers}
+        autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} />}
       {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
         : <ReceiptZoom><View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />

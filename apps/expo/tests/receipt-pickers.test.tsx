@@ -43,6 +43,7 @@ describe('ReceiptPickers', () => {
     for (const item of screen.getAllByTestId(/^receipt-template-option-/)) expect(classes(item)).toContain('min-h-12');
     fireEvent.click(screen.getByTestId('receipt-template-option-thermal-80mm'));
     fireEvent.click(printer);
+    expect(classes(screen.getByTestId('receipt-printer-auto'))).toContain('min-h-12');
     const printers = screen.getAllByTestId(/^receipt-printer-option-/);
     expect(printers.length).toBeGreaterThanOrEqual(2);
     for (const item of printers) expect(classes(item)).toContain('min-h-12');
@@ -60,35 +61,45 @@ describe('ReceiptPickers', () => {
   it('lists only the printers that can print', () => {
     mount();
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
-    expect(screen.getAllByText('Auto — Print dialog').length).toBeGreaterThan(1);
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    expect(screen.getByTestId('receipt-printer-option-system').textContent).toBe('Print dialog');
     expect(screen.queryByText('Kitchen printer')).toBeNull();
   });
 
-  it('selects and lists the print dialog first when only an Epson profile is stored', () => {
+  it('lists Auto then the print dialog before Counter when only an Epson profile is stored', () => {
     render(<><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()} printers={[epson]} /><PortalHost /></>);
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
-    expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Auto — Print dialog', 'Counter']);
+    expect(screen.getAllByTestId(/^receipt-printer-(auto|option-)/).map((item) => item.textContent)).toEqual(['Auto', 'Print dialog', 'Counter']);
   });
 
   it('lists only the print dialog for Standard even with an Epson network printer', () => {
     render(<><ReceiptPickers templateId="standard" onTemplateChange={vi.fn()} printers={[epson, BUILT_IN_PRINTER]} /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
-    expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Auto — Print dialog']);
+    expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Print dialog']);
   });
 
   it('shows the saved thermal printer, lists reachable options after the dialog and selects Epson', () => {
     const onPrinterChange = vi.fn();
-    const picker = (printerId: string) => <><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()}
-      printers={[epson, network, BUILT_IN_PRINTER]} printerId={printerId} onPrinterChange={onPrinterChange} /><PortalHost /></>;
+    const picker = (autoPrinterId: string, printerPick: string | null = null) => <><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()}
+      printers={[epson, network, BUILT_IN_PRINTER]} autoPrinterId={autoPrinterId} printerPick={printerPick} onPrinterChange={onPrinterChange} /><PortalHost /></>;
     const { rerender } = render(picker('deleted'));
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
-    expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Auto — Print dialog', 'Counter']);
+    expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Print dialog', 'Counter']);
     fireEvent.click(screen.getByTestId('receipt-printer-option-counter'));
     expect(onPrinterChange).toHaveBeenCalledWith('counter');
-    rerender(picker('counter'));
+    rerender(picker('deleted', 'counter'));
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter');
+    fireEvent.click(screen.getByTestId('receipt-printer-select'));
+    fireEvent.click(screen.getByTestId('receipt-printer-auto'));
+    expect(onPrinterChange).toHaveBeenLastCalledWith(null);
+    rerender(picker('counter'));
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter');
+    rerender(picker('counter', BUILT_IN_PRINTER.id));
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Print dialog');
+    rerender(picker('counter', 'deleted'));
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter');
   });
 });
 
