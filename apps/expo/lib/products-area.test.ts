@@ -144,6 +144,22 @@ describe('filterProductAreaRows', () => {
     expect(filterProductAreaRows(rows, '   ')).toBe(rows);
   });
 
+  it.each(['"mug"', 'mug,', '(blue) mug!'])('ignores punctuation around each word in %s', (query) => {
+    const mug = row('mug', 'Blue Mug', 'K-20');
+    expect(filterProductAreaRows([...rows, mug], query)).toEqual([mug]);
+  });
+
+  it('keeps the hyphen inside an SKU', () => {
+    const mug = row('mug', 'Blue Mug', 'K-20');
+    const cup = row('cup', 'Cup', 'K20');
+    expect(filterProductAreaRows([mug, cup], 'K-20')).toEqual([mug]);
+    expect(filterProductAreaRows([mug], 'K20')).toEqual([]);
+  });
+
+  it('returns no rows for punctuation alone', () => {
+    expect(filterProductAreaRows([row('mug', 'Blue Mug!', 'K-20')], '- !')).toEqual([]);
+  });
+
   it('matches by name', () => {
     expect(filterProductAreaRows(rows, 'product 1').map((r) => r.id)).toEqual(['1']);
   });

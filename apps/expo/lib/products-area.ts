@@ -376,7 +376,12 @@ export function filterProductAreaRowsByCollection(rows: ProductAreaRow[], collec
  * barcode"); an empty query keeps them all. */
 export function filterProductAreaRows(rows: ProductAreaRow[], query: string): ProductAreaRow[] {
   if (!query.trim()) return rows;
-  return rows.filter((row) => matchesWords(query, [row.name, row.sku, row.barcode]));
+  const terms = query.split(/[\p{Z}\p{C}]+/u)
+    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
+    .filter(Boolean)
+    .join(' ');
+  if (!terms) return [];
+  return rows.filter((row) => matchesWords(terms, [row.name, row.sku, row.barcode]));
 }
 
 /** Only rows with the picked stock status; off returns the same array. */
