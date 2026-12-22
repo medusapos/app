@@ -20,6 +20,13 @@ const KEY = 'medusapos.customer-columns.https://store.test';
 const column = (id: string) => screen.getByTestId(`customers-settings-column-${id}`);
 const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 // A fresh store per test; jsdom here has no localStorage of its own.
 beforeEach(() => {
   setWindowWidth(1024, 768);
@@ -56,6 +63,14 @@ it('shows Customer Settings on hover and opens the sheet on press', async () => 
   expect((await screen.findByRole('tooltip', {}, { timeout: 2000 })).textContent).toBe('Customer Settings');
   fireEvent.click(button);
   expect(screen.getByTestId('customers-settings-sheet')).toBeTruthy();
+});
+
+it('shows a Columns heading and groups Restore and Close in a bordered footer', async () => {
+  await showAda();
+  expect(screen.getByRole('heading', { name: 'Columns' })).toBeTruthy();
+  const footer = screen.getByTestId('customers-settings-restore').parentElement!;
+  expect(screen.getByTestId('customers-settings-close').parentElement).toBe(footer);
+  expect(classes(footer)).toContain('border-t');
 });
 
 it('hides the Email column when its switch goes off, and saves the choice for the store', async () => {
