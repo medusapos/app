@@ -19,13 +19,14 @@ export const PRODUCTS_COLLECTIONS_COPY: ChipCopy = { id: 'products-collections',
   none: PRODUCTS_COLLECTIONS_NONE, icon: 'folder' };
 
 // v2's Tags pill: a list of the catalogue's tags with a search box; one tag at a time, its value on the chip with a cross.
-export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY }: {
-  tags: ProductTag[]; selectedId: string | null; onSelect: (id: string | null) => void; copy?: ChipCopy;
+export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY, compact }: {
+  tags: ProductTag[]; selectedId: string | null; onSelect: (id: string | null) => void; copy?: ChipCopy; compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const selected = tags.find((tag) => tag.id === selectedId) ?? null;
   const textColor = selected ? 'text-primary' : 'text-foreground';
+  const height = compact ? 'h-[30px]' : 'min-h-11';
   // The search starts empty each time the list opens.
   const openChange = (next: boolean) => {
     setOpen(next);
@@ -36,8 +37,8 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
   return <View className={`flex-row items-center rounded-full border ${selected ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
     <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger asChild>
-        <Pressable testID={copy.id} role="button"
-          className={`min-h-11 flex-row items-center gap-1.5 pl-3 ${selected ? 'pr-[3px]' : 'pr-3'}`}
+        <Pressable testID={copy.id} role="button" hitSlop={compact ? { top: 7, bottom: 7 } : undefined}
+          className={`${height} flex-row items-center gap-1.5 pl-3 ${selected ? 'pr-[3px]' : 'pr-3'}`}
           accessibilityLabel={selected ? `${copy.chosen}: ${selected.value}` : copy.label}>
           <View testID={`${copy.id}-icon-${copy.icon}`} className={textColor}>
             {copy.icon === 'check' ? <CheckIcon size={16} /> : <FolderIcon size={16} />}
@@ -47,8 +48,8 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
           </Text>
         </Pressable>
       </PopoverTrigger>
-      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 240 }}>
-        <SearchInput value={search} onChangeText={setSearch} placeholder={copy.search}
+      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }}>
+        <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
           {shown.length ? shown.map((tag) => <Pressable key={tag.id} testID={`${copy.item}-${tag.id}`} role="radio"
@@ -62,8 +63,9 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
         </ScrollView>
       </PopoverContent>
     </Popover>
-    {selected ? <Pressable testID={`${copy.id}-remove`} role="button" accessibilityLabel={copy.remove} hitSlop={8}
-      className="min-h-11 items-center justify-center pl-[3px] pr-3 text-primary" onPress={() => onSelect(null)}>
+    {selected ? <Pressable testID={`${copy.id}-remove`} role="button" accessibilityLabel={copy.remove}
+      hitSlop={compact ? { top: 7, bottom: 7, left: 8, right: 8 } : 8}
+      className={`${height} items-center justify-center pl-[3px] pr-3 text-primary`} onPress={() => onSelect(null)}>
       <XIcon size={14} />
     </Pressable> : null}
   </View>;

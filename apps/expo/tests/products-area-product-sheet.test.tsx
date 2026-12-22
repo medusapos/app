@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Text } from '@tallyui/components';
+import { router } from 'expo-router';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductEdit } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
@@ -92,6 +93,52 @@ it('syncs the catalogue from the read-only sheet without clearing it or closing 
   expect(screen.getByTestId(sheetId)).toBeTruthy();
 });
 
+it.each(['offline', 'error'] as const)('warns inside the sheet on %s only after Sync, until a successful pull', (pullState) => {
+  const sync = vi.fn();
+  const synced = sale({ sync, pullState: 'synced', lastSyncedAt: new Date(1000) });
+  const failed = { ...synced, pullState };
+  mount(synced);
+  press('product-open-v1');
+  act(() => publishCatalogue(failed));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  act(() => publishCatalogue(synced));
+  press('product-sheet-sync');
+  act(() => publishCatalogue(failed));
+  const footer = within(screen.getByTestId(`${sheetId}-footer`));
+  const toast = footer.getByTestId('product-sheet-sync-failed');
+  expect(toast.getAttribute('role')).toBe('alert');
+  expect(toast.textContent).toContain("Couldn't refresh.");
+  expect(toast.textContent).toContain('The copy on this device is unchanged. Check your connection and try again.');
+  fireEvent.click(footer.getByTestId('product-sheet-sync'));
+  expect(sync).toHaveBeenCalledTimes(2);
+  act(() => publishCatalogue({ ...synced, lastSyncedAt: new Date(2000) }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  act(() => publishCatalogue({ ...failed, lastSyncedAt: new Date(2000) }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  expect(screen.getByTestId(sheetId)).toBeTruthy();
+});
+
+it('forgets a sheet Sync when the pull finishes without leaving synced', () => {
+  const sync = vi.fn();
+  mount(sale({ sync, pullState: 'synced', lastSyncedAt: new Date(1000) }));
+  press('product-open-v1');
+  press('product-sheet-sync');
+  const completed = sale({ sync, pullState: 'synced', lastSyncedAt: new Date(2000) });
+  act(() => publishCatalogue(completed));
+  act(() => publishCatalogue({ ...completed, pullState: 'offline' }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+});
+
+it('leaves a failed Sync behind when closing the sheet and opening another product', () => {
+  mount(sale({ sync: vi.fn(), pullState: 'offline' }));
+  press('product-open-v1');
+  press('product-sheet-sync');
+  expect(screen.getByTestId('product-sheet-sync-failed')).toBeTruthy();
+  press(`${sheetId}-close`);
+  press('product-open-p4');
+  expect(within(screen.getByTestId(sheetId)).queryByTestId('product-sheet-sync-failed')).toBeNull();
+});
+
 it('shows the new product name in the open sheet when the catalogue is published again', () => {
   const sync = vi.fn();
   mount(sale({ sync }));
@@ -126,7 +173,9 @@ it('opens the owning product sheet from each top-level phone row', () => {
   mount();
   for (const [id, title] of [['v1', 'Edit E2E product 1'], ['p4', 'Edit E2E product 4']]) {
     const row = within(screen.getByTestId(`product-list-row-${id}`));
+    vi.mocked(router.setParams).mockClear();
     fireEvent.click(row.getByTestId(`product-open-${id}`));
+    expect(router.setParams).toHaveBeenCalledTimes(1);
     expect(within(screen.getByTestId(sheetId)).getByText(title)).toBeTruthy();
     press(`${sheetId}-close`);
   }
@@ -150,6 +199,8 @@ it('expands phone variations without opening the sheet, then opens the variation
   fireEvent.click(row.getByText('B'));
   const sheet = within(screen.getByTestId(sheetId));
   expect(sheet.getByText('Edit E2E product 4 · B')).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
+  expect(sheet.getByTestId(`${sheetId}-row-sku`)).toBeTruthy();
   expect(within(sheet.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4B')).toBeTruthy();
   const price = sheet.getByTestId(`${sheetId}-row-basePrice`).textContent;
   expect(price).toContain('25');
@@ -188,6 +239,9 @@ it('shows the owning product and its JSON without editing, even when the table c
   fireEvent.click(row.getByRole('button', { name: 'Open product' }));
   const sheet = within(screen.getByTestId(sheetId));
   expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
+  expect(sheet.getByTestId(`${sheetId}-row-basePrice`)).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
+  expect(sheet.getByTestId(`${sheetId}-row-sku`)).toBeTruthy();
   const sku = within(sheet.getByTestId(`${sheetId}-readonly-sku`));
   expect(sku.getByText('E2E-1')).toBeTruthy();
   expect(sku.getByText('Not editable from the till.')).toBeTruthy();
@@ -199,6 +253,20 @@ it('shows the owning product and its JSON without editing, even when the table c
   expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
   expect(productEdit.read).not.toHaveBeenCalled();
   expect(productEdit.update).not.toHaveBeenCalled();
+});
+
+it('shows the regular price above the sale price for a product with a calculated sale', () => {
+  const product = products[0];
+  mount(sale({ products: [{ ...product, variants: [{ ...product.variants[0],
+    calculated_price: { currency_code: 'eur', original_amount: 10, calculated_amount: 8,
+      calculated_price: { price_list_type: 'sale' } } }] }] }));
+  press('product-open-v1');
+  const sheet = within(screen.getByTestId(sheetId));
+  const regular = sheet.getByTestId(`${sheetId}-row-basePrice`);
+  const discounted = sheet.getByTestId(`${sheetId}-row-salePrice`);
+  expect(regular.textContent).toContain('€10.00');
+  expect(discounted.textContent).toContain('€8.00');
+  expect(regular.compareDocumentPosition(discounted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each([

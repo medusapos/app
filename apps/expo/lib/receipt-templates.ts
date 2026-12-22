@@ -41,14 +41,18 @@ export function saveReceiptTemplate(storage: SessionStorage | null, baseUrl: str
   listeners.forEach((listener) => listener());
 }
 
-export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string, documentKey?: string) {
+export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string, documentKey?: string, { persist = true } = {}) {
   const read = () => loadReceiptTemplate(storage, baseUrl);
   const saved = useSyncExternalStore(subscribe, read, read);
-  const [giftKey, setGiftKey] = useState<string | undefined | null>(null);
-  if (giftKey !== null && giftKey !== documentKey) setGiftKey(null);
-  const templateId: ReceiptTemplateId = giftKey === documentKey ? 'gift' : saved;
+  const [pick, setPick] = useState<{ documentKey?: string; id: ReceiptTemplateId } | null>(null);
+  if (pick && pick.documentKey !== documentKey) setPick(null);
+  const templateId = pick?.id ?? saved;
   return { templateId, save: (id: ReceiptTemplateId) => {
-    setGiftKey(id === 'gift' ? documentKey : null);
+    if (!persist || id === 'gift') {
+      setPick({ documentKey, id });
+      return;
+    }
+    setPick(null);
     saveReceiptTemplate(storage, baseUrl, id);
   } };
 }

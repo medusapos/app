@@ -49,7 +49,7 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
               </View>
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                   items-center would center the thumb and the "on" translate would push it past the track. */}
-              <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={last}
+              <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={last}
                 onCheckedChange={(on) => save({ ...settings, [id]: on })} />
               <Label nativeID={`${testID}-label`}>{label}</Label>
             </View>;

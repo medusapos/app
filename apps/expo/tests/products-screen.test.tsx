@@ -1317,6 +1317,7 @@ describe('Product settings sheet', () => {
     click('button');
     const row = screen.getByTestId('product-settings-browse-tiles');
     expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('product-settings-browse-chips').getAttribute('aria-disabled')).toBeNull();
     expect(row.getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
     click('browse-tiles');
     expect(localStorage.getItem(settingsKey)).toBe(saved);
@@ -4898,6 +4899,18 @@ describe('ProductsScreen sale filter pills', () => {
       expect(tiles()).toEqual(all);
       expect(stored().tag).toBeNull();
       expect(hidden()).toEqual(['tag']);
+    });
+
+    it('switching On Sale off in the Filter bar sheet turns its filter off too', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-onSale'));
+      expect(tiles()).toEqual(['Apple']);
+      menu('inStock');
+      choose('inStock', 'customise');
+      fireEvent.click(screen.getByTestId('product-settings-filter-bar-onSale'));
+      expect(hidden()).toEqual(['onSale']);
+      expect(stored().onSale).toBe(false);
+      expect(tiles()).toEqual(all);
     });
 
     it('Hide from bar on In Stock takes the pill off and keeps out-of-stock products hidden', async () => {

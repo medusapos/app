@@ -4,10 +4,10 @@ import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ListRow, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
-import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
+import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
@@ -19,6 +19,7 @@ import { OfflineMark, useStoreOffline } from '../components/offline-mark';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
@@ -104,8 +105,8 @@ const ProductStockFilter = createContext<(status: StockLevel['status']) => void>
 function CategoriesCell({ row }: { row: ProductAreaItem }) {
   const { names, select } = useContext(ProductCategories);
   const ids = row.categoryIds.filter((id) => names.has(id));
-  return ids.length ? <Text numberOfLines={1}>
-    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button"
+  return ids.length ? <Text numberOfLines={1} className="w-full text-sm">
+    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
       testID={`product-category-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
 }
 
@@ -153,11 +154,12 @@ function StockCell({ row }: { row: ProductAreaItem }) {
 function StockStatusCell({ row }: { row: ProductAreaItem }) {
   const select = useContext(ProductStockFilter);
   const option = PRODUCTS_STOCK_FILTER_OPTIONS.find((item) => item.value === row.stockStatus);
-  const badge = <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
-    <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
-    <Text className={row.stockStatus === 'unknown' ? 'text-muted-foreground' : undefined}>{STOCK_STATUS_LABELS[row.stockStatus]}</Text>
+  const badge = <View className="max-w-full flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
+    <View className={`h-2 w-2 shrink-0 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
+    <Text numberOfLines={1} className={`shrink text-sm${row.stockStatus === 'unknown' ? ' text-muted-foreground' : ''}`}>
+      {STOCK_STATUS_LABELS[row.stockStatus]}</Text>
   </View>;
-  return option ? <Pressable testID={`product-stock-filter-${row.id}`} role="button"
+  return option ? <Pressable testID={`product-stock-filter-${row.id}`} role="button" className="max-w-full"
     accessibilityLabel={`Filter by ${option.label}`} onPress={() => select(row.stockStatus)}>{badge}</Pressable> : badge;
 }
 
@@ -189,12 +191,13 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   </View>;
 }
 
-function OptionChips({ filters, prefix, chosen, onChange }: {
+function OptionChips({ filters, prefix, chosen, onChange, compact }: {
+  compact?: boolean;
   filters: ProductItem['optionFilters']; prefix: string; chosen: OptionChoices; onChange: (next: OptionChoices) => void;
 }) {
   return <>{filters.map((filter) => {
     const id = `${prefix}-option-${filter.id}`;
-    return <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={chosen[filter.id] ?? null}
+    return <ProductsTagsChip key={filter.id} compact={compact} tags={filter.values} selectedId={chosen[filter.id] ?? null}
       onSelect={(value) => {
         const next = { ...chosen };
         if (value === null) delete next[filter.id]; else next[filter.id] = value;
@@ -204,18 +207,23 @@ function OptionChips({ filters, prefix, chosen, onChange }: {
   })}</>;
 }
 
-// v2's "15 variations ›": a plain text button under the product name; the chevron points right while closed, down while open.
-// Open in place: no open state, the chevron always points right.
+// Expanded rows put the chevron before the count, pointing right while closed and down while open.
+// Open in place puts the chevron after the count, always pointing right.
 function VariationsToggle({ item }: { item: ProductItem }) {
   const toggle = useContext(ToggleVariations);
   const inPlace = useContext(OpensInPlace);
   const { choices, change } = useContext(ExpandedOptions);
   const open = item.open && !inPlace;
   const text = PRODUCTS_VARIATIONS(item.shown, item.variants.length);
-  return <><Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
-    accessibilityLabel={`${text}, ${item.name}`} onPress={() => toggle(item.id)} className="flex-row items-center gap-1 self-start py-1">
-    <Text className="text-sm">{text}</Text>
+  const chevron = <View className="text-muted-foreground">
     <ChevronDownIcon size={14} style={open ? undefined : { transform: [{ rotate: '-90deg' }] }} />
+  </View>;
+  return <><Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
+    accessibilityLabel={`${text}, ${item.name}`} onPress={() => toggle(item.id)}
+    className="flex-row items-center self-start min-h-9 max-w-full rounded-md px-3 gap-2 web:hover:bg-accent active:bg-accent">
+    {!inPlace && chevron}
+    <Text className="text-sm text-muted-foreground">{text}</Text>
+    {inPlace && chevron}
   </Pressable>
   {open && item.optionFilters.length ? <View className="flex-row flex-wrap gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
     <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
@@ -262,12 +270,12 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
-        <Text key={name} className="text-sm text-muted-foreground">{name}: {values.map((value, index) => {
+        <Text key={name} className="text-xs text-muted-foreground">{name}: {values.map((value, index) => {
           const filter = row.optionFilters.find((item) => item.title === name && item.values.some((entry) => entry.value === value));
-          return <Fragment key={value}>{index ? ', ' : ''}{filter
-            ? <Text role="button" className="text-sm text-primary" testID={`product-option-${row.id}-${name}-${value}`}
+          return <Fragment key={value}>{index ? <Text className="text-xs text-foreground">{', '}</Text> : null}{filter
+            ? <Text role="button" className="text-xs text-primary" testID={`product-option-${row.id}-${name}-${value}`}
               accessibilityLabel={`${name}: ${value}, ${row.name}`} onPress={() => toggle(row.id, { [filter.id]: value })}>{value}</Text>
-            : value}</Fragment>;
+            : <Text className="text-xs text-foreground">{value}</Text>}</Fragment>;
         })}</Text>)}</ToggleVariations.Consumer>
       <VariationsToggle item={row} />
     </View> : <VariantProductCell row={row} /> },
@@ -277,16 +285,16 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
   { id: 'stock', header: 'Stock', align: 'center', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
-  { id: 'stockStatus', header: 'Stock status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
+  { id: 'stockStatus', header: 'Stock Status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
-  { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
+  { id: 'category', header: 'Categories', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
-  { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) => {
+  { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
+  { id: 'salePrice', header: 'Sale Price', align: 'right', flex: 1, render: (row) => {
     const missing = row.kind === 'variant' && !row.salePrice;
     return <Text className={missing ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
       testID={`product-sale-price-${row.id}`}>{missing ? '–' : row.salePrice}</Text>;
@@ -305,7 +313,7 @@ const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === fi
 
 // The phone row's right side: the price over the stock line.
 function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | 'stock' | 'stockStatus'> }) {
-  return <View className="items-end">
+  return <View className="items-end gap-1">
     <Text className="tabular-nums">{row.price}</Text>
     <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
       <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
@@ -317,35 +325,31 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
 // As in v2, pressing the phone row opens the product or variation. The › stays the keyboard way in.
 // A variation sub-row is indented under its product row and shows the variant's title.
 function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: boolean; variation: boolean; onOpen: () => void }) {
-  return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
-    <Pressable testID={`product-row-press-${row.id}`} className="min-w-0 flex-1 flex-row gap-3"
-      accessible={false} tabIndex={-1} onPress={onOpen}>
-      {image ? <ProductThumb row={row} phone /> : null}
-      <View className="min-w-0 flex-1">
-        <Text numberOfLines={1}>{row.label}</Text>
-        {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
-      </View>
-      <PhonePriceStock row={row} />
-    </Pressable>
-    <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
-      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
+  return <View testID={`product-list-row-${row.id}`}>
+    <ListRow testID={`product-row-press-${row.id}`} role="none" accessible={false} tabIndex={-1} onPress={onOpen}
+      className={row.sub ? 'border-b-0 pl-8' : 'border-b-0'} leading={image ? <ProductThumb row={row} phone /> : null}
+      trailing={<><PhonePriceStock row={row} />
+        <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
+          onPress={onOpen}><ChevronRightIcon size={16} className="text-muted-foreground" /></IconButton>
+      </>}>
+      <Text numberOfLines={1}>{row.label}</Text>
+      {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
+    </ListRow>
   </View>;
 }
 
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
 function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
-  return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
-    <Pressable testID={`product-row-press-${item.id}`} className="min-w-0 flex-1 flex-row gap-3"
-      accessible={false} tabIndex={-1} onPress={onOpen}>
-      {image ? <ProductThumb row={item} phone /> : null}
-      <View className="min-w-0 flex-1">
-        <Text numberOfLines={1}>{item.name}</Text>
-        <VariationsToggle item={item} />
-      </View>
-      <PhonePriceStock row={item} />
-    </Pressable>
-    <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
-      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
+  return <View testID={`product-list-row-${item.id}`}>
+    <ListRow testID={`product-row-press-${item.id}`} role="none" accessible={false} tabIndex={-1} onPress={onOpen}
+      className="border-b-0" leading={image ? <ProductThumb row={item} phone /> : null}
+      trailing={<><PhonePriceStock row={item} />
+        <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
+          onPress={onOpen}><ChevronRightIcon size={16} className="text-muted-foreground" /></IconButton>
+      </>}>
+      <Text numberOfLines={1}>{item.name}</Text>
+      <VariationsToggle item={item} />
+    </ListRow>
   </View>;
 }
 
@@ -383,8 +387,6 @@ export default function ProductsAreaScreen() {
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  useWedgeScan(pathname === '/products', scannerSettings, onScan, onTooShort);
-  useDeviceScans(pathname === '/products', onScan);
   const [categoryId, setCategoryId] = useState<string | null>(() =>
     session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);
   const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
@@ -422,14 +424,23 @@ export default function ProductsAreaScreen() {
   const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
   const [openVariantId, setOpenVariantId] = useState(() => typeof variantId === 'string' && variantId ? variantId : undefined);
   const [restoring, setRestoring] = useState(openProductId !== null);
+  const [sheetSyncPressed, setSheetSyncPressed] = useState(false);
+  // syncNow can leave the pull synced throughout. Only a state or completion time change clears the press.
+  const lastSyncedAt = ready?.lastSyncedAt?.getTime();
+  useEffect(() => {
+    if (ready?.pullState === 'synced') setSheetSyncPressed(false);
+  }, [ready?.pullState, lastSyncedAt]);
+  const sheetSyncFailed = sheetSyncPressed && (ready?.pullState === 'offline' || ready?.pullState === 'error');
   const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
+    setSheetSyncPressed(false);
     setRestoring(false);
     setOpenProductId(id);
     setOpenVariantId(variationId);
     router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
   }, [openVariantId]);
   const closeProduct = useCallback(() => {
+    setSheetSyncPressed(false);
     setRestoring(false);
     setOpenProductId(null);
     setOpenVariantId(undefined);
@@ -439,15 +450,24 @@ export default function ProductsAreaScreen() {
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
   const variationName = openVariantId ? rows.find(({ id }) => id === openVariantId)?.name : undefined;
   const traits = ready?.traits;
+  const currency = ready?.currency;
   const openSheet = useMemo(() => {
     if (!productDoc || !traits) return;
+    let doc = productDoc;
+    const sheetTraits = { ...traits };
     const variants = (productDoc as MedusaProductDocument).variants;
-    if (!openVariantId) return { doc: productDoc,
-      traits: variants && variants.length > 1 ? { ...traits, getPrices: () => [] } : traits };
-    const variant = variants?.find(({ id }) => id === openVariantId);
-    if (!variant || variationName === undefined) return;
-    return { doc: { ...productDoc, variants: [variant] }, traits: { ...traits, getName: () => variationName } };
-  }, [productDoc, traits, openVariantId, variationName]);
+    if (openVariantId) {
+      const variant = variants?.find(({ id }) => id === openVariantId);
+      if (!variant || variationName === undefined) return;
+      doc = { ...productDoc, variants: [variant] };
+      sheetTraits.getName = () => variationName;
+    } else if (variants && variants.length > 1) sheetTraits.getPrices = () => [];
+    if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
+    return { doc, traits: sheetTraits };
+  }, [productDoc, traits, currency, openVariantId, variationName]);
+  const scansActive = pathname === '/products' && !(ready && openSheet);
+  useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
+  useDeviceScans(scansActive, onScan);
   useEffect(() => {
     if (openProductId === null) return;
     if (openSheet) {
@@ -517,11 +537,13 @@ export default function ProductsAreaScreen() {
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [placeSearch, setPlaceSearch] = useState('');
+  const [placeSearchRemoved, setPlaceSearchRemoved] = useState(false);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
   const openPlace = useCallback((id: string | null, options?: Record<string, string>) => {
     setPlaceId(id);
     setPlaceSearch(options ? '' : search);
+    setPlaceSearchRemoved(false);
     setPlaceOptions(options ?? {});
   }, [search]);
   // v2: a search change closes the product in place; restoring it does not reopen it.
@@ -548,14 +570,16 @@ export default function ProductsAreaScreen() {
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
   }, [inPlace, isOpen, openPlace]);
-  const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const sort = savedSort ?? NAME_SORT;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
+  const placeRows = place && placeSearchRemoved ? chipRows : items;
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === items) return false;
+    if (!place || narrowed === placeRows) return false;
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [items, narrowed, place]);
+    return placeRows.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
+  }, [placeRows, narrowed, place]);
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -587,16 +611,17 @@ export default function ProductsAreaScreen() {
   };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
-  // Category and tag stay because they're saved per store.
+  // As in v2, Clear and Refresh clears the search and every filter.
   const clearAndRefresh = () => {
     ready?.clearAndRefresh?.();
     scanToast.clear();
     setSearch('');
-    setCollection(null);
-    setStockStatus(null);
-    setOnSaleOnly(false);
+    resetFilters();
   };
-  const query = search.trim();
+  const query = place && placeSearchRemoved ? '' : search.trim();
+  // Not a hook: this is below the sign-in redirect.
+  const matches = place && query ? new Set(items) : null;
+  const showPlaceSearch = !!matches && chipRows.some((row) => owners.get(row.id) === place!.id && !matches.has(row));
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
@@ -609,8 +634,18 @@ export default function ProductsAreaScreen() {
   </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
     : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
-  const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
-    <OptionChips filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
+  const filters = place && (place.optionFilters.length || showPlaceSearch) ? { filterSlot: <View
+    testID="products-place-options" className="min-h-9 flex-row flex-wrap items-center gap-2">
+    {showPlaceSearch ? <View testID="products-place-search" className="h-8 flex-row items-center rounded-full border border-primary/30 bg-primary/10 pl-3">
+      <SearchIcon size={16} className="text-primary" />
+      <Text className="pl-1.5 pr-[3px] text-sm text-primary">{query}</Text>
+      <Pressable testID="products-place-search-remove" role="button" accessibilityLabel="Remove search"
+        hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} onPress={() => setPlaceSearchRemoved(true)}
+        className="h-8 items-center justify-center pl-[3px] pr-3 text-primary">
+        <XIcon size={14} />
+      </Pressable>
+    </View> : null}
+    <OptionChips compact filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
   </View> } : {};
   return <ExpandedOptions.Provider value={{ choices: expandedOptions, change: (id, next) => setExpandedOptions((choices) => ({ ...choices, [id]: next })) }}>
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
@@ -698,13 +733,19 @@ export default function ProductsAreaScreen() {
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns onSelect={onSelect}
-        sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
+        // v2 alternates between ascending and descending on the same heading.
+        sort={sort} onSortChange={(next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
+        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
-      footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
-        disabled={ready.syncing} onPress={ready.sync}>
-        <Text>Sync</Text>
-      </Button> : undefined}
+      footer={ready.sync ? <View className="gap-2 sm:items-start">
+        {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
+          description="The copy on this device is unchanged. Check your connection and try again." />}
+        <Button testID="product-sheet-sync" variant="outline" className="h-11"
+          disabled={ready.syncing} onPress={() => { setSheetSyncPressed(true); ready.sync?.(); }}>
+          <Text>Sync</Text>
+        </Button>
+      </View> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.

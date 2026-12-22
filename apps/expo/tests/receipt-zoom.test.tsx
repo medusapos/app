@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { PortalHost } from '@tallyui/primitives';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { PAID_PRINT_CSS } from '../lib/paid-print-style';
 import { fittedZoomPercent, getReceiptZoom, setReceiptZoom, stepReceiptZoom } from '../lib/receipt-zoom';
@@ -58,6 +59,23 @@ it('without frame there is no inner scroll area', () => {
   const { container } = render(preview);
   expect(screen.queryByTestId('preview-scroll')).toBeNull();
   expect(container.querySelector('[data-print="scroll"]')).toBeNull();
+});
+
+it.each([
+  ['Zoom out', '90%'],
+  ['Zoom in', '110%'],
+])('shows %s on hover and zooms one step on press', async (name, expected) => {
+  render(<>{preview}<PortalHost /></>);
+  const button = screen.getByRole('button', { name });
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe(name);
+    expect(percent()).toBe('100%');
+    fireEvent.click(button);
+    expect(percent()).toBe(expected);
+  } finally { vi.useRealTimers(); }
 });
 
 it('starts fitted and displays successive picks', () => {

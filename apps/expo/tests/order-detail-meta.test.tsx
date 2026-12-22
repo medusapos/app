@@ -150,6 +150,8 @@ it('till sale: the store name is the emphasised part and the POS badge ends the 
   const badge = screen.getByTestId('order-detail-pos');
   expect(row.lastElementChild).toBe(badge);
   expect(badge.getAttribute('aria-label')).toBe('Made at the POS');
+  fireEvent.click(badge);
+  expect(screen.getByTestId('order-detail-pos-text').textContent).toBe('POS Store');
 });
 
 it('store order made at a till carries the POS badge', async () => {

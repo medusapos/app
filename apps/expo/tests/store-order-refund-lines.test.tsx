@@ -42,15 +42,17 @@ describe('useStoreOrderWithRefundLines', () => {
     getOrders.mockResolvedValue([read]);
     const listed = storeOrder();
     const { result } = renderHook(() => useStoreOrderWithRefundLines(SESSION_6, listed, 0));
-    expect(result.current).toBe(listed);
-    await waitFor(() => expect(result.current).toBe(read));
+    expect(result.current.order).toBe(listed);
+    expect(result.current.details).toBe('loading');
+    await waitFor(() => expect(result.current.order).toBe(read));
+    expect(result.current.details).toBeUndefined();
     expect(getOrders).toHaveBeenCalledTimes(1);
     const [context, ids] = getOrders.mock.calls[0]!;
     expect(ids).toEqual(['order_1']);
     expect(context).toMatchObject({ connectorId: 'medusa', baseUrl: 'https://store.test',
       headers: { Authorization: 'Bearer t' }, capabilities: { pluginContract: 6 } });
     expect(context.signal).toBeInstanceOf(AbortSignal);
-    expect(result.current?.refunds[0]?.lines).toEqual([{ orderLineId: 'line_1', quantity: 1, netMinor: 600, taxMinor: 0 }]);
+    expect(result.current.order?.refunds[0]?.lines).toEqual([{ orderLineId: 'line_1', quantity: 1, netMinor: 600, taxMinor: 0 }]);
   });
 
   it('L2: at contract 5 never calls getOrders and returns the list order', async () => {
@@ -58,7 +60,8 @@ describe('useStoreOrderWithRefundLines', () => {
     const { result } = renderHook(() => useStoreOrderWithRefundLines(SESSION_5, listed, 0));
     await act(async () => {});
     expect(getOrders).not.toHaveBeenCalled();
-    expect(result.current).toBe(listed);
+    expect(result.current.order).toBe(listed);
+    expect(result.current.details).toBeUndefined();
   });
 
   it('L3: an order with no refunds, or no order, never calls getOrders', async () => {
@@ -67,8 +70,8 @@ describe('useStoreOrderWithRefundLines', () => {
     const none = renderHook(() => useStoreOrderWithRefundLines(SESSION_6, null, 0));
     await act(async () => {});
     expect(getOrders).not.toHaveBeenCalled();
-    expect(result.current).toBe(listed);
-    expect(none.result.current).toBeNull();
+    expect(result.current.order).toBe(listed);
+    expect(none.result.current.order).toBeNull();
   });
 
   it('L4: a failed read returns the list order and throws nothing', async () => {
@@ -77,7 +80,18 @@ describe('useStoreOrderWithRefundLines', () => {
     const { result } = renderHook(() => useStoreOrderWithRefundLines(SESSION_6, listed, 0));
     await act(async () => {});
     expect(getOrders).toHaveBeenCalledTimes(1);
-    expect(result.current).toBe(listed);
+    expect(result.current.order).toBe(listed);
+    expect(result.current.details).toBe('failed');
+
+    const second = deferred();
+    getOrders.mockReturnValueOnce(second.promise);
+    act(() => result.current.retry());
+    expect(getOrders).toHaveBeenNthCalledWith(2, expect.anything(), ['order_1']);
+    expect(result.current.details).toBe('loading');
+    const read = withLines();
+    await act(async () => { second.resolve([read]); });
+    expect(result.current.details).toBeUndefined();
+    expect(result.current.order).toBe(read);
   });
 
   it('L5: a change of applied count reads again, and an older answer arriving last never replaces the newer one', async () => {
@@ -92,9 +106,9 @@ describe('useStoreOrderWithRefundLines', () => {
     expect(getOrders.mock.calls[0]![0].signal?.aborted).toBe(true);
     const newer = withLines(2);
     await act(async () => { second.resolve([newer]); });
-    expect(result.current).toBe(newer);
+    expect(result.current.order).toBe(newer);
     await act(async () => { first.resolve([withLines(1)]); });
-    expect(result.current).toBe(newer);
+    expect(result.current.order).toBe(newer);
   });
 
   it('L6: switching orders returns the new listed order until its own read resolves', async () => {
@@ -103,19 +117,19 @@ describe('useStoreOrderWithRefundLines', () => {
     getOrders.mockResolvedValueOnce([firstRead]).mockReturnValueOnce(second.promise);
     const { result, rerender } = renderHook(({ listed }) => useStoreOrderWithRefundLines(SESSION_6, listed, 0),
       { initialProps: { listed: storeOrder() } });
-    await waitFor(() => expect(result.current).toBe(firstRead));
+    await waitFor(() => expect(result.current.order).toBe(firstRead));
 
     const refund = { id: 'refund_02', amountMinor: 1200 };
     const secondListed = { ...storeOrder([refund]), id: 'order_2' };
     rerender({ listed: secondListed });
     expect(getOrders).toHaveBeenNthCalledWith(2, expect.anything(), ['order_2']);
-    expect(result.current).toBe(secondListed);
-    expect(result.current?.id).toBe('order_2');
+    expect(result.current.order).toBe(secondListed);
+    expect(result.current.order?.id).toBe('order_2');
 
     const secondRead = { ...secondListed, refunds: [{ ...refund,
       lines: [{ orderLineId: 'line_1', quantity: 2, netMinor: 1200, taxMinor: 0 }] }] };
     await act(async () => { second.resolve([secondRead]); });
-    expect(result.current).toBe(secondRead);
+    expect(result.current.order).toBe(secondRead);
   });
 
   it('L7: a reread that fails keeps the last good read, not the list order (#647)', async () => {
@@ -124,10 +138,23 @@ describe('useStoreOrderWithRefundLines', () => {
     const listed = storeOrder();
     const { result, rerender } = renderHook(({ applied }) => useStoreOrderWithRefundLines(SESSION_6, listed, applied),
       { initialProps: { applied: 0 } });
-    await waitFor(() => expect(result.current).toBe(good));
+    await waitFor(() => expect(result.current.order).toBe(good));
     rerender({ applied: 1 });
+    expect(result.current.details).toBeUndefined();
     await act(async () => {});
     expect(getOrders).toHaveBeenCalledTimes(2);
-    expect(result.current).toBe(good);
+    expect(result.current.order).toBe(good);
+    expect(result.current.details).toBeUndefined();
+  });
+
+  it('L8: switching orders after a failed read shows loading for the new order', async () => {
+    getOrders.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(deferred().promise);
+    const { result, rerender } = renderHook(({ listed }) => useStoreOrderWithRefundLines(SESSION_6, listed, 0),
+      { initialProps: { listed: storeOrder() } });
+    await waitFor(() => expect(result.current.details).toBe('failed'));
+    const second = { ...storeOrder(), id: 'order_2' };
+    rerender({ listed: second });
+    expect(result.current.order).toBe(second);
+    expect(result.current.details).toBe('loading');
   });
 });

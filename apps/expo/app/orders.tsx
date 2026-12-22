@@ -9,9 +9,10 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { orderPillIcon } from '../components/filter-chip-icons';
 import { ListSkeleton } from '../components/list-skeleton';
-import { OFFLINE_MARK, OfflineMark } from '../components/offline-mark';
+import { OFFLINE_MARK, OfflineMark, useStoreOffline } from '../components/offline-mark';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
 import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { RefundChecksBlock } from '../components/refund-checks-block';
@@ -46,6 +47,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 export const ORDERS_LOADING_TEXT = 'Loading orders…';
+export const ORDERS_SEARCHING_TEXT = 'Searching…';
 export const ORDERS_EMPTY_TEXT = 'No orders yet';
 export const ORDERS_EMPTY_DESCRIPTION = 'Sales you take will appear here.';
 export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
@@ -72,6 +74,7 @@ function useKeptWhileOpen(id: string | null, found: StoreOrder | null): StoreOrd
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const networkOnline = useNetworkOnline();
+  const storeOnline = !useStoreOffline();
   const editOrders = useEditOrders(session);
   const [orderEdits, setOrderEdits] = useState(0);
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
@@ -83,7 +86,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     [connector.id, session.baseUrl, session.token]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
-  const drain = useReceiptEmailQueueDrain(networkOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
+  const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
@@ -96,14 +99,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const scanToast = useScanToast();
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
-  useDeviceScans(pathname === '/orders', onScan);
   const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
   const { saleId, orderId } = useLocalSearchParams();
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
   const restoring = useRef(false);
-  const [restoreMissed, setRestoreMissed] = useState(!connector.getOrders);
+  const [restoreMiss, setRestoreMiss] = useState<'missing' | 'failed' | null>(connector.getOrders ? null : 'failed');
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
@@ -198,6 +199,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
+  const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
+  const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
+  useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
+  useDeviceScans(scansActive, onScan);
   // Only the id from mount starts a read. The list can supply the order first.
   useEffect(() => {
     if (!openStoreId || restoring.current) return;
@@ -206,14 +211,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       if (!restoring.current) return;
       const order = orders.find(item => item.id === openStoreId);
       if (order) setCheckedOrder(order);
-      else setRestoreMissed(true);
-    }, () => { if (restoring.current) setRestoreMissed(true); });
+      else setRestoreMiss('missing');
+    }, () => { if (restoring.current) setRestoreMiss('failed'); });
   }, []);
   useEffect(() => {
     if (openStore) restoring.current = false;
-    else if (restoring.current && restoreMissed && !store.loading) onClose();
-  }, [openStore, restoreMissed, store.loading]);
-  const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
+    else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
+  }, [openStore, restoreMiss, store.loading, showNotFound]);
+  const tillRefundStamps = useStoreRefundStamps(session, sheetStore.order);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
   const [storeSyncs, setStoreSyncs] = useState(0);
   const currentStoreId = useRef(openStoreId);
@@ -289,7 +294,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
+        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || attention.length > 0 ? undefined
+          : !fallback && store.searchPending ? <Text testID="orders-search-pending"
+            className={`text-center text-foreground${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>{ORDERS_SEARCHING_TEXT}</Text>
+          : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
@@ -312,13 +320,15 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
-      receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
+      receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
-      storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
+      storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
+      refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry}
       refundStamps={tillRefundStamps}
       {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
+    {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
@@ -334,7 +344,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
         onSaved: () => setOrderEdits(n => n + 1),
       } : undefined}
-      refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
+      refundOrder={storeSheetRefund.order} refunds={refundsCollection(localOrders)}
+      refundDetails={storeSheetRefund.details} onRetryRefundDetails={storeSheetRefund.retry}
       refundStamps={storeRefundStamps}
       {...(openStore && orderViewAddresses({ kind: 'store', key: openStore.id, order: openStore }, store.addresses))}
       phone={openStore ? orderPhone({ kind: 'store', key: openStore.id, order: openStore }, store.phones) : undefined}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { Text } from '@tallyui/components';
+import { Notice, Text } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { capturedMinor, countsTowardPaid, type PaymentLegStatus, type PosOrder, type PosRefund } from '@tallyui/pos';
 import { formatRefundAge } from '../lib/format-date';
@@ -54,7 +54,8 @@ type Card = {
  * v2's Refunds section: pending refunds first, then dated store refunds, then undated ones in store order.
  * A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
  */
-export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate }: {
+export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate, details, onRetry }: {
+  details?: 'loading' | 'failed'; onRetry?: () => void;
   stamps?: ReadonlyMap<string, { createdAt: string; by?: string }>; formatDate?: (iso: string) => string;
   storeOrder: StoreOrder | null | undefined; pending: readonly PosRefund[]; money: Money; testID: string;
 }) {
@@ -95,14 +96,16 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
       <Text testID={`${testID}-summary`} className="text-xs text-muted-foreground">
         {`${cards.length} ${cards.length === 1 ? 'refund' : 'refunds'} · ${minus(money, sum)}`}</Text>
     </View>
+    {details === 'failed' ? <Notice tone="bad" testID={`${testID}-failed`} title="Could not load refund details."
+      actions={[{ label: 'Retry', testID: `${testID}-retry`, onPress: () => onRetry?.() }]} /> : null}
     {cards.map((card, i) => {
       const id = `${testID}-card-${i}`;
       const reason = card.reason?.trim();
       return <View key={card.id} testID={id} className="overflow-hidden rounded-md border border-border">
         {/* As in v2 (orders/view/sections/refunds.tsx), let long refund references wrap beside the amount. */}
-        <View className="flex-row items-start justify-between gap-3 bg-destructive/10 p-2">
+        <View className={`flex-row items-start justify-between gap-3${reason || card.lines?.length ? ' border-b border-border/60' : ''} bg-destructive/5 px-3 py-2.5`}>
           <View className="min-w-0 flex-1">
-            <Text testID={`${id}-title`} className="text-sm text-foreground">
+            <Text testID={`${id}-title`} className="text-xs font-medium tabular-nums text-foreground">
               {card.pending || !card.id ? `Refund ${cards.length - i}` : `Refund #${card.id}`}</Text>
             {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatRefundAge(card.stamp.createdAt, now)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
@@ -112,9 +115,9 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
             {formatDate && card.stamp?.by ? <Text testID={`${id}-by`} className="text-right text-xs text-muted-foreground">{`By ${card.stamp.by}`}</Text> : null}
           </View>
         </View>
-        {reason ? <Text testID={`${id}-reason`} className="border-t border-border p-2 text-sm italic text-muted-foreground">
+        {reason ? <Text testID={`${id}-reason`} className={`px-3 py-2 text-xs italic text-foreground/80${card.lines?.length ? ' border-b border-border/60' : ''}`}>
           {`“${reason}”`}</Text> : null}
-        {card.lines?.length ? <View className="gap-1 border-t border-border p-2">
+        {card.lines?.length ? <View className="gap-1 px-3 py-2">
           <View className="flex-row items-baseline gap-2 border-b border-border/40 pb-1">
             <Text className="flex-1 text-xs text-muted-foreground">PRODUCT</Text>
             <Text className="w-8 text-right text-xs text-muted-foreground">QTY</Text>
@@ -138,5 +141,9 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
         </View> : null}
       </View>;
     })}
+    {details === 'loading' ? <View testID={`${testID}-loading`} className="gap-2">
+      <View className="h-4 w-1/3 rounded bg-muted" />
+      <View className="h-4 w-2/3 rounded bg-muted" />
+    </View> : null}
   </View>;
 }

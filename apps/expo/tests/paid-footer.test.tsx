@@ -49,39 +49,37 @@ describe('PaidFooter', () => {
   const printButton = () => screen.getByRole('button', { name: 'Print receipt' });
   beforeEach(() => { vi.mocked(printSalePage).mockReset(); });
 
-  it('reports false on mount', () => {
+  it('starts with Print receipt and reports no success on mount', () => {
     const onPrintDone = vi.fn();
     render(<PaidFooter print={vi.fn()} newSale={vi.fn()} onPrintDone={onPrintDone} />);
-    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+    expect(printButton()).toBeTruthy();
+    expect(onPrintDone).not.toHaveBeenCalled();
   });
 
   it('reports a successful print without showing the destination in the footer', async () => {
     const onPrintDone = vi.fn();
     render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.resolve()} newSale={vi.fn()} onPrintDone={onPrintDone} />);
     await act(async () => { fireEvent.click(printButton()); });
-    expect(onPrintDone).toHaveBeenLastCalledWith(true);
+    expect(onPrintDone).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
   });
 
-  it('reports false on unmount after a successful print', async () => {
+  it('does not undo a successful print on unmount', async () => {
     const onPrintDone = vi.fn();
     const { unmount } = render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.resolve()}
       newSale={vi.fn()} onPrintDone={onPrintDone} />);
     await act(async () => { fireEvent.click(printButton()); });
-    expect(onPrintDone).toHaveBeenLastCalledWith(true);
+    expect(onPrintDone).toHaveBeenCalledExactlyOnceWith();
     unmount();
-    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+    expect(onPrintDone).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it('reports false when a network print fails', async () => {
+  it('reports no success when a network print fails', async () => {
     const onPrintDone = vi.fn();
     const print = () => Promise.reject(new NetworkPrintError(new Error('offline')));
     render(<PaidFooter printedLabel="Printed to Counter" print={print} newSale={vi.fn()} onPrintDone={onPrintDone} />);
-    await act(async () => {
-      fireEvent.click(printButton());
-      onPrintDone.mockClear();
-    });
-    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(onPrintDone).not.toHaveBeenCalled();
   });
 
   it('says where a plain print went and offers Print again', () => {
@@ -203,6 +201,8 @@ describe('PaidFooter', () => {
     mount();
     expect(screen.getByTestId('paid-new-sale').getAttribute('data-size')).toBe('lg');
     expect(screen.getByTestId('paid-print').getAttribute('data-size')).not.toBe('lg');
+    expect(screen.getByTestId('paid-new-sale').dataset.class?.split(/\s+/)).not.toContain('h-11');
+    expect(screen.getByTestId('paid-print').dataset.class?.split(/\s+/)).toContain('h-11');
     expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('default');
     expect(screen.getByTestId('paid-print').dataset.variant).toBe('outline');
   });
@@ -214,6 +214,10 @@ describe('PaidFooter', () => {
     expect(buttons[0]).toBe(screen.getByTestId('paid-new-sale'));
     expect(buttons.at(-1)).toBe(screen.getByTestId('paid-print'));
     expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('outline');
+    expect(screen.getByTestId('paid-new-sale').dataset.size).not.toBe('lg');
+    expect(screen.getByTestId('paid-new-sale').dataset.class?.split(/\s+/)).toContain('h-11');
+    expect(printButton().dataset.class?.split(/\s+/)).not.toContain('h-11');
+    expect(screen.getByTestId('paid-download-pdf').dataset.class?.split(/\s+/)).toContain('h-11');
     expect(printButton().dataset.variant).toBe('default');
     expect(printButton().dataset.size).toBe('lg');
   });
@@ -300,7 +304,7 @@ describe('PaidFooter', () => {
     expect(within(failure).getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
     const close = within(failure).getByTestId('paid-print-failed-close');
     expect(close.getAttribute('aria-label')).toBe('Close');
-    expect(onPrintDone).not.toHaveBeenCalledWith(true);
+    expect(onPrintDone).not.toHaveBeenCalled();
     onPrintDone.mockClear();
     fireEvent.click(close);
     expect(screen.queryByTestId('paid-print-failed')).toBeNull();
@@ -521,6 +525,7 @@ describe('PaidFooter', () => {
     expect(within(screen.getByTestId('paid-footer')).getAllByRole('button').map((button) => button.textContent))
       .toEqual(['email slot', 'Download PDF', 'Print receipt', 'New sale']);
     expect(screen.getByTestId('paid-download-pdf').textContent).toBe('Download PDF');
+    expect(screen.getByTestId('paid-download-pdf').dataset.class?.split(/\s+/)).toContain('h-11');
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');

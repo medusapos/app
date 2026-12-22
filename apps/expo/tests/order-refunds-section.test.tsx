@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
@@ -37,6 +37,13 @@ const show = (store: StoreOrder, { pending = [] as PosRefund[], paidMinor = stor
     <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID={testID} />
   </>);
 const text = (testID: string) => screen.getByTestId(testID).textContent;
+// React Native Web drops className from the DOM. Read the props on the enclosing View or Text.
+function classes(node: Element) {
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find(key => key.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber?.memoizedProps?.className?.split(/\s+/);
+}
 // A till leg, and the till's own sale: one cash leg of 2.50 with R 2 on it (exact 2.48).
 const leg = (id: string, amountMinor: number, status?: PaymentLegStatus): PosOrder['payments'][number] & { status?: PaymentLegStatus } =>
   ({ id, method: 'cash', amountMinor, ...(status ? { status } : {}) });
@@ -48,6 +55,32 @@ const refunded = (store: StoreOrder, pending: PosRefund[]) =>
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('OrderRefundsSection', () => {
+  it('shows two loading bars after the refund card', () => {
+    const store = order([{ id: 'a', amountMinor: 600 }]);
+    render(<OrderRefundsSection storeOrder={store} pending={[]} money={money} testID="refunds" details="loading" />);
+    const bars = screen.getByTestId('refunds-loading');
+    expect(bars.children).toHaveLength(2);
+    expect(screen.getByTestId('refunds-card-0').nextElementSibling).toBe(bars);
+  });
+
+  it('shows a failed read above the refund card and retries once on press', () => {
+    const store = order([{ id: 'a', amountMinor: 600 }]);
+    const onRetry = vi.fn();
+    render(<OrderRefundsSection storeOrder={store} pending={[]} money={money} testID="refunds" details="failed" onRetry={onRetry} />);
+    const notice = screen.getByTestId('refunds-failed');
+    expect(notice.textContent).toContain('Could not load refund details.');
+    expect(notice.nextElementSibling).toBe(screen.getByTestId('refunds-card-0'));
+    expect(text('refunds-retry')).toBe('Retry');
+    fireEvent.click(screen.getByTestId('refunds-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['loading', 'failed'] as const)('renders nothing when %s without refunds', details => {
+    render(<OrderRefundsSection storeOrder={order([])} pending={[]} money={money} testID="refunds" details={details} />);
+    expect(screen.queryByTestId('refunds')).toBeNull();
+    expect(screen.queryByTestId(`refunds-${details}`)).toBeNull();
+  });
+
   it('moves each store card with its amount, reason and line when stamps arrive newest first', () => {
     const refunds = [watch('a', 1, 'Small'), watch('b', 2, 'Damaged'), watch('c', 3, 'Wrong item')];
     const props = { storeOrder: order(refunds), pending: [], money, testID: 'refunds' };
@@ -108,16 +141,12 @@ describe('OrderRefundsSection', () => {
     show(order([watch('a', 1)]));
     const row = screen.getByTestId('order-refunds-card-0-line-0');
     const header = screen.getByText('PRODUCT').parentElement!;
-    // React Native Web drops className from the DOM. Read the props on the enclosing View or Text.
-    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
     for (const [node, token] of [
       [screen.getByText('24-MG04').parentElement!, 'bg-primary/10'],
       [header.children[1], 'w-8'], [header.children[2], 'w-14'], [header.children[3], 'w-16'],
       [row.children[1], 'w-8'], [row.children[2], 'w-14'], [row.children[3], 'w-16'],
     ] as const) {
-      let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find(key => key.startsWith('__reactFiber$'))!].return;
-      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
-      expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain(token);
+      expect(classes(node)).toContain(token);
     }
   });
 
@@ -219,7 +248,9 @@ describe('OrderRefundsSection', () => {
     expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(9000)}`);
     expect(screen.queryByTestId('order-refunds-card-0-reason')).toBeNull();
     expect(text('order-refunds-card-1-title')).toBe('Refund #refund_02');
+    expect(classes(screen.getByTestId('order-refunds-card-1-title'))).toEqual(expect.arrayContaining(['text-xs', 'font-medium']));
     expect(text('order-refunds-card-1-reason')).toBe('“Strap too small”');
+    expect(classes(screen.getByTestId('order-refunds-card-1-reason'))).toEqual(expect.arrayContaining(['text-xs', 'text-foreground/80']));
     expect(text('order-refunds-card-1-amount')).toBe(`−${money(4500)}`);
   });
 
@@ -241,6 +272,7 @@ describe('OrderRefundsSection', () => {
     show(order([{ id: 'refund_01', amountMinor: 200, reason: 'Goodwill' }]), { refundedMinor: 200 });
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(200)}`);
     expect(text('order-refunds-card-0-reason')).toBe('“Goodwill”');
+    expect(classes(screen.getByTestId('order-refunds-card-0-reason'))).not.toContain('border-b');
     expect(screen.queryByTestId('order-refunds-card-0-line-0')).toBeNull();
     expect(text('order-refunds-card-0')).not.toContain('PRODUCT');
   });

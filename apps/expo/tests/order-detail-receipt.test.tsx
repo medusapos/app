@@ -72,8 +72,8 @@ describe('order detail Receipt (row 10.3)', () => {
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
   function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail'],
-    initialView?: 'detail' | 'receipt') {
-    return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
+    initialView?: 'detail' | 'receipt', onClose = vi.fn()) {
+    return <SessionProvider><OrderDetailSheet order={order} onClose={onClose} formatDate={formatDate} onRetry={vi.fn()}
       onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} /><PortalHost /></SessionProvider>;
   }
 
@@ -121,6 +121,26 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(await screen.findByTestId('order-detail-receipt-view')).toBeTruthy();
     const footer = within(screen.getByTestId('paid-footer'));
     expect(footer.getByTestId('receipt-email-open')).toBeTruthy();
+  });
+
+  it('dismissing an initialView receipt closes the sheet on the first press', async () => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'receipt', onClose));
+    await screen.findByTestId('order-detail-receipt-view');
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Back from an initialView receipt, dismissing a new receipt returns to detail', async () => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'receipt', onClose));
+    fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('Back from a reprint opened by initialView returns to the order detail', async () => {
@@ -318,13 +338,21 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
   });
 
-  it("choosing 58mm in the reprint's picker shows the 58mm page and saves the choice", async () => {
-    render(sheet(sale()));
+  it("choosing 58mm in the reprint's picker shows the 58mm page only for that order", async () => {
+    const { rerender } = render(sheet(sale()));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
     expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
-    expect(loadReceiptTemplate(localStorage, 'https://store.test')).toBe('thermal-58mm');
+    expect(loadReceiptTemplate(localStorage, 'https://store.test')).toBe('standard');
+
+    fireEvent.click(screen.getByTestId('paid-new-sale'));
+    await screen.findByTestId('order-detail-receipt');
+    const nextOrder = sale();
+    rerender(sheet(nextOrder));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
+    expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${orderReference(nextOrder)}`);
   });
 
   it('Receipt swaps the detail for TallyUI\'s receipt of the sale, with the cached store name', async () => {
@@ -344,13 +372,33 @@ describe('order detail Receipt (row 10.3)', () => {
   it('keeps the footer and Print outside the scrolling receipt', async () => {
     render(sheet(sale()));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
-    const receipt = within(await screen.findByTestId('order-detail-receipt-view'));
-    const scroll = within(receipt.getByTestId('order-detail-receipt-view-scroll'));
+    const view = await screen.findByTestId('order-detail-receipt-view');
+    const receipt = within(view);
+    const scrollView = receipt.getByTestId('order-detail-receipt-view-scroll');
+    const scroll = within(scrollView);
     expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-zoom-control')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-template-select')).toBeTruthy();
     expect(receipt.getByTestId('paid-footer')).toBeTruthy();
     expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('receipt-zoom-control')).toBeNull();
+    expect(scroll.queryByTestId('receipt-template-select')).toBeNull();
     expect(scroll.queryByTestId('paid-footer')).toBeNull();
     expect(scroll.queryByTestId('paid-print')).toBeNull();
+    const printable = view.querySelector('[data-print="receipt"]');
+    expect(printable?.contains(scrollView)).toBe(true);
+    expect(printable?.contains(receipt.getByTestId('receipt-template-select'))).toBe(false);
+    expect(printable?.contains(receipt.getByTestId('paid-footer'))).toBe(false);
+  });
+
+  it('unclips the scrolling receipt frame in print', async () => {
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    const css = document.getElementById(PRINT_STYLE_ID)?.textContent;
+    const rule = css?.match(/\[data-print="receipt"\]\s+\[data-print="scroll"\]\s*\{([^}]*)\}/)?.[1];
+    expect(rule).toContain('overflow: visible');
+    expect(rule).toContain('height: auto');
   });
 
   it('Print receipt on the reprint calls window.print once', async () => {
@@ -371,6 +419,22 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+  });
+
+  it.each(['X', 'Escape'])('%s returns from Receipt to detail, then closes the sheet', async (action) => {
+    const onClose = vi.fn();
+    render(sheet(sale(), undefined, undefined, 'detail', onClose));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    const dismiss = action === 'Escape'
+      ? () => fireEvent.keyDown(screen.getByTestId('order-detail-sheet'), { key: 'Escape' })
+      : () => fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    dismiss();
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    dismiss();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('re-opening the sheet after a close starts on the order detail', async () => {

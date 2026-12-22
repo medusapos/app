@@ -3,8 +3,8 @@ import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-  Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, XIcon, type PrinterFormDraft,
+  Badge, Button, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, usePointer, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -18,10 +18,23 @@ import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
+import { PanelClose } from './panel-close';
 import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
 
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 const PHONE_BREAKPOINT = 600;
+
+// WCPOS v2's printer field and switch names.
+const PRINTER_FORM_RESOURCES = {
+  en: {
+    'printer_form.address': 'IP Address',
+    'printer_form.paper_width': 'Paper width',
+    'printer_form.receipt_language': 'Receipt language',
+    'printer_form.auto_cut': 'Auto-cut paper',
+    'printer_form.open_cash_drawer': 'Auto-open cash drawer',
+    'printer_form.set_as_default': 'Set as default',
+  },
+};
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -53,6 +66,7 @@ const networkLine = (profile: PrinterProfile) => [
 export function PrintersGroup({ session }: { session: Session }) {
   const flat = useContext(SettingsFlatContext);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const finePointer = usePointer() === 'fine';
   const web = Platform.OS === 'web';
   const networkable = web || Platform.OS === 'ios';
   const android = Platform.OS === 'android';
@@ -181,13 +195,17 @@ export function PrintersGroup({ session }: { session: Session }) {
                 </IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {profile.isDefault !== true ? <>
-                  <DropdownMenuItem testID={`${id}-set-default`} onPress={() => setDefault(profile)}><Text>Set Default</Text></DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </> : null}
-                <DropdownMenuItem testID={`${id}-copy-report`} onPress={() => copyReport(profile)}><Text>Copy setup report</Text></DropdownMenuItem>
-                <DropdownMenuItem testID={`${id}-delete`} onPress={() => setDeleting(profile)}>
-                  <Text className="text-destructive">Delete</Text>
+                <DropdownMenuItem testID={`${id}-copy-report`} className="gap-2" onPress={() => copyReport(profile)}>
+                  <View className="text-foreground"><InfoCircleIcon size={16} /></View><Text>Copy setup report</Text>
+                </DropdownMenuItem>
+                {profile.isDefault !== true ? (
+                  <DropdownMenuItem testID={`${id}-set-default`} className="gap-2" onPress={() => setDefault(profile)}>
+                    <View className="text-foreground"><FeaturedIcon size={16} /></View><Text>Set Default</Text>
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem testID={`${id}-delete`} className="gap-2" onPress={() => setDeleting(profile)}>
+                  <View className="text-destructive"><TrashIcon size={16} /></View><Text className="text-destructive">Delete</Text>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>}</View> : null}
@@ -219,7 +237,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     })}
     {toast.text ? <RefundProcessedToast testID={toast.testID} text={toast.text} /> : null}
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
-      Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.
+      Pick the printer for each receipt on the paid screen. A network printer with Auto-open cash drawer on opens the cash drawer.
     </Text> : null}
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
@@ -232,25 +250,23 @@ export function PrintersGroup({ session }: { session: Session }) {
         <View className="text-primary"><ExternalLinkIcon size={12} /></View>
       </Button>
     </EmptyState> : null}
-    {networkable && collection ? <View className="flex-row px-4 py-3">
-      <Button variant={noNetworkPrinters ? 'default' : 'outline'} testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
+    <View className="items-start gap-2 px-4 pt-3 pb-4">
+      {networkable && collection ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
+        testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
         <View className={noNetworkPrinters ? 'text-primary-foreground' : 'text-foreground'}><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
-      </Button>
-    </View> : null}
-    <View className="px-4 pb-4">
-      <Button testID="printing-having-trouble" variant="link" size="sm" role="link" className="h-11 self-start px-0" onPress={openPrinterGuide}>
+      </Button> : null}
+      <Button testID="printing-having-trouble" variant="link" size="sm" role="link"
+        className={`self-start px-0 ${finePointer ? 'h-auto py-0' : 'h-11'}`} onPress={openPrinterGuide}>
         <Text className="text-xs">Having trouble?</Text>
         <View className="text-primary"><ExternalLinkIcon size={12} /></View>
       </Button>
     </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
       <DialogContent side="right" testID="printer-dialog" className="max-w-[800px] flex-col p-0">
-        <View className="flex-row items-start justify-between gap-3 p-4">
+        <View className="py-4 pl-4 pr-12">
           <DialogTitle className="text-lg font-semibold">{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
-          <DialogClose asChild>
-            <IconButton variant="ghost" size="sm" testID="printer-dialog-close" accessibilityLabel="Close panel"><XIcon size={16} /></IconButton>
-          </DialogClose>
+          <PanelClose testID="printer-dialog-close" label="Close panel" />
         </View>
         {editing.saved ? <ScrollView contentContainerClassName="grow justify-center px-4 pb-4">
           <View testID="printer-saved" className="items-center gap-4">
@@ -264,7 +280,9 @@ export function PrintersGroup({ session }: { session: Session }) {
           {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
           {web ? <Notice tone="info" testID="printer-form-web-notice"
             title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
-          <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
+            <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          </I18nProvider>
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}

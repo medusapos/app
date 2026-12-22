@@ -141,6 +141,9 @@ it('leads an offline exact cash sale with "Awaiting store", then the normal paid
   expect(screen.getByTestId('paid-awaiting-figure').textContent).toBe('Paid €24.00');
   expect(status()).toBe('Awaiting store · Cash');
   expect(screen.getByTestId('paid-awaiting-clock')).toBeTruthy();
+  const clock = screen.getByTestId('paid-awaiting-clock');
+  expect(classes(clock)).toEqual(expect.arrayContaining(['size-24', 'bg-warning-bg']));
+  expect(clock.querySelector('svg')?.getAttribute('width')).toBe('36');
   expect(screen.getByText('Awaiting store')).toBeTruthy();
   // v2's warning text colour, not the lighter warning fill colour.
   expect(classes(screen.getByText('Awaiting store'))).toContain('text-warning-text');

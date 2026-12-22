@@ -410,8 +410,8 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     // A head's text, past the sort arrow the sorted column carries ("Product ▲").
     const head = (name: string) => table.getByRole('columnheader').filter({ hasText: new RegExp(`^${name}( [▲▼])?$`) });
     await expect(head('Product')).toBeVisible();
-    await expect(head('Regular price')).toBeVisible();
-    await expect(head('Sale price')).toBeVisible();
+    await expect(head('Regular Price')).toBeVisible();
+    await expect(head('Sale Price')).toBeVisible();
     // E2E product 3 is on sale at €3.00: its €4.25 regular price is greyed, as v2's demo, not struck through.
     await expect(page.getByTestId(`product-sale-price-${variantId}`)).toHaveText('€3.00');
     const saleRegular = page.getByTestId(`product-edit-basePrice-${variantId}`);
@@ -427,8 +427,8 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-restore').click();
     await page.getByTestId('products-settings-close').click();
-    await expect(head('Regular price')).toBeVisible();
-    await expect(head('Sale price')).toBeVisible();
+    await expect(head('Regular Price')).toBeVisible();
+    await expect(head('Sale Price')).toBeVisible();
   } finally {
     const removed = await fetch(`${backend}/admin/price-lists/${priceListId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     expect(removed.ok, await removed.clone().text()).toBeTruthy();

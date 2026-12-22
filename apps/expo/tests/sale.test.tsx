@@ -515,14 +515,75 @@ describe('the paid screen network receipt', () => {
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
-  it('clears the print destination when switching from Counter to the print dialog', async () => {
+  it('keeps Counter after switching to the print dialog until the next print succeeds', async () => {
     saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    let finish!: () => void;
+    const dialog = vi.spyOn(receiptTemplates, 'printSalePage').mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
     await completeSale('external');
     await act(async () => { click('Print receipt'); });
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
     fireEvent.click(await screen.findByTestId('receipt-printer-option-system'));
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    click('Print again');
+    expect(dialog).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    await act(async () => { finish(); });
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
+  });
+
+  it('starts the next paid sale without the previous print or its late reprint', async () => {
+    let finish!: () => void;
+    vi.spyOn(receiptTemplates, 'printSalePage').mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    await completeSale('external');
+    await act(async () => { click('Print receipt'); });
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
+    click('Print again');
+    expect(screen.getByTestId('paid-print-loading')).toBeTruthy();
+    click('New sale');
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    await act(async () => { take(); });
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
+    await act(async () => { finish(); });
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
+  });
+
+  it('records Counter when it confirms after a template switch', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    await completeSale('external');
+    let finish!: () => void;
+    requests.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ ok: true, status: 200, text: async () => '<response success="true"/>' });
+    }));
+    await act(async () => { click('Print receipt'); });
+    expect(screen.getByTestId('paid-print-loading')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-standard'));
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Print receipt' }).getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => { finish(); });
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
+  });
+
+  it('keeps the successful destination when a reprint fails and clears only the failure on switch', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    await completeSale('external');
+    await act(async () => { click('Print receipt'); });
+    requests.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { click('Print again'); });
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    fireEvent.click(screen.getByTestId('receipt-printer-select'));
+    fireEvent.click(await screen.findByTestId('receipt-printer-option-system'));
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
   it('says Sent to the print dialog after a Standard print and offers Print again', async () => {

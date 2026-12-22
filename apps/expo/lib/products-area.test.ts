@@ -4,7 +4,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS, saveProductsAreaCategory,
-  filterPlaceRowsByOptions, variantAttributes, variationsFooterAt,
+  filterPlaceRowsByOptions, PRODUCTS_SHOWING, variantAttributes, variationsFooterAt,
   saveProductsAreaTag, STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
 import type { SessionStorage } from './session';
@@ -142,6 +142,22 @@ describe('filterProductAreaRows', () => {
   it('returns the same array for a blank query', () => {
     expect(filterProductAreaRows(rows, '')).toBe(rows);
     expect(filterProductAreaRows(rows, '   ')).toBe(rows);
+  });
+
+  it.each(['"mug"', 'mug,', '(blue) mug!'])('ignores punctuation around each word in %s', (query) => {
+    const mug = row('mug', 'Blue Mug', 'K-20');
+    expect(filterProductAreaRows([...rows, mug], query)).toEqual([mug]);
+  });
+
+  it('keeps the hyphen inside an SKU', () => {
+    const mug = row('mug', 'Blue Mug', 'K-20');
+    const cup = row('cup', 'Cup', 'K20');
+    expect(filterProductAreaRows([mug, cup], 'K-20')).toEqual([mug]);
+    expect(filterProductAreaRows([mug], 'K20')).toEqual([]);
+  });
+
+  it('returns no rows for punctuation alone', () => {
+    expect(filterProductAreaRows([row('mug', 'Blue Mug!', 'K-20')], '- !')).toEqual([]);
   });
 
   it('matches by name', () => {
@@ -638,6 +654,11 @@ describe('productAreaPlaceItems', () => {
   it('gives nothing for an empty shown list', () => {
     expect(productAreaPlaceItems([], product, { field: 'name', dir: 'asc' }, valueOf)).toEqual([]);
   });
+});
+
+it('formats both counts in the Products footer with the local number format', () => {
+  expect(PRODUCTS_SHOWING(1234, 12345)).toBe(`Showing ${(1234).toLocaleString()} of ${(12345).toLocaleString()}`);
+  expect(PRODUCTS_SHOWING(3, 12)).toBe('Showing 3 of 12');
 });
 
 describe('PRODUCTS_VARIATIONS', () => {

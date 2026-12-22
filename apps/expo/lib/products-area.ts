@@ -157,7 +157,7 @@ export const PRODUCTS_COLLECTIONS_LABEL = 'Collections';
 export const PRODUCTS_COLLECTIONS_SEARCH = 'Search Collections';
 export const PRODUCTS_COLLECTIONS_NONE = 'No collections match.';
 // The footer under the list: rows shown after the search and chips, of the sellable catalogue's rows.
-export const PRODUCTS_SHOWING = (shown: number, total: number) => `Showing ${shown} of ${total}`;
+export const PRODUCTS_SHOWING = (shown: number, total: number) => `Showing ${shown.toLocaleString()} of ${total.toLocaleString()}`;
 export const PRODUCTS_SCAN_MATCHES = (count: number): string =>
   count === 0 ? 'No products match' : count === 1 ? '1 product matches' : `${count} products match`;
 
@@ -376,7 +376,12 @@ export function filterProductAreaRowsByCollection(rows: ProductAreaRow[], collec
  * barcode"); an empty query keeps them all. */
 export function filterProductAreaRows(rows: ProductAreaRow[], query: string): ProductAreaRow[] {
   if (!query.trim()) return rows;
-  return rows.filter((row) => matchesWords(query, [row.name, row.sku, row.barcode]));
+  const terms = query.split(/[\p{Z}\p{C}]+/u)
+    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
+    .filter(Boolean)
+    .join(' ');
+  if (!terms) return [];
+  return rows.filter((row) => matchesWords(terms, [row.name, row.sku, row.barcode]));
 }
 
 /** Only rows with the picked stock status; off returns the same array. */

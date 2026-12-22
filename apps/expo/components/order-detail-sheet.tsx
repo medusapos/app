@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
-  Avatar, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices,
-  Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon, XIcon,
+  Avatar, Dialog, DialogContent, DialogTitle, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -26,6 +25,7 @@ import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent 
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
+import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
@@ -39,7 +39,7 @@ export { injectReceiptPrintStyle } from './receipt-reprint-view';
 export function DetailLine({ testID, label, value }: { testID: string; label: string; value?: string }) {
   if (!value || value === '—') return null;
   return <View testID={testID}>
-    <Text className="text-xs font-semibold uppercase text-muted-foreground">{label}</Text>
+    <Text className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</Text>
     <Text className="text-sm text-foreground">{value}</Text>
   </View>;
 }
@@ -48,40 +48,45 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   testID: 'order-detail' | 'store-order-detail'; name?: string; email?: string; billing?: string; phone?: string; shipping?: string;
   taxIds?: readonly { type: string; value: string }[]; note?: string;
 }) {
-  return <View testID={`${testID}-customer`} className="gap-1">
-    <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
-    <View className="flex-row items-center gap-2">
+  const showShipping = shipping?.trim() && shipping !== '—' && shipping.trim() !== billing?.trim();
+  const hasFacts = (billing && billing !== '—') || showShipping || taxIds?.length;
+  return <View testID={`${testID}-customer`}>
+    <Text className="mb-2 text-base font-semibold text-foreground">Customer</Text>
+    <View className="flex-row items-center gap-3">
       {name?.trim()
-        ? <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
+        ? <Avatar size="md" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
         : <View testID={`${testID}-customer-avatar`} aria-hidden importantForAccessibility="no-hide-descendants"
-          className="h-8 w-8 items-center justify-center rounded-full bg-muted">
+          className="h-10 w-10 items-center justify-center rounded-full bg-muted">
           <UserIcon className="text-muted-foreground" />
         </View>}
       <View className="min-w-0 flex-1">
-        <Text numberOfLines={1} className="text-sm text-foreground">{name || email || 'Guest'}</Text>
+        <Text numberOfLines={1} className="text-base font-medium text-foreground">{name || email || 'Guest'}</Text>
         {name && email ? <Text testID={`${testID}-email`} numberOfLines={1} className="text-xs text-muted-foreground">{email}</Text> : null}
       </View>
     </View>
     {/* WCPOS v2 orders/view/sections/customer.tsx places the billing phone above the note. */}
     {phone?.trim() ? <Text testID={`${testID}-phone`} className="mt-1 text-xs text-muted-foreground">{phone}</Text> : null}
     {/* v2 orders/view/sections/customer.tsx places the note above the addresses. */}
-    {note ? <View testID={`${testID}-note`} className="mt-1 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
+    {note ? <View testID={`${testID}-note`} className="mt-3 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
       <Text className="text-xs font-semibold text-foreground">Customer note</Text>
       <Text testID={`${testID}-note-text`} className="mt-0.5 text-xs text-foreground/80">{note}</Text>
     </View> : null}
-    <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
-    {shipping?.trim() && shipping.trim() !== billing?.trim() ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
-    {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
-      <Text className="text-xs font-semibold uppercase text-muted-foreground">Tax IDs</Text>
-      {taxIds.map(({ type, value }, index) => <View key={index} className="flex-row gap-2">
-        <Text className="text-sm text-foreground">{(MEDUSA_TAX_ID_TYPES.find(item => item.value === type) ?? MEDUSA_TAX_ID_TYPES.find(item => item.value === 'other'))?.label}</Text>
-        <Text className="text-sm text-foreground">{value}</Text>
-      </View>)}
+    {hasFacts ? <View className="mt-3 gap-3">
+      <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
+      {showShipping ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
+      {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
+        <Text className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Tax IDs</Text>
+        {taxIds.map(({ type, value }, index) => <View key={index} className="flex-row gap-2">
+          <Text className="text-sm text-foreground">{(MEDUSA_TAX_ID_TYPES.find(item => item.value === type) ?? MEDUSA_TAX_ID_TYPES.find(item => item.value === 'other'))?.label}</Text>
+          <Text className="text-sm text-foreground">{value}</Text>
+        </View>)}
+      </View> : null}
     </View> : null}
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+  refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
@@ -97,7 +102,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   shipping?: string;
 }) {
   const { session } = useSession();
-  const [reprint, setReprint] = useState(initialView === 'receipt');
+  const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(initialView === 'receipt' ? 'direct' : false);
   const orders = useOutboxOrders();
   const sessions = orders ? registerCollections(orders).sessions : null;
   const registers = useRegisterList();
@@ -120,7 +125,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
   });
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(initialView === 'receipt'); setTab('view'); setSent(null); }, [order?.id, initialView]);
+  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); setSent(null); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
@@ -153,16 +158,16 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       if (result === null) setSent(null);
       else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
     }} /> : undefined;
-  return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+  return <><Dialog open={order !== null} onOpenChange={(open) => {
+    if (open) return;
+    if (reprint === 'fromOrder') setReprint(false);
+    else onClose();
+  }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
-      <View className="flex-row items-center justify-between px-4 pt-4">
+      <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
-        <DialogClose asChild>
-          <IconButton variant="ghost" size="sm" testID="order-detail-dismiss" accessibilityLabel="Close panel">
-            <XIcon size={16} />
-          </IconButton>
-        </DialogClose>
+        <PanelClose testID="order-detail-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
           <TabsTrigger value="view" testID="order-detail-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
@@ -188,18 +193,18 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={exactPaidMinor(order)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
+          <Text className="mt-2 text-base font-semibold text-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
-            key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment"
+            key={payment.id} section currency={order.currency} testIDPrefix="order-detail-payment"
             // v2 (docs orders/index.mdx, tender labels.ts): a captured cash leg reads Paid, any other Captured.
             capturedLabel={payment.method === 'cash' ? 'Paid' : undefined}
             payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
               tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment), status: payment.status ?? 'captured' }}>
-            {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-sm text-muted-foreground">
+            {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-xs text-muted-foreground">
               {payment.reference}</Text> : null}
             {payment.tenderedMinor === undefined && (payment.changeMinor ?? 0) > 0 ? <View testID={`order-detail-payment-change-${payment.id}`} className="flex-row justify-between">
-              <Text className="text-sm text-muted-foreground">Change</Text>
-              <Text className="text-sm text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
+              <Text className="text-xs text-muted-foreground">Change</Text>
+              <Text className="text-xs text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
             </View> : null}
           </SummaryPaymentRow>)}
           {detailReceipt.paidBack?.map((cut, index) => <Text key={index} testID={`order-detail-paid-back-${index}`} className="text-sm text-foreground">
@@ -211,7 +216,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             <Text className="text-sm text-foreground">{money(refund)}</Text>
           </View> : null}
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
-          <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate} />
+          <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate}
+            details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}
         footerSlot={<OrderCustomerBlock testID="order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
@@ -223,7 +229,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         } : undefined}
         syncDisabled={syncing}
         onClose={onClose}
-        onReceipt={() => setReprint(true)} />
+        onReceipt={() => setReprint('fromOrder')} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

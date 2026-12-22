@@ -47,6 +47,16 @@ it.each(['asc', 'desc'] as const)('keeps the %s chevron in the foreground colour
   expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain('text-foreground');
 });
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 it('sorts days and rows newest first, then oldest first when Date Created is tapped', () => {
   const view = render(table(DEFAULT_ORDER_SORT));
   const head = screen.getByRole('columnheader', { name: /^Date Created/ });
@@ -87,6 +97,7 @@ it('sorts a fully refunded store sale by the total it shows, not the live total 
 
 it('sorts order numbers numerically', () => {
   render(table({ field: 'number', dir: 'asc' }));
+  expect(classes(screen.getByTestId('orders-sort-number'))).toContain('justify-center');
   expect(displayed()).toEqual(['till', '8', '9', '10']);
 });
 

@@ -67,6 +67,10 @@ it('gives a phone order button press feedback and a 56 pt floor inside the row d
   const row = screen.getByTestId('orders-row-one');
   const button = within(row).getByRole('button', { name: 'Open order #one' });
   expect(classes(button)).toEqual(expect.arrayContaining(['active:bg-accent', 'min-h-14', 'border-b-0']));
+  expect(classes(button)).toEqual(expect.arrayContaining(['px-3', 'py-2']));
+  const amount = within(button).getByTestId('orders-row-one-total').parentElement!;
+  expect(amount.parentElement).toBe(button);
+  expect(amount.nextElementSibling?.querySelector('svg')).toBeTruthy();
   expect(classes(row)).toEqual(expect.arrayContaining(['border-b']));
 });
 
@@ -177,7 +181,7 @@ for (const phone of [false, true]) it.each([
 
 it("with Receipt on, a till sale's row has a printer button and a store order's cell is empty", () => {
   render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
-  expect(screen.getByRole('columnheader', { name: 'Receipt' })).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: 'Receipt' }).textContent).toBe('');
   const button = within(screen.getByTestId('orders-row-local-receipt')).getByTestId('orders-row-local-receipt-button');
   expect(button.getAttribute('aria-label')).toBe('Print receipt for order local');
   expect(screen.getByTestId('orders-row-one-receipt').childNodes).toHaveLength(0);
@@ -308,7 +312,7 @@ it.each([
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
     'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
-    'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-20', 'w-10',
+    'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-[46px]', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
   expect(cells).toHaveLength(widths.length);
@@ -316,11 +320,26 @@ it.each([
     for (const node of [heads[index]!, cells[index]!]) {
       const tokens = classes(node);
       expect(tokens).toContain(width);
+      if (index === 1) expect(tokens).toContain('items-center');
       if (width.startsWith('w-')) expect(tokens).toContain('flex-none');
       expect(tokens).toContain('px-2');
       expect(tokens).not.toContain('px-4');
     }
   });
+});
+
+it('centres order cells with compact vertical padding and a minimum row height', () => {
+  renderTable();
+  const row = within(screen.getByTestId('orders-row-one'));
+  expect(classes(row.getByRole('button', { name: 'Open order #one' }))).toContain('min-h-row');
+  for (const cell of row.getAllByRole('cell')) {
+    expect(classes(cell)).toEqual(expect.arrayContaining(['justify-center', 'py-1.5']));
+    expect(classes(cell)).not.toContain('py-4');
+  }
+  for (const head of screen.getAllByRole('columnheader')) {
+    expect(classes(head)).not.toContain('justify-center');
+    expect(classes(head)).not.toContain('py-1.5');
+  }
 });
 
 it.each([

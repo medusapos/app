@@ -237,6 +237,14 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByTestId('product-table-sort-sku-desc')).toBeTruthy();
   });
 
+  it('opens on Product, A to Z when the stored sort is null', () => {
+    localStorage.setItem('medusapos.products-sort.https://store.test', 'null');
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.getByTestId('product-table-sort-name-asc')).toBeTruthy();
+  });
+
   it('opens on Product, A to Z when the stored sort names a column that cannot sort', () => {
     localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'tags', dir: 'desc' }));
     sessionState.session = session;
@@ -267,6 +275,24 @@ describe('ProductsAreaScreen', () => {
     press('product-table-sort-price');
     press('product-table-sort-price');
     expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+  });
+
+  it('saves Price ascending again on the third press and sorts descending on the fourth', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [
+      { ...products[0], variants: [{ ...products[0].variants[0], prices: eur(100000) }] },
+      { ...products[1], variants: [{ ...products[1].variants[0], prices: eur(20000) }] },
+    ] }));
+    mount();
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    expect(screen.getByTestId('product-table-sort-price-asc')).toBeTruthy();
+    expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+    expect(JSON.parse(localStorage.getItem('medusapos.products-sort.https://store.test')!)).toEqual({ field: 'price', dir: 'asc' });
+    press('product-table-sort-price');
+    expect(screen.getByTestId('product-table-sort-price-desc')).toBeTruthy();
+    expect(order()).toEqual(['product-row-v1', 'product-row-v4a']);
   });
 
   it('N3 sorts a product by its lowest price and keeps its variants directly below it', () => {
@@ -369,7 +395,7 @@ describe('ProductsAreaScreen', () => {
     const loading = within(screen.getByTestId('products-loading'));
     expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
     expect(loading.getAllByRole('columnheader').map((head) => head.getAttribute('aria-label') ?? head.textContent))
-      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock status', 'Category', 'Regular price', 'Sale price', 'Actions']);
+      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock Status', 'Categories', 'Regular Price', 'Sale Price', 'Actions']);
     expect(loading.getAllByTestId('product-table-skeleton-row').length).toBeGreaterThan(0);
     expect(screen.queryAllByTestId(/^product-row-/)).toHaveLength(0);
     expect(screen.queryByTestId('products-table')).toBeNull();
@@ -493,6 +519,15 @@ describe('ProductsAreaScreen', () => {
   // on Expanded rows.
   const stubStorage = stubExpandedRows;
 
+  // React Native Web drops Tailwind classes from the DOM. Read the nearest className, before the enclosing cell's.
+  const cellClasses = (node: Element) => {
+    type Fiber = { memoizedProps?: { className?: string } | null; return: Fiber | null };
+    const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+    let fiber = (node as unknown as Record<string, Fiber>)[key].return;
+    while (fiber && !fiber.memoizedProps?.className) fiber = fiber.return;
+    return fiber?.memoizedProps?.className?.split(' ');
+  };
+
   describe('Category cells', () => {
     beforeEach(() => {
       sessionState.session = session;
@@ -504,7 +539,7 @@ describe('ProductsAreaScreen', () => {
     });
 
     it('C1 shows each category as a button in row order', () => {
-      const header = screen.getByRole('columnheader', { name: /Category/ });
+      const header = screen.getByRole('columnheader', { name: /Categories/ });
       const index = screen.getAllByRole('columnheader').indexOf(header);
       const cell = within(screen.getByTestId('product-row-v5')).getAllByRole('cell')[index];
       expect(cell.textContent).toBe('Drinks, Food');
@@ -512,6 +547,7 @@ describe('ProductsAreaScreen', () => {
     });
 
     it('C2 filters by the second category and saves it for the store', () => {
+      expect(cellClasses(screen.getByTestId('product-category-v5-cat_food'))).toContain('text-sm');
       press('product-category-v5-cat_food');
       expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
       expect(rowIds()).toEqual(['p4', 'v5']);
@@ -554,6 +590,26 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
+  });
+
+  it('Clear and Refresh clears the chosen category across visits', () => {
+    stubStorage();
+    const clearAndRefresh = vi.fn();
+    sessionState.session = session;
+    publishCatalogue(sale({ products: categorized, sync: vi.fn(), clearAndRefresh }));
+    mount();
+    pickCategory('cat_food');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect(rowIds()).toEqual(['p4']);
+    fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
+    fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
+    expect(clearAndRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+    press('product-variations-p4');
+    expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
+    cleanup();
+    mount();
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
   });
 
   it('keeps the choice per store', () => {
@@ -865,6 +921,9 @@ describe('ProductsAreaScreen', () => {
         within(screen.getByTestId('product-row-p4')).getByTestId(id).textContent);
       expect(rowIds()).toEqual(['p4', 'v4b']);
       expect(stockCells()).toEqual(['On backorder', 'On backorder']);
+      const badge = screen.getByTestId('product-stock-status-p4');
+      expect(cellClasses(within(badge).getByText('On backorder'))).toEqual(expect.arrayContaining(['shrink', 'text-sm']));
+      expect(cellClasses(badge.firstElementChild!)).toContain('shrink-0');
       press('filter-chip-group-stock-remove');
       expect(stockCells()).toEqual(['In stock', 'In stock']);
     });
@@ -963,6 +1022,7 @@ describe('ProductsAreaScreen', () => {
       mountTags();
       press('products-tags');
       const search = () => screen.getByTestId('products-tags-search') as HTMLInputElement;
+      expect(document.activeElement).toBe(search());
       expect(search().getAttribute('placeholder')).toBe(PRODUCTS_TAGS_SEARCH);
       fireEvent.change(search(), { target: { value: ' SEA ' } });
       expect(menuIds()).toEqual(['products-tag-tag_seasonal']);
@@ -972,6 +1032,7 @@ describe('ProductsAreaScreen', () => {
       press('products-tags');
       expect(screen.queryByTestId('products-tags-menu')).toBeNull();
       press('products-tags');
+      expect(document.activeElement).toBe(search());
       expect(search().value).toBe('');
       expect(menuIds()).toHaveLength(2);
     });
@@ -1076,18 +1137,24 @@ describe('ProductsAreaScreen', () => {
         .map((row) => row.getAttribute('data-testid'))).toEqual(['product-list-row-v1', 'product-list-row-v5']);
     });
 
-    it('Clear and Refresh keeps the chosen tag', () => {
+    it('Clear and Refresh clears the chosen tag across visits', () => {
       stubStorage();
       const clearAndRefresh = vi.fn();
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged, sync: vi.fn(), clearAndRefresh }));
       mountTags();
       pick(organic);
+      expect(chip().textContent).toBe('Organic');
+      expect(rowIds()).toEqual(['v1', 'v5']);
       fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
       fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
       expect(clearAndRefresh).toHaveBeenCalledTimes(1);
-      expect(chip().textContent).toBe('Organic');
-      expect(rowIds()).toEqual(['v1', 'v5']);
+      expect(chip().textContent).toBe('Tags');
+      press('product-variations-p4');
+      expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
+      cleanup();
+      mountTags();
+      expect(chip().textContent).toBe('Tags');
     });
   });
 
@@ -1189,6 +1256,7 @@ describe('ProductsAreaScreen', () => {
       expect(new URL(String(input)).searchParams.getAll('id[]')).toEqual(['pcol_featured', 'pcol_summer', 'pcol_untitled']);
       expect(new Headers(init?.headers).get('x-publishable-api-key')).toBe('pk_1');
       press('products-collections');
+      expect(document.activeElement).toBe(screen.getByTestId('products-collections-search'));
       expect(menuIds()).toEqual(['products-collection-pcol_featured', 'products-collection-pcol_summer']);
       press('products-collection-pcol_featured');
       expect(screen.queryByTestId('products-collections-menu')).toBeNull();
@@ -1640,6 +1708,12 @@ describe('on a phone', () => {
       const row = screen.getByTestId(`product-list-row-${id}`);
       expect(row.closest('button, [role="button"]')).toBeNull();
       expect(within(row).queryAllByRole('button').map((button) => button.getAttribute('data-testid'))).toEqual(buttons);
+      const target = within(row).getByTestId(`product-row-press-${id}`);
+      const key = Object.keys(target).find((name) => name.startsWith('__reactFiber$'))!;
+      type Fiber = { return: Fiber; memoizedProps: { className?: string } };
+      let fiber = (target as unknown as Record<string, Fiber>)[key].return;
+      while (!fiber.memoizedProps.className) fiber = fiber.return;
+      expect(fiber.memoizedProps.className.split(' ')).toEqual(expect.arrayContaining(['items-center', 'border-b-0']));
     }
   });
 
@@ -1737,6 +1811,36 @@ describe('a barcode scan', () => {
     expect(toast.getByText('1 product matches')).toBeTruthy();
     act(() => { vi.advanceTimersByTime(SCAN_TOAST_MS); });
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it('goes to sign-in when the session ends while Products is open', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    const view = mount();
+    expect(screen.queryByText('redirect:/login')).toBeNull();
+    sessionState.session = null;
+    view.rerender(<><ProductsAreaScreen /><PortalHost /></>);
+    expect(screen.getByText('redirect:/login')).toBeTruthy();
+  });
+
+  it('ignores a wedge scan until the product sheet closes', () => {
+    mountWith(scanner, () => {
+      publishCatalogue(sale({ products: medusaProducts, traits: medusaProductTraits }));
+      return mount();
+    });
+    fireEvent.change(box(), { target: { value: 'E2E-1' } });
+    press('product-open-v1');
+    expect(screen.getByTestId('product-edit-sheet')).toBeTruthy();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-1');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(playScanTone).not.toHaveBeenCalled();
+    press('product-edit-sheet-close');
+    expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-4B');
+    expect(screen.getByTestId('scan-toast')).toBeTruthy();
+    expect(playScanTone).toHaveBeenCalledOnce();
   });
 
   it('puts a device scan into the box, filters the rows and shows the match count', () => {
@@ -1940,6 +2044,15 @@ describe('variation sub-rows', () => {
     expect(rowIds()).toEqual(['v1', 'p4']);
   });
 
+  it('in Expanded rows the chevron comes before the count both closed and open', () => {
+    show();
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(toggle());
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('P1: shows the whole photo across the cell at 80px high', () => {
     sessionState.session = session;
     publishCatalogue(sale({ traits: { ...traits, getImageUrl: () => 'https://store.test/photo.jpg' } }));
@@ -2115,6 +2228,28 @@ describe('the Variations choice', () => {
       { id: 'v7', title: 'Default', prices: eur(1000), stock: { status: 'in_stock' } }] };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
+    const ownClasses = (node: Element) => {
+      type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+      const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (node as unknown as Record<string, Fiber>)[key].return;
+      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+      return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps?.className : '';
+    };
+
+    it('uses compact option chips in place and keeps Tags and expanded row chips full height', () => {
+      storage();
+      show([{ ...hoodie, tags: [{ id: 'tag_organic', value: 'Organic' }] }]);
+      press('product-variations-p6');
+      const size = ownClasses(screen.getByTestId('products-option-size'));
+      expect(size).toContain('h-[30px]');
+      expect(size).not.toContain('min-h-11');
+      expect(ownClasses(screen.getByTestId('products-tags'))).toContain('min-h-11');
+      press('products-settings-button');
+      press('products-settings-variations-popover');
+      press('products-settings-close');
+      press('product-variations-p6');
+      expect(ownClasses(screen.getByTestId('product-p6-option-size'))).toContain('min-h-11');
+    });
 
     it('focuses Products on entry, keeps focus through a catalogue refresh and goes back to the list', () => {
       openHoodie();
@@ -2176,6 +2311,13 @@ describe('the Variations choice', () => {
       const medium = screen.getByTestId('product-option-p6-Size-M');
       expect(medium.getAttribute('role')).toBe('button');
       expect(medium.getAttribute('aria-label')).toBe('Size: M, Hoodie');
+      // React Native Web drops Tailwind classes from the DOM. Read the button's Text props.
+      type Fiber = { memoizedProps: { className?: string }; return: Fiber };
+      const key = Object.keys(medium).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (medium as unknown as Record<string, Fiber>)[key].return;
+      while (!fiber.memoizedProps.className) fiber = fiber.return;
+      expect(fiber.memoizedProps.className.split(' ')).toEqual(expect.arrayContaining(['text-xs', 'text-primary']));
+      expect(medium.parentElement?.textContent).toBe('Size: S, M');
       fireEvent.click(medium);
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
@@ -2247,7 +2389,7 @@ describe('the Variations choice', () => {
       const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
       show([{ ...hoodie, options: [...hoodie.options, fit] }]);
       const row = within(screen.getByTestId('product-row-p6'));
-      expect(row.getByText('Fit: Regular').textContent).toBe('Fit: Regular');
+      expect(row.getByText('Regular').parentElement?.textContent).toBe('Fit: Regular');
       expect(row.queryByTestId('product-option-p6-Fit-Regular')).toBeNull();
       expect(row.queryByRole('button', { name: /Regular/ })).toBeNull();
     });
@@ -2398,6 +2540,8 @@ describe('the Variations choice', () => {
     expect(toggle().hasAttribute('aria-expanded')).toBe(false);
     expect(toggle().textContent).toBe('2 variations');
     expect(toggle().getAttribute('aria-label')).toBe('2 variations, E2E product 4');
+    expect(toggle().querySelector('svg')!.compareDocumentPosition(within(toggle()).getByText('2 variations'))
+      & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(screen.queryByTestId('products-place')).toBeNull();
     fireEvent.click(toggle());
     expect(screen.getByTestId('products-place-name').textContent).toBe('E2E product 4');
@@ -2441,6 +2585,47 @@ describe('the Variations choice', () => {
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
     expectStock('In Stock');
+  });
+
+  it('removes the search for this visit only and applies it again on reopening p4', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
+    fireEvent.click(toggle());
+    const chip = screen.getByTestId('products-place-search');
+    expect(chip.textContent).toBe('E2E-4B');
+    expect(within(chip).getByRole('button', { name: 'Remove search' })).toBe(screen.getByTestId('products-place-search-remove'));
+    expect(rowIds()).toEqual(['v4b']);
+    press('products-place-search-remove');
+    expect(rowIds()).toEqual(['v4a', 'v4b']);
+    expect(footer()).toBe('Showing 2 of 2');
+    expect(screen.queryByTestId('products-place-search')).toBeNull();
+    expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
+    expect(screen.getByTestId('products-place')).toBeTruthy();
+    press('products-place-back');
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('products-place-search').textContent).toBe('E2E-4B');
+    expect(rowIds()).toEqual(['v4b']);
+  });
+
+  it('shows no search chip when the product name matches both variants', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E product 4' } });
+    fireEvent.click(toggle());
+    expect(rowIds()).toEqual(['v4a', 'v4b']);
+    expect(screen.queryByTestId('products-place-search')).toBeNull();
+  });
+
+  it('names only the stock pill when it leaves no variants after removing the search in place', () => {
+    storage();
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
+    fireEvent.click(toggle());
+    press('products-place-search-remove');
+    pickStock('out_of_stock');
+    expect(rowIds()).toEqual([]);
+    expect(screen.getByTestId('products-no-match').textContent).toBe(PRODUCTS_NONE_MATCH(2, ['Out of Stock']));
   });
 
   it('on web Escape in place goes back to the list and keeps the search and the chips', () => {

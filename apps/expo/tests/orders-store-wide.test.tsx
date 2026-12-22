@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { BehaviorSubject, map } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
   type StoreOrder, type StoreOrderPage } from '@tallyui/core';
@@ -12,6 +13,8 @@ import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { loadReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { formatDate, formatOrderDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
@@ -21,11 +24,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT }
+import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
   from '../app/orders';
 import { setWindowWidth } from './window-width';
 
-const { listOrders, searchCustomersPage, sessionState, connector } = vi.hoisted(() => ({
+const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({
+  emailReceipt: vi.fn(async () => {}),
   listOrders: vi.fn(),
   searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
@@ -40,7 +44,7 @@ vi.mock('expo-router', () => ({
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
-    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage,
+    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage, emailReceipt,
       ...(connector.getOrders && { getOrders: connector.getOrders }) }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
@@ -112,6 +116,16 @@ const cell = (key: string, name: string) => screen.getByTestId(`orders-row-${key
 const openButtons = () => within(screen.getByTestId('orders-table')).getAllByRole('button', { name: /^Open order / })
   .map((button) => button.getAttribute('aria-label'));
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(() => {
   // These are the table's tests; below 600 px Orders draws phone rows (orders-screen.test.tsx).
   setWindowWidth(1024, 768);
@@ -133,7 +147,7 @@ beforeEach(() => {
     removeItem: (key: string) => { data.delete(key); },
   });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); withdrawCatalogue('sale'); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Orders Customer pill search', () => {
   const grace = { id: 'cus_grace', name: 'Grace Hopper' };
@@ -318,6 +332,8 @@ describe('Orders Register chips', () => {
   it('R1: filters by the full register id without opening the store order', async () => {
     await mount();
     const chip = screen.getByTestId('orders-row-order_1-register-chip');
+    expect(classes(chip)).toEqual(expect.arrayContaining(['h-8', 'px-2.5']));
+    expect(classes(within(chip).getByText('Till 123456'))).toContain('text-sm');
     expect(chip.textContent).toBe('Till 123456');
     expect(chip.getAttribute('aria-label')).toBe('Filter orders by Till 123456');
     fireEvent.click(chip);
@@ -449,6 +465,17 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.getByTestId(`orders-row-${web.id}-createdVia`).firstChild).toBeNull();
     expect(screen.queryByTestId(`orders-row-${web.id}-pos`)).toBeNull();
     expect([cell(mine.id, 'date'), cell(other.id, 'date'), cell(web.id, 'date')]).toStrictEqual([formatOrderDate(mine.createdAt), formatOrderDate(other.placedAt), formatOrderDate(web.placedAt)]);
+  });
+
+  it('pressing the POS badge shows POS Store without opening the order', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    const badge = screen.getByTestId('orders-row-order_2-pos');
+    expect(badge.tabIndex).toBe(-1);
+    fireEvent.click(badge);
+    await settle();
+    expect(cell('order_2', 'pos-text')).toBe('POS Store');
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   });
 
   it('keeps the POS badge when Date Created is hidden', async () => {
@@ -699,6 +726,47 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt-view')).toBeTruthy();
   });
 
+  it.each([
+    [context.baseUrl, 'offline', 'Send when online'],
+    [context.baseUrl, 'synced', 'Send'],
+    ['https://other.test', 'offline', 'Send'],
+  ] as const)('receipt email with %s %s shows %s', async (baseUrl, pullState, label) => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl, pullState, status: 'ready',
+      products: [], traits: medusaProductTraits, currency: 'EUR' };
+    publishCatalogue(snapshot);
+    const mine = { ...sale('Red hat', 'applied'), serverRefs: { orderId: 'order_1', totalMinor: 1200 } };
+    withSales(mine);
+    const outbox = useOutboxContext();
+    vi.mocked(useOutboxContext).mockReturnValue({ ...outbox,
+      orders: { findOne: (id: string) => ({ exec: async () => id === mine.id ? mine : null }) } as unknown as typeof outbox.orders,
+    });
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: mine.id })]));
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    await mount();
+    fireEvent.click(screen.getByTestId(`orders-row-${mine.id}-receipt-button`));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    const email = 'buyer@example.com';
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: email } });
+    const send = screen.getByTestId('receipt-email-send');
+    expect(send.textContent).toBe(label);
+    fireEvent.click(send);
+    if (label === 'Send when online') {
+      await settle();
+      expect(emailReceipt).not.toHaveBeenCalled();
+      expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toMatchObject([
+        { saleId: mine.id, email, status: 'pending', attempts: 0 },
+      ]);
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+    } else {
+      expect(emailReceipt).toHaveBeenCalledTimes(1);
+    }
+    await settle();
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, mine.serverRefs.orderId, email);
+    expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
+  });
+
   it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
     listOrders.mockResolvedValue(page([storeOrder(1)]));
@@ -785,7 +853,10 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(screen.getByTestId('order-filter-status'));
     fireEvent.click(screen.getByTestId('order-filter-status-pending'));
     await settle();
-    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    const chip = screen.getByTestId('orders-row-order_1-customer-chip');
+    expect(classes(chip)).toEqual(expect.arrayContaining(['h-8', 'px-2.5']));
+    expect(classes(within(chip).getByText('Ada Lovelace'))).toContain('text-sm');
+    fireEvent.click(chip);
     await settle();
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, customerId: 'ada', status: 'pending' });
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
@@ -1052,6 +1123,7 @@ describe('Sync a saved store order (AUDIT 18)', () => {
       expect(screen.getByTestId('order-detail-status').textContent).toBe('Completed');
       expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
       const toast = within(screen.getByTestId('store-order-detail-sheet')).getByTestId('store-order-sync-failed');
+      expect(toast.getAttribute('role')).toBe('alert');
       expect(toast.textContent).toContain("Couldn't refresh this order.");
       expect(toast.textContent).toContain('The copy on this device is unchanged.');
       await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
@@ -1176,6 +1248,7 @@ describe('Orders states', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.getByTestId('orders-searching-line')).toBeTruthy();
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
     expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
     expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('opacity-60');
     expect(openButtons()).toEqual(['Open order #1001']);
@@ -1210,9 +1283,40 @@ describe('Orders states', () => {
     await mount();
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
+  });
+
+  it('replaces Searching… with no matches and Clear filters when the search returns empty', async () => {
+    let finish!: (answer: StoreOrderPage) => void;
+    await mount();
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    await act(async () => { finish(page([])); });
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    expect(screen.getByTestId('orders-clear-filters')).toBeTruthy();
+  });
+
+  it('removes Searching… when the search fails with a network error', async () => {
+    let fail!: (error: CustomerServiceError) => void;
+    await mount();
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((_, reject) => { fail = reject; }));
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-search-pending').textContent).toBe(ORDERS_SEARCHING_TEXT);
+    await act(async () => { fail(new CustomerServiceError('network', 'offline')); });
+    expect(screen.queryByTestId('orders-search-pending')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
   });
 
   it('shows Loading orders… under the till\'s unsent sales while the first page is on its way', async () => {
@@ -1629,7 +1733,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     await mount();
     const head = within(table()).getByText('Billing Address', { exact: true }).closest('[role="columnheader"]');
     expect(head?.getAttribute('data-class')).toBe('flex-[2]');
-    expect(screen.getByTestId('orders-row-order_1-billing').getAttribute('data-class')).toBe(head?.getAttribute('data-class'));
+    expect(screen.getByTestId('orders-row-order_1-billing').getAttribute('data-class')?.split(' ')).toContain('flex-[2]');
   });
 });
 

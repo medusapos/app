@@ -76,6 +76,36 @@ describe('order filters', () => {
     expect(filterOrders(orders, '   ', {}, 'UTC')).toEqual(orders);
   });
 
+  it('searches local billing and shipping phones as written and as digits', () => {
+    const billing = order({ id: 'billing', customer: { billing: { phone: '(04) 1234 5678' } } });
+    const shipping = order({ id: 'shipping', customer: { shipping: { phone: '+61 412-345-678' } } });
+    const orders = [billing, shipping];
+    expect(filterOrders(orders, '(04)', {}, 'UTC')).toEqual([billing]);
+    expect(filterOrders(orders, '412-345-678', {}, 'UTC')).toEqual([shipping]);
+    expect(filterOrders(orders, '0412', {}, 'UTC')).toEqual([billing]);
+    expect(filterOrders(orders, '412345', {}, 'UTC')).toEqual(orders);
+    expect(filterOrders(orders, '61412345678', {}, 'UTC')).toEqual([shipping]);
+    expect(filterOrders(orders, '#0412', {}, 'UTC')).toEqual([]);
+    const spaced = order({ customer: { shipping: { phone: '+61 412 345 678' } } });
+    expect(filterOrders([spaced], '0412', {}, 'UTC')).toEqual([]);
+  });
+
+  it('searches billing and shipping names and companies but excludes streets and cities', () => {
+    const sale = order({
+      customer: {
+        name: 'Ada Lovelace',
+        billing: { company: 'Analytical Engines', address1: '12 Oxford Street' },
+        shipping: { firstName: 'Grace', lastName: 'Hopper', company: 'Navy Yard', city: 'Boston' },
+      },
+    });
+    const orders = [order(), order({ customer: { name: 'Ada Lovelace' } }), sale];
+    for (const search of ['analytical', 'hopper', 'navy ada']) {
+      expect(filterOrders(orders, search, {}, 'UTC')).toEqual([sale]);
+    }
+    expect(filterOrders(orders, 'oxford', {}, 'UTC')).toEqual([]);
+    expect(filterOrders(orders, 'boston', {}, 'UTC')).toEqual([]);
+  });
+
   it('matches a customer and an item in either order and requires both', () => {
     const sale = order({ customer: { id: 'ada', name: 'Ada Lovelace' } });
     expect(filterOrders([sale], 'lovelace shirt', {}, 'UTC')).toEqual([sale]);

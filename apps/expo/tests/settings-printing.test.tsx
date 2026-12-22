@@ -163,10 +163,14 @@ describe('Settings › Printing › Receipt templates', () => {
     rows.forEach((row, i) => {
       const badge = within(row).getByTestId(`settings-receipt-template-${templateIds[i]}-format`);
       expect(badge.textContent).toBe(expected[i]![1]);
-      expect(within(row).getByText(expected[i]![0]!).nextElementSibling).toBe(badge);
+      const name = within(row).getByText(expected[i]![0]!);
+      expect(classes(name)).toEqual(expect.arrayContaining(['text-base', 'font-medium']));
       const actions = row.lastElementChild as HTMLElement;
-      expect(actions.contains(badge)).toBe(false);
-      expect(within(actions).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`).textContent).toBe('Auto — Print dialog');
+      expect(classes(actions)).toContain('justify-end');
+      expect(actions.firstElementChild).toBe(badge);
+      const printer = within(actions).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`);
+      expect(badge.nextElementSibling!.contains(printer)).toBe(true);
+      expect(printer.textContent).toBe('Auto — Print dialog');
     });
     for (const id of templateIds) expect(screen.queryByTestId(`settings-receipt-template-${id}-actions`)).toBeNull();
     expect(screen.queryByTestId('settings-receipt-template-standard-preview')).toBeNull();
@@ -175,8 +179,8 @@ describe('Settings › Printing › Receipt templates', () => {
     expect(screen.getByTestId('settings-receipt-template-thermal-58mm-preview').textContent).toBe('Preview');
   });
 
-  it("on a phone keeps each tag beside its name with the printer and Preview below", async () => {
-    setWindowWidth(390, 844);
+  it.each([390, 1023])('at %i px keeps each tag beside its name with the printer and Preview below', async (width) => {
+    setWindowWidth(width, 844);
     params.section = 'printing';
     await mount();
     const expected = [
@@ -194,6 +198,7 @@ describe('Settings › Printing › Receipt templates', () => {
       expect(within(rows[i]!).queryByTestId(`settings-receipt-template-${id}-printer`)).toBeNull();
       expect(follows(rows[i]!, actions[i]!)).toBe(true);
       expect(rows[i]!.contains(actions[i]!)).toBe(false);
+      expect(actions[i]!.contains(badge)).toBe(false);
       if (i > 0) {
         expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
         const rule = screen.getByTestId(`settings-receipt-template-${id}-rule`);
@@ -364,6 +369,20 @@ describe('Settings › Printing › Printers', () => {
     } finally { open.mockRestore(); }
   });
 
+  it.each(['fine', 'coarse'])('sizes Having trouble? for a %s pointer', async (pointer) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: pointer === 'fine' && (query === '(pointer: fine)' || query === '(hover: hover)'),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const link = within(await openPrinting()).getByTestId('printing-having-trouble');
+    if (pointer === 'fine') {
+      expect(classes(link)).toContain('h-auto');
+      expect(classes(link)).not.toContain('h-11');
+    } else {
+      expect(classes(link)).toContain('h-11');
+    }
+  });
+
   it('shows Having trouble? on Android', async () => {
     const original = Platform.OS;
     Platform.OS = 'android';
@@ -470,6 +489,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(empty).getByText('No printers configured')).toBeTruthy();
     expect(within(empty).getByText('Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.')).toBeTruthy();
     expect(classes(add)).toContain('bg-primary');
+    expect(classes(add)).toContain('h-9');
+    expect(add.nextElementSibling).toBe(group.getByTestId('printing-having-trouble'));
   });
 
   it('never flashes first-printer guidance while a till with a network printer is still reading its list', async () => {
@@ -576,10 +597,16 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(group.queryByTestId('settings-printer-kitchen-default')).toBeNull();
     const counterMenu = group.getByRole('button', { name: 'More actions for Counter' });
     fireEvent.click(counterMenu);
+    const counterActions = within(screen.getByRole('menu'));
+    expect(counterActions.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy setup report', 'Delete']);
+    expect(counterActions.getByRole('separator').nextElementSibling).toBe(screen.getByTestId('settings-printer-counter-delete'));
     expect(screen.getByTestId('settings-printer-counter-delete')).toBeTruthy();
     expect(screen.queryByTestId('settings-printer-counter-set-default')).toBeNull();
     fireEvent.click(counterMenu);
     fireEvent.click(group.getByRole('button', { name: 'More actions for Kitchen' }));
+    const kitchenActions = within(screen.getByRole('menu'));
+    expect(kitchenActions.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy setup report', 'Set Default', 'Delete']);
+    expect(kitchenActions.getByRole('separator').nextElementSibling).toBe(screen.getByTestId('settings-printer-kitchen-delete'));
     const setDefault = screen.getByTestId('settings-printer-kitchen-set-default');
     expect(setDefault.textContent).toBe('Set Default');
     fireEvent.click(setDefault);
@@ -648,7 +675,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     } finally { Platform.OS = original; }
   });
 
-  it('Add printer saves an Epson printer with Open Cash Drawer on, and lists it', async () => {
+  it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {
     const group = await openPrinting();
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
@@ -658,8 +685,15 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-xl');
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
+    expect(dialog.getByText('IP Address')).toBeTruthy();
+    expect(dialog.getByText('Paper width')).toBeTruthy();
+    expect(dialog.getByText('Receipt language')).toBeTruthy();
+    expect(dialog.getByText('Printer Language')).toBeTruthy();
+    expect(dialog.getByText('Test Print')).toBeTruthy();
+    expect(dialog.getByRole('switch', { name: 'Auto-cut paper' })).toBeTruthy();
+    expect(dialog.getByRole('switch', { name: 'Set as default' })).toBeTruthy();
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
-    fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
     expect(dialog.getByTestId('printer-form-drawer-pin2')).toBeTruthy();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     const confirmation = within(await dialog.findByTestId('printer-saved'));
@@ -680,10 +714,10 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
-      .toBe('Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.');
+      .toBe('Pick the printer for each receipt on the paid screen. A network printer with Auto-open cash drawer on opens the cash drawer.');
   });
 
-  it('Add printer saves a Star printer in Star Line Mode with Open Cash Drawer on', async () => {
+  it('Add printer saves a Star printer in Star Line Mode with Auto-open cash drawer on', async () => {
     const group = await openPrinting();
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
@@ -691,7 +725,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
     fireEvent.click(dialog.getByTestId('printer-form-language-star-line'));
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
-    fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     fireEvent.click(await dialog.findByTestId('printer-saved-done'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());

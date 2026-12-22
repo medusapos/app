@@ -60,6 +60,23 @@ it('clears Gift and saves Standard when picked on the same sale', () => {
   expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('standard');
 });
 
+it.each(['thermal-58mm', 'gift'] as const)('keeps %s only for the current reprint and follows the saved template until picked', (id) => {
+  const { result, rerender } = renderHook(({ key }) => useReceiptTemplate(sessionStorage, baseUrl, key, { persist: false }),
+    { initialProps: { key: 'order-1' } });
+  act(() => saveReceiptTemplate(sessionStorage, baseUrl, 'thermal-80mm'));
+  expect(result.current.templateId).toBe('thermal-80mm');
+  act(() => result.current.save(id));
+  expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('thermal-80mm');
+  rerender({ key: 'order-1' });
+  expect(result.current.templateId).toBe(id);
+  act(() => saveReceiptTemplate(sessionStorage, baseUrl, 'standard'));
+  expect(result.current.templateId).toBe(id);
+  rerender({ key: 'order-2' });
+  expect(result.current.templateId).toBe('standard');
+  rerender({ key: 'order-1' });
+  expect(result.current.templateId).toBe('standard');
+});
+
 it('uses the print dialog for missing or corrupt printer choices', () => {
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
   saveReceiptPrinter(null, baseUrl, 'thermal-80mm', 'counter');

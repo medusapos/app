@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import { printSalePage, saveReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, receiptHtmlPage, receiptTemplatePage, saveReceiptTemplate } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -19,9 +19,10 @@ vi.mock('@tallyui/components', async (original) => {
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
 }));
-vi.mock('../lib/receipt-templates', async (original) => ({
-  ...await original<typeof import('../lib/receipt-templates')>(), printSalePage: vi.fn(),
-}));
+vi.mock('../lib/receipt-templates', async (original) => {
+  const actual = await original<typeof import('../lib/receipt-templates')>();
+  return { ...actual, printSalePage: vi.fn(), receiptHtmlPage: vi.fn(actual.receiptHtmlPage) };
+});
 
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
@@ -31,6 +32,7 @@ const formatDate = (iso: string) => iso.slice(0, 10);
 
 beforeEach(() => {
   vi.mocked(printSalePage).mockClear();
+  vi.mocked(receiptHtmlPage).mockClear();
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -54,8 +56,8 @@ function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
   };
 }
 
-function sheet(order: StoreOrder | null, cashier?: string) {
-  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} onClose={vi.fn()} formatDate={formatDate} />
+function sheet(order: StoreOrder | null, cashier?: string, initialView?: 'detail' | 'receipt', onClose = vi.fn(), note?: string) {
+  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} note={note} initialView={initialView} onClose={onClose} formatDate={formatDate} />
     <PortalHost /></SessionProvider>;
 }
 
@@ -83,8 +85,12 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     const receipt = await openReceipt();
     const scroll = within(receipt.getByTestId('store-order-receipt-view-scroll'));
     expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-zoom-control')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-template-select')).toBeTruthy();
     expect(receipt.getByTestId('paid-footer')).toBeTruthy();
     expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('receipt-zoom-control')).toBeNull();
+    expect(scroll.queryByTestId('receipt-template-select')).toBeNull();
     expect(scroll.queryByTestId('paid-footer')).toBeNull();
     expect(scroll.queryByTestId('paid-print')).toBeNull();
   });
@@ -131,6 +137,24 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(receipt.getByTestId('paid-print').textContent).toBe('Print again');
   });
 
+  it.each(['Ring the bell', '—', '   ', undefined])('Standard receipt with customer note %s', async (note) => {
+    render(sheet(storeOrder(), undefined, undefined, undefined, note));
+    const receipt = await openReceipt();
+    if (note === 'Ring the bell') expect(receipt.getByTestId('receipt-note').textContent).toBe(note);
+    else expect(receipt.queryByTestId('receipt-note')).toBeNull();
+  });
+
+  it.each(['Ring the bell', '—', '   ', undefined])('Thermal 80mm receipt with customer note %s', async (note) => {
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(storeOrder(), undefined, undefined, undefined, note));
+    const receipt = await openReceipt();
+    const page = receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    const data = vi.mocked(receiptHtmlPage).mock.lastCall![1];
+    expect(data.footer.barcode).toBe('1001');
+    if (note === 'Ring the bell') expect(page).toContain(note);
+    else expect(page).toBe(receiptTemplatePage('80mm', { ...data, footer: { barcode: '1001' } }));
+  });
+
   it('with Thermal 80mm saved, the reprint shows the thermal page of this order', async () => {
     saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
     render(sheet(storeOrder()));
@@ -152,6 +176,40 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     rerender(sheet(storeOrder({ id: 'order_2', reference: '1003' })));
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+  });
+
+  it.each(['X', 'Escape'])("%s returns from Receipt to the order's View, then closes the sheet", async (action) => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'detail', onClose));
+    await openReceipt();
+    const dismiss = action === 'Escape'
+      ? () => fireEvent.keyDown(screen.getByTestId('store-order-detail-sheet'), { key: 'Escape' })
+      : () => fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    dismiss();
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    dismiss();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismissing an initialView receipt closes the sheet on the first press', async () => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'receipt', onClose));
+    await screen.findByTestId('store-order-receipt-view');
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("after Back from an initialView receipt, dismissing a new receipt returns to the order's View", async () => {
+    const onClose = vi.fn();
+    render(sheet(storeOrder(), undefined, 'receipt', onClose));
+    fireEvent.click(within(await screen.findByTestId('store-order-receipt-view')).getByRole('button', { name: 'Back' }));
+    await openReceipt();
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('the footer has no Email Receipt', async () => {

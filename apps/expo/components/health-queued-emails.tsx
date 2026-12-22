@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Badge, Button, Notice, Toast, ToastTitle } from '@tallyui/components';
 import { AppText } from './app-text';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { useOutboxContext } from '../lib/outbox-context';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { removeQueuedReceiptEmail, retryQueuedReceiptEmail, useReceiptEmailQueue, useReceiptEmailQueueDrain,
@@ -37,12 +38,14 @@ export function QueuedEmailsPanel({ session, onUnauthorized }: { session: Sessio
   const rows = useReceiptEmailQueue(storage, session.baseUrl);
   const outbox = useOutboxContext();
   const recent = outbox.recent ?? [], localOrders = outbox.orders ?? null;
-  const networkOnline = useNetworkOnline();
+  const snapshot = useCatalogueSnapshot();
+  const storeOffline = snapshot?.pullState === 'offline' && snapshot.baseUrl === session.baseUrl;
+  const storeOnline = useNetworkOnline() && !storeOffline;
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
-  const drain = useReceiptEmailQueueDrain(networkOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
+  const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     rows.some(row => row.status === 'pending'), { storage, baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const [now, setNow] = useState(Date.now);
