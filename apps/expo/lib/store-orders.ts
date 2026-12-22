@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
@@ -11,6 +12,7 @@ import type { Session } from './session';
 
 // listOrders' own default page size (its max is 100); WCPOS v2 pages its Orders list the same way.
 export const STORE_ORDERS_PER_PAGE = 25;
+export const STORE_ORDERS_REFRESH_MS = 60_000;
 // As the Customers search: one request once the cashier stops typing.
 export const STORE_ORDERS_SEARCH_DEBOUNCE_MS = 250;
 // Receipt reference search landed in app#1477 (desk ruling 2026-12-19).
@@ -77,7 +79,7 @@ const NO_THUMBNAILS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(
 // The store's orders, page by page, for the search and filters on screen. A newer request drops an older answer,
 // and a change of search, filters or applied count starts again at page 1.
 export function useStoreOrders(session: Session, search: string, filters: OrderFilterValue, appliedCount: number,
-  onUnauthorized: () => void) {
+  onUnauthorized: () => void, active = false) {
   const connector = useMemo(() => createPosConnector(), []);
   const filterFields = useMemo(() => ordersScreenFilterFields(storeOrderFilters(session.capabilities)), [session.capabilities]);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
@@ -102,6 +104,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const [refused, setRefused] = useState(false);
   const [failure, setFailure] = useState<StoreOrdersFailure | null>(null);
   const request = useRef(0);
+  const listed = useRef<StoreOrder[]>([]);
+  useEffect(() => { listed.current = result?.orders ?? []; }, [result]);
+  const pass = useRef<(() => void) | null>(null);
+  const refreshing = useRef(false);
   const unauthorized = useRef(onUnauthorized);
   useEffect(() => { unauthorized.current = onUnauthorized; }, [onUnauthorized]);
   // The listed orders' billing addresses by store order id, for the store and token they were read with. Each read
@@ -113,7 +119,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     billingReads.current = reads;
     return () => { reads.live = false; };
   }, [context]);
-  const readBilling = useCallback((ids: string[]) => {
+  const readBilling = useCallback((ids: string[], onRefused = () => unauthorized.current()) => {
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
@@ -169,7 +175,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         ]),
         byId: new Map([...(before.context === reads.context ? before.byId : []), ...fresh]) }));
     }, (error: unknown) => {
-      if (reads.live && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') unauthorized.current();
+      if (reads.live && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onRefused();
     });
   }, []);
 
@@ -182,12 +188,13 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setLoading(false);
       return;
     }
-    listOrders(filters.registerId || /\D/.test(debounced) ||
+    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {
-      page, perPage: STORE_ORDERS_PER_PAGE, ...(debounced ? { search: debounced } : {}),
-      ...orderFiltersQuery(filters, 'device') }).then((answer) => {
+      page, perPage, ...(debounced ? { search: debounced } : {}),
+      ...orderFiltersQuery(filters, 'device') });
+    readPage(page, STORE_ORDERS_PER_PAGE).then((answer) => {
       if (current !== request.current) return;
       setResult((before) => page === 1 || !before
         ? { orders: answer.orders, hasMore: answer.hasMore, total: answer.total, unreadable: answer.unreadable ?? 0 }
@@ -199,6 +206,30 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setFailure(null);
       setLoading(false);
       readBilling(answer.orders.map((order) => order.id));
+
+      // Only a successful list read enables passes. Read the listed pages in one request.
+      const refusePass = () => {
+        if (current !== request.current || !pass.current) return;
+        pass.current = null;
+        unauthorized.current();
+      };
+      pass.current = async () => {
+        if (!listed.current.length || refreshing.current) return;
+        refreshing.current = true;
+        try {
+          const fresh = await readPage(1, Math.min(100, page * STORE_ORDERS_PER_PAGE));
+          if (current !== request.current || !pass.current) return;
+          const byId = new Map(fresh.orders.map(order => [order.id, order]));
+          const ids = listed.current.filter(order => byId.has(order.id)).map(order => order.id);
+          if (!ids.length) return;
+          setResult(before => before && { ...before, orders: before.orders.map(order => byId.get(order.id) ?? order) });
+          readBilling(ids, refusePass);
+        } catch (error) {
+          if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') refusePass();
+        } finally {
+          refreshing.current = false;
+        }
+      };
     }, (error: unknown) => {
       if (current !== request.current) return;
       setLoading(false);
@@ -210,8 +241,32 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setFailure(error instanceof CustomerServiceError && error.code === 'network' ? 'network' : 'other');
     });
     // A late answer after a newer request, or after the screen closes, is dropped.
-    return () => { ++request.current; };
+    return () => { ++request.current; pass.current = null; };
   }, [connector, context, registerContext, debounced, filters, page, appliedCount, attempt, readBilling]);
+
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const returning = !wasActive.current;
+    wasActive.current = active;
+    if (!active) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const tick = () => pass.current?.();
+    const start = () => { timer = setInterval(tick, STORE_ORDERS_REFRESH_MS); };
+    if (AppState.currentState === 'active') {
+      if (returning) tick();
+      start();
+    }
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        clearInterval(timer);
+        timer = undefined;
+      } else if (timer === undefined) {
+        tick();
+        start();
+      }
+    });
+    return () => { clearInterval(timer); listener.remove(); };
+  }, [active]);
 
   const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);

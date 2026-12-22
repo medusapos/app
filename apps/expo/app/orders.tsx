@@ -137,7 +137,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
-  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized);
+  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized, pathname === '/orders');
   const onOpenCheck = (check: RefundCheck) => {
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
