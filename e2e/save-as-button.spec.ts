@@ -96,13 +96,14 @@ test('a search-only button restores the catalogue search and clears it on a seco
 test('Product settings adds category and Low stock quick filters to the Sale bar', async ({ page }) => {
   await signIn(page);
   await page.getByTestId('product-settings-button').click();
+  await page.getByTestId('product-settings-customise-filter-bar').click();
   await page.getByTestId('product-settings-add-quick-filter').click();
   await page.getByTestId('quick-filter-starter-category').click();
   await page.getByTestId('add-quick-filter-category').click();
   await page.getByRole('option', { name: 'Drinks', exact: true }).click();
   await page.getByTestId('add-quick-filter-name').fill('Just drinks');
   await page.getByTestId('add-quick-filter-add').click();
-  await page.getByTestId('product-settings-close').click();
+  await page.getByTestId('filter-bar-close').click();
   const drinks = page.getByTestId('saved-filter-0');
   await drinks.click();
   await expect(drinks).toHaveAttribute('aria-pressed', 'true');
@@ -111,10 +112,11 @@ test('Product settings adds category and Low stock quick filters to the Sale bar
   await expect(page.getByTestId('product-tile-E2E product 2')).toBeVisible();
 
   await page.getByTestId('product-settings-button').click();
+  await page.getByTestId('product-settings-customise-filter-bar').click();
   await page.getByTestId('product-settings-add-quick-filter').click();
   await page.getByTestId('quick-filter-starter-low-stock').click();
   await page.getByTestId('add-quick-filter-add').click();
-  await page.getByTestId('product-settings-close').click();
+  await page.getByTestId('filter-bar-close').click();
   const low = page.getByTestId('saved-filter-1');
   await low.click();
   await expect(low).toHaveAttribute('aria-pressed', 'true');

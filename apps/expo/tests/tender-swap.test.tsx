@@ -209,7 +209,8 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(screen.getByTestId('tender-pane')).toBeTruthy();
   expect(screen.queryByTestId('tender-order-summary')).toBeNull();
   expect(screen.queryByTestId('tender-slot')).toBeNull();
-  expect(tenderPane().getByTestId('tender-ledger')).toBeTruthy();
+  expect(tenderPane().queryByTestId('tender-ledger')).toBeNull();
+  expect(screen.queryByText('No payments yet')).toBeNull();
   expect(within(screen.getByTestId('tender-pane')).queryByRole('button', { name: 'Back' })).toBeNull();
   fireEvent.click(screen.getByTestId('tender-close'));
   expect(screen.queryByTestId('tender-pane')).toBeNull();
@@ -225,6 +226,18 @@ const openTender = async (width = 1280) => {
   if (width === 390) fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
 };
+
+it('on a phone the ledger appears with the first payment and keeps it after cancellation', async () => {
+  await openTender(390);
+  expect(tenderPane().queryByTestId('tender-ledger')).toBeNull();
+  takeLeg('external', '10.00');
+  expect(tenderLegs()).toEqual(['Card terminal €10.00']);
+  const cardId = tenderLegRows()[0].getAttribute('data-testid');
+  fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
+  const ledger = within(tenderPane().getByTestId('tender-ledger'));
+  expect(ledger.getByTestId(`${cardId}-status`).textContent).toBe('Cancelled');
+}, 15000);
 
 it('phone close can keep the cash leg and reopen the cancel view', async () => {
   await openTender(390);

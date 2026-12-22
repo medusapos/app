@@ -61,10 +61,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
-  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
+  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, fill, stickyHeader, sort, onSortChange,
   billing = NO_BILLING, notes = NO_NOTES, modified, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   loadingLabel?: string;
+  fill?: boolean;
   stickyHeader?: boolean;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
@@ -116,6 +117,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   [cashierNames, paymentKinds, cashiers]);
   // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
   const active = sort;
+  const [hoveredField, setHoveredField] = useState<OrderSort['field'] | null>(null);
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
@@ -281,7 +283,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   </Fragment>)}</View>;
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
-  return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
+  return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : fill ? ' grow' : ''}`}
     {...(loading && { accessibilityRole: 'progressbar', accessibilityLabel: loadingLabel, 'aria-busy': true })}
     style={sticky ? { overflow: 'clip' as ViewStyle['overflow'] } : undefined}>
     <Table testID={testID} className="w-full">
@@ -291,16 +293,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         {visible.map((field) => {
           const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
           if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
-          const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
-          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
+          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>
+            <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>
+          </TableHead>;
           const dir = active.field === field ? active.dir : null;
           return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
+            <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
+              className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : ''}`}
+              onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
               onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
-              {text}{dir && <View testID={`orders-sort-${field}-${dir}`} className="ml-1 shrink-0">
-                {dir === 'asc'
-                  ? <ChevronUpIcon size={14} className="text-muted-foreground" />
-                  : <ChevronDownIcon size={14} className="text-muted-foreground" />}
+              <TableText numberOfLines={1} className={`min-w-0 shrink${field === 'total' ? ' text-right' : ''}`}>{label}</TableText>
+              {(dir || hoveredField === field) && <View testID={`orders-sort-${field}-${dir ?? 'hover'}`} className="ml-1 shrink-0">
+                {dir === 'desc'
+                  ? <ChevronDownIcon size={14} className="text-foreground" />
+                  : <ChevronUpIcon size={14} className={dir ? 'text-foreground' : 'text-muted-foreground'} />}
               </View>}
             </Pressable>
           </TableHead>;
@@ -334,7 +340,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={columnClass[id]}>{statusBadge}</TableCell>;
-              case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number}</Text></TableCell>;
+              // v2's Order column shows a store order's bare number; labels, phone rows and till references keep the "#".
+              case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={columnClass[id]}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}

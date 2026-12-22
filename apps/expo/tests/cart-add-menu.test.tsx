@@ -330,6 +330,31 @@ it('Alt+D keeps the discount amount focused after the coupon list arrives', asyn
   fireEvent.click(screen.getByTestId('add-coupon-combobox'));
   expect(screen.getByTestId('add-coupon-option-SAVE10')).toBeTruthy();
 });
+it('shows Percentage discount only for percentage coupons without a campaign name', async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities, orderCreate: 6, coupons: true,
+    pluginContract: COUPON_LIST_PLUGIN_CONTRACT } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  let deliver!: (response: Response) => void;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { deliver = resolve; })));
+  await act(async () => { expect(runShortcut('discount.open')).toBe(true); });
+  await act(async () => { deliver(Response.json({ limit: 4, truncated: false, coupons: [
+    { code: 'SAVE10', type: 'percentage', value: 10, currency: null, endsAt: null, label: null },
+    { code: 'SAVE20', type: 'percentage', value: 20, currency: null, endsAt: '2030-12-31T23:59:59Z', label: null },
+    { code: 'SAVE30', type: 'percentage', value: 30, currency: null, endsAt: null, label: 'Winter' },
+    { code: 'FIVE', type: 'fixed', value: 500, currency: 'eur', endsAt: null, label: null },
+  ] })); });
+  fireEvent.click(screen.getByTestId('add-discount-kind-coupon'));
+  fireEvent.click(screen.getByTestId('add-coupon-combobox'));
+  expect(screen.getByTestId('add-coupon-option-SAVE10').textContent).toContain('Percentage discount');
+  expect(screen.getByTestId('add-coupon-option-SAVE20').textContent).toContain('Percentage discount · Ends');
+  expect(screen.getByTestId('add-coupon-option-SAVE30').textContent).toContain('Winter');
+  expect(screen.getByTestId('add-coupon-option-SAVE30').textContent).not.toContain('Percentage discount');
+  expect(screen.getByTestId('add-coupon-option-FIVE').textContent).not.toContain('Percentage discount');
+});
 // TU's Dialog does not close on an Escape typed in its fields; the menu's own capture listener does (web).
 it('Escape typed in the Alt+D sheet\'s focused amount input closes the sheet', async () => {
   await start();

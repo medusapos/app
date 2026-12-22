@@ -126,7 +126,8 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           {...(coupons && { onApplyCoupon: (code: string) => sale.applyCouponDetailed(code),
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
-              detail: [label, endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,
+              detail: [label ?? (type === 'percentage' ? 'Percentage discount' : null),
+                endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,
             })),
             // Coupons are made in Medusa Admin (desk ruling 2026-12-03); the till never creates one.
             ...(storeBaseUrl !== undefined && { onNewCoupon: () => openMedusaAdmin(medusaAdminUrl(storeBaseUrl, 'promotionsCreate')) }) })}

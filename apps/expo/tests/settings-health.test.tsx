@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { saleLogger } from '@tallyui/pos';
+import { PortalHost } from '@tallyui/primitives';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthPage, useHealthOverview } from '../components/health-section';
 import * as collections from '../lib/health-collections';
@@ -15,6 +17,11 @@ const push = vi.hoisted(() => vi.fn());
 const network = vi.hoisted(() => ({ online: true }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => network.online }));
 vi.mock('expo-router', () => ({ router: { push } }));
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return { ...actual, View: (props: ComponentProps<typeof actual.View>) =>
+    <actual.View {...props} dataSet={{ ...props.dataSet, class: props.className ?? '' }} /> };
+});
 vi.mock('../components/app-text', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/app-text')>();
   return { ...actual, AppText: (props: Parameters<typeof actual.AppText>[0]) =>
@@ -53,6 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -66,6 +74,7 @@ function StoreHealthPages() {
     <HealthPage id="database" session={session} overview={overview} />
     <HealthPage id="performance" session={session} overview={overview} />
     <HealthPage id="logs" session={session} overview={overview} />
+    <PortalHost />
   </>;
 }
 
@@ -73,6 +82,16 @@ async function mount() {
   await act(async () => { render(<StoreHealthPages />); });
 }
 const text = (testID: string) => screen.getByTestId(testID).textContent;
+
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
 
 describe('Store health pages', () => {
   const unknown = { device: null, server: null, size: null };
@@ -216,11 +235,19 @@ describe('Store health pages', () => {
     const copy = screen.getByTestId('settings-health-copy');
     expect(copy.getAttribute('aria-disabled')).not.toBe('true');
     expect(copy.textContent).toBe('Copy debug info');
+    expect(screen.queryByTestId('settings-health-copy-status')).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => { fireEvent.click(copy); });
     expect(writeText).toHaveBeenCalledOnce();
     expect(writeText.mock.calls[0]![0]).toMatch(/^MedusaPOS debug info — /);
     expect(writeText.mock.calls[0]![0]).toContain('Logs (0):');
-    expect(text('settings-health-copy-status')).toBe('Debug info copied');
+    expect(text('settings-health-copy-toast')).toBe('Debug info copied');
+    const toast = screen.getByTestId('settings-health-copy-toast');
+    expect(toast.dataset.class?.split(' ')).toContain('border-success');
+    expect(toast.dataset.class).not.toContain('border-destructive');
+    expect(toast.querySelector('[data-class*="destructive"]')).toBeNull();
+    expect(screen.queryByTestId('settings-health-copy-status')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1_000); });
     act(() => { saleLogger.warn('x', { a: 1 }); });
     act(() => { saleLogger.error('y'); });
     const lines = screen.getAllByTestId('settings-health-log-line');
@@ -239,7 +266,11 @@ describe('Store health pages', () => {
     expect(copied).toEqual(expect.arrayContaining(['Plugin: 0.3.0', 'Plugin contract: 5', 'Events today: 2', 'Errors today: 1']));
     expect(copied[copied.length - 2]).toMatch(/ WARN \[sale\] x \{"a":1\}$/);
     expect(copied[copied.length - 1]).toMatch(/ ERROR \[sale\] y$/);
-    expect(text('settings-health-copy-status')).toBe('Debug info copied');
+    expect(text('settings-health-copy-toast')).toBe('Debug info copied');
+    act(() => { vi.advanceTimersByTime(2_999); });
+    expect(text('settings-health-copy-toast')).toBe('Debug info copied');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('settings-health-copy-toast')).toBeNull();
   });
 
   it('omits the session token, cashier email and store URL from debug info', async () => {
@@ -257,6 +288,8 @@ describe('Store health pages', () => {
     await mount();
     expect(screen.queryByTestId('settings-health-logs-header')).toBeNull();
     const line = within(screen.getByTestId('settings-health-log-line'));
+    expect(classes(line.getByTestId('settings-health-log-time'))).toContain('font-mono');
+    expect(classes(screen.getByTestId('settings-health-log-line'))).not.toContain('items-baseline');
     expect(line.getByTestId('settings-health-log-event').textContent).toBe('x');
     expect(line.getByTestId('settings-health-log-level').textContent).toBe('warn');
     expect(line.getByTestId('settings-health-log-scope').textContent).toBe('sale');
@@ -267,6 +300,9 @@ describe('Store health pages', () => {
     await mount();
     const header = within(screen.getByTestId('settings-health-logs-header'));
     for (const label of ['TIME', 'LEVEL', 'EVENT', 'STATUS']) expect(header.getByText(label)).toBeTruthy();
+    expect(classes(screen.getByTestId('settings-health-log-time'))).toEqual(expect.arrayContaining(['font-mono', 'text-muted-foreground']));
+    expect(classes(screen.getByTestId('settings-health-log-scope'))).toContain('font-mono');
+    expect(classes(screen.getByTestId('settings-health-log-line'))).toContain('items-baseline');
   });
 
   it.each([768, 390])('shows ×3 beside the repeated scope and no count for a single event at width %i', async width => {
@@ -414,6 +450,11 @@ describe('Store health pages', () => {
     await mount();
     act(() => { saleLogger.warn('x', { a: 1 }); });
     await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
-    expect(text('settings-health-copy-status')).toBe("Couldn't copy debug info");
+    expect(text('settings-health-copy-toast')).toBe("Couldn't copy debug info");
+    const toast = screen.getByTestId('settings-health-copy-toast');
+    expect(toast.getAttribute('aria-live')).toBe('assertive');
+    expect(toast.dataset.class?.split(' ')).toContain('border-destructive');
+    expect(toast.querySelector('[data-class~="bg-destructive/15"]')).toBeTruthy();
+    expect(toast.querySelector('[data-class~="text-destructive"]')).toBeTruthy();
   });
 });

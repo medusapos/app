@@ -24,6 +24,21 @@ async function openSheet(overrides: Partial<StoreOrder> = {}) {
 
 afterEach(cleanup);
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+/** react-native-web drops className in jsdom, so read it off the nearest component above the host node. */
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  for (let fiber = (node as unknown as Record<string, Fiber>)[key].return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
+it('the store order sheet is as wide as the refund panel (v2 w-160)', async () => {
+  await openSheet();
+  expect(classes(screen.getByTestId('store-order-detail-sheet'))).toEqual(expect.arrayContaining(['right-0', 'w-full', 'max-w-[640px]']));
+});
+
 describe('store order detail payments', () => {
   it('marks an exactly covered till order paid in full and shows its captured cash payment', async () => {
     const sheet = await openSheet();

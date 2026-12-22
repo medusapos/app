@@ -42,7 +42,7 @@ import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
-import { findScanTarget } from '../lib/scan-code';
+import { countScanMatches, findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
@@ -60,7 +60,7 @@ import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
-import { ProductSettingsButton } from '../components/product-settings';
+import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
 import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
 } from '../components/register';
@@ -545,6 +545,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
     if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
+    const count = countScanMatches(entries, code);
+    if (count > 1) {
+      playScanFeedback(scannerSettings, 'failure');
+      setCatalogueQuery(code);
+      scanToast.show({ kind: 'several', count, code });
+      return;
+    }
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
     if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
       playScanFeedback(scannerSettings, 'failure');
@@ -629,10 +636,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tenderPane = orders === null
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
+    // Hide the empty phone ledger so payment methods follow the amount.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
-      <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender tender={tender} sale={sale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
         legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
@@ -735,8 +743,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
   };
   // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
-  // the panel starts; Customise filter bar opens Product settings on its Filter bar switches.
-  const [productSettingsOpen, setProductSettingsOpen] = useState(false);
+  // the panel starts.
+  const [settingsSheet, setSettingsSheet] = useState<ProductSettingsSheet>('closed');
   const hidden = productSettings.filterBar.hidden;
   const hideFilter = (id: FilterBarId) => {
     saveProductSettings({ ...productSettings, filterBar: { hidden: [...hidden.filter((item) => item !== id), id] } });
@@ -746,15 +754,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   const barMenu = (id: string) => (FILTER_BAR_IDS as readonly string[]).includes(id) ? [
     { key: 'hide', label: 'Hide from bar', onSelect: () => hideFilter(id as FilterBarId) },
-    { key: 'customise', label: 'Customise filter bar', onSelect: () => setProductSettingsOpen(true) },
+    { key: 'customise', label: 'Customise filter bar', onSelect: () => setSettingsSheet('filterBar') },
   ] : [];
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
-  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
+  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange}
+    categoryCount={catalogueLoaded || categoryCount > 0 ? categoryCount : undefined}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
-    open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
+    sheet={settingsSheet} onSheetChange={setSettingsSheet} hideFilter={hideFilter}
     addQuickFilter={<AddQuickFilter matchNames={matchNames} onAdd={savedButtons.add} options={() => {
       const groups = listTermGroups(sorted, catalogueTraits);
       return { category: listCategories(sorted, catalogueTraits), tag: groups.find(({ id }) => id === 'tag')?.terms ?? [],
@@ -824,7 +833,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
           onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
-          onCustomise={() => setProductSettingsOpen(true)} />
+          onCustomise={() => setSettingsSheet('filterBar')} />
       </>}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
@@ -1046,7 +1055,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const leadInset = topInset + (paidHeadline ? 0 : 52);
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts
   // the next sale as New sale does; the bar and the ✕ are screen only, not printed.
-  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1">
+  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1 bg-card">
     {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
     {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
       {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
@@ -1078,9 +1087,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
   const headerTitle = phoneTender ? `Checkout Order ${orderReference(sale.order)}` : storeRegisterTitle(storeName, boundRegisterId, registerName);
-  const paidColumnHeader = !phone && sale.stage.kind === 'receipt';
+  const showColumnHeader = !phone && (sale.stage.kind === 'receipt' || sale.stage.kind === 'tender');
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
-  const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
+  const headerControls = (<View dataSet={{ print: 'hide' }} className={showColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
     {!phone && <WideHeaderRegister currency={pricing.currency} online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
     {headerRegisterState && <HeaderRegisterState label={headerRegisterState}
       onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
@@ -1092,13 +1101,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="text-foreground"><XIcon size={24} /></View>
     </IconButton>}
   </View>);
-  const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
-    <View testID="paid-column-header" className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
+  const columnHeader = showColumnHeader ? (
+    <View testID={sale.stage.kind === 'tender' ? 'tender-column-header' : 'paid-column-header'}
+      className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
       <View className="min-w-0 max-w-full flex-row items-center"><FrameMenuButton />
         <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
       </View>
       {headerControls}
     </View>
+  ) : null;
+  const paidSummaryColumn = !phone && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
+    {columnHeader}
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
     {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
@@ -1118,6 +1131,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
   const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
+    {columnHeader}
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
@@ -1132,14 +1146,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender shows "Checkout Order" followed by the order reference and a close button.
-        title: headerTitle, headerShown: !paidColumnHeader,
+        title: headerTitle, headerShown: !showColumnHeader,
         // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
         ...(phone ? { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } } : {}),
         // Orders, Reports and Settings are in the app frame (the rail, or on a phone the drawer this button opens).
-        headerLeft: () => phoneTender ? null : <FrameMenuButton />, headerRight: () => (
-          headerControls
-      ) }} />
+        headerLeft: () => phoneTender || showColumnHeader ? null : <FrameMenuButton />,
+        headerRight: () => showColumnHeader ? null : headerControls,
+      }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
         online={online} openCarts={openCarts} paying={sale.order.payments.some(isInMotion)}
@@ -1175,6 +1189,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
         registerName={registerName ?? undefined}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
+      {/* No navigation header during a wide tender, so the notes below and both columns clear the strip here. */}
+      {!phone && sale.stage.kind === 'tender' ? <View testID="tender-strip-inset" style={{ height: topInset }} /> : null}
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
       {sale.stage.kind === 'receipt' ? !phone ? <ResizableSplit testID="paid-layout" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
         start={paidReceipt} end={paidSummaryColumn} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />

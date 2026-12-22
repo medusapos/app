@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -32,14 +32,14 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        <ScrollView className="flex-1" contentContainerClassName="gap-4">
-          <Text>Columns</Text>
+        <ScrollView className="flex-1">
+          <Text role="heading" className="mt-4 mb-1 text-sm font-semibold text-foreground">Columns</Text>
           {order.map((id) => {
             const { label } = CUSTOMER_COLUMNS.find((column) => column.id === id)!;
             const moving = drag?.id === id;
             const testID = `customers-settings-column-${id}`;
             const last = id !== 'actions' && settings[id] && shown === 1;
-            return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
+            return <View key={id} className={`flex-row items-center gap-3 p-2 rounded${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
               <View testID={`customers-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
@@ -54,12 +54,12 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
               <Label nativeID={`${testID}-label`}>{label}</Label>
             </View>;
           })}
-          <Text className="text-muted-foreground">At least one column always shows.</Text>
+          <Text className="mt-4 px-2 text-muted-foreground">At least one column always shows.</Text>
         </ScrollView>
-        <View className="flex-row justify-between gap-2">
+        <DialogFooter bordered className="flex-row justify-between sm:justify-between gap-2">
           <RestoreDefaultsButton testID="customers-settings-restore" onPress={reset} />
           <Button variant="outline" testID="customers-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
-        </View>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   </>;

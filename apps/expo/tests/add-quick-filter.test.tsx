@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AddQuickFilter, type QuickFilterOptions } from '../components/add-quick-filter';
@@ -39,6 +39,37 @@ it('reads options only on opening and offers starters for available lists plus s
   expect(get('quick-filter-starter-tag').textContent).toContain('A tag');
   expect(get('quick-filter-start-scratch')).toBeTruthy();
   click('add-quick-filter-close');
+  expect(onAdd).not.toHaveBeenCalled();
+});
+
+it('shows each starter title and description between two icons', () => {
+  mount(); open();
+  for (const [id, title, line] of [
+    ['category', 'A category', 'One tap straight to a category'],
+    ['sale-in-category', 'On sale in a category', 'Sale wines, sale shoes…'],
+    ['low-stock', 'Low stock', 'Fewest left first'],
+    ['tag', 'A tag', 'Gluten free, Local, Gift…'],
+  ] as const) {
+    const row = get(`quick-filter-starter-${id}`);
+    expect(row.querySelectorAll('svg')).toHaveLength(2);
+    expect(within(row).getByText(title)).toBeTruthy();
+    expect(within(row).getByText(line)).toBeTruthy();
+  }
+  expect(get('quick-filter-start-scratch').textContent).toBe('Start from scratch');
+});
+
+it('allows Cancel but disables Add on the starters even after cancelling a valid draft', () => {
+  mount(); open();
+  expect(disabled()).toBe(true);
+  click('add-quick-filter-cancel');
+  expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
+  expect(onAdd).not.toHaveBeenCalled();
+  open(); click('quick-filter-starter-low-stock'); typeName('Nearly gone');
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-cancel');
+  open();
+  expect(get('quick-filter-starter-low-stock')).toBeTruthy();
+  expect(disabled()).toBe(true);
   expect(onAdd).not.toHaveBeenCalled();
 });
 

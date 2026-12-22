@@ -98,7 +98,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
       <Text>Email receipt</Text>
     </Button>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent testID="receipt-email-dialog" className="gap-4">
+      <DialogContent testID="receipt-email-dialog" className="max-w-96 gap-4 p-4">
         <View className="flex-row items-center justify-between">
           <DialogTitle>Email Receipt</DialogTitle>
           <IconButton testID="receipt-email-x" accessibilityLabel="Close" className="h-11 w-11" disabled={sending} onPress={close}>
@@ -116,8 +116,8 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
             autoCapitalize="none" autoComplete="email" onSubmitEditing={() => { void submit(); }} /></Input>
           {emailError === 'required' ? <Text testID="receipt-email-required" className="text-destructive" accessibilityRole="alert">Enter an email address</Text> : null}
           {emailError === 'invalid' ? <Text testID="receipt-email-invalid" className="text-destructive" accessibilityRole="alert">Invalid email address</Text> : null}
-          {!online ? <Text className="text-muted-foreground">The till is offline. The receipt is emailed when it is back online.</Text>
-            : orderId === undefined ? <Text className="text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
+          {!online ? <Text className="text-xs text-muted-foreground">This device can’t reach your store right now. The receipt will be emailed automatically when the connection returns.</Text>
+            : orderId === undefined ? <Text className="text-xs text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
           {message !== null ? <Text className="text-destructive" accessibilityRole="alert">{message}</Text> : null}
         </View>
         <DialogFooter className="flex-row justify-end gap-2">

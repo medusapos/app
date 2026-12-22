@@ -1,17 +1,17 @@
-import { Fragment, useContext, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
 import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
@@ -65,7 +65,10 @@ export function PrintersGroup({ session }: { session: Session }) {
   const toast = useRefundProcessedToast('settings-test-print-toast');
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
   const pending = useRef(new Set<string>());
-  const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
+  const [editing, setEditing] = useState<{ printer?: PrinterProfile; saved?: PrinterFormDraft } | null>(null);
+  const focusDone = useCallback((button: View | null) => {
+    if (web && button) (button as unknown as HTMLElement).focus({ preventScroll: true });
+  }, [web]);
   const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // An earlier action or opening must not overwrite the current form status.
@@ -111,10 +114,13 @@ export function PrintersGroup({ session }: { session: Session }) {
   const save = async (draft: PrinterFormDraft) => {
     if (!collection) return 'The printer was not saved. Try again.';
     const refused = await savePrinter(collection, draft, editing?.printer?.id);
-    if (refused === null) closeForm();
+    if (refused === null) {
+      if (editing?.printer) closeForm();
+      else setEditing((current) => current && current === editing ? { saved: draft } : current);
+    }
     return refused;
   };
-  const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
+  const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string) => {
     const actions = formPending.current;
     if (actions.has(kind)) return;
     const mine = ++opening.current;
@@ -126,12 +132,13 @@ export function PrintersGroup({ session }: { session: Session }) {
       actions.delete(kind);
       if (opening.current === mine) setFormTest({ status, message });
     };
-    const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
-      : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
+    const failure = (error: unknown) => error instanceof PrintError && error.code === 'unsupported'
+      ? draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor
+      : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_PRINT_FAILED);
-  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`);
+  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened');
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));
@@ -186,6 +193,7 @@ export function PrintersGroup({ session }: { session: Session }) {
             </DropdownMenu>}</View> : null}
           </View>;
       return <Fragment key={profile.id}>
+        {flat && index > 0 ? <View testID={`${id}-rule`} aria-hidden className="mx-4 border-t border-border" /> : null}
         <View testID={id} className={`gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
           <View className="flex-row items-center gap-3">
             <View testID={`${id}-icon`} className="h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -237,19 +245,30 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Button>
     </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
-      <DialogContent side="right" testID="printer-dialog" className="max-w-xl flex-col p-0">
+      <DialogContent side="right" testID="printer-dialog" className="max-w-[800px] flex-col p-0">
         <View className="flex-row items-start justify-between gap-3 p-4">
           <DialogTitle className="text-lg font-semibold">{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
           <DialogClose asChild>
             <IconButton variant="ghost" size="sm" testID="printer-dialog-close" accessibilityLabel="Close panel"><XIcon size={16} /></IconButton>
           </DialogClose>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
+        {editing.saved ? <ScrollView contentContainerClassName="grow justify-center px-4 pb-4">
+          <View testID="printer-saved" className="items-center gap-4">
+            <ToneDisc tone="ok" />
+            <Text className="w-full text-center text-2xl font-bold">{editing.saved.name.trim()} is set up</Text>
+            {editing.saved.isDefault && <Text className="text-center text-sm text-muted-foreground">It is your default printer.</Text>}
+            <Button ref={focusDone} testID="printer-saved-done" onPress={closeForm}><Text>Done</Text></Button>
+            <Text className="text-center text-sm text-muted-foreground">Name, address and cash drawer are under the printer’s row in Settings.</Text>
+          </View>
+        </ScrollView> : <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
+          {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
+          {web ? <Notice tone="info" testID="printer-form-web-notice"
+            title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
           <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
-        </ScrollView>
+        </ScrollView>}
       </DialogContent>
     </Dialog> : null}
     {deleting ? <AlertDialog open onOpenChange={(next) => { if (!next) setDeleting(null); }}>

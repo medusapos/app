@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { OpenOrdersStrip } from '../components/open-orders';
 import { PaidFooter } from '../components/paid-footer';
+import { StripHeightContext } from '../components/store-refused';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -95,9 +96,11 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function mount(width = 1280) {
+async function mount(width = 1280, stripHeight = 0) {
   setWindowWidth(width, 800);
-  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await act(async () => {
+    render(<StripHeightContext.Provider value={stripHeight}><ProductsScreen /><PortalHost /></StripHeightContext.Provider>);
+  });
   await screen.findByTestId('product-tile-Shirt');
 }
 const click = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
@@ -121,6 +124,18 @@ it('uses the stored split for the paid receipt and summary', async () => {
   expect(within(end).getByTestId('paid-summary')).toBeTruthy();
 });
 
+it('puts the whole paid pane on the card surface, as its footer is', async () => {
+  await mount();
+  await payCash();
+  const pane = screen.getByTestId('paid-pane');
+  // React Native Web drops className from the DOM. Read the pane's own View.
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(pane).find((name) => name.startsWith('__reactFiber$'))!;
+  let fiber = (pane as unknown as Record<string, Fiber>)[key].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  expect(fiber?.memoizedProps?.className?.split(/\s+/)).toEqual(['flex-1', 'bg-card']);
+});
+
 it.each([['left', 'row-reverse'], ['right', 'row']] as const)('keeps the paid summary on the %s', async (cartSide, direction) => {
   saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, cartSide });
   await mount();
@@ -137,6 +152,43 @@ it('saves a paid divider step for the store and carries it into New sale', async
   expect(screen.getByTestId('till-panels-handle').getAttribute('aria-valuenow')).toBe('65');
 });
 
+it('puts the header over the bill and both tender columns below the strip until Back', async () => {
+  await mount(1280, 48);
+  await click('product-tile-Shirt');
+  await click('cart-checkout');
+  const header = screen.getByTestId('header');
+  expect(header.dataset.headerShown).toBe('false');
+  const columnHeader = screen.getByTestId('tender-column-header');
+  expect(within(columnHeader).getByText('Test shop · Register 1')).toBeTruthy();
+  for (const id of ['user-menu', 'wide-header-register']) {
+    expect(within(columnHeader).getByTestId(id)).toBe(screen.getByTestId(id));
+  }
+  const bill = screen.getByTestId('tender-order-summary').parentElement!;
+  const slot = screen.getByTestId('tender-slot');
+  expect(columnHeader.parentElement).toBe(bill);
+  expect(slot.contains(columnHeader)).toBe(false);
+  const inset = screen.getByTestId('tender-strip-inset');
+  expect(inset.style.height).toBe('48px');
+  expect(inset.compareDocumentPosition(screen.getByTestId('till-panels')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByTestId('paid-column-header')).toBeNull();
+  fireEvent.click(within(slot).getByRole('button', { name: 'Back' }));
+  expect(header.dataset.headerShown).toBe('true');
+  expect(screen.queryByTestId('tender-column-header')).toBeNull();
+  expect(screen.queryByTestId('tender-strip-inset')).toBeNull();
+});
+
+it('keeps the phone tender close button in the navigation header', async () => {
+  await mount(390);
+  await click('product-tile-Shirt');
+  await click('phone-tab-cart');
+  await click('cart-checkout');
+  const header = screen.getByTestId('header');
+  expect(header.dataset.headerShown).toBe('true');
+  expect(header.dataset.title).toMatch(/^Checkout Order /);
+  expect(within(header).getByTestId('tender-close')).toBeTruthy();
+  expect(screen.queryByTestId('tender-column-header')).toBeNull();
+});
+
 it('keeps the cart title, register and avatar outside the marked paid receipt', async () => {
   await mount();
   const header = screen.getByTestId('header');
@@ -144,6 +196,7 @@ it('keeps the cart title, register and avatar outside the marked paid receipt', 
   expect(header.dataset.title).toBe('Test shop · Register 1');
   await payCash();
   expect(header.dataset.headerShown).toBe('false');
+  expect(screen.queryByTestId('tender-column-header')).toBeNull();
   const columnHeader = screen.getByTestId('paid-column-header');
   expect(within(columnHeader).getByText('Test shop · Register 1')).toBeTruthy();
   const avatar = within(columnHeader).getByTestId('user-menu');

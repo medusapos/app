@@ -185,6 +185,7 @@ describe('Settings › Printing › Receipt templates', () => {
     ];
     const rows = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}`));
     const actions = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}-actions`));
+    expect(screen.queryByTestId('settings-receipt-template-standard-rule')).toBeNull();
     templateIds.forEach((id, i) => {
       const [name, tag] = expected[i]!;
       const badge = within(rows[i]!).getByTestId(`settings-receipt-template-${id}-format`);
@@ -193,7 +194,13 @@ describe('Settings › Printing › Receipt templates', () => {
       expect(within(rows[i]!).queryByTestId(`settings-receipt-template-${id}-printer`)).toBeNull();
       expect(follows(rows[i]!, actions[i]!)).toBe(true);
       expect(rows[i]!.contains(actions[i]!)).toBe(false);
-      if (i > 0) expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
+      if (i > 0) {
+        expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
+        const rule = screen.getByTestId(`settings-receipt-template-${id}-rule`);
+        expect(classes(rule)).toEqual(expect.arrayContaining(['mx-4', 'border-t', 'border-border']));
+        expect(follows(actions[i - 1]!, rule)).toBe(true);
+        expect(rule.nextElementSibling).toBe(rows[i]);
+      }
       expect(within(actions[i]!).queryByText(tag!)).toBeNull();
       expect(within(actions[i]!).getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Auto — Print dialog');
       const preview = within(actions[i]!).queryByTestId(`settings-receipt-template-${id}-preview`);
@@ -303,6 +310,8 @@ describe('Settings › Printing › Receipt templates', () => {
       vi.mocked(printReceiptPage).mockResolvedValueOnce(undefined);
       await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
       expect(printReceiptPage).toHaveBeenCalledOnce();
+      const status = await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status');
+      expect(follows(status, screen.getByTestId('settings-receipt-template-thermal-58mm-rule'))).toBe(true);
       expect(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')).toBeTruthy();
     } finally { Platform.OS = original; }
   });
@@ -523,6 +532,19 @@ describe('Settings › Printing › Printers, network printers', () => {
     }
   });
 
+  it('places the second printer’s rule after the first printer’s failure notice', async () => {
+    await printers.insert(counter);
+    const group = within(await openPrinting());
+    const row = await group.findByTestId('settings-printer-counter');
+    expect(group.queryByTestId('settings-printer-system-rule')).toBeNull();
+    const rule = group.getByTestId('settings-printer-counter-rule');
+    expect(classes(rule)).toEqual(expect.arrayContaining(['mx-4', 'border-t', 'border-border']));
+    vi.mocked(printTestPage).mockRejectedValueOnce(new Error('jammed'));
+    await act(async () => { fireEvent.click(group.getByTestId('settings-printer-system-test-print')); });
+    expect(follows(await group.findByTestId('settings-printer-system-print-status-title'), rule)).toBe(true);
+    expect(rule.nextElementSibling).toBe(row);
+  });
+
   it('shows the default badge on the default network printer, beside its printer details', async () => {
     await printers.insert(counter);
     const group = within(await openPrinting());
@@ -606,20 +628,48 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Print dialog'));
   });
 
+  it('Add printer explains browser support before Name on the web', async () => {
+    const group = await openPrinting();
+    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    const dialog = within(await screen.findByTestId('printer-dialog'));
+    const notice = dialog.getByTestId('printer-form-web-notice');
+    expect(notice.textContent).toBe('Web browsers can print directly to Epson and Star Micronics printers over the network.');
+    expect(follows(notice, dialog.getByTestId('printer-form-name'))).toBe(true);
+  });
+
+  it('Add printer omits the browser notice on iOS', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    try {
+      const group = await openPrinting();
+      fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+      const dialog = within(await screen.findByTestId('printer-dialog'));
+      expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
+    } finally { Platform.OS = original; }
+  });
+
   it('Add printer saves an Epson printer with Open Cash Drawer on, and lists it', async () => {
     const group = await openPrinting();
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Add printer')).toBeTruthy();
-    expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-xl');
-    expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-lg');
+    expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-[800px]');
+    expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-xl');
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
     expect(dialog.getByTestId('printer-form-drawer-pin2')).toBeTruthy();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    const confirmation = within(await dialog.findByTestId('printer-saved'));
+    expect(confirmation.getByText('Counter is set up')).toBeTruthy();
+    expect(confirmation.queryByText('It is your default printer.')).toBeNull();
+    expect(confirmation.getByText('Name, address and cash drawer are under the printer’s row in Settings.')).toBeTruthy();
+    expect(dialog.queryByTestId('printer-form')).toBeNull();
+    const done = confirmation.getByTestId('printer-saved-done');
+    expect(document.activeElement).toBe(done);
+    fireEvent.click(done);
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     const [profile] = await saved();
     expect(profile).toMatchObject({ name: 'Counter', connectionType: 'network', vendor: 'epson', address: '10.0.0.5', port: 9100,
@@ -643,9 +693,34 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    fireEvent.click(await dialog.findByTestId('printer-saved-done'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     const [profile] = await saved();
     expect(profile).toMatchObject({ vendor: 'star', language: 'star-line', autoOpenDrawer: true });
+  });
+
+  it('adding a default printer confirms it is the default and clears the test print message', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-default'));
+    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(await dialog.findByTestId('printer-form-test-status')).toBeTruthy();
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    expect(await dialog.findByText('It is your default printer.')).toBeTruthy();
+    expect(dialog.queryByTestId('printer-form-test-status')).toBeNull();
+    fireEvent.click(dialog.getByTestId('printer-saved-done'));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    expect((await saved())[0]?.isDefault).toBe(true);
+  });
+
+  it('closing the sheet while an add is saving keeps it closed when the printer is saved', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-save'));
+    expect(dialog.getByTestId('printer-form-save').getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(dialog.getByTestId('printer-dialog-close'));
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
+    expect(await within(screen.getByTestId('settings-printers')).findByText('Counter')).toBeTruthy();
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
   });
 
   it('shows a refusal in the form and saves nothing', async () => {
@@ -859,6 +934,19 @@ describe('Settings › Printing › Printers, network printers', () => {
     } finally { open.mockRestore(); }
     expect(screen.getByTestId('printer-dialog')).toBeTruthy();
     expect(await saved()).toEqual([]);
+  });
+
+  it('shows cover advice and help for a failed Test Print but keeps the drawer failure message', async () => {
+    const dialog = await addPrinterForm();
+    const error = new PrintError('failed', 'Epson print failed (code: EPTR_COVER_OPEN)');
+    vi.mocked(printTestReceipt).mockRejectedValueOnce(error);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe('Check the paper and close the cover, then try again.');
+    expect(within(dialog.getByTestId('printer-form-test-status')).getByTestId('printer-form-test-status-help').textContent).toBe('Having trouble?');
+
+    vi.mocked(openDrawerOn).mockRejectedValueOnce(error);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe("Couldn't open the drawer. Check the printer's address and that it is on.");
   });
 
   it('opens the draft printer drawer without printing or saving', async () => {

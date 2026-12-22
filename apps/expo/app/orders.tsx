@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname, type Href } from 'expo-router';
-import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Loader, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
@@ -225,8 +225,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       {/* v2 or-7: the Offline mark comes before the search. */}
       <OfflineMark testID="orders-offline" />
-      <SearchInput className="flex-1" value={search} onChangeText={setSearch} placeholder="Search Orders"
-        accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
+      <View className="min-w-0 flex-1">
+        <SearchInput className={width >= PHONE_BREAKPOINT ? 'w-full max-w-[640px]' : 'w-full'}
+          value={search} onChangeText={setSearch} placeholder="Search Orders"
+          accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
+      </View>
       {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
       {!openMenu && <AreaAccountButton />}
     </View>
@@ -250,7 +253,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       }}>
       <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatOrderDate} />
       {attention.length > 0 ? <>
-        <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
+        <Text testID="orders-attention-title" accessibilityRole="header" className="text-xl font-semibold text-destructive">
+          {attention.length === 1 ? '1 sale needs attention' : `${attention.length} sales need attention`}
+        </Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
@@ -271,10 +276,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
-      <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
+      <View testID="orders-table-frame" className={`${width >= PHONE_BREAKPOINT ? 'grow' : ''}${searching ? ' opacity-60' : ''}`}>
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt}
         loadingLabel={firstLoad ? ORDERS_LOADING_TEXT : undefined}
-        stickyHeader sort={sort} onSortChange={setSort}
+        fill stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
         onFilterRegister={onFilterRegister}
@@ -284,7 +289,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || refundChecks.length > 0 || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
+        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
@@ -294,12 +299,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {firstLoad && rows.length > 0 ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
+      {!fallback && store.loadingMore ? <Loader size="sm" className="self-center" testID="orders-loading-more" /> : null}
       {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
     {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
-      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length} of ${store.total}`}</Text>
+      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length.toLocaleString()} of ${store.total.toLocaleString()}`}</Text>
       <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />

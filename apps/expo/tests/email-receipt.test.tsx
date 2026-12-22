@@ -235,8 +235,8 @@ describe('EmailReceipt', () => {
 
   it.each([
     [true, undefined, 'The receipt is emailed once this sale reaches the store.'],
-    [false, undefined, 'The till is offline. The receipt is emailed when it is back online.'],
-    [false, 'store-order', 'The till is offline. The receipt is emailed when it is back online.'],
+    [false, undefined, 'This device can’t reach your store right now. The receipt will be emailed automatically when the connection returns.'],
+    [false, 'store-order', 'This device can’t reach your store right now. The receipt will be emailed automatically when the connection returns.'],
   ] as const)('queues without sending when online=%s and orderId=%s', (online, orderId, hint) => {
     const { rerender } = render(<Harness {...props} online={online} orderId={orderId} />, { wrapper: Host });
     fireEvent.click(screen.getByTestId('receipt-email-open'));

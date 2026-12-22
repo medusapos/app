@@ -1309,6 +1309,38 @@ describe('Product settings sheet', () => {
     }
   });
 
+  it.each(['chips', 'tiles'])('disables Categories with no categories loaded and keeps the saved %s choice', async (browse) => {
+    const saved = JSON.stringify({ browse });
+    localStorage.setItem(settingsKey, saved);
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: products.map((product) => ({ ...product, categories: [] })) }));
+    await mount();
+    click('button');
+    const row = screen.getByTestId('product-settings-browse-tiles');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
+    click('browse-tiles');
+    expect(localStorage.getItem(settingsKey)).toBe(saved);
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
+  });
+
+  it('allows selecting Categories with one category', async () => {
+    await mount();
+    click('button');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-disabled')).toBeNull();
+    click('browse-tiles');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps Categories enabled with a blank count while products are syncing without categories', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({
+      state: 'syncing', products: products.map((product) => ({ ...product, categories: [] })),
+    }));
+    await mount();
+    click('button');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByTestId('product-settings-browse-tiles-count').textContent).toBe('');
+  });
+
   it('puts each switch before its label', async () => {
     await mount();
     click('button');
@@ -2186,7 +2218,7 @@ describe('Orders screen and sync status', () => {
       order, { ...order, id: 'applied', syncStatus: 'applied', warnings: [] },
     ] });
     await mount(true, true);
-    expect(screen.queryByText('Needs attention')).toBeNull();
+    expect(screen.queryByTestId('orders-attention-title')).toBeNull();
     expect(screen.queryByTestId('orders-attention')).toBeNull();
     const table = within(screen.getByTestId('orders-table'));
     expect(table.getByTestId(`orders-row-${order.id}`)).toBeTruthy();
@@ -2206,7 +2238,7 @@ describe('Orders screen and sync status', () => {
     ] });
     await mount(true, true);
     // The first Today heads the attention group, the second the main table.
-    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs attention', 'Today', 'Today']);
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['2 sales need attention', 'Today', 'Today']);
     // needsAttention takes the refused sale and the applied one with store warnings; the plain pending sale stays out.
     const attention = within(screen.getByTestId('orders-attention'));
     expect(attention.getByTestId('orders-attention-row-rejected')).toBeTruthy();
@@ -4009,6 +4041,55 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     noShirtLine();
   });
 
+  it('warns and leaves the barcode in search with an empty cart when two published products match', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'published',
+        variants: [{ id: 'red', title: 'Red', barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.getAttribute('role')).toBe('alert');
+    expect(within(toast).getByText('Several matches')).toBeTruthy();
+    expect(within(toast).getByText(`2 products match — ${barcode}`)).toBeTruthy();
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(barcode);
+  });
+
+  it('adds the barcode match once when another product has the same code as its SKU', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'published',
+        variants: [{ id: 'red', title: 'Red', sku: barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Cap' })).toBeNull();
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+  });
+
+  it('adds the published product when a draft shares its barcode', async () => {
+    const barcode = '4006381333931';
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'cap', title: 'Cap', status: 'draft',
+        variants: [{ id: 'red', title: 'Red', barcode, prices: [{ amount: 9, currency_code: 'eur' }] }] },
+      { id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode, prices: [{ amount: 12, currency_code: 'eur' }] }] },
+    ] }));
+    await mount();
+    blurSearch();
+    wedgeScan(barcode);
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
   it('A1a shows the unknown wedge code in the blurred sale search', async () => {
     await mount();
     blurSearch();
@@ -4789,21 +4870,21 @@ describe('ProductsScreen sale filter pills', () => {
       expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-group-tag']);
     });
 
-    it('Customise filter bar opens Product settings, where switching On Sale back on returns it to the bar', async () => {
+    it('Customise filter bar opens the Filter bar sheet, where switching On Sale back on returns it to the bar', async () => {
       await mount();
       menu('onSale');
       choose('onSale', 'hide');
       menu('inStock');
       choose('inStock', 'customise');
-      const sheet = within(screen.getByTestId('product-settings-sheet'));
-      expect(sheet.getByTestId('product-settings-filter-bar')).toBeTruthy();
+      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      const sheet = within(screen.getByTestId('filter-bar-sheet'));
       const onSaleSwitch = sheet.getByTestId('product-settings-filter-bar-onSale');
       expect(onSaleSwitch.getAttribute('aria-checked')).toBe('false');
       expect(sheet.getByTestId('product-settings-filter-bar-inStock').getAttribute('aria-checked')).toBe('true');
       fireEvent.click(onSaleSwitch);
       expect(hidden()).toEqual([]);
-      fireEvent.click(screen.getByTestId('product-settings-close'));
-      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      fireEvent.click(screen.getByTestId('filter-bar-close'));
+      expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
       expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
     });
 
@@ -4834,9 +4915,28 @@ describe('ProductsScreen sale filter pills', () => {
   // v2's Filter bar drag handles (AUDIT 3) set one order for all pills, kept per store on this device.
   describe('the filter bar order', () => {
     const orderKey = 'medusapos.filter-bar-order.https://store.test';
-    const handles = () => within(screen.getByTestId('product-settings-sheet')).getAllByTestId(/^product-settings-filter-bar-drag-/)
+    const handles = () => within(screen.getByTestId('filter-bar-sheet')).getAllByTestId(/^product-settings-filter-bar-drag-/)
       .map((handle) => handle.dataset.testid!.slice('product-settings-filter-bar-drag-'.length));
-    const openSheet = () => fireEvent.click(screen.getByTestId('product-settings-button'));
+    const openSheet = () => {
+      fireEvent.click(screen.getByTestId('product-settings-button'));
+      fireEvent.click(screen.getByTestId('product-settings-customise-filter-bar'));
+    };
+
+    it('opens the four switches in bar order in a separate Filter bar sheet from Product settings', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-settings-button'));
+      const settings = within(screen.getByTestId('product-settings-sheet'));
+      expect(settings.queryByTestId('product-settings-filter-bar-onSale')).toBeNull();
+      const block = within(settings.getByTestId('product-settings-filter-bar'));
+      fireEvent.click(block.getByTestId('product-settings-customise-filter-bar'));
+      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      const sheet = within(screen.getByTestId('filter-bar-sheet'));
+      expect(handles()).toEqual(DEFAULT_FILTER_BAR_ORDER);
+      expect(sheet.getAllByRole('switch').map((control) => control.dataset.testid))
+        .toEqual(DEFAULT_FILTER_BAR_ORDER.map((id) => `product-settings-filter-bar-${id}`));
+      fireEvent.click(sheet.getByTestId('filter-bar-close'));
+      expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
+    });
 
     it('draws the bar and the sheet rows in the stored order', async () => {
       localStorage.setItem(orderKey, JSON.stringify(['collection', 'onSale', 'tag', 'inStock']));
@@ -4901,10 +5001,11 @@ describe('ProductsScreen sale filter pills', () => {
       localStorage.setItem(orderKey, JSON.stringify(['tag', 'onSale', 'inStock', 'collection']));
       await mount();
       expect(pills()).toEqual(['filter-chip-group-tag', 'filter-chip-onSale', 'filter-chip-inStock']);
-      openSheet();
+      fireEvent.click(screen.getByTestId('product-settings-button'));
       fireEvent.click(screen.getByTestId('product-settings-restore'));
       expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-group-tag']);
       expect(JSON.parse(localStorage.getItem(orderKey)!)).toEqual(DEFAULT_FILTER_BAR_ORDER);
+      fireEvent.click(screen.getByTestId('product-settings-customise-filter-bar'));
       expect(handles()).toEqual(DEFAULT_FILTER_BAR_ORDER);
     });
   });

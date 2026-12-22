@@ -561,8 +561,26 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → ABC');
     expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('ABC');
     expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('#ABC!↵');
+    for (const label of ['Detected Barcode', 'Keypress Event']) {
+      const field = screen.getByLabelText(label) as HTMLInputElement;
+      expect(field.getAttribute('aria-disabled')).toBe('true');
+      expect(field.disabled).toBe(false);
+    }
     expect(screen.getAllByTestId(/^barcode-test-bar-\d+$/).map(bar => bar.dataset.testid)).toEqual(
       [0, 1, 2, 3, 4, 5].map(index => `barcode-test-bar-${index}`));
+  });
+
+  it('shows Shift and Enter glyphs only in Keypress Event for a shifted prefix', async () => {
+    const press = await mountScannerTest({ prefix: '$' });
+    press(['Shift', '$', 'A', 'B', 'C', 'Shift', 'Enter']);
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('⇧$ABC⇧↵');
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).not.toMatch(/[⇧↵]/);
+  });
+
+  it('shows Return without ending the trace and omits ArrowLeft from Keypress Event', async () => {
+    const press = await mountScannerTest();
+    press(['A', 'ArrowLeft', 'Return', 'B']);
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('A↵B');
   });
 
   it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save button", async () => {

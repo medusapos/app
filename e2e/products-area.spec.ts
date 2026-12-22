@@ -349,6 +349,12 @@ test('the Products area\'s settings switches show whole inside the sheet at 1280
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
   await openArea(page, 'Products');
+  // The search border wraps the input and its icon.
+  const search = await page.getByTestId('products-search').locator('..').boundingBox();
+  const settings = await page.getByTestId('products-settings-button').boundingBox();
+  if (!search || !settings) throw new Error('Products search or settings button not laid out');
+  expect(search.width).toBeLessThanOrEqual(640);
+  expect(settings.x - (search.x + search.width)).toBeGreaterThan(24);
   await page.getByTestId('products-settings-button').click();
   const sheet = page.getByTestId('products-settings-sheet');
   const root = (id: string) => page.getByTestId(`products-settings-column-${id}`);

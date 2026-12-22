@@ -15,13 +15,14 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
 import { PaidFooter } from './paid-footer';
-import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
+import { chosenNetworkPrinter, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
 
 // While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
 // painting, and it moves to the page's top left. Inert without a reprint on the page, so the paid screen prints as before.
 const RECEIPT = '[data-print="receipt"]';
 const RECEIPT_PRINT_CSS = `@media print {
+  [data-print="hide"] { display: none !important }
   body:has(${RECEIPT}) *:not(:has(${RECEIPT})):not(${RECEIPT}):not(${RECEIPT} *) { display: none !important }
   :has(${RECEIPT}) { visibility: hidden; position: static !important; overflow: visible !important; transform: none !important }
   ${RECEIPT} { visibility: visible; position: absolute !important; top: 0; left: 0; width: 100%; height: auto !important; overflow: visible !important }
@@ -62,6 +63,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   return <View testID={testID} className="flex-1 min-h-0">
     <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
       {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
+      {paper && !networkPrinter && <ReceiptMismatchNote />}
       {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
         : <ReceiptZoom><View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />

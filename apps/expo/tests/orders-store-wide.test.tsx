@@ -219,6 +219,14 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     expect(within(footer).queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('groups a large order total using the device locale', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)], { hasMore: true, total: 106813 }));
+    await mount();
+    const expected = (106813).toLocaleString();
+    expect(expected).not.toBe('106813');
+    expect(screen.getByTestId('orders-count').textContent).toBe(`Showing 1 of ${expected}`);
+  });
+
   it('⟳ reads page 1 again', async () => {
     listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(25), { total: 40 })).mockResolvedValueOnce(firstPage);
     await mount();
@@ -404,7 +412,8 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25 });
     expect(openButtons()).toEqual(['Open order #1002', 'Open order #1001']);
     expect(cell('order_2', 'status')).toBe('On hold');
-    expect(cell('order_2', 'number')).toBe('#1002');
+    // v2's Order column has no "#"; the row's label keeps it.
+    expect(cell('order_2', 'number')).toBe('1002');
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
     expect(cell('order_2', 'date')).toBe(formatOrderDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');
@@ -599,6 +608,41 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(openButtons()[25]).toBe('Open order #1015');
     expect(screen.getByTestId('orders-count').textContent).toBe('Showing 40 of 40');
     expect(screen.queryByTestId('orders-load-more')).toBeNull();
+  });
+
+  it('shows a loader in the list while page 2 is pending and hides it during refresh', async () => {
+    const firstPage = page([storeOrder(3), storeOrder(2)], { hasMore: true, total: 3 });
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockResolvedValueOnce(firstPage)
+      .mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    await mount();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 3');
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(within(screen.getByTestId('orders-scroll')).getByTestId('orders-loading-more')).toBeTruthy();
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 3');
+    finish(page([storeOrder(1)], { total: 3 }));
+    await settle();
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+    finish(firstPage);
+    await settle();
+  });
+
+  it('leaves no loader when page 2 fails', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(2)], { hasMore: true, total: 2 }))
+      .mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.queryByTestId('orders-loading-more')).toBeNull();
   });
 
   it('Load more counts and shows an order only once when pages overlap', async () => {
@@ -893,6 +937,35 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
   });
 
+  it('keeps the refund check beside a no-match search and lists orders again on Clear filters', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    listOrders.mockImplementation(async (_, query) => page(query.search ? [] : [storeOrder(4)]));
+    await mount();
+    expect(openButtons()).toEqual(['Open order #1004']);
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    expect(screen.getByTestId('refund-check-row')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(openButtons()).toEqual(['Open order #1004']);
+  });
+
+  it('hides the empty state with a refund check and no orders or search', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    await mount();
+    expect(screen.getByTestId('refund-check-row')).toBeTruthy();
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+  });
+
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
     const mine = sale('Red hat', 'applied');
     withSales(mine);
@@ -1103,12 +1176,14 @@ describe('Orders states', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.getByTestId('orders-searching-line')).toBeTruthy();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('opacity-60');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('opacity-60');
     expect(openButtons()).toEqual(['Open order #1001']);
     await act(async () => { finish(page([storeOrder(2)])); });
     expect(openButtons()).toEqual(['Open order #1002']);
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).not.toContain('opacity-60');
   });
 
   it('keeps the table undimmed without a searching line while loading page 2', async () => {
@@ -1119,7 +1194,8 @@ describe('Orders states', () => {
     await settle();
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).not.toContain('opacity-60');
   });
 
   it('shows no searching line on the first load with no rows', async () => {

@@ -88,7 +88,8 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
     return Date.parse(b.stamp.createdAt) - Date.parse(a.stamp.createdAt);
   });
   const line = (id: string) => storeOrder?.lines.find((candidate) => candidate.id === id);
-  return <View testID={testID} className="gap-2">
+  // v2's Refunds is a section of its own (orders/view/sections/_section.tsx): a rule across the sheet, then the heading.
+  return <View testID={testID} className="-mx-4 mt-3 gap-2 border-t border-border px-4 pt-4">
     <View className="flex-row items-center justify-between">
       <Text className="text-sm font-semibold text-foreground">Refunds</Text>
       <Text testID={`${testID}-summary`} className="text-xs text-muted-foreground">

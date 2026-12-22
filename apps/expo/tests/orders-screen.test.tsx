@@ -51,11 +51,13 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 
 const emptyText = 'No orders yet';
 
-type Fiber = { type: unknown; memoizedProps?: { className?: string; contentContainerClassName?: string }; return: Fiber | null };
+type Fiber = { type: unknown; memoizedProps?: { className?: string; contentContainerClassName?: string }; return: Fiber | null; alternate: Fiber | null };
 function classes(node: Element, prop: 'className' | 'contentContainerClassName' = 'className') {
-  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
-  const host = (node as unknown as Record<string, Fiber>)[key];
-  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  const current = host.alternate && host.alternate.memoizedProps === props ? host.alternate : host;
+  for (let fiber = current.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
     const value = fiber.memoizedProps?.[prop];
     if (value) return value.split(/\s+/);
   }
@@ -274,10 +276,14 @@ describe('order detail (row 10)', () => {
     fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(order)}` }));
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
     expect(sheet.getByTestId('order-detail-tab-view')).toBeTruthy();
+    expect(classes(sheet.getByTestId('order-detail-tab-view'))).toContain('border-primary');
+    expect(classes(sheet.getByTestId('order-detail-tab-json'))).toContain('border-transparent');
     const line = within(sheet.getByTestId('order-detail-line-0'));
     expect(line.getByText('Blue shirt')).toBeTruthy();
     expect(line.getByText('1')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('order-detail-tab-json'));
+    expect(classes(sheet.getByTestId('order-detail-tab-view'))).toContain('border-transparent');
+    expect(classes(sheet.getByTestId('order-detail-tab-json'))).toContain('border-primary');
     expect(sheet.getByTestId('order-detail-json-toggle-root')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('order-detail-json-mode'));
     const record = JSON.parse(sheet.getByTestId('order-detail-json-raw').textContent!);
@@ -322,7 +328,7 @@ describe('order detail (row 10)', () => {
     const rejected = sale('Blue shirt', 'rejected', { error: { code: 'platform_error', message: 'Refused' } });
     withSales(rejected);
     await mount();
-    expect(screen.getByText('Needs attention')).toBeTruthy();
+    expect(screen.getByTestId('orders-attention-title').textContent).toBe('1 sale needs attention');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(useOutboxContext().requeue).toHaveBeenCalledExactlyOnceWith([rejected.id]);
   });
@@ -476,7 +482,7 @@ describe('orders table (row 10.1)', () => {
     expect(cell('cashier')).toBe('ann@store.test');
     expect(cell('payment')).toBe('Cash');
     expect(cell('total')).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
-    expect(screen.queryByText('Needs attention')).toBeNull();
+    expect(screen.queryByTestId('orders-attention-title')).toBeNull();
     expect(screen.queryByTestId('orders-attention')).toBeNull();
     expect(screen.queryByTestId(`orders-row-${order.id}-notices`)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -721,7 +727,7 @@ describe('orders table (row 10.1)', () => {
       withOrders({ ...refused, attentionHandledFor: refused.commandId });
       rerender(<SessionProvider><OrdersScreen /><PortalHost /></SessionProvider>);
       await act(async () => {});
-      expect(screen.queryByText('Needs attention')).toBeNull();
+      expect(screen.queryByTestId('orders-attention-title')).toBeNull();
       expect(screen.queryByTestId(handledId(refused))).toBeNull();
       expect(within(screen.getByTestId('orders-table')).getByTestId(`orders-row-${refused.id}`)).toBeTruthy();
     });
@@ -744,6 +750,7 @@ describe('orders table (row 10.1)', () => {
       const older = sale('Green scarf', 'rejected', { error, createdAt: new Date(2026, 10, 20, 10, 0).toISOString() });
       withSales(older, today);
       await mount();
+      expect(screen.getByTestId('orders-attention-title').textContent).toBe('2 sales need attention');
       const attention = screen.getByTestId('orders-attention');
       const keep = ['day-2026-11-25', today.id, `${today.id}-notices`, 'day-2026-11-20', older.id, `${older.id}-notices`];
       const layout = Array.from(attention.querySelectorAll('[data-testid^="orders-attention-row-"]'),

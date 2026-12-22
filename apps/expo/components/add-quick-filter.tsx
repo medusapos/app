@@ -1,20 +1,22 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import {
-  Button, Dialog, DialogContent, DialogTitle, IconButton, Input, PlusIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
+  Button, ChevronRightIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, ListRow, PlusIcon,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, WarehouseIcon, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
+import { CoinIcon, FolderIcon } from './filter-chip-icons';
 import { chip } from './saved-filter-buttons';
 
 export type QuickFilterOptions = Record<'category' | 'tag' | 'collection', readonly { id: string; name: string }[]>;
 
 // v2's Under a price, Best sellers and New arrivals have no corresponding filter or sort field here.
 const starters = [
-  ['category', 'A category', 'One tap straight to a category', 'category'],
-  ['sale-in-category', 'On sale in a category', 'Sale wines, sale shoes…', 'category'],
-  ['low-stock', 'Low stock', 'Fewest left first', null],
-  ['tag', 'A tag', 'Gluten free, Local, Gift…', 'tag'],
+  ['category', 'A category', 'One tap straight to a category', 'category', FolderIcon],
+  ['sale-in-category', 'On sale in a category', 'Sale wines, sale shoes…', 'category', CoinIcon],
+  ['low-stock', 'Low stock', 'Fewest left first', null, WarehouseIcon],
+  ['tag', 'A tag', 'Gluten free, Local, Gift…', 'tag', TagIcon],
 ] as const;
 const conditions = [['category', 'In category'], ['onSale', 'On sale'], ['tag', 'Tagged'], ['collection', 'In collection']] as const;
 
@@ -38,9 +40,10 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
     setStep('editor');
   };
   return <>
-    <Pressable role="button" testID="product-settings-add-quick-filter" className="min-h-11 flex-row items-center gap-2" onPress={() => setStep('starters')}>
-      <View className="text-primary"><PlusIcon size={16} /></View><Text className="text-primary">Add quick filter</Text>
-    </Pressable>
+    <ListRow size="sm" testID="product-settings-add-quick-filter" onPress={() => setStep('starters')}
+      leading={<View className="text-primary"><PlusIcon size={16} /></View>}>
+      <Text className="font-medium text-primary">Add quick filter</Text>
+    </ListRow>
     <Dialog open={step !== null} onOpenChange={(open) => { if (!open) setStep(null); }}>
       {lists && <DialogContent side="right" testID="add-quick-filter-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">
@@ -49,13 +52,20 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
         </View>
         <ScrollView className="-mx-1 flex-1" contentContainerClassName="gap-4 px-1 pt-1">
           {step === 'starters' ? <>
-            <Text>Start from one of these, then change what you like.</Text>
-            {starters.map(([id, title, line, pending]) => pending && !lists[pending].length ? null :
-              <Pressable key={id} role="button" testID={`quick-filter-starter-${id}`} className="min-h-11 justify-center" onPress={() => start(id, pending)}>
-                <Text>{title}</Text>
-                <Text className="text-sm text-muted-foreground">{line}</Text>
-              </Pressable>)}
-            <Button variant="outline" testID="quick-filter-start-scratch" onPress={() => start('scratch', null)}><Text>Start from scratch</Text></Button>
+            <Text className="text-muted-foreground">Start from one of these, then change what you like.</Text>
+            <View>
+              {starters.map(([id, title, line, pending, Icon]) => pending && !lists[pending].length ? null :
+                <ListRow key={id} testID={`quick-filter-starter-${id}`} onPress={() => start(id, pending)}
+                  leading={<View className="text-foreground"><Icon size={16} /></View>}
+                  trailing={<View className="text-muted-foreground"><ChevronRightIcon size={16} /></View>}>
+                  <Text>{title}</Text>
+                  <Text className="text-sm text-muted-foreground">{line}</Text>
+                </ListRow>)}
+              <ListRow size="sm" testID="quick-filter-start-scratch" onPress={() => start('scratch', null)}
+                leading={<View className="text-primary"><PlusIcon size={16} /></View>}>
+                <Text className="font-medium text-primary">Start from scratch</Text>
+              </ListRow>
+            </View>
           </> : <>
             <View className="gap-1.5">
               <Text className="text-sm font-medium">Button name</Text>
@@ -65,7 +75,7 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
               <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the bar</Text>
               <View className="self-stretch rounded-md bg-muted p-3 items-start">
                 <View testID="add-quick-filter-preview" className={`${chip} border-dashed border-muted-foreground/40 bg-card`}>
-                  <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || 'Button name'}</Text>
+                  <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || 'e.g. Sale wines'}</Text>
                 </View>
               </View>
             </View>
@@ -116,13 +126,13 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
             </View>
           </>}
         </ScrollView>
-        {step === 'editor' && <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
+        <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="add-quick-filter-cancel" onPress={() => setStep(null)}><Text>Cancel</Text></Button>
-          <Button testID="add-quick-filter-add" disabled={!name.trim() || !!waiting || (!anyFilter(filters) && !order.sort)} onPress={() => {
+          <Button testID="add-quick-filter-add" disabled={step !== 'editor' || !name.trim() || !!waiting || (!anyFilter(filters) && !order.sort)} onPress={() => {
             onAdd(name.trim(), filters, undefined, order.sort ?? undefined);
             setStep(null);
           }}><Text>Add to bar</Text></Button>
-        </View>}
+        </View>
       </DialogContent>}
     </Dialog>
   </>;

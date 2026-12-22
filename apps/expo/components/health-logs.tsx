@@ -10,10 +10,12 @@ import type { PluginSummary } from '../lib/plugin-summary';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { version as appVersion } from '../package.json';
 import { AppText as Text } from './app-text';
+import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
 
 // Health and Settings switch to their split layout at this width.
 const LOGS_TABLE_MIN_WIDTH = 768;
 const STATUS_WIDTH = 'w-48 max-w-[25%]';
+const COPY_FAILED = "Couldn't copy debug info";
 const LEVEL_DOT = {
   error: 'bg-destructive', warn: 'bg-warning', action: 'bg-primary', sync: 'bg-info',
   info: 'bg-muted-foreground', debug: 'bg-muted-foreground',
@@ -32,7 +34,7 @@ function LogLevel({ level, active, onPress, table }: {
 
 function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
   return <View className="flex-row items-center gap-2">
-    <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{scope}</Text>
+    <Text testID="settings-health-log-scope" className="font-mono text-xs text-muted-foreground">{scope}</Text>
     {count > 1 && <View className="rounded-full bg-muted px-2">
       <Text testID="settings-health-log-count" className="text-xs text-muted-foreground">×{count.toLocaleString()}</Text>
     </View>}
@@ -45,7 +47,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
   const online = useNetworkOnline();
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const toast = useRefundProcessedToast('settings-health-copy-toast');
   const owner = { baseUrl, email };
   const [pill, setPill] = useAreaState<LogsPill>(owner, 'healthLogs.pill', 'all');
   const [level, setLevel] = useAreaState<LogKind | null>(owner, 'healthLogs.level', null);
@@ -59,14 +61,17 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     return subscribeRecentLogs(refresh);
   }, [baseUrl, email]);
   const onCopy = () => {
-    setCopyStatus(null);
+    toast.clear();
     copyText(debugInfo({
       generatedAt: new Date().toISOString(), appVersion, online,
       platform: Platform.OS === 'web' ? Platform.OS : `${Platform.OS} ${Platform.Version}`,
       medusaVersion: plugin?.medusaVersion ?? null, pluginVersion: plugin?.version ?? null,
       pluginContract: plugin?.contract ?? null, eventsToday, errorsToday, stuckRecords, waiting,
       lines: logs.map(formatLogLine),
-    })).then(() => setCopyStatus('Debug info copied'), () => setCopyStatus("Couldn't copy debug info"));
+    })).then(() => {
+      // As in v2's logs/index.tsx, the native share sheet confirms success.
+      if (Platform.OS === 'web') toast.show('Debug info copied');
+    }, () => toast.show(COPY_FAILED));
   };
   const now = Date.now();
   const { eventsToday, errorsToday, stuckRecords } = logCounts(logs, now);
@@ -91,8 +96,8 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     const tone = ok ? 'text-success' : chip ? 'text-destructive-text' : 'text-foreground';
     const status = <Text testID="settings-health-log-status" numberOfLines={1}
       className={`shrink max-w-full ${tone} ${chip ? 'rounded-md bg-destructive/15 px-2 py-0.5 font-mono text-xs font-semibold' : 'text-sm'}`}>{logStatus(entry)}</Text>;
-    return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
-      <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+    return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row items-baseline gap-2 border-t border-border py-2">
+      <Text testID="settings-health-log-time" className="w-24 font-mono text-xs tabular-nums text-muted-foreground">{logTime(entry.timestamp, now)}</Text>
       {levelButton}
       <View className="flex-1">
         <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
@@ -101,7 +106,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
       <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
     </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
       <View className="flex-row items-center gap-2">
-        <Text testID="settings-health-log-time" className="text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+        <Text testID="settings-health-log-time" className="font-mono text-xs tabular-nums text-muted-foreground">{logTime(entry.timestamp, now)}</Text>
         {levelButton}
         <View className="flex-1" />
         {status}
@@ -121,13 +126,11 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
           <Pressable key={id} role="button" className="min-h-11 justify-center" testID={`settings-health-logs-${id}-filter`}
             accessibilityLabel={`${count} ${label}`} onPress={() => setPill(filter)}>{content}</Pressable>;
       })}
-      <View className="ml-auto items-end">
-        <Button variant="outline" testID="settings-health-copy" className="min-h-11" onPress={onCopy}>
-          <TallyText>{Platform.OS === 'web' ? 'Copy debug info' : 'Share debug info'}</TallyText>
-        </Button>
-        <Text testID="settings-health-copy-status" accessibilityLiveRegion="polite" aria-live="polite" className="text-sm text-muted-foreground">{copyStatus ?? ''}</Text>
-      </View>
+      <Button variant="outline" testID="settings-health-copy" className="ml-auto min-h-11" onPress={onCopy}>
+        <TallyText>{Platform.OS === 'web' ? 'Copy debug info' : 'Share debug info'}</TallyText>
+      </Button>
     </View>
+    {toast.text && <RefundProcessedToast testID={toast.testID} text={toast.text} tone={toast.text === COPY_FAILED ? 'error' : 'success'} />}
     <SearchInput value={query} onChangeText={setQuery} placeholder="Search Logs" accessibilityLabel="Search Logs" testID="settings-health-logs-search" />
     <View className="flex-row flex-wrap gap-2">{(['all', 'actions', 'errors', 'sync'] as const).map(value => {
       const selected = pill === value;

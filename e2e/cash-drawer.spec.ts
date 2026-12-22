@@ -49,6 +49,7 @@ async function addPrinter(page: Page, before?: () => Promise<void>) {
   await expect(form.getByTestId('printer-form-drawer-pin2')).toBeVisible();
   await before?.();
   await form.getByTestId('printer-form-save').click();
+  await page.getByTestId('printer-saved-done').click();
   await expect(page.getByTestId('printer-dialog')).toHaveCount(0);
   const row = page.locator('[data-testid^="settings-printer-"]').filter({ hasText: 'Counter' }).first();
   await expect(row).toContainText('127.0.0.1:9100 · Epson · Opens cash drawer');

@@ -28,6 +28,7 @@ import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from '.
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
 
 // cart-note.tsx takes the reprint's print stylesheet from here.
@@ -153,7 +154,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
     }} /> : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-    {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
+    {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-between px-4 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
@@ -163,9 +164,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           </IconButton>
         </DialogClose>
       </View>
-      {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
-          <TabsTrigger value="view" testID="order-detail-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
-          <TabsTrigger value="json" testID="order-detail-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+      {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
+          <TabsTrigger value="view" testID="order-detail-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
         onBack={() => setReprint(false)} emailReceipt={emailReceipt} notice={notice} />

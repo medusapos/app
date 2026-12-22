@@ -177,6 +177,16 @@ describe('OrderRefundsSection', () => {
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 
+  it('starts with a rule across the sheet', () => {
+    show(order([watch('refund_01', 1)]), { refundedMinor: 4500 });
+    const section = screen.getByTestId('order-refunds');
+    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+    let fiber = (section as unknown as Record<string, Fiber>)[Object.keys(section).find(key => key.startsWith('__reactFiber$'))!].return;
+    while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+    const classes = fiber?.memoizedProps?.className?.split(/\s+/);
+    for (const token of ['border-t', 'border-border', '-mx-4', 'px-4']) expect(classes).toContain(token);
+  });
+
   it('row 2: one partial refund with lines: Net, summary, and qty/tax/total from its lines', () => {
     const refund = watch('refund_01', 1, 'Strap too small');
     show(order([refund]), { refundedMinor: 4500 });

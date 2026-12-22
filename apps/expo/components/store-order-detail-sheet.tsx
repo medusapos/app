@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
-import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle, XIcon } from '@tallyui/components';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -19,6 +19,7 @@ import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-s
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
 
 type StoreOrderEdit = {
@@ -28,14 +29,20 @@ type StoreOrderEdit = {
   onSaved: () => void;
 };
 
-function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) {
+function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrderEdit; cashier?: string }) {
+  const phone = useWindowDimensions().width < 600;
   const { connector, context, lock, editable } = edit;
   const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
   if (view.kind === 'none') return null;
-  if (view.kind !== 'open') return <Text className="px-4 py-3 text-sm text-muted-foreground">
+  const footer = <DialogFooter bordered className="px-4 pb-4">
+    <DialogClose asChild>
+      <Button variant="outline" testID="store-order-edit-close"><Text>Close</Text></Button>
+    </DialogClose>
+  </DialogFooter>;
+  if (view.kind !== 'open') return <><Text className="flex-1 px-4 py-3 text-sm text-muted-foreground">
     {view.kind === 'reading' ? 'Reading the order…' : view.kind === 'read_failed'
       ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
-  </Text>;
+  </Text>{footer}</>;
   const { billingAddress, shippingAddress, locked } = view.form;
   type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
   const wrap = (save: Save): Save => save && (async change => {
@@ -43,7 +50,15 @@ function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) 
     if (result.kind === 'saved') edit.onSaved();
     return result;
   });
-  return <ScrollView className="flex-1">
+  return <><ScrollView className="flex-1">
+    {cashier && cashier !== '—' ? <View testID="store-order-edit-cashier"
+      className={phone ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-4 px-4 py-3'}>
+      <Text className="w-[128px] shrink-0 text-sm text-muted-foreground">Cashier</Text>
+      <View className={phone ? 'flex-row items-center gap-2' : 'min-w-0 flex-1 flex-row items-center gap-2'}>
+        <Text className="min-w-0 flex-1 text-sm text-foreground">{cashier}</Text>
+        <Text className="shrink-0 text-xs text-muted-foreground">Set at the sale</Text>
+      </View>
+    </View> : null}
     <OrderEditForm testID="store-order-edit-form" locked={locked}
       billingAddress={billingAddress && (editable.billing
         ? { ...billingAddress, showEmail: false, onSave: wrap(billingAddress.onSave) }
@@ -54,7 +69,7 @@ function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) 
         : { value: shippingAddress.value, reason: order.clientOrderId
           ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
           : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />
-  </ScrollView>;
+  </ScrollView>{footer}</>;
 }
 
 // An order only the store has, in the same right-hand sheet as the till's own sales.
@@ -130,7 +145,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-    {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
+    {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2"><Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
         <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
         <View className="text-warning"><WarningIcon size={24} /></View>
@@ -148,10 +163,10 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           </IconButton>
         </DialogClose>
       </View>
-      {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
-          <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
-          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className="flex-1"><Text>Edit</Text></TabsTrigger>}
-          <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+      {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
+          <TabsTrigger value="view" testID="store-order-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
+          <TabsTrigger value="json" testID="store-order-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => setReprint(false)} />
@@ -195,7 +210,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onReceipt={() => setReprint(true)} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView order={order} edit={edit} />
+        <EditView order={order} edit={edit} cashier={cashier} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

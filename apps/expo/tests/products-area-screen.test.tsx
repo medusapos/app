@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -91,6 +92,19 @@ const sale = (over: Partial<CatalogueSnapshot> = {}): CatalogueSnapshot =>
 // The Category pill's menu renders in a portal.
 const mount = () => render(<><ProductsAreaScreen /><PortalHost /></>);
 const press = (testID: string) => fireEvent.click(screen.getByTestId(testID));
+// react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors.
+type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
+const classes = (node: Element) => {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const found: string[] = [];
+  for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
+    const className = fiber.memoizedProps?.className;
+    if (typeof className === 'string') found.push(className);
+  }
+  return found.join(' | ');
+};
+// The node's own classes only: the first entry that is not the css-… class react-native-web puts in the DOM.
+const ownClasses = (node: Element) => classes(node).split(' | ').find((entry) => !entry.startsWith('css-')) ?? '';
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
   press('filter-chip-group-stock');
@@ -831,6 +845,16 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
     });
 
+    it('centres the Stock and Stock status cells', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      for (const id of ['product-stock-v1', 'product-stock-status-v1']) {
+        // Its own classes: the row and the page above it have items-center too.
+        expect(ownClasses(screen.getByTestId(id).closest('[role="cell"]')!)).toContain('items-center');
+      }
+    });
+
     it('under On Backorder a mixed product row reads its shown backorder sub-row (#1328)', () => {
       sessionState.session = session;
       publishCatalogue(sale());
@@ -891,18 +915,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
       mountTags();
-      // react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors;
-      // a node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
-      type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
-      const classes = (node: Element) => {
-        const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
-        const found: string[] = [];
-        for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
-          const className = fiber.memoizedProps?.className;
-          if (typeof className === 'string') found.push(className);
-        }
-        return found.join(' | ');
-      };
+      // A node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
       const label = (text: string) => within(chip()).getByText(text);
       expect(classes(label('Tags'))).toContain('rounded-full border border-border bg-card');
       expect(classes(label('Tags'))).toContain('min-h-11 flex-row items-center gap-1.5 pl-3 pr-3');
@@ -1788,6 +1801,70 @@ describe('a barcode scan', () => {
   });
 });
 
+describe('Products table row presses', () => {
+  const columnsKey = 'medusapos.products-area-columns.https://store.test';
+  const sheet = 'product-edit-sheet';
+  const catalogue = sale({ traits: medusaProductTraits, products: [
+    { ...medusaProducts[0], variants: [{ ...medusaProducts[0].variants[0], inventory_quantity: 5, barcode: 'code-v1' }] },
+    { id: 'p4', title: 'E2E product 4', categories: [{ id: 'cat_food', name: 'Food' }], variants: [
+      { id: 'v4a', title: 'A', sku: 'E2E-4', prices: [{ amount: 20, currency_code: 'eur' }] },
+      { id: 'v4b', title: 'B', sku: 'E2E-4B', prices: [{ amount: 25, currency_code: 'eur' }] },
+    ] },
+  ] });
+
+  beforeEach(() => {
+    sessionState.session = session;
+    localStorage.setItem(columnsKey, JSON.stringify({ actions: false, barcode: true }));
+  });
+
+  it.each([
+    ['v1', 'Edit E2E product 1'], ['p4', 'Edit E2E product 4'], ['v4b', 'Edit E2E product 4 · B'],
+  ])('with Actions hidden, row %s opens its own sheet', (id, title) => {
+    publishCatalogue(catalogue);
+    mount();
+    if (id === 'v4b') press('product-variations-p4');
+    press(`product-row-${id}`);
+    expect(within(screen.getByTestId(sheet)).getByText(title)).toBeTruthy();
+    if (id === 'v4b') expect(screen.getByTestId(`${sheet}-readonly-sku`).textContent).toContain('E2E-4B');
+  });
+
+  it('with Actions hidden, editors, the variations toggle and a category link leave the sheet closed', async () => {
+    sessionState.session = { ...session, capabilities: { pluginContract: 32 } as Session['capabilities'] };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ permissions: { editProducts: true, editVariants: true } })));
+    const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
+    const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue({ barcode: { value: 'code-v1' } }),
+      update: vi.fn<ProductEdit['update']>().mockResolvedValue({ status: 'saved', snapshot: { barcode: { value: '456' } } }) };
+    publishCatalogue({ ...catalogue, syncContext, productEdit });
+    await mountRead();
+    const barcode = screen.getByTestId('product-edit-barcode');
+    for (const field of [screen.getByTestId('product-edit-basePrice-v1'), screen.getByTestId('product-edit-stockOnHand-v1'), barcode]) {
+      fireEvent.click(field);
+      expect(screen.queryByTestId(sheet)).toBeNull();
+    }
+    await act(async () => { fireEvent.focus(barcode); });
+    fireEvent.change(barcode, { target: { value: '456' } });
+    await act(async () => { fireEvent.keyDown(barcode, { key: 'Enter' }); fireEvent.keyUp(barcode, { key: 'Enter' }); });
+    expect(productEdit.update).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-variations-p4');
+    expect(screen.getByTestId('product-row-v4a')).toBeTruthy();
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-category-p4-cat_food');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect(screen.queryByTestId(sheet)).toBeNull();
+  });
+
+  it('with Actions shown, only the caret opens the product', () => {
+    localStorage.setItem(columnsKey, JSON.stringify({ actions: true }));
+    publishCatalogue(catalogue);
+    mount();
+    press('product-row-v1');
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    press('product-open-v1');
+    expect(within(screen.getByTestId(sheet)).getByText('Edit E2E product 1')).toBeTruthy();
+  });
+});
+
 // v2's Expanded rows: a product with several variants is one row; "2 variations ›" opens its variants as rows under it.
 describe('variation sub-rows', () => {
   const rowIds = () => Array.from(document.querySelectorAll('[data-testid^="product-row-"]'))
@@ -2038,6 +2115,20 @@ describe('the Variations choice', () => {
       { id: 'v7', title: 'Default', prices: eur(1000), stock: { status: 'in_stock' } }] };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
+
+    it('focuses Products on entry, keeps focus through a catalogue refresh and goes back to the list', () => {
+      openHoodie();
+      expect(document.activeElement).toBe(screen.getByTestId('products-place-back'));
+      const search = screen.getByTestId('products-search');
+      act(() => { search.focus(); });
+      act(() => publishCatalogue(sale({ products: [...products, { ...hoodie, title: 'Blue Hoodie' }] })));
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Blue Hoodie');
+      expect(document.activeElement).toBe(search);
+      press('products-place-back');
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      press('product-variations-p4');
+      expect(document.activeElement).toBe(screen.getByTestId('products-place-back'));
+    });
 
     it('searching for Jacket closes Hoodie in place and shows only Jacket', () => {
       storage();
@@ -2892,6 +2983,9 @@ describe('the Stock count edit', () => {
     setUp();
     await mountRead();
     expect(await screen.findByTestId('product-edit-stockOnHand-v1')).toBeTruthy();
+    const field = ownClasses(screen.getByTestId('product-edit-stockOnHand-v1'));
+    expect(field).toContain('text-center');
+    expect(field).not.toContain('text-right');
     fireEvent.click(screen.getByTestId('product-variations-p4'));
     expect(screen.getByTestId('product-edit-stockOnHand-v4a')).toBeTruthy();
     expect(screen.queryByTestId('product-edit-stockOnHand-v4b')).toBeNull();

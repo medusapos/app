@@ -1,10 +1,10 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
@@ -87,7 +87,7 @@ const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; 
   { choices: {}, change: () => {} });
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
-const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
+const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes' | 'actions', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
@@ -123,9 +123,15 @@ const barcodeTraits: Pick<ProductTraits<ProductAreaItem>, 'getBarcode' | 'getVar
   getVariantCount: () => 1,
 };
 
+// A nested Pressable keeps clicks on the input and its messages from opening the row.
+function CellEditor({ children }: { children: React.ReactNode }) {
+  if (useContext(ProductLines).actions) return children;
+  return <Pressable accessible={false} tabIndex={-1} className="self-stretch">{children}</Pressable>;
+}
+
 function BarcodeCell({ row }: { row: ProductAreaItem }) {
   const render = useContext(BarcodeEditing);
-  return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : render(row);
+  return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : <CellEditor>{render(row)}</CellEditor>;
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
@@ -135,12 +141,12 @@ function StockCell({ row }: { row: ProductAreaItem }) {
     testID={`product-stock-${row.id}`}>{row.stock}</Text>;
   if (denied && counted) return <Tooltip>
     <TooltipTrigger asChild>
-      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+      <Pressable role="none" tabIndex={0} className="items-center">{text}</Pressable>
     </TooltipTrigger>
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && stockEdit && counted
-    ? <EditableStockCount row={row} edit={edit} readOnly={text} /> : text;
+    ? <CellEditor><EditableStockCount row={row} edit={edit} readOnly={text} /></CellEditor> : text;
 }
 
 // As in v2's status-filter-cell.tsx, pressing a known status filters the table to it.
@@ -168,7 +174,7 @@ function RegularPriceCell({ row }: { row: ProductAreaItem }) {
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && row.kind === 'variant'
-    ? <EditableRegularPrice row={row} edit={edit} readOnly={text} /> : text;
+    ? <CellEditor><EditableRegularPrice row={row} edit={edit} readOnly={text} /></CellEditor> : text;
 }
 
 // A variant row's Product cell: its label, then a muted line per sub-switch that is on and has a value.
@@ -177,7 +183,7 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   const lines = [['sku', on.productSku, row.sku], ['barcode', on.productBarcode, row.barcode],
     ['attributes', on.productAttributes, row.attributes]] as const;
   return <View className={row.sub ? 'pl-6' : undefined}>
-    <Text>{row.label}</Text>
+    <Text className="font-semibold">{row.label}</Text>
     {lines.map(([line, shown, value]) => shown && value
       ? <Text key={line} className="text-sm text-muted-foreground" testID={`product-line-${line}-${row.id}`}>{value}</Text> : null)}
   </View>;
@@ -270,8 +276,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
-  { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
-  { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
+  { id: 'stock', header: 'Stock', align: 'center', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
+  { id: 'stockStatus', header: 'Stock status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
@@ -435,8 +441,10 @@ export default function ProductsAreaScreen() {
   const traits = ready?.traits;
   const openSheet = useMemo(() => {
     if (!productDoc || !traits) return;
-    if (!openVariantId) return { doc: productDoc, traits };
-    const variant = (productDoc as MedusaProductDocument).variants?.find(({ id }) => id === openVariantId);
+    const variants = (productDoc as MedusaProductDocument).variants;
+    if (!openVariantId) return { doc: productDoc,
+      traits: variants && variants.length > 1 ? { ...traits, getPrices: () => [] } : traits };
+    const variant = variants?.find(({ id }) => id === openVariantId);
     if (!variant || variationName === undefined) return;
     return { doc: { ...productDoc, variants: [variant] }, traits: { ...traits, getName: () => variationName } };
   }, [productDoc, traits, openVariantId, variationName]);
@@ -450,6 +458,12 @@ export default function ProductsAreaScreen() {
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
     closeProduct();
   }, [openProductId, openSheet, restoring, ready, closeProduct]);
+  const openRow = useCallback((row: ProductAreaItem) => {
+    if (row.kind === 'product') openProduct(row.id);
+    else openProduct(owners.get(row.id), variationIds.has(row.id) ? row.id : undefined);
+  }, [openProduct, owners, variationIds]);
+  // v2's products.tsx calls this pressWhenActionsHidden.
+  const onSelect = columns.settings.actions ? undefined : openRow;
   const tableColumns = useMemo(() => columns.order.filter((id) => columns.settings[id])
     .flatMap<ProductTableColumn<ProductAreaItem>>((orderId) => orderId === 'actions' ? {
       id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
@@ -457,10 +471,10 @@ export default function ProductsAreaScreen() {
         const variation = row.kind === 'variant' && variationIds.has(row.id);
         return <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`}
           accessibilityLabel={variation ? 'Open variation' : 'Open product'}
-          onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id), variation ? row.id : undefined)}>
+          onPress={() => openRow(row)}>
           <ChevronRightIcon size={16} /></IconButton>;
       },
-    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, owners, variationIds, openProduct]);
+    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, variationIds, openRow]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -514,6 +528,10 @@ export default function ProductsAreaScreen() {
   if (placeId !== null && search !== placeSearch) openPlace(null);
   const place = useMemo(() => inPlace && placeId ? products.find((product) => product.id === placeId) ?? null : null,
     [inPlace, placeId, products]);
+  const placeBack = useRef<View>(null);
+  useEffect(() => {
+    if (placeId && Platform.OS === 'web') (placeBack.current as unknown as HTMLElement)?.focus({ preventScroll: true });
+  }, [placeId]);
   // On web, v2's Esc goes back as the Products link does.
   useEscapeBack(pathname === '/products' && place !== null, () => openPlace(null));
   // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
@@ -606,8 +624,10 @@ export default function ProductsAreaScreen() {
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <OfflineMark testID="products-offline" />
-      <SearchInput className="flex-1" value={search} onChangeText={setSearch} onKeyPress={onSearchKeyPress} placeholder="Search Products"
-        accessibilityLabel="Search Products" testID="products-search" />
+      <View className="min-w-0 flex-1">
+        <SearchInput className={phone ? 'w-full' : 'w-full max-w-[640px]'} value={search} onChangeText={setSearch}
+          onKeyPress={onSearchKeyPress} placeholder="Search Products" accessibilityLabel="Search Products" testID="products-search" />
+      </View>
       <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
         openPlace(null);
         saveProductSettings({ ...productSettings, variations });
@@ -647,12 +667,16 @@ export default function ProductsAreaScreen() {
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
-    {ready && place ? <View className="flex-row items-center gap-1 px-4 pb-2" testID="products-place">
-      <Pressable role="button" testID="products-place-back" onPress={() => openPlace(null)} className="py-1">
-        <Text className="text-primary">Products</Text>
+    {ready && place ? <View className="min-h-11 flex-row flex-wrap items-center gap-1 px-4 pb-2" testID="products-place">
+      <Pressable ref={placeBack} role="button" testID="products-place-back" onPress={() => openPlace(null)}
+        className="min-h-11 items-center justify-center">
+        {(state) => <View className={`flex-row items-center gap-1 rounded-md px-2 py-1 ${state.pressed || ('hovered' in state && state.hovered) ? 'bg-muted' : ''}`}>
+          {phone ? <ChevronLeftIcon size={16} aria-hidden /> : null}
+          <Text className="font-medium text-foreground">Products</Text>
+        </View>}
       </Pressable>
-      <ChevronDownIcon size={14} style={{ transform: [{ rotate: '-90deg' }] }} />
-      <Text className="font-semibold" testID="products-place-name">{place.name}</Text>
+      {phone ? null : <ChevronRightIcon size={14} className="text-muted-foreground" aria-hidden />}
+      <Text className="min-w-0 shrink font-semibold text-foreground" testID="products-place-name">{place.name}</Text>
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
@@ -673,7 +697,7 @@ export default function ProductsAreaScreen() {
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
-        resizableColumns
+        resizableColumns onSelect={onSelect}
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Platform, Pressable, type TextInput, View } from 'react-native';
-import { InputField } from '@tallyui/components';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type TextInput, View } from 'react-native';
+import { IconButton, Input, InputField, XIcon } from '@tallyui/components';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack } from 'expo-router';
@@ -16,6 +16,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState(signedOutAs?.email ?? '');
   const [password, setPassword] = useState('');
   const [initialFocus] = useState(() => !baseUrl ? 'url' : !email ? 'email' : 'password');
+  const urlRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,15 +40,25 @@ export default function LoginScreen() {
   // The gate remounts the Stack after sign-in; that remount must not land back here.
   if (session) return <Redirect href="/" />;
 
-  return (
-    <View className="flex-1 justify-center bg-background px-6">
-      <Stack.Screen options={{ title: 'Sign in' }} />
+  return <KeyboardAvoidingView behavior="padding" className="flex-1 bg-background">
+    <Stack.Screen options={{ title: 'Sign in' }} />
+    <ScrollView testID="login-scroll" keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 16 }}>
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
         <Text className="text-foreground">Backend URL</Text>
-        <InputField accessibilityLabel="Backend URL" value={baseUrl} autoFocus={initialFocus === 'url'}
-          onChangeText={(value) => { setBaseUrl(value); setError(null); }}
-          autoCapitalize="none" autoCorrect={false} keyboardType="url"
-          className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
+        <Input className="h-auto border-border">
+          <Input.Field ref={urlRef} accessibilityLabel="Backend URL" value={baseUrl} autoFocus={initialFocus === 'url'}
+            onChangeText={(value) => { setBaseUrl(value); setError(null); }}
+            autoCapitalize="none" autoCorrect={false} keyboardType="url" className="py-2" />
+          {baseUrl !== '' && !signingIn && (
+            <Input.Right className="-mr-2">
+              <IconButton size="sm" accessibilityLabel="Clear text" testID="login-url-clear"
+                onPress={() => { setBaseUrl(''); setError(null); urlRef.current?.focus(); }}>
+                <XIcon size={16} className="text-muted-foreground" />
+              </IconButton>
+            </Input.Right>
+          )}
+        </Input>
         <Text className="text-foreground">Email</Text>
         <InputField accessibilityLabel="Email" value={email} autoFocus={initialFocus === 'email'}
           onChangeText={(value) => { setEmail(value); setError(null); }}
@@ -77,6 +88,6 @@ export default function LoginScreen() {
           <Text className="text-center text-sm text-muted-foreground">Send feedback</Text>
         </Pressable>
       </View>
-    </View>
-  );
+    </ScrollView>
+  </KeyboardAvoidingView>;
 }

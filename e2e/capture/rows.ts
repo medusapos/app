@@ -327,6 +327,7 @@ async function addSetupReportPrinter(page: Page) {
   await form.getByTestId('printer-form-vendor-epson').click();
   await form.getByTestId('printer-form-address').fill('192.168.1.61');
   await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByTestId('printer-saved-done').click();
   await expect(page.getByTestId('printer-dialog')).toBeHidden();
   await expect(setupReportPrinter(page)).toBeVisible();
   return (await setupReportPrinter(page).getAttribute('data-testid'))!;
@@ -460,6 +461,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02a.6', title: 'Add quick filter, starters', state: 'Product settings › Filter bar › Add quick filter: the four starters and Start from scratch', reach: async (page) => {
     await page.getByTestId('product-settings-button').click();
+    await page.getByTestId('product-settings-customise-filter-bar').click();
     await page.getByTestId('product-settings-add-quick-filter').click();
     await expect(page.getByTestId('quick-filter-starter-tag')).toBeVisible();
   } },
@@ -545,6 +547,7 @@ export const rows: CaptureRow[] = [
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
       await page.getByTestId('product-settings-button').click();
+      await page.getByTestId('product-settings-customise-filter-bar').click();
       const collection = page.getByTestId('product-settings-filter-bar-drag-collection');
       await collection.scrollIntoViewIfNeeded();
       const from = await collection.boundingBox();
@@ -555,7 +558,7 @@ export const rows: CaptureRow[] = [
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
       await page.mouse.up();
       await expect(page.getByTestId(/^product-settings-filter-bar-drag-/).first()).toHaveAttribute('data-testid', 'product-settings-filter-bar-drag-collection');
-      await page.getByTestId('product-settings-close').click();
+      await page.getByTestId('filter-bar-close').click();
       const lefts: number[] = [];
       for (const chip of ['group-collection', 'inStock', 'onSale', 'group-tag']) lefts.push((await page.getByTestId(`filter-chip-${chip}`).boundingBox())!.x);
       expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
@@ -2300,7 +2303,7 @@ export const rows: CaptureRow[] = [
     }
   } },
   // AUDIT 30: v2's cells/barcode.tsx, an input in the Barcode column for a login that may edit the variant.
-  { id: '12.43', title: 'Products, barcode edit', state: "Products area with the Barcode column on: E2E product 1's barcode typed into E2E product 2, refused in Medusa's words", only: ['desktop', 'tablet'], reach: async (page) => {
+  { id: '12.44', title: 'Products, barcode edit', state: "Products area with the Barcode column on: E2E product 1's barcode typed into E2E product 2, refused in Medusa's words", only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
     for (const id of ['stockStatus', 'salePrice', 'barcode']) await page.getByTestId(`products-settings-column-${id}`).click();
@@ -2518,6 +2521,17 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('receipt-dialog');
     await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
     await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
+  } },
+  // AUDIT 17: v2's print-scope.ts names the period with its dates, the register, the cashier and the status.
+  { id: '13.7.1', title: 'Reports: Print summary, this week and a cashier', state: "Print summary pressed with This Week and the signed-in cashier chosen: the scope line reads 'This Week · its dates · All registers · the cashier · All orders'", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('sales-filter-period').click();
+    await page.getByTestId('sales-filter-period-thisWeek').click();
+    await page.getByTestId('sales-filter-cashier').click();
+    await page.getByTestId(/^sales-filter-cashier-option-.+@/).first().click();
+    await page.getByTestId('reports-print-summary').click();
+    await expect(page.getByTestId('receipt-dialog').getByTestId('reports-summary-sheet-scope')).toHaveText(/^This Week · .+ · All registers · [^@]+ · All orders$/);
   } },
   // AUDIT 17: the category filter is v2's menu chip (reports/bar.tsx), tinted while it narrows the report.
   { id: '13.8', title: 'Reports: Top products by category', state: 'Top products narrowed to Food: the tinted category chip with its x, and its menu open with Food ticked', only: ['tablet', 'phone'], reach: async (page, size) => {
@@ -2972,6 +2986,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-address').fill('192.168.1.60');
     await form.getByTestId('printer-form-language-star-prnt').click();
     await form.getByRole('button', { name: 'Save' }).click();
+    await page.getByTestId('printer-saved-done').click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
       .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });

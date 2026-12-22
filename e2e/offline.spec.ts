@@ -90,7 +90,7 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
   const [shortOrder] = shortOrders;
   expect(shortOrder.status).toBe('completed');
   await openArea(page, 'Orders');
-  await expect(page.getByRole('heading', { name: 'Needs attention', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^\d+ sales? needs? attention$/ })).toBeVisible();
   const row = page.getByTestId(`orders-attention-row-${shortSale.clientOrderId}`);
   // Needs attention has the main table's day headers: the sale sits under its Today header.
   const today = page.getByTestId('orders-attention').getByTestId(/^orders-attention-row-day-/)
@@ -112,7 +112,7 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
   await sheet.getByTestId('order-detail-close').click();
   await expect(sheet).toHaveCount(0);
   await page.getByTestId(`orders-attention-row-${shortSale.clientOrderId}-handled`).click();
-  const attentionHeading = page.getByRole('heading', { name: 'Needs attention', exact: true });
+  const attentionHeading = page.getByRole('heading', { name: /^\d+ sales? needs? attention$/ });
   await expect(row).toHaveCount(0);
   await expect(attentionHeading).toHaveCount(0);
   const listed = page.getByTestId('orders-table').getByTestId(`orders-row-${shortSale.clientOrderId}`);

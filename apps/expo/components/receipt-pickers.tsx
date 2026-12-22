@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 import { orderReference, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text } from '@tallyui/components';
 import type { PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, networkSinkFor, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
 import { RECEIPT_TEMPLATES, receiptTemplatePage, type ReceiptTemplateId } from '../lib/receipt-templates';
 import { BUILT_IN_PRINTER } from '../lib/printers';
+
+// Matches the till's PHONE_MAX_WIDTH in apps/expo/app/index.tsx.
+const PHONE_MAX_WIDTH = 768;
 
 // The built-in's words, as Settings › Printing shows them.
 export const printerLabel = (profile: PrinterProfile) => profile.isBuiltIn ? 'Auto — Print dialog' : profile.name;
@@ -19,12 +22,13 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, printer
   /** Space above the block when it leads the paid screen (no headline above it). */
   topInset?: number;
 }) {
+  const phone = useWindowDimensions().width < PHONE_MAX_WIDTH;
   const template = RECEIPT_TEMPLATES.find((t) => t.id === templateId) ?? RECEIPT_TEMPLATES[0]!;
   const listed = receiptPrintersFor(templateId, printers);
   const printer = listed.find((profile) => profile.id === printerId) ?? listed[0];
-  const row = (label: string, select: ReactNode) => <View className="flex-row items-center gap-4">
-    <Text className="w-32 shrink-0 text-sm text-muted-foreground">{label}</Text>
-    <View className="flex-1">{select}</View>
+  const row = (label: string, select: ReactNode) => <View className={phone ? 'flex-col gap-1' : 'flex-row items-center gap-4'}>
+    <Text className={phone ? 'text-sm text-muted-foreground' : 'w-32 shrink-0 text-sm text-muted-foreground'}>{label}</Text>
+    <View className={phone ? 'w-full' : 'flex-1'}>{select}</View>
   </View>;
   // v2 (receipt-body.tsx PropertyList) runs the selects across the pane, edge to edge with the preview below (px-3).
   return <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full gap-2 px-3">

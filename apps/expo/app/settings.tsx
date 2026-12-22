@@ -58,11 +58,11 @@ const RETIRED_SECTIONS: Record<string, string> = { danger: 'store' };
 // Below this width the wide card has no room for the note beside a value. At Spacious the label column and note are about 25% wider.
 const ADMIN_SOURCE_MIN_WIDTH: Record<ScaleStep, number> = { compact: 1024, regular: 1024, spacious: 1280 };
 
-function Field({ label, help, ...input }: { label: string; help?: string } & ComponentProps<typeof InputField>) {
+function Field({ label, help, className, ...input }: { label: string; help?: string } & ComponentProps<typeof InputField>) {
   return <View className="gap-1">
     <Text className="text-foreground">{label}</Text>
     {help ? <Text className="text-sm text-muted-foreground">{help}</Text> : null}
-    <InputField className={`min-h-11 rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} {...input} />
+    <InputField className={cn('min-h-11 rounded-md border border-border px-3 py-2 text-foreground', STANDALONE_FIELD, className)} {...input} />
   </View>;
 }
 export default function SettingsScreen() {
@@ -495,6 +495,13 @@ function CardReadersSection({ session }: { session: Session }) {
   <PaymentProvidersGroup providers={read.providers ?? []} />
   </>;
 }
+// Match the key glyphs in v2's test-panel.tsx.
+function keyGlyph(key: string) {
+  if (key === 'Shift') return '⇧';
+  if (key === 'Enter' || key === 'Return') return '↵';
+  return key.length === 1 ? key : '';
+}
+
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
@@ -551,11 +558,18 @@ function ScannerSection({ session }: { session: Session }) {
     clearTimeout(timer.current);
     const first = trace.current.length === 0;
     trace.current.push({ key, timeMs });
-    setKeyDisplay(previous => (first ? '' : previous) + (key === 'Enter' ? '↵' : key.length === 1 ? key : ''));
+    setKeyDisplay(previous => (first ? '' : previous) + keyGlyph(key));
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
   const isWeb = Platform.OS === 'web';
+  const readoutProps: ComponentProps<typeof InputField> = {
+    className: 'bg-accent font-mono text-accent-foreground',
+    // React Native Web also sets HTML disabled for the ARIA prop, preventing keyboard selection.
+    ref: isWeb ? node => {
+      if (node instanceof HTMLInputElement) node.setAttribute('aria-disabled', 'true');
+    } : undefined,
+  };
   useEffect(() => {
     if (!isWeb) return;
     const handler = (event: KeyboardEvent) => {
@@ -578,10 +592,11 @@ function ScannerSection({ session }: { session: Session }) {
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
       onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history,
         onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 py-3">
-        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys"
+        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" {...readoutProps}
           help={isWeb ? 'Scan a barcode with this page open.' : 'Click or tap here, then scan a barcode.'}
           value={keyDisplay} editable={!isWeb} onKeyPress={isWeb ? undefined : captureKey} blurOnSubmit={false} submitBehavior="submit" />
-        <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
+        <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" {...readoutProps}
+          aria-disabled={isWeb ? undefined : true} editable={false} value={analysis?.code ?? ''} />
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
