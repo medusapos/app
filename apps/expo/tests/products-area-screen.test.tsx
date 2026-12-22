@@ -3113,6 +3113,32 @@ describe('the Regular price edit', () => {
     expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.');
   });
 
+  it.each([['ios', false], ['web', false], ['ios', true]] as const)(
+    'selects the fresh regular price once only on focused native inputs (%s, early blur %s)', async (os, earlyBlur) => {
+      const original = Platform.OS;
+      Platform.OS = os;
+      try {
+        const { productEdit } = setUp();
+        productEdit.read.mockResolvedValue(snapshot(725));
+        await mountRead();
+        const input = await screen.findByTestId('product-edit-basePrice-v1') as HTMLInputElement;
+        const setSelection = vi.fn(() => input.value);
+        Object.assign(input, { setSelection });
+        await act(async () => { input.focus(); if (earlyBlur) input.blur(); });
+        expect(input.value).toBe('7.25');
+        if (os === 'web' || earlyBlur) {
+          expect(setSelection).not.toHaveBeenCalled();
+          return;
+        }
+        expect(setSelection).toHaveBeenCalledWith(0, '7.25'.length);
+        expect(setSelection).toHaveReturnedWith('7.25');
+        fireEvent.change(input, { target: { value: '8' } });
+        expect(input.value).toBe('8');
+        fireEvent.change(input, { target: { value: '7.25' } });
+        expect(setSelection).toHaveBeenCalledTimes(1);
+      } finally { Platform.OS = original; }
+    });
+
   it('on a phone, where nothing is edited, the note says so', async () => {
     setWindowWidth(390, 844);
     setUp();
@@ -3339,6 +3365,32 @@ describe('the Stock count edit', () => {
     expect(screen.getByTestId('product-stock-p4')).toBeTruthy();
     expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.');
   });
+
+  it.each([['ios', false], ['web', false], ['ios', true]] as const)(
+    'selects the fresh stock count once only on focused native inputs (%s, early blur %s)', async (os, earlyBlur) => {
+      const original = Platform.OS;
+      Platform.OS = os;
+      try {
+        const { store } = setUp();
+        store.quantity = 62;
+        await mountRead();
+        const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
+        const setSelection = vi.fn(() => input.value);
+        Object.assign(input, { setSelection });
+        await act(async () => { input.focus(); if (earlyBlur) input.blur(); });
+        expect(input.value).toBe('62');
+        if (os === 'web' || earlyBlur) {
+          expect(setSelection).not.toHaveBeenCalled();
+          return;
+        }
+        expect(setSelection).toHaveBeenCalledWith(0, '62'.length);
+        expect(setSelection).toHaveReturnedWith('62');
+        fireEvent.change(input, { target: { value: '8' } });
+        expect(input.value).toBe('8');
+        fireEvent.change(input, { target: { value: '62' } });
+        expect(setSelection).toHaveBeenCalledTimes(1);
+      } finally { Platform.OS = original; }
+    });
 
   it('S2: focus reads the count, 7 and a blur writes it and syncs once', async () => {
     const { fetchMock, writes, sync } = setUp();
