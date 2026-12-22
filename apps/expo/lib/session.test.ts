@@ -104,8 +104,10 @@ describe('login', () => {
   it('keeps the fast 401 mapping and clears the sign-in timer', async () => {
     vi.useFakeTimers();
     try {
-      await expect(login(session.baseUrl, session.email, password, response({}, 401)))
+      const onStage = vi.fn();
+      await expect(login(session.baseUrl, session.email, password, response({}, 401), onStage))
         .rejects.toMatchObject({ code: 'invalid_credentials' });
+      expect(onStage).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
   });
@@ -120,11 +122,13 @@ describe('login', () => {
     expect(loginErrorMessage(new LoginError('timeout', 'x'))).toBe(timeoutMessage);
   });
   it('rejects an info 403 with no_pos_access and never reads the profile', async () => {
+    const onStage = vi.fn();
     const fetchImpl = response({}, 403)
       .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })));
-    const result = login(session.baseUrl, session.email, 'secret', fetchImpl);
+    const result = login(session.baseUrl, session.email, 'secret', fetchImpl, onStage);
     await expect(result).rejects.toBeInstanceOf(LoginError);
     await expect(result).rejects.toMatchObject({ code: 'no_pos_access', message: NO_POS_ACCESS_MESSAGE });
+    expect(onStage.mock.calls).toEqual([['checking-access'], [null]]);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(fetchImpl).toHaveBeenNthCalledWith(3, `${session.baseUrl}/tally/v1/info`, {
       method: 'GET', headers: { Authorization: 'Bearer jwt' },
@@ -132,11 +136,19 @@ describe('login', () => {
     expect(fetchImpl.mock.calls.flat()).not.toContain(`${session.baseUrl}/admin/users/me`);
   });
   it('keeps the session and profile after an info 200', async () => {
+    const onStage = vi.fn();
     const fetchImpl = response({ user: { first_name: 'Alex' } })
       .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
       .mockResolvedValueOnce(infoNotFound())
       .mockResolvedValueOnce(new Response('{}'));
-    await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...signedIn, name: 'Alex' });
+    await expect(login(session.baseUrl, session.email, 'secret', fetchImpl, onStage)).resolves.toEqual({ ...signedIn, name: 'Alex' });
+    expect(onStage.mock.calls).toEqual([['checking-access'], [null]]);
+    const [, discovery, probe, profile] = fetchImpl.mock.invocationCallOrder;
+    const [start, end] = onStage.mock.invocationCallOrder;
+    expect(start).toBeGreaterThan(discovery);
+    expect(start).toBeLessThan(probe);
+    expect(end).toBeGreaterThan(probe);
+    expect(end).toBeLessThan(profile);
   });
   it('still signs in after the info probe rejects with a network error', async () => {
     const fetchImpl = response({ user: { first_name: 'Alex' } })
@@ -160,13 +172,16 @@ describe('login', () => {
   it('finishes login after three seconds when the info probe never responds', async () => {
     vi.useFakeTimers();
     try {
+      const onStage = vi.fn();
       const fetchImpl = response({ user: { first_name: 'Alex' } })
         .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
         .mockResolvedValueOnce(infoNotFound()).mockReturnValueOnce(new Promise<Response>(() => {}));
-      const result = login(session.baseUrl, session.email, 'secret', fetchImpl);
+      const result = login(session.baseUrl, session.email, 'secret', fetchImpl, onStage);
       await vi.advanceTimersByTimeAsync(2999);
+      expect(onStage.mock.calls).toEqual([['checking-access']]);
       expect(fetchImpl).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(1);
+      expect(onStage.mock.calls).toEqual([['checking-access'], [null]]);
       await expect(result).resolves.toEqual({ ...signedIn, name: 'Alex' });
     } finally { vi.useRealTimers(); }
   });
