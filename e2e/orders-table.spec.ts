@@ -184,6 +184,22 @@ for (const phone of [false, true]) test(`ArrowDown moves to the second displayed
   await expect(page.getByTestId('store-order-detail-sheet').getByText(`Order ${number}`, { exact: true })).toBeVisible();
 });
 
+test('Enter on a customer chip filters by that customer without opening a sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const email = `web-${crypto.randomUUID()}@example.com`;
+  const web = await createStoreOnlyOrder(token, 'E2E-3', email);
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const row = page.getByTestId(`orders-row-${web.id}`);
+  const chip = row.getByRole('button', { name: `Filter orders by ${email}`, exact: true });
+  await chip.focus();
+  await expect(chip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('order-filter-customer')).toContainText(email);
+  await expect(page.getByTestId('order-detail-close')).not.toBeVisible();
+  await expect(page.getByTestId('store-order-detail-sheet')).not.toBeVisible();
+});
+
 test('pressing a Completed badge filters out the pending web order without opening a sheet', async ({ page }) => {
   await signIn(page);
   await sellBySku(page, ['E2E-3'], 'exact');

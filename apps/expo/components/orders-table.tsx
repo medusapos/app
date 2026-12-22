@@ -150,6 +150,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const visible = order.filter((id) => columns[id]);
   // v2's orders/cells/actions.tsx gives the chevron sole control of opening on a fine pointer.
   const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
+  const chipProps = (className?: string) => chevronOpens && !phone
+    ? { accessibilityRole: 'button' as const, focusable: true,
+        className: `${className ?? ''} web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2` }
+    : { accessibilityRole: Platform.OS === 'web' ? undefined : 'button' as const, focusable: Platform.OS === 'web' ? false : undefined, className };
   // A plain View then: react-native-web's Pressable stops Enter on the row, and v2 still opens the focused row on Enter.
   const RowPress = (chevronOpens ? View : Pressable) as typeof Pressable;
   const loading = items.length === 0 && loadingLabel !== undefined;
@@ -181,7 +185,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const status = onFilterStatus && orderRowFilterStatus(item);
     const badge = <OrderStatusBadge status={cells.status} />;
     const statusBadge = onFilterStatus && status ? <Pressable testID={`${row}-status-chip`}
-      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+      {...chipProps()}
       accessibilityLabel={`Filter orders by ${MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === status)!.label}`}
       onPress={(event) => { event.stopPropagation?.(); onFilterStatus(status); }}>
       {badge}
@@ -351,8 +355,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'number': return <TableCell key={id} testID={`${row}-number`} className={cellClass(id)}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={cellClass(id)}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
-                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                  accessibilityLabel={`Filter orders by ${cells.customer}`} className={FILTER_CHIP_CLASS}
+                  {...chipProps(FILTER_CHIP_CLASS)}
+                  accessibilityLabel={`Filter orders by ${cells.customer}`}
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="shrink text-sm text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
@@ -396,8 +400,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 const registerId = orderRegisterId(item, registers);
                 return <TableCell key={id} testID={`${row}-register`} className={cellClass(id)}>
                   {onFilterRegister && registerId && text && text !== '—' ? <Pressable testID={`${row}-register-chip`}
-                    accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                    accessibilityLabel={`Filter orders by ${text}`} className={FILTER_CHIP_CLASS}
+                    {...chipProps(FILTER_CHIP_CLASS)}
+                    accessibilityLabel={`Filter orders by ${text}`}
                     onPress={(event) => { event.stopPropagation?.(); onFilterRegister(registerId); }}>
                     <Text numberOfLines={1} className="shrink text-sm text-foreground">{text}</Text>
                   </Pressable> : <Text numberOfLines={1} className={muted(text)}>{text}</Text>}
