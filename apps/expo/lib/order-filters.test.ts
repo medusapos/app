@@ -72,26 +72,40 @@ describe('order filters', () => {
       expect(filterOrders(orders, search, {}, 'UTC')).toEqual([matching]);
     }
     expect(filterOrders(orders, 'missing', {}, 'UTC')).toEqual([]);
-    expect(filterOrders(orders, '##1042', {}, 'UTC')).toEqual([]);
+    expect(filterOrders(orders, '##1042', {}, 'UTC')).toEqual([matching]);
+    expect(filterOrders(orders, 'Alice – shirt', {}, 'UTC')).toEqual([matching]);
+    expect(filterOrders(orders, '(shirt)', {}, 'UTC')).toEqual([matching]);
     expect(filterOrders(orders, '   ', {}, 'UTC')).toEqual(orders);
   });
 
   it('matches a customer and an item in either order and requires both', () => {
     const sale = order({ customer: { id: 'ada', name: 'Ada Lovelace' } });
+    expect(filterOrders([sale], '"Lovelace"', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], 'Ada,', {}, 'UTC')).toEqual([sale]);
     expect(filterOrders([sale], 'lovelace shirt', {}, 'UTC')).toEqual([sale]);
     expect(filterOrders([sale], 'shirt lovelace', {}, 'UTC')).toEqual([sale]);
     expect(filterOrders([sale], 'lovelace hat', {}, 'UTC')).toEqual([]);
     expect(filterOrders([sale], 'smith shirt', {}, 'UTC')).toEqual([]);
   });
 
-  it('drops a leading # from each word and still accepts # alone', () => {
+  it('keeps punctuation inside an email address or SKU', () => {
+    const sale = order({
+      customer: { email: 'ada@store.test' },
+      lines: [{ ...order().lines[0], sku: 'K-2' }],
+    });
+    expect(filterOrders([sale], 'ada@store.test', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], 'k-2', {}, 'UTC')).toEqual([sale]);
+  });
+
+  it('drops a leading # from each word and finds nothing for # alone', () => {
     const sale = order({
       serverRefs: { orderId: 'server-order', displayId: '1024', totalMinor: 1000 },
       lines: [{ ...order().lines[0], name: 'Coffee mug', sku: 'C-1' }],
     });
     expect(filterOrders([sale], '#1024 mug', {}, 'UTC')).toEqual([sale]);
     expect(filterOrders([sale], 'mug #1024', {}, 'UTC')).toEqual([sale]);
-    expect(filterOrders([sale], '#', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], '#', {}, 'UTC')).toEqual([]);
+    expect(filterOrders([sale], '...', {}, 'UTC')).toEqual([]);
   });
 
   it('includes both boundary days of a UTC date range and excludes the next day', () => {

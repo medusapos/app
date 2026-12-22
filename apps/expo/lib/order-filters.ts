@@ -60,7 +60,12 @@ export function orderFilterOptions(orders: PosOrder[], storeOrders: StoreOrder[]
 }
 
 export function filterOrders(orders: PosOrder[], search: string, value: OrderFilterValue, timezone: string): PosOrder[] {
-  const query = search.trim().replace(/(^|\s)#/g, '$1');
+  // WCPOS v2 strips punctuation and symbols from each word's ends and keeps them inside.
+  const query = search.split(/[\p{Z}\p{C}]+/u)
+    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
+    .filter(Boolean)
+    .join(' ');
+  if (!query && search.trim()) return [];
   return orders.filter((order) => {
     if (query && !matchesWords(query, [
       order.id, order.serverRefs?.displayId, order.customer?.name, order.customer?.email,
