@@ -3436,6 +3436,18 @@ describe('ProductsScreen camera scan', () => {
       expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Offline — only products already on this device will scan.');
     });
 
+    it('says the sync is still starting until the first products are here', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'syncing', products: [] }));
+      const till = await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Sync is still starting — some products may not be found yet.');
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'syncing', products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await till.rerender();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
+    });
+
     it('with products synced, shows the note only while the open scanner is offline', async () => {
       permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
       await mountWithHub();
