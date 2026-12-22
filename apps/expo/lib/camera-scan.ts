@@ -1,11 +1,9 @@
 import { Platform } from 'react-native';
-import { nativeBarcodeDetector } from '@tallyui/pos';
 
-/** iOS, Android, or web with a camera API and a BarcodeDetector; read fresh each call, never throws. */
+/** iOS, Android, or web with a camera API. Read fresh each call. */
 export function cameraScanSupported(): boolean {
   try {
     if (Platform.OS === 'ios' || Platform.OS === 'android') return true;
-    return Platform.OS === 'web' && typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function'
-      && nativeBarcodeDetector() !== undefined;
+    return Platform.OS === 'web' && typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function';
   } catch { return false; }
 }

@@ -7,11 +7,12 @@
   "engines": { "node": "22.x" },
   "scripts": {
     "build:sqlite-worker": "tallyui-build-sqlite-worker public/sqlite",
-    "dev": "pnpm run build:sqlite-worker && expo start",
-    "build:web": "pnpm run build:sqlite-worker && expo export --platform web",
+    "build:camera-wasm": "node scripts/copy-camera-wasm.mjs",
+    "dev": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo start",
+    "build:web": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo export --platform web",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "pnpm run build:sqlite-worker && expo start --web",
+    "web": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
