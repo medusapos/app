@@ -176,6 +176,31 @@ describe('CouponsScreen', () => {
       expect(footer()).toBe('Showing 1 of 1+');
     });
 
+    it('keeps the store total for matches and no matches, then restores the unsearched count', async () => {
+      const all = () => page([inactive, coupons[0]], 30);
+      await mount(all, () => page([inactive], 1), () => page([]), all);
+      expect(footer()).toBe('Showing 2 of 30');
+      vi.useFakeTimers();
+      search('save');
+      await advance(300);
+      expect(footer()).toBe('Showing 1 of 30');
+      expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+      search('zzz');
+      await advance(300);
+      expect(footer()).toBe('Showing 0 of 30');
+      fireEvent.click(screen.getByTestId('coupons-clear-search'));
+      await advance(300);
+      expect(footer()).toBe('Showing 2 of 30');
+    });
+
+    it('keeps the plus from a truncated first page when the search is untruncated', async () => {
+      await mount(() => page([inactive], 30, 0, true), () => page([inactive]));
+      vi.useFakeTimers();
+      search('save');
+      await advance(300);
+      expect(footer()).toBe('Showing 1 of 30+');
+    });
+
     it.each([1024, 390])('dims the visible rows immediately until the search returns at %i px', async (width) => {
       setWindowWidth(width, 844);
       let finish!: (response: Response) => void;
@@ -213,6 +238,24 @@ describe('CouponsScreen', () => {
       expect(rows()).toEqual([]);
     });
 
+    it('replaces a no-match with Searching until the next search answers', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => page([]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      vi.useFakeTimers();
+      search('zzz');
+      await advance(300);
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('zzz'));
+      search('summer');
+      expect(screen.getByTestId('coupons-searching').textContent).toBe('Searching…');
+      expect(screen.queryByTestId('coupons-no-match')).toBeNull();
+      await advance(300);
+      expect(screen.getByTestId('coupons-searching').textContent).toBe('Searching…');
+      expect(screen.queryByTestId('coupons-no-match')).toBeNull();
+      await act(async () => { finish(page([coupons[0]])); });
+      expect(screen.queryByTestId('coupons-searching')).toBeNull();
+      expect(rows()).toEqual(['coupon-row-CODE0']);
+    });
+
     it('keeps the filters on a no-match and throughout clearing the search', async () => {
       let finish!: (response: Response) => void;
       await mount(() => page([inactive]), () => page([]), () => new Promise<Response>(resolve => { finish = resolve; }));
@@ -224,9 +267,14 @@ describe('CouponsScreen', () => {
       expect(screen.getByTestId('coupons-filters')).toBeTruthy();
       fireEvent.click(screen.getByTestId('coupons-clear-search'));
       expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      expect(screen.getByTestId('coupons-searching').textContent).toBe('Searching…');
+      expect(screen.queryByTestId('coupons-empty')).toBeNull();
       await advance(300);
       expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      expect(screen.getByTestId('coupons-searching').textContent).toBe('Searching…');
+      expect(screen.queryByTestId('coupons-empty')).toBeNull();
       await act(async () => { finish(page([inactive])); });
+      expect(screen.queryByTestId('coupons-searching')).toBeNull();
       expect(rows()).toEqual(['coupon-row-SAVE10']);
       expect(screen.getByTestId('coupons-filters')).toBeTruthy();
     });
