@@ -30,7 +30,7 @@ vi.mock('../lib/product-cache', () => ({ openProductCacheFor, onOpenCachesChange
 const session = { baseUrl: 'https://store.test', token: 'token', email: 'admin@store.test' };
 const snapshot = { baseUrl: session.baseUrl, sync: vi.fn(), clearAndRefresh: vi.fn() };
 const sizes = new Map<object, number>([[cache.products, 2048], [salesCollection, 300], [refundCollection, 50]]);
-const serverCounts: Record<string, number> = { '/admin/products': 4, '/admin/product-variants': 4, '/admin/customers': 5146 };
+let serverCounts: Record<string, number>;
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let productsStatus: number;
 
@@ -40,6 +40,7 @@ beforeEach(() => {
   measureCollectionBytes.mockImplementation(async (collection) => ({ bytes: sizes.get(collection) }));
   orders.next(7);
   products.next([{ variants: [1, 2, 3] }, { variants: [4] }]);
+  serverCounts = { '/admin/products': 4, '/admin/product-variants': 4, '/admin/customers': 5146 };
   productsStatus = 200;
   openProductCacheFor.mockReturnValue(cache);
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -311,6 +312,23 @@ it('shows device, server and coverage per row', async () => {
   expect(cell('customers-device').textContent).toBe('—');
   expect(cell('customers-server').textContent).toBe('5,146');
   expect(cell('customers-coverage').textContent).toBe('Searched live');
+});
+
+it.each([0, 3])('shows coverage with no products on device and %i on server', async (count) => {
+  products.next([]);
+  serverCounts['/admin/products'] = count;
+  serverCounts['/admin/product-variants'] = count;
+  await mount();
+  for (const suffix of ['products-coverage', 'variants-coverage']) {
+    const coverageCell = cell(suffix);
+    if (count === 0) {
+      expect(coverageCell.textContent).toBe('—');
+      expect(coverageCell.getAttribute('role')).not.toBe('progressbar');
+    } else {
+      expect(coverageCell.getAttribute('role')).toBe('progressbar');
+      expect(coverageCell.getAttribute('aria-valuenow')).toBe('0');
+    }
+  }
 });
 
 it('a product without variants counts none', async () => {
