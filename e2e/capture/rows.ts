@@ -66,6 +66,12 @@ async function clearOrderColumns(page: Page) {
     .forEach(key => localStorage.removeItem(key)));
 }
 
+// The thermal template outlasts its row; the sales of later rows read the standard receipt's Total.
+async function clearReceiptTemplate(page: Page) {
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('medusapos.receipt-template.'))
+    .forEach(key => localStorage.removeItem(key)));
+}
+
 // Signs out from the user sheet, past "Sign out anyway" while the register is open; ends on the Sign in screen.
 async function signOut(page: Page) {
   await page.getByTestId('user-menu').click();
@@ -1116,7 +1122,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-template-option-thermal-80mm').click();
     await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
     await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
-  } },
+  }, after: clearReceiptTemplate },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1473,7 +1479,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-template-option-thermal-80mm').click();
     await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
     await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
-  } },
+  }, after: clearReceiptTemplate },
   { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Back, Email Receipt, Download PDF and Print receipt as the main button, last (v2 print-sheet.tsx)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
@@ -1848,6 +1854,7 @@ export const rows: CaptureRow[] = [
       await route.fulfill({ response, json: { ...body, count: body.orders.length + 15 } });
     });
     await openArea(page, 'Orders');
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     await page.getByTestId('orders-load-more').click();
     await expect(page.getByTestId('orders-loading-more')).toBeVisible();
     await page.getByTestId('orders-load-more').scrollIntoViewIfNeeded();
@@ -3426,6 +3433,9 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('add-coupon-search-input').fill('SAVE5');
   } },
   { id: '18b.1', title: 'Coupons, Coupon tab, the list', state: "Add Discount's Coupon tab with the list open: Percentage discount under an unnamed percentage coupon", reach: async (page, size) => {
+    // The e2e store starts without coupons; this one has no campaign name.
+    await admin('POST', '/admin/promotions', { code: `E2E-TEN-${Date.now()}`, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+      application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10, currency_code: 'eur' } });
     await signOut(page);
     await signIn(page, 'Europe', false);
     await add(page, 'E2E-1', 'E2E-1');
