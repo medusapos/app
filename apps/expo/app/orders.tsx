@@ -181,7 +181,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
-  const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
+  const attention = useMemo(() => needsAttention(recent, { stuckCommandIds: state.stuck?.commandIds }), [recent, state.stuck]);
+  const attended = useMemo(() => new Set(attention.map((order) => order.id)), [attention]);
   // Without the store, the table is this till's own sales, as before Orders went store-wide.
   const fallback = store.failure !== null;
   const lastScrollY = useRef(0);
@@ -198,12 +199,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const hiddenAttention = attention.length - attentionRows.length;
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
-    const attended = new Set(attention.map((order) => order.id));
     return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders);
-  }, [fallback, orders, attention, recent, store.orders]);
+  }, [fallback, orders, attended, recent, store.orders]);
   const firstLoad = !fallback && store.loading && !store.loaded;
   const searching = !fallback && store.searching;
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
+  const hasMatchingAttention = narrowed ? orders.some((order) => attended.has(order.id)) : attention.length > 0;
   // v2's Orders has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -316,7 +317,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || attention.length > 0 ? undefined
+        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || hasMatchingAttention ? undefined
           : !fallback && store.searchPending ? <Text testID="orders-search-pending"
             className={`text-center text-foreground${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>{ORDERS_SEARCHING_TEXT}</Text>
           : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>

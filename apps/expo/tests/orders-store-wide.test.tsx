@@ -1807,6 +1807,51 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
   });
 
+  it('a search with no matches keeps refused sales in Needs attention above Clear filters', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    await mount();
+    const search = screen.getByTestId<HTMLInputElement>('orders-search');
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(within(screen.getByTestId('orders-attention')).getByTestId(`orders-attention-row-${refused.id}`)).toBeTruthy();
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(search.value).toBe('');
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+  });
+
+  it('the Pending filter keeps a refused sale in Needs attention until Handled', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    const { rerender } = await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    await settle();
+    const attention = within(screen.getByTestId('orders-attention'));
+    await act(async () => { fireEvent.click(attention.getByTestId(`orders-attention-row-${refused.id}-handled`)); });
+    expect(useOutboxContext().markAttentionHandled).toHaveBeenCalledExactlyOnceWith(refused.id);
+    withSales({ ...refused, attentionHandledFor: refused.commandId });
+    rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(screen.getByTestId('order-filter-status').textContent).toContain('Pending');
+    expect(screen.queryByTestId('orders-attention')).toBeNull();
+  });
+
+  it('offline, a search hides a refused sale from the table but keeps it in Needs attention', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    listOrders.mockRejectedValue(new CustomerServiceError('network', 'offline'));
+    await mount();
+    expect(screen.getByTestId(`orders-row-${refused.id}`)).toBeTruthy();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(within(screen.getByTestId('orders-attention')).getByTestId(`orders-attention-row-${refused.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`orders-row-${refused.id}`)).toBeNull();
+  });
+
   it('an applied sale with a store warning shows its store order\'s billing address in Needs attention', async () => {
     const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
     withSales(warned);
