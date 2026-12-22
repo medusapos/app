@@ -8,6 +8,7 @@ import { version as appVersion } from '../package.json';
 import { storeConfig } from '../lib/config';
 import { feedbackUrl, openFeedbackUrl } from '../lib/feedback-url';
 import { loginErrorMessage } from '../lib/login-errors';
+import type { LoginStage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 export default function LoginScreen() {
@@ -17,8 +18,10 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [initialFocus] = useState(() => !baseUrl ? 'url' : !email ? 'email' : 'password');
   const urlRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [stage, setStage] = useState<LoginStage>(null);
   const [error, setError] = useState<string | null>(null);
   const disabled = signingIn || !baseUrl.trim() || !email.trim() || !password;
 
@@ -27,12 +30,13 @@ export default function LoginScreen() {
     setSigningIn(true);
     setError(null);
     try {
-      await signIn(baseUrl, email, password);
+      await signIn(baseUrl, email, password, setStage);
       setPassword('');
       router.replace('/');
     } catch (err) {
       setError(loginErrorMessage(err));
     } finally {
+      setStage(null);
       setSigningIn(false);
     }
   }
@@ -49,7 +53,9 @@ export default function LoginScreen() {
         <Input className="h-auto border-border">
           <Input.Field ref={urlRef} accessibilityLabel="Your store's address" placeholder="mystore.com" value={baseUrl} autoFocus={initialFocus === 'url'}
             onChangeText={(value) => { setBaseUrl(value); setError(null); }}
-            autoCapitalize="none" autoCorrect={false} keyboardType="url" className="py-2" />
+            autoCapitalize="none" autoCorrect={false} keyboardType="url"
+            returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => { if (baseUrl.trim()) emailRef.current?.focus(); }}
+            className="py-2" />
           {baseUrl !== '' && !signingIn && (
             <Input.Right className="-mr-2">
               <IconButton size="sm" accessibilityLabel="Clear text" testID="login-url-clear"
@@ -60,7 +66,7 @@ export default function LoginScreen() {
           )}
         </Input>
         <Text className="text-foreground">Email</Text>
-        <InputField accessibilityLabel="Email" value={email} autoFocus={initialFocus === 'email'}
+        <InputField ref={emailRef} accessibilityLabel="Email" value={email} autoFocus={initialFocus === 'email'}
           onChangeText={(value) => { setEmail(value); setError(null); }}
           autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
           returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => passwordRef.current?.focus()}
@@ -77,6 +83,8 @@ export default function LoginScreen() {
           className={`rounded-md bg-primary px-4 py-3 ${disabled ? 'opacity-50' : ''}`}>
           <Text className="text-center font-semibold text-primary-foreground">{signingIn ? 'Signing in…' : 'Sign in'}</Text>
         </Pressable>
+        {signingIn && stage === 'checking-access' ? <Text testID="login-progress" accessibilityLiveRegion="polite"
+          className="text-center text-sm text-muted-foreground">Checking till access…</Text> : null}
         {storeConfig.demo ? <Pressable accessibilityRole="link" onPress={() => router.push('/demo')} className="min-h-11 justify-center">
           <Text className="text-center text-sm text-muted-foreground">Try the demo</Text>
         </Pressable> : null}

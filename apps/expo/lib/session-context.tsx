@@ -7,12 +7,12 @@ import { rememberCashierName, rememberCashierSignIn } from './cashiers';
 import { clearProductCache } from './product-cache';
 import {
   clearSession, defaultStorage, loadSession, login, LoginError, NO_POS_ACCESS_MESSAGE, refreshSession,
-  saveSession, SESSION_EXPIRED_MESSAGE, shouldRefresh, type Session,
+  saveSession, SESSION_EXPIRED_MESSAGE, shouldRefresh, type LoginStage, type Session,
 } from './session';
 
 type SessionContextValue = {
   session: Session | null;
-  signIn(baseUrl: string, email: string, password: string): Promise<void>;
+  signIn(baseUrl: string, email: string, password: string, onStage?: (stage: LoginStage) => void): Promise<void>;
   signOut(): void;
   reportUnauthorized(): void;
   reportNoPosAccess(): void;
@@ -108,8 +108,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     currentSession.current = next;
     setSession(next);
   }, []);
-  async function signIn(baseUrl: string, email: string, password: string) {
-    const next = await login(baseUrl, email, password);
+  async function signIn(baseUrl: string, email: string, password: string, onStage?: (stage: LoginStage) => void) {
+    const next = await login(baseUrl, email, password, undefined, onStage);
     saveSession(defaultStorage(), next);
     rememberCashierSignIn(defaultStorage(), next.baseUrl, next.email);
     if (next.name) rememberCashierName(defaultStorage(), next.baseUrl, next.email, next.name);
