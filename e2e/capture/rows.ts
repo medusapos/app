@@ -2951,14 +2951,14 @@ export const rows: CaptureRow[] = [
   } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
-  { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Open Cash Drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
+  { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Auto-open cash drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');
     await page.getByTestId('settings-add-printer').click();
     const form = page.getByTestId('printer-form');
     await form.getByTestId('printer-form-name').fill('Counter');
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
-    await form.getByRole('switch', { name: 'Open Cash Drawer' }).click();
+    await form.getByRole('switch', { name: 'Auto-open cash drawer' }).click();
     // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();

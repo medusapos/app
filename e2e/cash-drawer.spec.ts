@@ -36,7 +36,7 @@ async function openPrinters(page: Page) {
   await expect(page.getByTestId('settings-printers')).toBeVisible();
 }
 
-/** Settings › Printing › Add printer: an Epson at 127.0.0.1, default port, Open Cash Drawer on. */
+/** Settings › Printing › Add printer: an Epson at 127.0.0.1, default port, Auto-open cash drawer on. */
 async function addPrinter(page: Page, before?: () => Promise<void>) {
   await openPrinters(page);
   await page.getByTestId('settings-add-printer').click();
@@ -45,7 +45,7 @@ async function addPrinter(page: Page, before?: () => Promise<void>) {
   await form.getByTestId('printer-form-vendor-epson').click();
   await form.getByTestId('printer-form-address').fill('127.0.0.1');
   await expect(form.getByTestId('printer-form-port')).toHaveValue('9100');
-  await form.getByRole('switch', { name: 'Open Cash Drawer' }).click();
+  await form.getByRole('switch', { name: 'Auto-open cash drawer' }).click();
   await expect(form.getByTestId('printer-form-drawer-pin2')).toBeVisible();
   await before?.();
   await form.getByTestId('printer-form-save').click();
@@ -73,7 +73,7 @@ async function keepingStock(body: () => Promise<void>) {
   try { await body(); } finally { await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity); }
 }
 
-test('Add printer saves an Epson with Open Cash Drawer on, and its Test print reaches the printer once, with no drawer pulse', async ({ page }) => {
+test('Add printer saves an Epson with Auto-open cash drawer on, and its Test print reaches the printer once, with no drawer pulse', async ({ page }) => {
   const sent = await printer(page);
   await signIn(page);
   const row = await addPrinter(page, () => shot(page, 'printer-form'));
