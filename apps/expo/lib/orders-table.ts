@@ -1,6 +1,6 @@
 import type { OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
-import { isRequeueableOrder, type PosOrder } from '@tallyui/pos';
+import { countsTowardPaid, isRequeueableOrder, type PaymentLegStatus, type PosOrder } from '@tallyui/pos';
 import { formatOrderAddress, orderAddressLines, sameOrderAddress, type OrderRowAddresses } from './order-billing';
 import { paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
@@ -15,11 +15,12 @@ const cashierCell = (ref: string, cashierNames: Readonly<Record<string, string>>
 export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<string, string>> = {}): {
   customer: string; cashier: string; payment: string; total: string; retryable: boolean;
 } {
-  const payments = [...new Set(order.payments.map((payment) => paymentLabel(payment.method)))];
+  const legs: readonly (PosOrder['payments'][number] & { status?: PaymentLegStatus })[] = order.payments;
+  const payments = [...new Set(legs.filter(countsTowardPaid).map((payment) => paymentLabel(payment.method)))];
   return {
     customer: order.customer?.name || order.customer?.email || 'Guest',
     cashier: cashierCell(typeof order.cashierRef === 'string' ? order.cashierRef : '', cashierNames),
-    payment: payments.length > 0 ? payments.join(', ') : '—',
+    payment: payments.length > 0 ? payments.join(' + ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
     // OrdersList's own Retry rule.
     retryable: isRequeueableOrder(order),
@@ -41,7 +42,7 @@ export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 't
 
 // A till payment without a kind stays blank until the tender read answers, then uses the store label if no kind was found.
 export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKinds?: readonly PaymentMethodKind[] | null): string =>
-  order.clientOrderId && !payment.kind && tillKinds !== null ? (tillKinds?.map(paymentLabel).join(', ') ?? '') : storePaymentLabel(payment);
+  order.clientOrderId && !payment.kind && tillKinds !== null ? (tillKinds?.map(paymentLabel).join(' + ') ?? '') : storePaymentLabel(payment);
 
 export function storeOrderSoldTotalMinor(order: StoreOrder): number | undefined {
   if (!order.lines.length) return undefined;
@@ -66,7 +67,8 @@ export function storeOrderTableCells(order: StoreOrder, tillKinds?: readonly Pay
     customer: order.customer?.name || order.customer?.email || 'Guest',
     date: order.placedAt,
     cashier: cashierCell(cashierRef ?? '', cashierNames),
-    payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKinds)))].join(', ') : '—',
+    payment: order.payments.length ? [...new Set(order.payments.flatMap(payment =>
+      storeOrderPaymentLabel(order, payment, tillKinds).split(' + ')))].join(' + ') : '—',
     total: formatMoney({ amount: storeOrderSoldTotalMinor(order) ?? order.totalMinor, currency: order.currency }) ?? '',
   };
 }
