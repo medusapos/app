@@ -299,6 +299,16 @@ export function filterPlaceRowsByOptions(rows: ProductAreaRow[], product: Produc
 export type ProductAreaItem = ({ kind: 'product' } & ProductAreaProduct & { shown: number; open: boolean })
   | ({ kind: 'variant'; sub: boolean; label: string } & ProductAreaRow);
 
+function sortProductAreaItems(items: ProductAreaItem[], sort: ProductSort | null,
+  valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
+  const field = sort?.field;
+  if (!sort || (field !== 'sku' && field !== 'barcode')) return sortProducts(items, sort, valueOf);
+  // v2 sorts codes as plain text, with blanks first ascending and digits compared one by one.
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  const direction = sort.dir === 'asc' ? 1 : -1;
+  return [...items].sort((a, b) => direction * collator.compare(a[field] ?? '', b[field] ?? ''));
+}
+
 /** The filtered variant rows as v2's Expanded rows: a product row stands in for its variants, which follow it as sub-rows
  * (only those shown) while it is open. Top-level items, and each product's sub-rows among themselves, follow `sort`. */
 export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaProduct[], sort: ProductSort | null,
@@ -318,11 +328,11 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
     ? { ...entry, ...(stockStatus ? stockSummary(subRows.get(entry.id)!.map(({ id }) => entry.variantStock[id])) : {}),
       kind: 'product', shown: subRows.get(entry.id)!.length, open: isOpen(entry.id) }
     : { ...entry, kind: 'variant', sub: false, label: entry.name });
-  return sortProducts(items, sort, valueOf).flatMap((item) => {
+  return sortProductAreaItems(items, sort, valueOf).flatMap((item) => {
     if (item.kind !== 'product' || !item.open) return [item];
     const subs = subRows.get(item.id)!.map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: true,
       label: item.variants.find(({ id }) => id === row.id)!.title }));
-    return [item, ...sortProducts(subs, sort, valueOf)];
+    return [item, ...sortProductAreaItems(subs, sort, valueOf)];
   });
 }
 
@@ -347,7 +357,7 @@ export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductA
   const titles = new Map(product.variants.map(({ id, title }) => [id, title]));
   const items = shown.filter((row) => titles.has(row.id))
     .map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: false, label: titles.get(row.id)! }));
-  return sortProducts(items, sort, valueOf);
+  return sortProductAreaItems(items, sort, valueOf);
 }
 
 /** The product row's toggle: "2 variations", or "1 of 2 variations" while the filters leave fewer. */

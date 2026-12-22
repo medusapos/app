@@ -602,6 +602,40 @@ describe('productAreaItems', () => {
       .toEqual(['shirt-one', 'mug', 'mug-b', 'mug-a']);
   });
 
+  it.each(['sku', 'barcode'] as const)('sorts %s as text with missing codes first ascending and last descending', (field) => {
+    const docs = ['A2', 'A10', 'a1', undefined].map((code, index) => ({
+      id: `product-${index}`, title: 'Shirt', variants: [
+        { id: code ?? 'none', [field]: code, prices: eur(1250), stock: { status: 'in_stock' } }],
+    }));
+    const shown = productAreaRows(docs, traits, 'EUR');
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, [], { field, dir: 'asc' }, open, codeOf))).toEqual(['none', 'a1', 'A10', 'A2']);
+    expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['A2', 'A10', 'a1', 'none']);
+  });
+
+  it.each(['sku', 'barcode'] as const)('keeps equal %s codes in input order ignoring case and accents', (field) => {
+    const shown = ['á1', 'A1', 'A1'].map((code, i) => ({ ...rows[0], id: String(i), [field]: code }));
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, [], { field, dir: 'asc' }, open, codeOf))).toEqual(['0', '1', '2']);
+    expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['0', '1', '2']);
+  });
+
+  it.each(['sku', 'barcode'] as const)('sorts a product as blank with its variants sorted by %s directly below', (field) => {
+    const shown = rows.map((row, i) => ({ ...row, [field]: ['001', 'A2', 'A10'][i] }));
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, products, { field, dir: 'asc' }, open, codeOf)))
+      .toEqual(['mug', 'mug-b', 'mug-a', 'shirt-one']);
+    expect(ids(productAreaItems(shown, products, { field, dir: 'desc' }, open, codeOf)))
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
+  });
+
+  it('sorts stock numerically with missing quantities last in both directions', () => {
+    const shown = [undefined, 10, 2].map((stockValue) => ({ ...rows[0], id: String(stockValue), stockValue }));
+    const stockOf = (item: ProductAreaItem) => item.stockValue;
+    expect(ids(productAreaItems(shown, [], { field: 'stock', dir: 'asc' }, open, stockOf))).toEqual(['2', '10', 'undefined']);
+    expect(ids(productAreaItems(shown, [], { field: 'stock', dir: 'desc' }, open, stockOf))).toEqual(['10', '2', 'undefined']);
+  });
+
   it('keeps catalogue order with no sort', () => {
     expect(ids(productAreaItems(rows, products, null, open, valueOf))).toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });
@@ -633,6 +667,16 @@ describe('productAreaPlaceItems', () => {
     const reversed = [rows[2], rows[0], rows[1]];
     expect(ids(productAreaPlaceItems(reversed, product, { field: 'name', dir: 'asc' }, valueOf))).toEqual(['mug-a', 'mug-b']);
     expect(ids(productAreaPlaceItems(rows, product, { field: 'name', dir: 'desc' }, valueOf))).toEqual(['mug-b', 'mug-a']);
+  });
+
+  it.each(['sku', 'barcode'] as const)('sorts variants opened in place by %s as text', (field) => {
+    const shown = rows.map((row, i) => ({ ...row, [field]: ['SHIRT', 'A2', 'A10'][i] }));
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaPlaceItems(shown, product, { field, dir: 'asc' }, codeOf))).toEqual(['mug-b', 'mug-a']);
+    expect(ids(productAreaPlaceItems(shown, product, { field, dir: 'desc' }, codeOf))).toEqual(['mug-a', 'mug-b']);
+    const blank = [shown[1], { ...shown[2], [field]: '' }];
+    expect(ids(productAreaPlaceItems(blank, product, { field, dir: 'asc' }, codeOf))).toEqual(['mug-b', 'mug-a']);
+    expect(ids(productAreaPlaceItems(blank, product, { field, dir: 'desc' }, codeOf))).toEqual(['mug-a', 'mug-b']);
   });
 
   it('gives nothing for an empty shown list', () => {
