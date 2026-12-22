@@ -77,15 +77,23 @@ describe('storeOrderDetailFigures', () => {
   });
 
   it.each([
-    { pricesIncludeTax: true, unitPrice: '€12.00', total: '€24.00' },
-    { pricesIncludeTax: false, unitPrice: '€10.00', total: '€20.00' },
-  ])('L3: uses the pre-discount store total with pricesIncludeTax=$pricesIncludeTax', ({ pricesIncludeTax, unitPrice, total }) => {
+    { pricesIncludeTax: true, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' },
+    { pricesIncludeTax: false, unitPrice: '€9.00', originalUnitPrice: '€10.00', total: '€18.00' },
+  ])('L3: shows the discounted store price and original with pricesIncludeTax=$pricesIncludeTax', ({ pricesIncludeTax, unitPrice, originalUnitPrice, total }) => {
     const order = storeOrder('order_1', {
       pricesIncludeTax,
       lines: [{ id: 'l1', name: 'Shirt', quantity: 2, subtotalMinor: 2000, subtotalTaxMinor: 400, totalMinor: 1800, taxMinor: 360 }],
       discountMinor: 200, discountTaxMinor: 40, taxMinor: 360, totalMinor: 2160,
     });
-    expect(storeOrderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice, total });
+    expect(storeOrderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice, originalUnitPrice, total });
+  });
+
+  it('shows zero and the original price when the discount makes a line free', () => {
+    const order = storeOrder('order_1', {
+      lines: [{ id: 'l1', name: 'Shirt', quantity: 2, subtotalMinor: 2000, subtotalTaxMinor: 0, totalMinor: 0, taxMinor: 0 }],
+      discountMinor: 2000,
+    });
+    expect(storeOrderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice: '€0.00', originalUnitPrice: '€10.00', total: '€0.00' });
   });
 
   it.each([[1000, '€3.33'], [1001, '€3.34']] as const)('L4: rounds a store total of %i minor units divided by three', (amount, unitPrice) => {

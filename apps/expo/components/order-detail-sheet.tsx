@@ -183,7 +183,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}
         status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order)}
         showOrderNumber={false}
-        {...receiptDetailFigures(detailReceipt, receiptTaxLabel)}
+        {...receiptDetailFigures(detailReceipt, receiptTaxLabel, order.pricesIncludeTax)}
         meta={[formatDate(order.createdAt), { text: settings?.storeName ?? '', emphasis: true }, cashier === '—' ? '' : cashier]}
         metaAccessory={<PosSourceBadge testID="order-detail-pos" />}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
