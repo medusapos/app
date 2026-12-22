@@ -19,6 +19,7 @@ import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-s
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
 
 type StoreOrderEdit = {
@@ -148,10 +149,10 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           </IconButton>
         </DialogClose>
       </View>
-      {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
-          <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
-          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className="flex-1"><Text>Edit</Text></TabsTrigger>}
-          <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+      {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
+          <TabsTrigger value="view" testID="store-order-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
+          <TabsTrigger value="json" testID="store-order-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => setReprint(false)} />
