@@ -321,6 +321,8 @@ describe('Refund in the Orders sheet (#569)', () => {
     const form = await openModal();
     expect(classes(screen.getByTestId('refund-modal'))).toEqual(expect.arrayContaining(['right-0', 'h-full', 'max-w-[640px]']));
     expect(form.getByText('Refund Order #1001')).toBeTruthy();
+    // The rule above Cancel and Refund reaches both edges of the 24 px padded panel.
+    expect(classes(form.getByTestId('refund-cancel').parentElement!)).toEqual(expect.arrayContaining(['-mx-6', 'border-t', 'px-6']));
   });
 
   it.each(['refund-cancel', 'refund-modal-dismiss'])('%s closes the idle refund panel', async (button) => {

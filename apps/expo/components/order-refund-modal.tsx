@@ -103,7 +103,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
           <IconButton variant="ghost" size="sm" testID="refund-modal-dismiss" accessibilityLabel={t('refund_modal.close_panel')}><XIcon size={16} /></IconButton>
         </DialogClose>
       </View>
-      <RefundForm onCancel={dismiss}
+      <RefundForm onCancel={dismiss} layout="dialog"
         // An undefined quote enables local pricing, including before the first selection arrives.
         {...(input.quote ? { quote: quote ?? { status: 'loading' as const, selectionKey: '' }, onSelectionChange, onRetry } : {})}
         lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
