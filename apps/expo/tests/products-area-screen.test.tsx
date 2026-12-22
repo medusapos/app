@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
@@ -2483,15 +2483,15 @@ describe('the Variations choice', () => {
   });
 });
 
-// v2's Type column: the till reads the product types from Medusa only while the column shows.
+// The till reads product types from Medusa to display or sort by Type.
 describe('the Type column', () => {
   const typed = [products[0], { ...products[1], type_id: 'ptyp_apparel' }];
-  const stub = () => {
+  const stub = (...extraTypes: { id: string; value: string }[]) => {
     const data = new Map<string, string>([EXPANDED_ROWS]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
     const fetchMock = vi.fn(async (input: string | URL | Request) => String(input).includes('/admin/product-types')
-      ? new Response(JSON.stringify({ product_types: [{ id: 'ptyp_apparel', value: 'Apparel' }] }), { status: 200 })
+      ? new Response(JSON.stringify({ product_types: [{ id: 'ptyp_apparel', value: 'Apparel' }, ...extraTypes] }), { status: 200 })
       : new Response('{}', { status: 404 }));
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
@@ -2506,6 +2506,18 @@ describe('the Type column', () => {
     await mountRead();
     expect(screen.queryByTestId('product-type-p4')).toBeNull();
     expect(typeReads(fetchMock)).toEqual([]);
+  });
+
+  it('reads types once and applies the saved Type sort while the column is hidden', async () => {
+    const fetchMock = stub({ id: 'ptyp_shoes', value: 'Shoes' });
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'type', dir: 'asc' }));
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [{ ...typed[0], type_id: 'ptyp_shoes' }, typed[1]] }));
+    await mountRead();
+    await waitFor(() => expect(screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid')))
+      .toEqual(['product-row-p4', 'product-row-v1']));
+    expect(typeReads(fetchMock)).toHaveLength(1);
+    expect(screen.queryAllByTestId(/^product-type-/)).toHaveLength(0);
   });
 
   it("with Type on reads the catalogue's type ids and shows the value on the product row and its sub-rows", async () => {
