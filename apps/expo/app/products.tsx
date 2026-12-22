@@ -205,18 +205,23 @@ function OptionChips({ filters, prefix, chosen, onChange, compact }: {
   })}</>;
 }
 
-// v2's "15 variations ›": a plain text button under the product name; the chevron points right while closed, down while open.
-// Open in place: no open state, the chevron always points right.
+// Expanded rows put the chevron before the count, pointing right while closed and down while open.
+// Open in place puts the chevron after the count, always pointing right.
 function VariationsToggle({ item }: { item: ProductItem }) {
   const toggle = useContext(ToggleVariations);
   const inPlace = useContext(OpensInPlace);
   const { choices, change } = useContext(ExpandedOptions);
   const open = item.open && !inPlace;
   const text = PRODUCTS_VARIATIONS(item.shown, item.variants.length);
-  return <><Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
-    accessibilityLabel={`${text}, ${item.name}`} onPress={() => toggle(item.id)} className="flex-row items-center gap-1 self-start py-1">
-    <Text className="text-sm">{text}</Text>
+  const chevron = <View className="text-muted-foreground">
     <ChevronDownIcon size={14} style={open ? undefined : { transform: [{ rotate: '-90deg' }] }} />
+  </View>;
+  return <><Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
+    accessibilityLabel={`${text}, ${item.name}`} onPress={() => toggle(item.id)}
+    className="flex-row items-center self-start min-h-9 max-w-full rounded-md px-3 gap-2 web:hover:bg-accent active:bg-accent">
+    {!inPlace && chevron}
+    <Text className="text-sm text-muted-foreground">{text}</Text>
+    {inPlace && chevron}
   </Pressable>
   {open && item.optionFilters.length ? <View className="flex-row flex-wrap gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
     <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
@@ -263,10 +268,10 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
-        <Text key={name} className="text-sm text-muted-foreground">{name}: {values.map((value, index) => {
+        <Text key={name} className="text-xs text-muted-foreground">{name}: {values.map((value, index) => {
           const filter = row.optionFilters.find((item) => item.title === name && item.values.some((entry) => entry.value === value));
           return <Fragment key={value}>{index ? ', ' : ''}{filter
-            ? <Text role="button" className="text-sm text-primary" testID={`product-option-${row.id}-${name}-${value}`}
+            ? <Text role="button" className="text-xs text-primary" testID={`product-option-${row.id}-${name}-${value}`}
               accessibilityLabel={`${name}: ${value}, ${row.name}`} onPress={() => toggle(row.id, { [filter.id]: value })}>{value}</Text>
             : value}</Fragment>;
         })}</Text>)}</ToggleVariations.Consumer>
