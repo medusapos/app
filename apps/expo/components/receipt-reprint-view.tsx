@@ -42,7 +42,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
 }) {
   const { session } = useSession();
   useEffect(() => { injectReceiptPrintStyle(); }, []);
-  const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber);
+  const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber, { persist: false });
   const printers = usePrinterProfiles(useOutboxOrders());
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = offersReceiptPickers(printers);
