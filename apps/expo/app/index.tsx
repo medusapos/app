@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react';
-import { Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, usePathname } from 'expo-router';
 import { getCalendars } from 'expo-localization';
@@ -112,6 +112,7 @@ import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-pro
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
+import { useIsPhoneWindow } from '../lib/use-is-phone';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { usePaidHaptic } from '../lib/use-paid-haptic';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -136,9 +137,6 @@ const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 
-// ADR 0009: v2's device.ts has no layout in between phone mode and two columns.
-const PHONE_MAX_WIDTH = 768;
-const PHONE_MAX_HEIGHT = 480;
 // Both panes fit beside the rail at 768 px.
 const MIN_PANE_WIDTH = 320;
 
@@ -382,9 +380,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     markBusy('payment', sale.stage.kind === 'tender');
     return () => markBusy('payment', false);
   }, [sale.stage.kind]);
-  const { width, height } = useWindowDimensions();
+  // ADR 0009: v2's device.ts has no layout in between phone mode and two columns.
   // Phone mode (ADR 0009): products or the cart at full height, the tender over both; a new sale starts on products.
-  const phone = width < PHONE_MAX_WIDTH || height < PHONE_MAX_HEIGHT;
+  const phone = useIsPhoneWindow();
   const dimmed = counting && !phone;
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl),
