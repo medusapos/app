@@ -3,6 +3,7 @@
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
+import { BackHandler, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
@@ -2092,16 +2093,61 @@ describe('the Variations choice', () => {
       expect(screen.getByTestId('products-option-color').textContent).toBe('Color');
     });
 
-    it('tapping M clears a search matching only S Blue and shows both M variants in place', () => {
+    it('tapping M keeps the search and shows both M variants in place', () => {
       storage();
       show([hoodie]);
       const search = screen.getByTestId('products-search') as HTMLInputElement;
       fireEvent.change(search, { target: { value: 'S Blue' } });
       expect(rowIds()).toEqual(['p6', 'S-Blue']);
       press('product-option-p6-Size-M');
-      expect(search.value).toBe('');
+      expect(search.value).toBe('S Blue');
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+      press('products-option-size-remove');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      press('products-place-back');
+      expect(search.value).toBe('S Blue');
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+    });
+
+    it('typing another search after tapping M closes Hoodie and filters the list', () => {
+      storage();
+      show([hoodie, jacket]);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      press('product-option-p6-Size-M');
+      expect(search.value).toBe('S Blue');
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      fireEvent.change(search, { target: { value: 'Jacket' } });
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      expect(rowIds()).toEqual(['v7']);
+    });
+
+    it('Android Back handles only the product open in place and returns to the searched list', () => {
+      const platform = Platform.OS;
+      let back: Parameters<typeof BackHandler.addEventListener>[1] | undefined;
+      const add = vi.spyOn(BackHandler, 'addEventListener').mockImplementation((_, listener) => {
+        back = listener;
+        return { remove: () => { back = undefined; } };
+      });
+      try {
+        Platform.OS = 'android';
+        storage();
+        show([hoodie]);
+        const search = screen.getByTestId('products-search') as HTMLInputElement;
+        fireEvent.change(search, { target: { value: 'S Blue' } });
+        expect(add).not.toHaveBeenCalled();
+        press('product-option-p6-Size-M');
+        expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+        act(() => { expect(back!()).toBe(true); });
+        expect(back).toBeUndefined();
+        expect(screen.queryByTestId('products-place')).toBeNull();
+        expect(search.value).toBe('S Blue');
+        expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      } finally {
+        Platform.OS = platform;
+        add.mockRestore();
+      }
     });
 
     it('in Expanded rows a value filters variants and a second value narrows them and clears search', () => {

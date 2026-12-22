@@ -53,6 +53,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
+import { useHardwareBack } from '../lib/use-hardware-back';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 // The row's thumbnail, or v2's product-image-placeholder when the photo is missing or fails.
@@ -503,11 +504,13 @@ export default function ProductsAreaScreen() {
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [placeSearch, setPlaceSearch] = useState('');
+  const [placeOpenedByOption, setPlaceOpenedByOption] = useState(false);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
   const openPlace = useCallback((id: string | null, options?: Record<string, string>) => {
     setPlaceId(id);
-    setPlaceSearch(options ? '' : search);
+    setPlaceSearch(search);
+    setPlaceOpenedByOption(options !== undefined);
     setPlaceOptions(options ?? {});
   }, [search]);
   // v2: a search change closes the product in place; restoring it does not reopen it.
@@ -516,6 +519,7 @@ export default function ProductsAreaScreen() {
     [inPlace, placeId, products]);
   // On web, v2's Esc goes back as the Products link does.
   useEscapeBack(pathname === '/products' && place !== null, () => openPlace(null));
+  useHardwareBack(pathname === '/products' && place !== null, () => openPlace(null));
   // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
   // shows its sub-row); otherwise it starts closed, as v2's. Kept for this visit only.
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
@@ -523,21 +527,26 @@ export default function ProductsAreaScreen() {
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
-    if (option) setSearch('');
     if (inPlace) openPlace(id, option);
     else {
-      if (option) setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      if (option) {
+        setSearch('');
+        setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
   }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
+  // When opened by an option, the product ignores the search even after the last option chip is removed.
+  const ignoreSearch = place !== null && placeOpenedByOption;
+  const placeRows = ignoreSearch ? chipRows : items;
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === items) return false;
+    if (!place || narrowed === placeRows) return false;
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [items, narrowed, place]);
+    return placeRows.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
+  }, [placeRows, narrowed, place]);
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -578,7 +587,7 @@ export default function ProductsAreaScreen() {
     setStockStatus(null);
     setOnSaleOnly(false);
   };
-  const query = search.trim();
+  const query = ignoreSearch ? '' : search.trim();
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
