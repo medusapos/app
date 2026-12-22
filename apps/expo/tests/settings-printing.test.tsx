@@ -163,10 +163,14 @@ describe('Settings › Printing › Receipt templates', () => {
     rows.forEach((row, i) => {
       const badge = within(row).getByTestId(`settings-receipt-template-${templateIds[i]}-format`);
       expect(badge.textContent).toBe(expected[i]![1]);
-      expect(within(row).getByText(expected[i]![0]!).nextElementSibling).toBe(badge);
+      const name = within(row).getByText(expected[i]![0]!);
+      expect(classes(name)).toEqual(expect.arrayContaining(['text-base', 'font-medium']));
       const actions = row.lastElementChild as HTMLElement;
-      expect(actions.contains(badge)).toBe(false);
-      expect(within(actions).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`).textContent).toBe('Auto — Print dialog');
+      expect(classes(actions)).toContain('justify-end');
+      expect(actions.firstElementChild).toBe(badge);
+      const printer = within(actions).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`);
+      expect(badge.nextElementSibling!.contains(printer)).toBe(true);
+      expect(printer.textContent).toBe('Auto — Print dialog');
     });
     for (const id of templateIds) expect(screen.queryByTestId(`settings-receipt-template-${id}-actions`)).toBeNull();
     expect(screen.queryByTestId('settings-receipt-template-standard-preview')).toBeNull();
@@ -193,6 +197,7 @@ describe('Settings › Printing › Receipt templates', () => {
       expect(within(rows[i]!).queryByTestId(`settings-receipt-template-${id}-printer`)).toBeNull();
       expect(follows(rows[i]!, actions[i]!)).toBe(true);
       expect(rows[i]!.contains(actions[i]!)).toBe(false);
+      expect(actions[i]!.contains(badge)).toBe(false);
       if (i > 0) expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
       expect(within(actions[i]!).queryByText(tag!)).toBeNull();
       expect(within(actions[i]!).getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Auto — Print dialog');
