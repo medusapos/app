@@ -614,7 +614,8 @@ export default function ProductsAreaScreen() {
   }), [inPlace, products, expandedOptions, items]);
   const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place)
     : productAreaItems(items, expandedProducts, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, expandedProducts, sort, isOpen, stockStatus]);
-  const shown = inPlace ? items.length : listItems.reduce((count, item) => count + (item.kind === 'product' ? item.shown : item.sub ? 0 : 1), 0);
+  const shown = listItems.reduce((count, item) => count + (item.kind === 'product' || !item.sub ? 1 : 0), 0);
+  const total = rows.reduce((count, row) => count + (variationIds.has(row.id) ? 0 : 1), products.length);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -786,12 +787,11 @@ export default function ProductsAreaScreen() {
         </Button>
       </View> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
-    {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
-      n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
-      In place: the product's variants left, of all its variants. */}
+    {/* v2's "Showing n of m" counts top-level products after search and chips out of all sellable products.
+      An open product in place counts its remaining variants out of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
       <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
-        : PRODUCTS_SHOWING(shown, rows.length)}</Text>
+        : PRODUCTS_SHOWING(shown, total)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
     </View> : null}
