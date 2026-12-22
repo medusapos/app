@@ -287,21 +287,36 @@ describe("the cart note on an iOS till", () => {
     const order = builder.getSnapshot();
     render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone={false} order={order}
       store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1" /><PortalHost /></>);
-    return standardReceiptPage(paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' }));
+    const receipt = paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' });
+    // An unpaid cart's receipt is marked as a draft, as TallyUI marks a live order.
+    return { ...receipt, header: { ...receipt.header, orderNumber: `${order.id.slice(-8)} (draft)` } };
   }
 
   it("offers Print, prints the sale's Standard page once, and Back returns to the form", async () => {
-    const page = sheet();
+    const page = standardReceiptPage(sheet());
     await act(async () => { fireEvent.click(screen.getByTestId('cart-note-print')); });
     expect(screen.getByTestId('cart-note-receipt-view')).toBeTruthy();
+    expect(native.print).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(page);
     expect(page).toContain('Shirt');
-    expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
+    expect(page).toContain('(draft)');
+    expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
     expect(screen.getByTestId('cart-note-field')).toBeTruthy();
+  });
+
+  it('prints the Thermal 80 mm page through the OS print dialog when chosen', async () => {
+    saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
+    const receipt = sheet();
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-note-print')); });
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(native.print).toHaveBeenCalledTimes(1);
+    expect(native.print).toHaveBeenCalledWith(receiptTemplatePage('80mm', receipt));
+    expect(eposCalls()).toHaveLength(0);
   });
 });
 
