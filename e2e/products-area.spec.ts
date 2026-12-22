@@ -180,6 +180,11 @@ test('the Products area narrows by the Tags chip, keeps the tag across a page lo
   await page.getByTestId('products-tags-remove').click();
   await expect(tags).toHaveText('Tags');
   await expect(rows.filter({ hasText: 'E2E product 2' }).first()).toBeVisible();
+  await tags.click();
+  await menu.getByTestId('products-tags-search').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(tags).toHaveText('Organic');
 });
 
 // The seed puts E2E product 2 alone in the Featured collection; its title comes from the store API.

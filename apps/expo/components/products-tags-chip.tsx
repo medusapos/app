@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useState, type KeyboardEvent } from 'react';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { CheckIcon, Popover, PopoverContent, PopoverTrigger, SearchInput, Text, XIcon } from '@tallyui/components';
 import { FolderIcon } from './filter-chip-icons';
 import {
@@ -33,6 +33,28 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
   };
   const query = search.trim();
   const shown = query ? tags.filter((tag) => matchesWords(query, [tag.value])) : tags;
+  const webKeys = Platform.OS === 'web' && {
+    // Capture before react-native-web's TextInput stops keydown from bubbling.
+    onKeyDownCapture(event: KeyboardEvent<HTMLElement>) {
+      const { key, currentTarget, target, nativeEvent } = event;
+      if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
+      const input = currentTarget.querySelector('input');
+      const rows = Array.from(currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'));
+      if (target === input) {
+        if (key !== 'ArrowDown' || !rows.length) return;
+        event.preventDefault();
+        rows[0].focus();
+        return;
+      }
+      const index = rows.findIndex((row) => row === target);
+      if (index < 0) return;
+      event.preventDefault();
+      if (key === 'ArrowDown') rows[index + 1]?.focus();
+      else if (index === 0) input?.focus();
+      else rows[index - 1].focus();
+    },
+  };
   return <View className={`flex-row items-center rounded-full border ${selected ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
     <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger asChild>
@@ -47,7 +69,7 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
           </Text>
         </Pressable>
       </PopoverTrigger>
-      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 240 }}>
+      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 240 }} {...webKeys}>
         <SearchInput value={search} onChangeText={setSearch} placeholder={copy.search}
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
