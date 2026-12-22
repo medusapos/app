@@ -1600,7 +1600,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
       expect(screen.getByTestId('product-sale-price-v4a').textContent).toBe('–');
       expect(screen.getByTestId('product-sale-price-v4b').textContent).toBe('€20.00');
-      expect(screen.getByTestId('product-sale-price-p4').textContent).toBe('');
+      expect(screen.getByTestId('product-sale-price-p4').textContent).toBe('€20.00');
       press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('true');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
