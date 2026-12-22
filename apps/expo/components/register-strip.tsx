@@ -9,8 +9,11 @@ import { closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/rep
 import { RegisterPanelSheet } from './register';
 
 
-export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
+export function RegisterStrip({ register, registerName, cashierName, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
   register: RegisterContextValue['register']; ctx: ClosureContext; action?: ReactNode;
+  // WCPOS v2's reports/till-strip.tsx names the bound register and the session opener.
+  registerName?: string | null;
+  cashierName?: (id: string) => string | undefined;
   /** The strip's Register block opens the till's register panel, while there is a session or a last closure. */
   panel?: { currency: string; store: { name: string; address?: string } };
   /** v2's chevron at the strip's right edge opens Closures (reports/index.mdx#closures). */
@@ -33,12 +36,12 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, on
   const openedAt = active && session ? formatClosureDate(session.opened_at_gmt, ctx) : null;
   const closedBy = lastClosure?.breakdowns.closed_by_name;
   const statusDetail = openedAt && session
-    ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${session.opened_by}` : ''}`
+    ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${cashierName?.(session.opened_by) ?? session.opened_by}` : ''}`
     : closedAt ? `Closed ${closedAt.time} · ${typeof closedBy === 'string' && closedBy ? closedBy : 'Cashier'}` : null;
   const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
   const status = <View className="flex-row flex-wrap items-center gap-2">
-    <Text className="font-semibold text-foreground">Register</Text>
+    <Text testID="register-strip-name" className="font-semibold text-foreground">{registerName || 'Register'}</Text>
     <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted-foreground'}`} />
     <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
     {statusDetail ? <Text testID="register-strip-since" className="text-muted-foreground">{statusDetail}</Text> : null}

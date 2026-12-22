@@ -159,6 +159,8 @@ export default function ReportsScreen() {
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
         <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}
+          registerName={registerName}
+          cashierName={(id) => loadCashierNames(defaultStorage(), session.baseUrl)[id]}
           onOpenLastClosure={lastClosure ? () => {
             router.setParams({ closureId: lastClosure.id });
             setClosureId(lastClosure.id);

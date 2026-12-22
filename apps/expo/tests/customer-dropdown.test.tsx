@@ -240,6 +240,24 @@ it('searching and picking a customer sets it on the sale and the chip shows thei
   expect(screen.queryByTestId('customer-dropdown')).toBeNull();
 });
 
+it.each([
+  ['billing', { billing: { firstName: 'Grace', lastName: 'Hopper' } }, 'Customer: Grace Hopper'],
+  ['shipping', { billing: { city: 'Dublin' }, shipping: { firstName: 'Alan', lastName: 'Turing' } }, 'Customer: Alan Turing'],
+  ['account', { billing: { city: 'Dublin' }, shipping: { city: 'Cork' } }, 'Customer: Ada Lovelace'],
+])('the chip shows the %s name without changing the picked customer name', async (_, addresses, label) => {
+  searchCustomers.mockResolvedValue([{ ...customer, ...addresses }]);
+  await mount(); await pick();
+  expect(screen.getByTestId('customer-chip').getAttribute('aria-label')).toBe(label);
+  expect(observed.sale!.order.customer?.name).toBe('Ada Lovelace');
+});
+
+it("the sale's own billing name wins over the picked customer's", async () => {
+  searchCustomers.mockResolvedValue([{ ...customer, billing: { firstName: 'Grace', lastName: 'Hopper' } }]);
+  await mount(); await pick();
+  act(() => observed.sale!.setAddresses({ firstName: 'Mary', lastName: 'Shelley' }, undefined));
+  expect(screen.getByTestId('customer-chip').getAttribute('aria-label')).toBe('Customer: Mary Shelley');
+});
+
 it('the Guest row returns the sale to Guest', async () => {
   await mount(); await pick();
   open('Ada Lovelace');
