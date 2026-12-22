@@ -24,6 +24,29 @@ const newest = ['day-2026-11-24', '9', '10', 'day-2026-11-23', 'till', '8'];
 beforeEach(() => { setWindowWidth(1280, 800); onSortChange.mockClear(); });
 afterEach(cleanup);
 
+it('previews sorting Customer only while the pointer is over its heading', () => {
+  render(table(DEFAULT_ORDER_SORT));
+  const customer = screen.getByTestId('orders-sort-customer');
+  expect(screen.queryByTestId('orders-sort-customer-hover')).toBeNull();
+  fireEvent.pointerEnter(customer, { pointerType: 'mouse' });
+  expect(within(customer).getByTestId('orders-sort-customer-hover')).toBeTruthy();
+  fireEvent.pointerLeave(customer, { pointerType: 'mouse' });
+  expect(screen.queryByTestId('orders-sort-customer-hover')).toBeNull();
+});
+
+it.each(['asc', 'desc'] as const)('keeps the %s chevron in the foreground colour without a hover preview on the sorted heading', (dir) => {
+  render(table({ field: 'date', dir }));
+  const date = screen.getByTestId('orders-sort-date');
+  fireEvent.pointerEnter(date, { pointerType: 'mouse' });
+  expect(screen.queryByTestId('orders-sort-date-hover')).toBeNull();
+  const icon = within(date).getByTestId(`orders-sort-date-${dir}`).firstElementChild!;
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(icon).find((name) => name.startsWith('__reactFiber$'))!;
+  let fiber = (icon as unknown as Record<string, Fiber>)[key].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain('text-foreground');
+});
+
 it('sorts days and rows newest first, then oldest first when Date Created is tapped', () => {
   const view = render(table(DEFAULT_ORDER_SORT));
   const head = screen.getByRole('columnheader', { name: /^Date Created/ });
