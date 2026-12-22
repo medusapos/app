@@ -769,6 +769,16 @@ describe('ProductsAreaScreen', () => {
       expect(screen.queryByTestId('product-table-resize-actions')).toBeNull();
     });
 
+    it('shows a resize handle for the Barcode column, as for SKU', () => {
+      stubStorage();
+      localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, barcode: true }));
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.getByTestId('product-table-resize-sku')).toBeTruthy();
+      expect(screen.getByTestId('product-table-resize-barcode')).toBeTruthy();
+    });
+
     it('widens the name column with ArrowRight immediately after mount', () => {
       sessionState.session = session;
       publishCatalogue(sale());
