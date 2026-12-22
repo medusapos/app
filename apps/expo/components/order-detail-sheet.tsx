@@ -189,7 +189,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             paidMinor={exactPaidMinor(order)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
-            key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment" capturedLabel="Paid"
+            key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment"
+            // v2 (docs orders/index.mdx, tender labels.ts): a captured cash leg reads Paid, any other Captured.
+            capturedLabel={payment.method === 'cash' ? 'Paid' : undefined}
             payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
               tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment), status: payment.status ?? 'captured' }}>
             {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-sm text-muted-foreground">

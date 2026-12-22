@@ -1089,7 +1089,7 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('reports-currency-USD').textContent).toBe(usdLine);
     expect(trigger.getAttribute('aria-label')).toBe('Category: Drinks');
     expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
-    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')} net`);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 product · ${ctx.formatMoney('3.00')} net`);
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const today = localDay(new Date());
     expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
@@ -1550,6 +1550,16 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe('Refunds are still being read from the store.');
+  });
+
+  it('the Refunds sheet disables Print report while the store read is pending', async () => {
+    listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
+    await mountRefundable();
+    await waitFor(() => expect(listOrders).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.getByTestId('report-sheet-print').getAttribute('aria-disabled')).toBe('true');
+    expect(sheet.getByTestId('report-sheet-print-waiting').textContent).toBe('Still loading refunds for this range');
   });
 
   async function printedSummaryWarnings() {
