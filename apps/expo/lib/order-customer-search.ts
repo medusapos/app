@@ -4,7 +4,7 @@ import { matchesWords } from './search-words';
 
 // A pill menu's worth of customers; the connector caps the limit at 50.
 export const ORDER_CUSTOMER_SEARCH_LIMIT = 20;
-export type CustomerOption = { value: string; label: string };
+export type CustomerOption = { value: string; label: string; email?: string };
 
 export function customerPillOptions(local: CustomerOption[], query: string, found: CustomerOption[] | undefined,
   picked: CustomerOption | undefined): CustomerOption[] {
@@ -13,16 +13,17 @@ export function customerPillOptions(local: CustomerOption[], query: string, foun
   if (needle) {
     const listed = new Set(options.map(({ value }) => value));
     for (const option of local) {
-      if (!listed.has(option.value) && matchesWords(needle, [option.label])) {
+      if (!listed.has(option.value) && matchesWords(needle, [option.label, option.email])) {
         options.push(option);
         listed.add(option.value);
       }
     }
   }
-  return picked && !options.some(({ value }) => value === picked.value) ? [...options, picked] : options;
+  const entries = picked && !options.some(({ value }) => value === picked.value) ? [...options, picked] : options;
+  return entries.map(({ value, label }) => ({ value, label }));
 }
 
-export function useOrderCustomerSearch(connector: TallyConnector, context: SyncContext, enabled: boolean, onUnauthorized: () => void): {
+export function useOrderCustomerSearch(connector: TallyConnector, context: SyncContext, offered: boolean, online: boolean, onUnauthorized: () => void): {
   onSearch: ((text: string) => void) | undefined; query: string; found: CustomerOption[] | undefined; labelOf: (id: string) => string | undefined;
 } {
   const [query, setQuery] = useState('');
@@ -30,14 +31,14 @@ export function useOrderCustomerSearch(connector: TallyConnector, context: SyncC
   const request = useRef(0);
   const labels = useRef(new Map<string, string>());
   const labelOf = useCallback((id: string) => labels.current.get(id), []);
-  const onSearch = enabled && connector.searchCustomers ? setQuery : undefined;
+  const onSearch = offered ? setQuery : undefined;
+  const searchCustomers = offered && online ? connector.searchCustomers : undefined;
 
   useEffect(() => {
     const current = ++request.current;
     const text = query.trim();
     setAnswer(undefined);
-    const searchCustomers = connector.searchCustomers;
-    if (!enabled || !text || !searchCustomers) return;
+    if (!text || !searchCustomers) return;
     const timer = setTimeout(async () => {
       try {
         const customers = connector.searchCustomersPage
@@ -52,7 +53,7 @@ export function useOrderCustomerSearch(connector: TallyConnector, context: SyncC
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; };
-  }, [connector, context, enabled, query, onUnauthorized]);
+  }, [connector, context, searchCustomers, query, onUnauthorized]);
 
-  return { onSearch, query: onSearch ? query : '', found: onSearch && answer?.query === query ? answer.options : undefined, labelOf };
+  return { onSearch, query: offered ? query : '', found: searchCustomers && answer?.query === query ? answer.options : undefined, labelOf };
 }

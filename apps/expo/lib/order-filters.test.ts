@@ -132,14 +132,23 @@ describe('order filters', () => {
       status,
       paymentMethod: [cashOption, cardOption],
       customer: [
-        { value: 'emailed', label: 'amy@example.test' },
+        { value: 'emailed', label: 'amy@example.test', email: 'amy@example.test' },
         { value: 'customer-b', label: 'customer-b' },
-        { value: 'named', label: 'Zoe' },
+        { value: 'named', label: 'Zoe', email: 'unused@example.test' },
       ],
     });
     expect(orderFilterOptions([named]).paymentMethod).toEqual([cashOption]);
     expect(orderFilterOptions([emailed]).paymentMethod).toEqual([cardOption]);
     expect(orderFilterOptions([])).toEqual({ status, paymentMethod: [], customer: [] });
+  });
+
+  it('keeps the first label and takes the first available email from later orders', () => {
+    const first = order({ customer: { id: 'ada', name: 'Ada' } });
+    const later = order({ customer: { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' } });
+    const last = order({ customer: { id: 'ada', email: 'other@example.test' } });
+    expect(orderFilterOptions([first, later, last]).customer).toEqual([
+      { value: 'ada', label: 'Ada', email: 'ada@example.test' },
+    ]);
   });
 });
 

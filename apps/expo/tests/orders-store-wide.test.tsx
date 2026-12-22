@@ -141,8 +141,9 @@ describe('Orders Customer pill search', () => {
   const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
   async function openPill() {
     connector.orderFilters = ['customerId'];
-    await mount();
+    const view = await mount();
     fireEvent.click(screen.getByTestId('order-filter-customer'));
+    return view;
   }
 
   it('searches store customers and keeps the selected name on the chip', async () => {
@@ -194,12 +195,33 @@ describe('Orders Customer pill search', () => {
 
   it('filters locally without searching the store while offline', async () => {
     vi.mocked(useNetworkOnline).mockReturnValue(false);
-    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    const customer = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' };
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer })]));
     await openPill();
+    for (const query of ['lovelace ada', customer.email]) {
+      typeQuery(query);
+      await debounce();
+      expect(screen.getByTestId('order-filter-customer-ada').textContent).toContain('Ada Lovelace');
+    }
     typeQuery('grace');
     await debounce();
     expect(screen.queryByTestId('order-filter-customer-ada')).toBeNull();
     expect(searchCustomersPage).not.toHaveBeenCalled();
+  });
+
+  it('searches once after the network returns for words typed offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    const view = await openPill();
+    typeQuery('lovelace ada');
+    await debounce();
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(249); });
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, 'lovelace ada', { limit: 20, page: 1 });
   });
 });
 
