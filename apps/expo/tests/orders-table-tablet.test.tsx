@@ -4,7 +4,7 @@ import type { StoreOrder } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { Text } from 'react-native';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrdersTable } from '../components/orders-table';
 import { DEFAULT_ORDER_COLUMNS } from '../lib/order-columns';
 import { setWindowWidth } from './window-width';
@@ -74,6 +74,55 @@ it('gives a wide order button press and hover feedback', () => {
   renderTable();
   const button = screen.getByRole('button', { name: 'Open order #one' });
   expect(classes(button)).toEqual(expect.arrayContaining(['active:bg-accent', 'web:hover:bg-accent']));
+});
+
+describe('wide orders with a fine pointer', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: fine)' || query === '(hover: hover)',
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('opens only from the chevron when Actions is shown', () => {
+    const onOpenStore = vi.fn();
+    renderTable(undefined, onOpenStore);
+    const row = screen.getByTestId('orders-row-one');
+    fireEvent.click(row);
+    fireEvent.click(within(row).getByTestId('orders-row-one-number'));
+    expect(onOpenStore).not.toHaveBeenCalled();
+    const open = screen.getByTestId('orders-row-one-open');
+    expect(screen.getByRole('button', { name: 'Open order #one' })).toBe(open);
+    fireEvent.click(open);
+    expect(onOpenStore).toHaveBeenCalledWith(sale);
+  });
+
+  it('still opens the focused row on Enter, as v2 does', () => {
+    const onOpenStore = vi.fn();
+    renderTable(undefined, onOpenStore);
+    const focusable = screen.getByTestId('orders-row-one').querySelector('[data-order-row]')!;
+    fireEvent.focus(focusable);
+    fireEvent.keyDown(focusable, { key: 'Enter' });
+    expect(onOpenStore).toHaveBeenCalledWith(sale);
+  });
+
+  it('opens from the row when Actions is hidden', () => {
+    const onOpenStore = vi.fn();
+    render(<OrdersTable {...receiptTable} columns={{ ...DEFAULT_ORDER_COLUMNS, actions: false }}
+      onOpen={vi.fn()} onOpenStore={onOpenStore} />);
+    expect(screen.queryByTestId('orders-row-one-open')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #one' }));
+    expect(onOpenStore).toHaveBeenCalledWith(sale);
+  });
+});
+
+it('opens from the wide row with Actions shown on a coarse pointer', () => {
+  const onOpenStore = vi.fn();
+  renderTable(undefined, onOpenStore);
+  expect(screen.queryByTestId('orders-row-one-open')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open order #one' }));
+  expect(onOpenStore).toHaveBeenCalledWith(sale);
 });
 
 it('shows a red refund sum under Total for partial and multiple refunds, and no line without refunds', () => {

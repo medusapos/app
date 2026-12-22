@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
-  Button, Card, CashRegisterIcon, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
+  Button, Card, CashRegisterIcon, IconButton, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, usePointer, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -139,6 +139,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     if (item) line(item).open();
   }, () => {}); // The browser scrolls the focused row into view inside the screen's ScrollView.
   const keys = keyboard.onKeyDown ? keyboard : undefined;
+  const visible = order.filter((id) => columns[id]);
+  // v2's orders/cells/actions.tsx gives the chevron sole control of opening on a fine pointer.
+  const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
+  // A plain View then: react-native-web's Pressable stops Enter on the row, and v2 still opens the focused row on Enter.
+  const RowPress = (chevronOpens ? View : Pressable) as typeof Pressable;
   const loading = items.length === 0 && loadingLabel !== undefined;
   if (loading && phone) return <ListSkeleton testID="orders-loading" label={loadingLabel} />;
   if (!loading && items.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
@@ -274,7 +279,6 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const visible = order.filter((id) => columns[id]);
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
   return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
@@ -324,10 +328,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         return <Fragment key={item.key}>
           {/* The notices row below carries the line under an attention row. */}
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
+            <RowPress {...(!chevronOpens && { accessibilityRole: 'button', accessibilityLabel: `Open order ${cells.number}`, onPress: open })}
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
                 onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
-              onPress={open} className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''} active:bg-accent web:hover:bg-accent`}>
+              className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={columnClass[id]}>{statusBadge}</TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number}</Text></TableCell>;
@@ -400,7 +404,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </Tooltip>}
               </TableCell>;
               case 'actions': return <TableCell key={id} testID={`${row}-actions`} className={columnClass[id]}>
-                <Text className="text-muted-foreground">›</Text>
+                {chevronOpens ? <IconButton testID={`${row}-open`} accessibilityLabel={`Open order ${cells.number}`} onPress={open}>
+                  <ChevronRightIcon size={20} />
+                </IconButton> : <Text className="text-muted-foreground">›</Text>}
               </TableCell>;
               case 'total': {
                 const refunded = orderRefundedCell(item);
@@ -411,7 +417,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </TableCell>;
               }
               } })}
-            </Pressable>
+            </RowPress>
           </TableRow>
           {notices ? <TableRow testID={`${row}-notices`}>
             <TableCell className="gap-1 pt-0">
