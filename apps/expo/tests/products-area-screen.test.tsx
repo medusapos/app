@@ -2519,6 +2519,92 @@ describe('the Type column', () => {
   });
 });
 
+describe('the Barcode column edit', () => {
+  const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
+  const target = { productId: 'p1', variantId: 'v1' };
+  const coded = products.map(product => ({ ...product,
+    variants: product.variants.map(variant => ({ ...variant, barcode: 'code-' + variant.id })) }));
+  const setUp = ({ editProducts = false, editVariants = true, contract = 32, pullOffline = false } = {}) => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ barcode: true, regularPrice: true }));
+    const fetchMock = vi.fn(async (input: string | URL | Request) => String(input).endsWith('/tally/v1/permissions')
+      ? Response.json({ permissions: { editProducts, editVariants } }) : new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue({ barcode: { value: 'code-v1' } }),
+      update: vi.fn<ProductEdit['update']>() };
+    const sync = vi.fn();
+    sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
+    publishCatalogue(sale({ products: coded, syncContext, productEdit, sync, pullState: pullOffline ? 'offline' : undefined }));
+    return { productEdit, sync, fetchMock };
+  };
+  const row = (id: string) => within(screen.getByTestId(`product-row-${id}`));
+  const input = (id: string) => row(id).getByTestId('product-edit-barcode') as HTMLInputElement;
+  const typeBarcode = async (value: string) => {
+    await mountRead();
+    const field = input('v1');
+    await act(async () => { fireEvent.focus(field); });
+    fireEvent.change(field, { target: { value } });
+    return field;
+  };
+
+  it('B1: editVariants alone enables each variant barcode and leaves product rows and Regular price read-only', async () => {
+    const { fetchMock } = setUp();
+    await mountRead();
+    press('product-variations-p4');
+    for (const id of ['v1', 'v4a', 'v4b']) expect(input(id).value).toBe('code-' + id);
+    expect(row('p4').queryByTestId('product-edit-barcode')).toBeNull();
+    expect(screen.queryAllByTestId(/^product-edit-basePrice-/)).toHaveLength(0);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/tally/v1/permissions'))).toHaveLength(1);
+  });
+
+  it.each([{ contract: 32, editVariants: false }, { contract: 31, editVariants: true }])(
+    'B2: editProducts enables only Regular price with %j', async options => {
+      setUp({ ...options, editProducts: true });
+      await mountRead();
+      expect(screen.queryByTestId('product-edit-barcode')).toBeNull();
+      expect(row('v1').getByText('code-v1')).toBeTruthy();
+      expect(screen.getByTestId('product-edit-basePrice-v1')).toBeTruthy();
+    });
+
+  it('B3: blur saves the trimmed barcode once and syncs without reading stock levels', async () => {
+    const { productEdit, sync, fetchMock } = setUp();
+    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: { barcode: { value: '456' } } });
+    const field = await typeBarcode('  456  ');
+    await act(async () => { fireEvent.blur(field); });
+    expect(productEdit.read).toHaveBeenCalledWith(syncContext, target);
+    expect(productEdit.update).toHaveBeenCalledTimes(1);
+    expect(productEdit.update).toHaveBeenCalledWith(syncContext, target, { field: 'barcode', from: 'code-v1', to: '456' });
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/tally/v1/stock-levels'))).toHaveLength(0);
+  });
+
+  it('B4: a duplicate shows the store message in the row and restores the old barcode without syncing', async () => {
+    const { productEdit, sync } = setUp();
+    const message = 'Product variant with barcode: 123, already exists.';
+    productEdit.update.mockResolvedValue({ status: 'refused', code: 'invalid', message });
+    const field = await typeBarcode('123');
+    await act(async () => { fireEvent.blur(field); });
+    expect(row('v1').getByTestId('product-edit-notice').textContent).toContain(message);
+    expect(input('v1').value).toBe('code-v1');
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it.each(['network', 'catalogue'])('B5: the barcode is read-only when the %s is offline', async source => {
+    vi.mocked(useNetworkOnline).mockReturnValue(source !== 'network');
+    setUp({ pullOffline: source === 'catalogue' });
+    await mountRead();
+    expect(screen.queryByTestId('product-edit-barcode')).toBeNull();
+    expect(row('v1').getByText('code-v1')).toBeTruthy();
+  });
+
+  it('B6: Enter on an emptied barcode writes null', async () => {
+    const { productEdit } = setUp();
+    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: { barcode: { value: null } } });
+    const field = await typeBarcode('');
+    await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+    expect(productEdit.update).toHaveBeenCalledWith(syncContext, target, { field: 'barcode', from: 'code-v1', to: null });
+  });
+});
+
 // Row 78: a user the store allows edits a variant row's Regular price in place, through TallyUI's useProductEdit.
 describe('the Regular price edit', () => {
   const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };

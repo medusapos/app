@@ -306,7 +306,8 @@ test('the Products area\'s settings sheet shows v2\'s ID and Barcode columns, of
   await expect(head('Barcode')).toBeVisible();
   await expect(head('ID')).toBeVisible();
   const first = page.locator('[data-testid^="product-row-"]', { hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
-  await expect(first).toContainText('2000000000011');
+  // An input: the e2e admin may edit the variant (AUDIT 30).
+  await expect(first.getByTestId('product-edit-barcode')).toHaveValue('2000000000011');
   // The ID cell shows the row's own Medusa variant id.
   const id = (await first.getAttribute('data-testid'))?.replace(/^product-row-/, '') ?? '';
   expect(id).toMatch(/^variant_/);
@@ -674,6 +675,65 @@ test('the Products area edits E2E-4B\'s Regular price in place, Medusa stores it
         ({ id, currency_code, min_quantity, max_quantity, ...(id === base.id ? { amount: base.amount } : {}) })) }) });
     expect(restored.ok, await restored.clone().text()).toBeTruthy();
     expect((await prices()).find(({ id }) => id === base.id)?.amount).toBe(base.amount);
+  }
+});
+
+// AUDIT 30: v2 edits a barcode in its column. With RBAC off the e2e admin may write a variant: E2E-4B's barcode is set in
+// place and a scan of the new code finds it; a code another variant holds is refused in Medusa's words, nothing written.
+test('the Products area sets E2E-4B\'s barcode in place, a scan finds it, and a taken barcode is refused', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const token = await adminToken();
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const bId = await variantIdBySku(token, 'E2E-4B');
+  const variant = async (): Promise<{ product_id: string; barcode: string | null }> => {
+    const response = await fetch(`${backend}/admin/product-variants?id[]=${bId}&fields=id,product_id,barcode`, { headers });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return (await response.json()).variants[0];
+  };
+  const before = await variant();
+  const next = '2000000000998';
+  try {
+    await signIn(page);
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-barcode').click();
+    await page.getByTestId('products-settings-close').click();
+    const search = page.getByTestId('products-search');
+    await search.fill('E2E-4B');
+    const row = page.getByTestId(`product-row-${bId}`);
+    const input = row.getByTestId('product-edit-barcode');
+    await expect(input).toHaveValue(before.barcode ?? '');
+    // The barcode of E2E product 1.
+    await input.click();
+    await expect(row.getByTestId('product-edit-busy')).toHaveCount(0);
+    await input.fill('2000000000011');
+    await input.press('Enter');
+    await expect(row.getByTestId('product-edit-notice')).toContainText('already exists');
+    await expect(input).toHaveValue(before.barcode ?? '');
+    expect((await variant()).barcode).toBe(before.barcode);
+    await input.click();
+    await expect(row.getByTestId('product-edit-busy')).toHaveCount(0);
+    await input.fill(next);
+    await input.press('Enter');
+    await expect.poll(async () => (await variant()).barcode).toBe(next);
+    await expect(row.getByTestId('product-edit-notice')).toHaveCount(0);
+    // The save syncs the catalogue; a scan of the new code then finds the variant.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await search.fill('');
+    await expect(async () => {
+      await search.fill(next);
+      await expect(row).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, next, { enter: true });
+    await expect(search).toHaveValue(next);
+    await expect(input).toHaveValue(next);
+  } finally {
+    // Other specs find E2E-4B: put its barcode back.
+    const restored = await fetch(`${backend}/admin/products/${before.product_id}/variants/${bId}`, { method: 'POST', headers,
+      body: JSON.stringify({ barcode: before.barcode }) });
+    expect(restored.ok, await restored.clone().text()).toBeTruthy();
+    expect((await variant()).barcode).toBe(before.barcode);
   }
 });
 

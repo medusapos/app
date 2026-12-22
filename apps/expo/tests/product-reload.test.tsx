@@ -17,7 +17,7 @@ vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));
 vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ savesInFlight: 0 }) }));
-vi.mock('../lib/product-edit-permission', () => ({ useEditProducts: () => 'unknown' }));
+vi.mock('../lib/product-edit-permission', () => ({ useProductPermissions: () => ({ editProducts: 'unknown', editVariants: 'unknown' }) }));
 
 const p1 = { id: 'p1', title: 'E2E product 1', variants: [
   { id: 'v1', title: 'Default', sku: 'E2E-1', prices: [{ amount: 10, currency_code: 'eur' }] }] };

@@ -6,7 +6,7 @@ import type { ProductEdit } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import ProductsAreaScreen from '../app/products';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { useEditProducts } from '../lib/product-edit-permission';
+import { useProductPermissions } from '../lib/product-edit-permission';
 import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
@@ -15,7 +15,7 @@ vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () =
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ savesInFlight: 0 }) }));
-vi.mock('../lib/product-edit-permission', () => ({ useEditProducts: vi.fn() }));
+vi.mock('../lib/product-edit-permission', () => ({ useProductPermissions: vi.fn() }));
 
 const products = [
   { id: 'p1', title: 'E2E product 1', variants: [
@@ -35,7 +35,7 @@ const sheetId = 'product-edit-sheet';
 
 beforeEach(() => {
   setWindowWidth(1024, 768);
-  vi.mocked(useEditProducts).mockReturnValue('denied');
+  vi.mocked(useProductPermissions).mockReturnValue({ editProducts: 'denied', editVariants: 'unknown' });
   const data = new Map([[`medusapos.product-settings.${session.baseUrl}`, JSON.stringify({ variations: 'popover' })]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value), removeItem: (key: string) => data.delete(key) });
@@ -157,7 +157,7 @@ it('shows the override label rather than its key in the Tax row', () => {
 });
 
 it('shows the owning product and its JSON without editing, even when the table can edit', () => {
-  vi.mocked(useEditProducts).mockReturnValue('allowed');
+  vi.mocked(useProductPermissions).mockReturnValue({ editProducts: 'allowed', editVariants: 'unknown' });
   const productEdit = { read: vi.fn<ProductEdit['read']>(), update: vi.fn<ProductEdit['update']>() };
   mount(sale({ productEdit, syncContext: { connectorId: 'medusa', baseUrl: session.baseUrl, headers: {} } }));
   expect(screen.getByTestId('product-edit-basePrice-v1')).toBeTruthy();

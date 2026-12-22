@@ -2244,6 +2244,20 @@ export const rows: CaptureRow[] = [
       await expect(page.getByTestId('products-list')).toBeVisible();
     }
   } },
+  // AUDIT 30: v2's cells/barcode.tsx, an input in the Barcode column for a login that may edit the variant.
+  { id: '12.43', title: 'Products, barcode edit', state: "Products area with the Barcode column on: E2E product 1's barcode typed into E2E product 2, refused in Medusa's words", only: ['desktop', 'tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    for (const id of ['stockStatus', 'salePrice', 'barcode']) await page.getByTestId(`products-settings-column-${id}`).click();
+    await page.getByTestId('products-settings-close').click();
+    const row = page.locator('[data-testid^="product-row-"]').filter({ hasText: 'E2E product 2' });
+    const input = row.getByTestId('product-edit-barcode');
+    await input.click();
+    await expect(row.getByTestId('product-edit-busy')).toHaveCount(0);
+    await input.fill('2000000000011');
+    await input.press('Enter');
+    await expect(row.getByTestId('product-edit-notice')).toBeVisible();
+  } },
   { id: '12.27', title: 'Product sheet, Sync', state: 'E2E product 1 open from the Products area after a Sync from its foot; the sheet stays open', reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
