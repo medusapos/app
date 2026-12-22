@@ -11,7 +11,7 @@ import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
 import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
@@ -120,7 +120,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     }
     return refused;
   };
-  const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
+  const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string) => {
     const actions = formPending.current;
     if (actions.has(kind)) return;
     const mine = ++opening.current;
@@ -132,12 +132,13 @@ export function PrintersGroup({ session }: { session: Session }) {
       actions.delete(kind);
       if (opening.current === mine) setFormTest({ status, message });
     };
-    const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
-      : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
+    const failure = (error: unknown) => error instanceof PrintError && error.code === 'unsupported'
+      ? draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor
+      : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_PRINT_FAILED);
-  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`);
+  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened');
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));

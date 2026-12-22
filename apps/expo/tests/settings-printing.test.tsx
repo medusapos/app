@@ -936,6 +936,19 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(await saved()).toEqual([]);
   });
 
+  it('shows cover advice and help for a failed Test Print but keeps the drawer failure message', async () => {
+    const dialog = await addPrinterForm();
+    const error = new PrintError('failed', 'Epson print failed (code: EPTR_COVER_OPEN)');
+    vi.mocked(printTestReceipt).mockRejectedValueOnce(error);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe('Check the paper and close the cover, then try again.');
+    expect(within(dialog.getByTestId('printer-form-test-status')).getByTestId('printer-form-test-status-help').textContent).toBe('Having trouble?');
+
+    vi.mocked(openDrawerOn).mockRejectedValueOnce(error);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe("Couldn't open the drawer. Check the printer's address and that it is on.");
+  });
+
   it('opens the draft printer drawer without printing or saving', async () => {
     const dialog = await addPrinterForm();
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
