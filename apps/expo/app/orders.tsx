@@ -225,8 +225,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       {/* v2 or-7: the Offline mark comes before the search. */}
       <OfflineMark testID="orders-offline" />
-      <SearchInput className="flex-1" value={search} onChangeText={setSearch} placeholder="Search Orders"
-        accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
+      <View className="min-w-0 flex-1">
+        <SearchInput className={width >= PHONE_BREAKPOINT ? 'w-full max-w-[640px]' : 'w-full'}
+          value={search} onChangeText={setSearch} placeholder="Search Orders"
+          accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
+      </View>
       {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
       {!openMenu && <AreaAccountButton />}
     </View>
@@ -299,7 +302,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </ScrollView>
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
     {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
-      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length} of ${store.total}`}</Text>
+      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length.toLocaleString()} of ${store.total.toLocaleString()}`}</Text>
       <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
