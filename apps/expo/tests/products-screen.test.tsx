@@ -41,6 +41,7 @@ import ProductsScreen from '../app/index';
 import { AppFrame } from '../components/app-frame';
 import OrdersScreen from '../app/orders';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
+import { useOutstandingSales } from '../lib/outstanding-sales';
 import { OutboxStrip, StoreRefused } from '../components/store-refused';
 import { useRegister } from '../lib/register-context';
 import { openRegisterFixture } from './register-fixture';
@@ -118,6 +119,9 @@ vi.mock('../lib/outbox-context', async (importOriginal) => {
   realOutbox.useOutboxContext = actual.useOutboxContext;
   return { ...actual, useOutboxContext: vi.fn() };
 });
+vi.mock('../lib/outstanding-sales', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outstanding-sales')>(), useOutstandingSales: vi.fn(),
+}));
 // The register (ADR 0017): bound and open (register-fixture.ts), so sales can be paid; register-screen.test.tsx
 // covers the gate itself. OutboxProvider's own RegisterProvider passes through: the hung-save tests' orders are a stand-in.
 vi.mock('../lib/register-context', async (importOriginal) => ({
@@ -177,6 +181,7 @@ beforeEach(() => {
   vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: pricing, refresh: () => {} });
   vi.mocked(useReplicatedProducts).mockReturnValue(replicated({}));
   vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+  vi.mocked(useOutstandingSales).mockReturnValue([]);
   // Not null by default: the order store is open unless a test says otherwise (#86 review, item 5).
   vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
 });
@@ -914,6 +919,14 @@ describe('ProductsScreen catalogue', () => {
     fireEvent.click(screen.getByTestId('nav-item-orders'));
     expect(router.push).toHaveBeenCalledExactlyOnceWith('/orders');
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('counts an outstanding refusal once on the Orders badge (also recent: %s)', async (alsoRecent) => {
+    const refused = { ...savedSale(), syncStatus: 'rejected' as const };
+    vi.mocked(useOutstandingSales).mockReturnValue([refused]);
+    if (alsoRecent) vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [{ ...refused }] });
+    await mountFramed();
+    expect(screen.getByTestId('nav-item-orders-badge').textContent).toBe('1');
   });
 
   it('counts a stuck pending sale on the frame\'s Orders badge with nothing refused', async () => {

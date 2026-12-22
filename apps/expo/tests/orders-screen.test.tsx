@@ -14,6 +14,7 @@ import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-se
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
+import { useOutstandingSales } from '../lib/outstanding-sales';
 import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
 import { formatOrderDate, formatShortDay } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
@@ -39,6 +40,9 @@ function AccountPublisher({ open }: { open: () => void }) {
   return null;
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
+vi.mock('../lib/outstanding-sales', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outstanding-sales')>(), useOutstandingSales: vi.fn(),
+}));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // The store is out of reach here, so Orders shows this till's own sales, which these tests pin; the store-wide
 // list is orders-store-wide.test.tsx.
@@ -70,6 +74,7 @@ beforeEach(() => {
     removeItem: (key: string) => { data.delete(key); },
   });
   saveSession(localStorage, { baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' });
+  vi.mocked(useOutstandingSales).mockReturnValue([]);
   vi.mocked(useOutboxContext).mockReturnValue({
     orders: null, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [],
     record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined),
@@ -567,6 +572,39 @@ describe('orders table (row 10.1)', () => {
     expect(requeue).toHaveBeenCalledExactlyOnceWith([refused.id]);
     expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
     await act(async () => { resolve(1); });
+  });
+
+  it('opens an older refused sale from its attention row and keeps it out of the plain rows', async () => {
+    const refused = sale('Red hat', 'rejected', { error: { code: 'platform_error', message: 'Refused' } });
+    const recent = sold();
+    withSales(recent);
+    vi.mocked(useOutstandingSales).mockReturnValue([refused]);
+    await mount();
+    expect(within(screen.getByTestId(`orders-attention-row-${refused.id}-notices`)).getByText(refusal)).toBeTruthy();
+    expect(screen.getByTestId(`orders-row-${recent.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`orders-row-${refused.id}`)).toBeNull();
+    fireEvent.click(openButton('orders-attention', refused));
+    const sheet = within(await screen.findByTestId('order-detail-sheet'));
+    expect(sheet.getAllByText(`Order ${orderReference(refused)}`).length).toBeGreaterThan(0);
+  });
+
+  it('leaves a refused sale out of attention when its successor is among the outstanding sales', async () => {
+    const refused = sale('Red hat', 'rejected');
+    withSales(refused);
+    vi.mocked(useOutstandingSales).mockReturnValue([refused, sale('Red hat', 'applied', { saleId: refused.id })]);
+    await mount();
+    expect(screen.queryByTestId('orders-attention')).toBeNull();
+  });
+
+  it('filters older refused sales under attention by the search', async () => {
+    const red = sale('Red hat', 'rejected');
+    const blue = sale('Blue shirt', 'rejected');
+    vi.mocked(useOutstandingSales).mockReturnValue([red, blue]);
+    await mount();
+    expect(screen.getByTestId(`orders-attention-row-${red.id}`)).toBeTruthy();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'blue' } });
+    expect(screen.getByTestId(`orders-attention-row-${blue.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`orders-attention-row-${red.id}`)).toBeNull();
   });
 
   it('two presses of Retry before React re-renders requeue the sale once', async () => {

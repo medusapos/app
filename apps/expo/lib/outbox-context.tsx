@@ -5,6 +5,7 @@ import {
 } from '@tallyui/pos';
 import { markBusy, reportStorageStartFailure, storageStartFailureOf } from './live-tab';
 import { openOrderStore } from './order-store';
+import { OutstandingSalesProvider } from './outstanding-sales';
 import { authHeaders } from './pos-connector';
 import { refusedForPosAccess } from './pos-access';
 import { RegisterProvider } from './register-context';
@@ -60,7 +61,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (noPosAccess) reportNoPosAccess(); }, [noPosAccess, reportNoPosAccess]);
   // The register (ADR 0017) lives in this outbox's order store, so its one useRegisterSession sits here too.
   return <OutboxContext.Provider value={outbox}>
-    <RegisterProvider orders={outbox.orders} deviceId={registerId}>{children}</RegisterProvider>
+    <OutstandingSalesProvider orders={outbox.orders}>
+      <RegisterProvider orders={outbox.orders} deviceId={registerId}>{children}</RegisterProvider>
+    </OutstandingSalesProvider>
   </OutboxContext.Provider>;
 }
 

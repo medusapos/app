@@ -19,6 +19,7 @@ import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
+import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
@@ -78,6 +79,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [sort, setSort] = useOrderSort(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
+  const outstanding = useOutstandingSales();
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
@@ -172,7 +174,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
-  const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
+  const attention = useMemo(() => needsAttention(filterOrders(mergeSales(recent, outstanding), search, filters, 'device'),
+    { stuckCommandIds: state.stuck?.commandIds }), [recent, outstanding, search, filters, state.stuck]);
   // Without the store, the table is this till's own sales, as before Orders went store-wide.
   const fallback = store.failure !== null;
   const lastScrollY = useRef(0);
@@ -193,7 +196,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
-  const openSale = recent.find((order) => order.id === openId) ?? null;
+  const openSale = recent.find((order) => order.id === openId) ?? outstanding.find((order) => order.id === openId) ?? null;
   const openSaleStore = useKeptWhileOpen(openId, openId ? store.orders.find((order) => order.clientOrderId === openId) ?? null : null);
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
