@@ -2289,7 +2289,7 @@ export const rows: CaptureRow[] = [
     }
   } },
   // AUDIT 30: v2's cells/barcode.tsx, an input in the Barcode column for a login that may edit the variant.
-  { id: '12.43', title: 'Products, barcode edit', state: "Products area with the Barcode column on: E2E product 1's barcode typed into E2E product 2, refused in Medusa's words", only: ['desktop', 'tablet'], reach: async (page) => {
+  { id: '12.44', title: 'Products, barcode edit', state: "Products area with the Barcode column on: E2E product 1's barcode typed into E2E product 2, refused in Medusa's words", only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
     for (const id of ['stockStatus', 'salePrice', 'barcode']) await page.getByTestId(`products-settings-column-${id}`).click();
