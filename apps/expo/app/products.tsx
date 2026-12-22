@@ -37,7 +37,7 @@ import {
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
-  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
+  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
@@ -669,11 +669,18 @@ export default function ProductsAreaScreen() {
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
-      renderItem={(item: ProductAreaItem) => {
-        if (item.kind === 'product') return <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />;
+      renderItem={(item: ProductAreaItem, index) => {
+        const footer = variationsFooterAt(listItems, index);
         const variation = variationIds.has(item.id);
-        return <PhoneRow row={item} image={columns.settings.image} variation={variation}
-          onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+        const row = item.kind === 'product'
+          ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
+          : <PhoneRow row={item} image={columns.settings.image} variation={variation}
+            onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+        return footer ? <>{row}
+          <Text testID={`products-variations-showing-${footer.productId}`} className="px-4 py-2 text-right text-xs text-muted-foreground border-b border-border">
+            {`Showing ${footer.shown.toLocaleString()} of ${footer.total.toLocaleString()}`}
+          </Text>
+        </> : row;
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">

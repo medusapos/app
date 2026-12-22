@@ -2,10 +2,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
-  ChevronLeftIcon, createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  ChevronLeftIcon, createSvgIcon,
   Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
   TableRow, Text, XIcon,
 } from '@tallyui/components';
+import { FilterMenuChip } from './closure-filters';
 import type { ReportPanel } from '../lib/report-panels';
 
 const PHONE_BREAKPOINT = 600;
@@ -47,19 +48,13 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
             <Text role="heading" testID="report-sheet-title" className="shrink text-lg font-semibold">{panel.title}</Text>
           </View> : <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>}
           <Text testID="report-sheet-covers" className="text-sm text-muted-foreground">{covers}</Text>
-          {categories && onCategoryChange ? <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="self-start" testID="report-sheet-category" accessibilityLabel={`Category: ${categoryName}`}>
-                <FolderIcon size={16} /><Text>{categoryName}</Text>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem testID="report-sheet-category-all" onPress={() => onCategoryChange(null)}><Text>All categories</Text></DropdownMenuItem>
-              {categories.map(({ id, name }) => <DropdownMenuItem key={id} testID={`report-sheet-category-${id}`} onPress={() => onCategoryChange(id)}>
-                <Text>{name}</Text>
-              </DropdownMenuItem>)}
-            </DropdownMenuContent>
-          </DropdownMenu> : null}
+          {categories && onCategoryChange ? <View className="self-start">
+            <FilterMenuChip value={categoryId ?? 'all'} defaultValue="all" icon={FolderIcon} triggerLabel={`Category: ${categoryName}`}
+              options={[{ value: 'all', label: 'All categories' }, ...categories.map(({ id, name }) => ({ value: id, label: name }))]}
+              onChange={(v) => onCategoryChange(v === 'all' ? null : v)}
+              ids={{ trigger: 'report-sheet-category', menu: 'report-sheet-category-menu',
+                row: (value) => `report-sheet-category-${value}`, clear: 'report-sheet-category-clear' }} />
+          </View> : null}
         </View>
         {!phone && <DialogClose asChild>
           <IconButton variant="ghost" size="sm" accessibilityLabel="Close"><XIcon size={16} /></IconButton>
@@ -68,7 +63,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
       <ScrollView className="flex-1" contentContainerClassName="px-4">
         {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border">
           <View className="size-12 items-center justify-center">
-            <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders" checked={leftOutCount === 0}
+            <Checkbox testID="report-sheet-tick-all" className="size-11" accessibilityLabel="All orders" checked={leftOutCount === 0}
               indeterminate={leftOutCount > 0 && leftOutCount < tickIds.length} onCheckedChange={onToggleAll} />
           </View>
           <Text className="flex-1 font-semibold">All orders</Text>
@@ -80,7 +75,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
             return <View key={tickIds[r]} testID="report-sheet-row"
               className={`min-h-12 flex-row items-center gap-3 border-b border-border py-2${leftOut ? ' opacity-50' : ''}`}>
               <View className="size-12 items-center justify-center">
-                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${order}`}
+                <Checkbox testID="report-sheet-tick" className="size-11" accessibilityLabel={`Include ${order}`}
                   checked={!leftOut} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
               </View>
               <View className="min-w-0 flex-1">

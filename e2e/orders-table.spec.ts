@@ -146,7 +146,8 @@ for (const phone of [false, true]) test(`ArrowDown moves to the second displayed
   await signIn(page);
   await openArea(page, 'Orders');
   const table = page.getByTestId('orders-table');
-  const rows = table.getByRole('button', { name: /^Open order / });
+  // The focus target: on a mouse with Actions shown the chevron, not the row, is the Open button (v2 orders/cells/actions.tsx).
+  const rows = table.locator('[data-order-row]');
   await expect(rows.nth(1)).toBeVisible();
   const number = await rows.nth(1).getByTestId(/-number$/).innerText();
   await table.getByTestId(/^orders-row-day-/).first().click();
@@ -191,7 +192,7 @@ test('the Cashier cell names the signed-in cashier, not their email', async ({ p
     await openArea(page, 'Orders');
     const cashier = page.getByTestId(/^orders-row-.*-cashier$/).first();
     await expect(cashier).toHaveText('Erin Example');
-    await cashier.click();
+    await page.getByTestId('orders-table').getByRole('button', { name: /^Open order / }).first().click();
     await expect(page.getByTestId('order-detail-meta')).toContainText('Erin Example');
   } finally {
     const restored = await fetch(url, { method: 'POST', headers,

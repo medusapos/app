@@ -17,6 +17,7 @@ import { quoteTaxOf, refundFormInput, refundQuoteOffered, refundRequest } from '
 import { REFUND_QUOTE_DEBOUNCE_MS } from '../lib/refund-quote';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
+import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
@@ -100,7 +101,9 @@ describe('Till refund quotes', () => {
   async function confirm(form: Form) {
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(form.getByTestId('refund-submit'));
-    fireEvent.click(await form.findByTestId('refund-confirm'));
+    const confirm = await form.findByTestId('refund-confirm');
+    passConfirmGuard();
+    fireEvent.click(confirm);
   }
 
   it('U1 contract 27 sends the local remainder and omits tax without quote props or requests', async () => {

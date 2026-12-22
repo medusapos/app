@@ -200,8 +200,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(movementToast).toContainText(/Paid in €?\s?5[.,]00\s?€?/);
       await expect(sheet).toHaveCount(0);
       await expect(expectedCash).toHaveText(money(105 + total));
-      await panel.getByTestId('register-panel-movements').click();
-      const row = panel.getByText(/^Paid in · .*5[.,]00.* · Float$/);
+      // The side panel lists movements under the expected cash (TallyUI 6.51.0).
+      await panel.getByTestId('register-panel-expected').click();
+      const row = panel.getByTestId(/^movement-row-/).filter({ hasText: /^Float$/ });
       await expect(row).toBeVisible();
       await shot(page, 'panel');
 
@@ -222,12 +223,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(movementToast.getByText('No sale', { exact: true })).toBeVisible();
       await expect(sheet).toHaveCount(0);
       await expect(expectedCash).toHaveText(money(100 + total));
-      // The movements list is still open from the paid in; open the ledger under Expected to check the no-sale count.
-      await expect(panel.getByText(/^No sale · €?\s?0[.,]00\s?€? · Drawer check$/)).toBeVisible();
+      // The panel is mounted afresh after the movement sheet: open the ledger under Expected for the no-sale count and reason.
       const expectedButton = panel.getByTestId('register-panel-expected');
       await expectedButton.click();
       await expect(expectedButton).toHaveAttribute('aria-expanded', 'true');
       await expect(panel.getByTestId('register-panel-ledger-lines').getByText('No sale · 1', { exact: true })).toBeVisible();
+      await expect(panel.getByTestId(/^movement-row-/).filter({ hasText: /^Drawer check$/ })).toBeVisible();
       await shot(page, 'panel-no-sale');
       await expect.poll(() => movements.filter(({ payload }) => payload.type === 'no_sale' && payload.amountMinor === 0)
         .map(({ status }) => status)).toEqual(['applied']);

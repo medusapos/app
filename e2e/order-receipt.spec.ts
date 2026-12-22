@@ -63,7 +63,8 @@ test('Receipt reprints the sale from its order detail, and a print shows only th
   await expect(search).toBeHidden();
   // No layout box: the screen behind the reprint collapses on the printed page, not just turns invisible.
   expect(await search.boundingBox()).toBeNull();
-  expect(await receipt.boundingBox()).toMatchObject({ x: 0, y: 0 });
+  // The printed element is the reprint's scrolling body; its footer sits outside it and collapses.
+  expect(await page.getByTestId('order-detail-receipt-view-scroll').boundingBox()).toMatchObject({ x: 0, y: 0 });
   await expect(receipt.getByTestId('paid-print')).toHaveCount(1);
   await expect(receipt.getByTestId('paid-print')).toBeHidden();
 
