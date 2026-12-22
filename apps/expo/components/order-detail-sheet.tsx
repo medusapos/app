@@ -153,7 +153,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
     }} /> : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-    {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
+    {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-between px-4 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>

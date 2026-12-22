@@ -311,6 +311,11 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 
+  it('is as wide as the refund panel (v2 w-160)', async () => {
+    render(sheet());
+    expect(classes(await screen.findByTestId('order-detail-sheet'))).toEqual(expect.arrayContaining(['right-0', 'w-full', 'max-w-[640px]']));
+  });
+
   it('opens the refund form in a full-height right-hand panel with the order reference', async () => {
     render(sheet());
     const form = await openModal();
