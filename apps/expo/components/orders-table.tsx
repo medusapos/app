@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Platform, Pressable, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, IconButton, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, usePointer, useRowKeyboard,
+  ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ReceiptIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, usePointer, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -24,16 +24,16 @@ const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const FILTER_CHIP_CLASS = 'max-w-full self-start rounded-full border border-border h-8 flex-row items-center px-2.5';
 // The wide table follows v2's column weights. Compact rows reserve space for the status badge.
 const WIDE_CLASSES = {
-  status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
+  status: 'flex-[1.6]', number: 'flex-1 items-center', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
   date: 'flex-1', dateModified: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
-  total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', actions: 'w-10 flex-none items-end',
+  total: 'flex-1 items-end tabular-nums', receipt: 'w-[46px] flex-none items-center', actions: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
-  status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] px-2', customer: 'flex-[1.2] px-2',
+  status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] items-center px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
   date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
-  total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', actions: 'w-10 flex-none items-end px-2',
+  total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-[46px] flex-none items-center px-2', actions: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address and Cashier; the detail sheet it opens shows both (orders.tsx hands it the address).
@@ -298,14 +298,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((field) => {
           const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
-          if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
+          if (field === 'note' || field === 'createdVia' || field === 'receipt' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>
-            <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>
+            <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : field === 'number' ? 'text-center' : undefined}>{label}</TableText>
           </TableHead>;
           const dir = active.field === field ? active.dir : null;
           return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
-              className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : ''}`}
+              className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : field === 'number' ? ' justify-center' : ''}`}
               onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
               onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
               <TableText numberOfLines={1} className={`min-w-0 shrink${field === 'total' ? ' text-right' : ''}`}>{label}</TableText>
@@ -410,7 +410,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                       accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
                       accessibilityLabel={`Print receipt for order ${cells.number}`}
                       onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
-                      <PrinterIcon size={18} className="text-muted-foreground" />
+                      <ReceiptIcon size={18} className="text-muted-foreground" />
                     </Pressable>
                   </TooltipTrigger>
                   <TooltipContent><TableText>Receipt</TableText></TooltipContent>
