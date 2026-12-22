@@ -23,6 +23,7 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
   // Till line totals use the order's tax mode, while display amounts use the receipt's.
   const canShowDiscount = receipt.totals.discountMinor > 0 && !receipt.totals.taxExempt
     && (pricesIncludeTax === undefined || pricesIncludeTax === receipt.totals.taxInclusive);
+  const feesMinor = receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0);
   return {
     lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor }) => {
       const discounted = canShowDiscount && quantity !== 0 && Math.abs(lineTotalMinor) < Math.abs(displayAmountMinor)
@@ -40,7 +41,8 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
     total: money(receipt.totals.totalMinor),
     ...(receipt.totals.discountMinor > 0 ? { discount: `−${money(receipt.totals.discountMinor)}` } : {}),
     ...(receipt.shipping.length > 0 ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
-    ...(receipt.fees.length > 0 ? { fees: money(receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
+    // v2 lists free shipping but no fees that come to nothing; a negative sum stays, so the rows still add up.
+    ...(feesMinor !== 0 ? { fees: money(feesMinor) } : {}),
     // Match the receipt: one zero row for an untaxed exempt sale, otherwise mark included tax on each rate.
     taxLines: receipt.totals.taxExempt && receipt.totals.taxMinor === 0
       ? [{ label: 'Tax exempt', amount: money(0) }]
