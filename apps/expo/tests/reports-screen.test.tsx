@@ -1522,6 +1522,16 @@ describe('the Refunds card', () => {
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe('Refunds are still being read from the store.');
   });
 
+  it('the Refunds sheet disables Print report while the store read is pending', async () => {
+    listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
+    await mountRefundable();
+    await waitFor(() => expect(listOrders).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.getByTestId('report-sheet-print').getAttribute('aria-disabled')).toBe('true');
+    expect(sheet.getByTestId('report-sheet-print-waiting').textContent).toBe('Still loading refunds for this range');
+  });
+
   async function printedSummaryWarnings() {
     document.getElementById('closure-print-frame')?.remove();
     fireEvent.click(screen.getByTestId('reports-print-summary'));
