@@ -1018,6 +1018,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-open-orders-bottom').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2 (receipt-preview-viewport.web.tsx) keeps the printed receipt on white paper in a dark theme.
+  { id: '07.11', title: 'Paid, Dark theme', state: 'Paid screen in the Dark theme after a cash sale: the Standard receipt on white paper with dark ink', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-dark').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-dark').click();
+    await openArea(page, 'POS');
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await expect(page.getByTestId('paid-receipt')).toHaveAttribute('data-receipt-paper', 'light');
+  }, after: async (page, size) => {
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-light').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-light').click();
+  } },
   // AUDIT 13: v2's Template and Printer selects and their options are 48 px tall (min-h-12).
   { id: '07.10', title: 'Paid, Template menu open', state: 'Paid screen after a cash sale with the Template menu open: 48 px trigger and options (v2 j2-6)', only: ['phone', 'tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
@@ -1890,6 +1904,18 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-receipt-view')).toBeVisible();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
   }, after: clearOrderColumns },
+  // AUDIT 18: v2 (receipt/print-sheet.tsx) keeps Print and Close below the scrolling receipt, always in view.
+  { id: '10.13.13', title: 'Orders reprint on a phone', state: "A till sale's reprint on a phone: the receipt scrolls above, Print receipt and Back stay in view below it", only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('order-detail-receipt-view-scroll')).toBeVisible();
+    await expect(sheet.getByTestId('paid-print')).toBeInViewport();
+    await expect(sheet.getByTestId('paid-new-sale')).toBeInViewport();
+  } },
   { id: '10.13.3', title: "Orders reprint from a store order's Receipt button", state: "A web order's printer button pressed: the store order's sheet opens on its reprint, as v2's Receipt on every row (A3)", only: ['tablet'], reach: async (page, size) => {
     const web = await placeWebOrder(await adminToken(), 'E2E-2');
     await rows.find(row => row.id === '10.13.1')!.reach(page, size);
@@ -2275,6 +2301,20 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId(/^product-image-toggle-/).first()).toHaveAttribute('aria-expanded', 'true');
   }, after: async (page) => {
     // Later Products rows open E2E product 4 in place, the default.
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
+  } },
+  // AUDIT 30: v2's variable-product-row/variations/footer.tsx ends an expanded product with "Showing n of m".
+  { id: '12.43', title: 'Products, phone expanded variations count', state: 'Products on a phone, E2E product 4 expanded: its two variations, then "Showing 2 of 2" under the last one (v2 variations footer)', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await expect(page.getByTestId(/^products-variations-showing-/)).toHaveText('Showing 2 of 2');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();

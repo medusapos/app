@@ -78,6 +78,17 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(screen.queryByTestId('order-detail-receipt')).toBeNull();
   });
 
+  it('keeps the footer and Print outside the scrolling receipt', async () => {
+    render(sheet(storeOrder()));
+    const receipt = await openReceipt();
+    const scroll = within(receipt.getByTestId('store-order-receipt-view-scroll'));
+    expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('paid-footer')).toBeTruthy();
+    expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('paid-footer')).toBeNull();
+    expect(scroll.queryByTestId('paid-print')).toBeNull();
+  });
+
   it('a web order also offers Receipt and shows its receipt', async () => {
     render(sheet(storeOrder({ id: 'order_web', reference: '1002', clientOrderId: undefined,
       lines: [{ id: 'mug', name: 'Red mug', quantity: 2, subtotalMinor: 800, subtotalTaxMinor: 0, totalMinor: 800, taxMinor: 0 }],

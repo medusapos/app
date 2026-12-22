@@ -14,10 +14,11 @@ const FolderIcon = createSvgIcon('FolderIcon', () => <Path d="M20 20a2 2 0 0 0 2
 
 // A Sales card's report opens as a page on a phone and a right-hand sheet on wider windows.
 export function ReportSheet({ panel, covers, onClose, onExport, exportError, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll,
-  categories, categoryId, onCategoryChange }: {
+  printWaiting, categories, categoryId, onCategoryChange }: {
   panel: ReportPanel | null; covers: string; onClose: () => void; onExport?: () => void; onPrint?: () => void;
   exportError?: string | null;
   printing: boolean; printError: string | null; printIcon?: ReactNode;
+  printWaiting?: string | null;
   onToggleRow?: (id: string) => void; onToggleAll?: () => void;
   categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
@@ -130,12 +131,13 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
         </Text>
         {printError ? <Text accessibilityRole="alert" testID="report-sheet-print-error">{printError}</Text> : null}
         {exportError ? <Text accessibilityRole="alert" testID="report-sheet-export-error">{exportError}</Text> : null}
+        {printWaiting ? <Text testID="report-sheet-print-waiting" className="text-sm text-muted-foreground">{printWaiting}</Text> : null}
         <View className="flex-row flex-wrap gap-2">
           {!phone && <Button variant="outline" testID="report-sheet-close" onPress={onClose}><Text>Close</Text></Button>}
           {onExport ? <Button variant="outline" testID="report-sheet-export" onPress={onExport}>
             <Text>Export CSV</Text>
           </Button> : null}
-          {onPrint ? <Button testID="report-sheet-print" disabled={printing} onPress={onPrint}>
+          {onPrint ? <Button testID="report-sheet-print" disabled={printing || !!printWaiting} onPress={onPrint}>
             {printIcon}<Text>{printing ? 'Printing…' : 'Print report'}</Text>
           </Button> : null}
         </View>

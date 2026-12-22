@@ -36,6 +36,7 @@ export function injectReceiptPrintStyle() {
 }
 
 // A stored order's receipt printed again in its Orders sheet: the till's own sale (with `posOrder`) or a store order.
+// As in WCPOS v2's receipt/print-sheet.tsx, the footer follows the scrolling body.
 export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, notice, testID }: {
   receipt: ReceiptData; posOrder?: PosOrder; onBack: () => void; emailReceipt?: ReactNode; notice?: ReactNode; testID: string;
 }) {
@@ -58,16 +59,18 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
     return () => downloadReceiptPdf(page ? { html: page }
       : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
-  return <ScrollView testID={testID} dataSet={{ print: 'receipt' }} className="flex-1">
-    {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
-    {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
+  return <View testID={testID} className="flex-1 min-h-0">
+    <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
+      {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
+      {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
+        : <ReceiptZoom><View ref={receiptRef}>
+          <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
+        </View></ReceiptZoom>}
+    </ScrollView>
+    {page ?
       <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary
         print={printNetwork ?? (() => printSalePage(page))}
         doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
-    </> : <><ReceiptZoom><View ref={receiptRef}>
-      <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
-    </View></ReceiptZoom>
-      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary print={printNetwork ?? printNative ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
-    </>}
-  </ScrollView>;
+      : <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary print={printNetwork ?? printNative ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />}
+  </View>;
 }
