@@ -103,10 +103,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
   const restoring = useRef(false);
+  const openingCheck = useRef<Promise<StoreOrder | null> | null>(null);
   const [restoreMissed, setRestoreMissed] = useState(!connector.getOrders);
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
+    openingCheck.current = null;
     setOpenStoreId(null);
     setInitialView(view);
     setOpenId(id);
@@ -118,6 +120,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpenStore = (order: StoreOrder, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
+    openingCheck.current = null;
     setOpenId(null);
     setStoreInitialView(view);
     setOpenStoreId(order.id);
@@ -126,6 +129,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onReceiptStore = (order: StoreOrder) => onOpenStore(order, 'receipt');
   const onClose = () => {
     restoring.current = false;
+    openingCheck.current = null;
     setOpenId(null);
     setOpenStoreId(null);
     router.setParams({ saleId: undefined, orderId: undefined });
@@ -140,10 +144,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onOpenCheck = (check: RefundCheck) => {
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
-    connector.getOrders?.({ ...context, capabilities: session.capabilities }, [check.orderId]).then(orders => {
-      const order = orders.find(item => item.id === check.orderId);
-      if (order) { setCheckedOrder(order); onOpenStore(order); }
-    }, () => {});
+    const request = store.refresh(check.orderId);
+    openingCheck.current = request;
+    request.then(order => {
+      if (order && openingCheck.current === request) { setCheckedOrder(order); onOpenStore(order); }
+    });
   };
   const customerSearch = useOrderCustomerSearch(connector, context, networkOnline && store.filterFields.includes('customerId'), onUnauthorized);
   const onFilterCustomer = store.filterFields.includes('customerId')
@@ -194,7 +199,26 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openSale = recent.find((order) => order.id === openId) ?? null;
-  const openSaleStore = useKeptWhileOpen(openId, openId ? store.orders.find((order) => order.clientOrderId === openId) ?? null : null);
+  const saleOrderId = openSale?.syncStatus === 'applied' ? openSale.serverRefs?.orderId : undefined;
+  const listedSale = openId ? store.orders.find(order => order.clientOrderId === openId) : undefined;
+  const [readSale, setReadSale] = useState<StoreOrder | null>(null);
+  const saleRequest = useRef<Promise<StoreOrder | null> | null>(null);
+  useEffect(() => {
+    setReadSale(null);
+    return () => { saleRequest.current = null; };
+  }, [openId, saleOrderId]);
+  useEffect(() => {
+    if (!networkOnline) saleRequest.current = null;
+    if (listedSale) setReadSale(null);
+    if (!openId || !saleOrderId || !networkOnline || store.loading || listedSale || readSale || saleRequest.current) return;
+    // Keep even a failed attempt until the sheet closes or the network returns.
+    const request = store.refresh(saleOrderId);
+    saleRequest.current = request;
+    request.then(order => {
+      if (saleRequest.current === request && order?.clientOrderId === openId) setReadSale(order);
+    });
+  }, [openId, saleOrderId, networkOnline, store.loading, listedSale, readSale, store.refresh]);
+  const openSaleStore = useKeptWhileOpen(openId, listedSale ?? (readSale?.clientOrderId === openId ? readSale : null));
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
@@ -202,12 +226,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   useEffect(() => {
     if (!openStoreId || restoring.current) return;
     restoring.current = true;
-    connector.getOrders?.({ ...context, capabilities: session.capabilities }, [openStoreId]).then(orders => {
+    if (!connector.getOrders) return;
+    store.refresh(openStoreId).then(order => {
       if (!restoring.current) return;
-      const order = orders.find(item => item.id === openStoreId);
       if (order) setCheckedOrder(order);
       else setRestoreMissed(true);
-    }, () => { if (restoring.current) setRestoreMissed(true); });
+    });
   }, []);
   useEffect(() => {
     if (openStore) restoring.current = false;
