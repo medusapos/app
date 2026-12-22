@@ -2085,6 +2085,13 @@ describe('the Variations choice', () => {
       const medium = screen.getByTestId('product-option-p6-Size-M');
       expect(medium.getAttribute('role')).toBe('button');
       expect(medium.getAttribute('aria-label')).toBe('Size: M, Hoodie');
+      // React Native Web drops Tailwind classes from the DOM. Read the button's Text props.
+      type Fiber = { memoizedProps: { className?: string }; return: Fiber };
+      const key = Object.keys(medium).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (medium as unknown as Record<string, Fiber>)[key].return;
+      while (!fiber.memoizedProps.className) fiber = fiber.return;
+      expect(fiber.memoizedProps.className.split(' ')).toEqual(expect.arrayContaining(['text-xs', 'text-primary']));
+      expect(medium.parentElement?.textContent).toBe('Size: S, M');
       fireEvent.click(medium);
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
@@ -2156,7 +2163,7 @@ describe('the Variations choice', () => {
       const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
       show([{ ...hoodie, options: [...hoodie.options, fit] }]);
       const row = within(screen.getByTestId('product-row-p6'));
-      expect(row.getByText('Fit: Regular').textContent).toBe('Fit: Regular');
+      expect(row.getByText('Regular').parentElement?.textContent).toBe('Fit: Regular');
       expect(row.queryByTestId('product-option-p6-Fit-Regular')).toBeNull();
       expect(row.queryByRole('button', { name: /Regular/ })).toBeNull();
     });

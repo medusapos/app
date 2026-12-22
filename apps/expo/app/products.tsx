@@ -256,12 +256,12 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
-        <Text key={name} className="text-sm text-muted-foreground">{name}: {values.map((value, index) => {
+        <Text key={name} className="text-xs text-muted-foreground">{name}: {values.map((value, index) => {
           const filter = row.optionFilters.find((item) => item.title === name && item.values.some((entry) => entry.value === value));
-          return <Fragment key={value}>{index ? ', ' : ''}{filter
-            ? <Text role="button" className="text-sm text-primary" testID={`product-option-${row.id}-${name}-${value}`}
+          return <Fragment key={value}>{index ? <Text className="text-xs text-foreground">{', '}</Text> : null}{filter
+            ? <Text role="button" className="text-xs text-primary" testID={`product-option-${row.id}-${name}-${value}`}
               accessibilityLabel={`${name}: ${value}, ${row.name}`} onPress={() => toggle(row.id, { [filter.id]: value })}>{value}</Text>
-            : value}</Fragment>;
+            : <Text className="text-xs text-foreground">{value}</Text>}</Fragment>;
         })}</Text>)}</ToggleVariations.Consumer>
       <VariationsToggle item={row} />
     </View> : <VariantProductCell row={row} /> },
