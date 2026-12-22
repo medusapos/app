@@ -39,7 +39,7 @@ export { injectReceiptPrintStyle } from './receipt-reprint-view';
 export function DetailLine({ testID, label, value }: { testID: string; label: string; value?: string }) {
   if (!value || value === '—') return null;
   return <View testID={testID}>
-    <Text className="text-xs font-semibold uppercase text-muted-foreground">{label}</Text>
+    <Text className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</Text>
     <Text className="text-sm text-foreground">{value}</Text>
   </View>;
 }
@@ -48,35 +48,39 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   testID: 'order-detail' | 'store-order-detail'; name?: string; email?: string; billing?: string; phone?: string; shipping?: string;
   taxIds?: readonly { type: string; value: string }[]; note?: string;
 }) {
-  return <View testID={`${testID}-customer`} className="gap-1">
-    <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
-    <View className="flex-row items-center gap-2">
+  const showShipping = shipping?.trim() && shipping !== '—' && shipping.trim() !== billing?.trim();
+  const hasFacts = (billing && billing !== '—') || showShipping || taxIds?.length;
+  return <View testID={`${testID}-customer`}>
+    <Text className="mb-2 text-base font-semibold text-foreground">Customer</Text>
+    <View className="flex-row items-center gap-3">
       {name?.trim()
-        ? <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
+        ? <Avatar size="md" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
         : <View testID={`${testID}-customer-avatar`} aria-hidden importantForAccessibility="no-hide-descendants"
-          className="h-8 w-8 items-center justify-center rounded-full bg-muted">
+          className="h-10 w-10 items-center justify-center rounded-full bg-muted">
           <UserIcon className="text-muted-foreground" />
         </View>}
       <View className="min-w-0 flex-1">
-        <Text numberOfLines={1} className="text-sm text-foreground">{name || email || 'Guest'}</Text>
+        <Text numberOfLines={1} className="text-base font-medium text-foreground">{name || email || 'Guest'}</Text>
         {name && email ? <Text testID={`${testID}-email`} numberOfLines={1} className="text-xs text-muted-foreground">{email}</Text> : null}
       </View>
     </View>
     {/* WCPOS v2 orders/view/sections/customer.tsx places the billing phone above the note. */}
     {phone?.trim() ? <Text testID={`${testID}-phone`} className="mt-1 text-xs text-muted-foreground">{phone}</Text> : null}
     {/* v2 orders/view/sections/customer.tsx places the note above the addresses. */}
-    {note ? <View testID={`${testID}-note`} className="mt-1 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
+    {note ? <View testID={`${testID}-note`} className="mt-3 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
       <Text className="text-xs font-semibold text-foreground">Customer note</Text>
       <Text testID={`${testID}-note-text`} className="mt-0.5 text-xs text-foreground/80">{note}</Text>
     </View> : null}
-    <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
-    {shipping?.trim() && shipping.trim() !== billing?.trim() ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
-    {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
-      <Text className="text-xs font-semibold uppercase text-muted-foreground">Tax IDs</Text>
-      {taxIds.map(({ type, value }, index) => <View key={index} className="flex-row gap-2">
-        <Text className="text-sm text-foreground">{(MEDUSA_TAX_ID_TYPES.find(item => item.value === type) ?? MEDUSA_TAX_ID_TYPES.find(item => item.value === 'other'))?.label}</Text>
-        <Text className="text-sm text-foreground">{value}</Text>
-      </View>)}
+    {hasFacts ? <View className="mt-3 gap-3">
+      <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
+      {showShipping ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
+      {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
+        <Text className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Tax IDs</Text>
+        {taxIds.map(({ type, value }, index) => <View key={index} className="flex-row gap-2">
+          <Text className="text-sm text-foreground">{(MEDUSA_TAX_ID_TYPES.find(item => item.value === type) ?? MEDUSA_TAX_ID_TYPES.find(item => item.value === 'other'))?.label}</Text>
+          <Text className="text-sm text-foreground">{value}</Text>
+        </View>)}
+      </View> : null}
     </View> : null}
   </View>;
 }

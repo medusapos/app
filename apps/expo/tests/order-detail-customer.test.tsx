@@ -169,11 +169,17 @@ it('C1: the till Customer block groups initials, billing address and note', asyn
   const sheet = await till(ada, address, 'Gift wrap');
   const block = sheet.getByTestId('order-detail-customer');
   expect(block.textContent).toMatch(/^Customer/);
+  const title = text.mock.calls.find(([props]) => props.children === 'Customer')?.[0].className?.split(/\s+/);
+  expect(title).toContain('text-base');
+  expect(title).toContain('text-foreground');
+  expect(text.mock.calls.find(([props]) => props.children === ada.name)?.[0].className?.split(/\s+/)).toContain('font-medium');
   const avatar = within(block).getByTestId('order-detail-customer-avatar');
   expect(avatar.textContent).toBe('AL');
   expect(avatar.querySelector('svg')).toBeNull();
   expect(within(block).getByTestId('order-detail-billing').textContent).toBe(`Billing address${address}`);
-  expect(text.mock.calls.find(([props]) => props.children === 'Billing address')?.[0].className?.split(/\s+/)).toContain('uppercase');
+  const caption = text.mock.calls.find(([props]) => props.children === 'Billing address')?.[0].className?.split(/\s+/);
+  expect(caption).toContain('uppercase');
+  expect(caption).toContain('font-medium');
   expect(within(block).getByTestId('order-detail-note-text').textContent).toBe('Gift wrap');
 });
 
@@ -188,6 +194,7 @@ it('C2: notices precede Items and the till customer follows Payment', async () =
 it('C3: an unaddressed guest sale shows notices and a Customer block with Guest and the glyph', async () => {
   const sheet = await till(null, '—');
   expect(sheet.getByTestId('order-detail-notices')).toBeTruthy();
+  expect(sheet.getByTestId('order-detail-customer').childElementCount).toBe(2);
   const block = within(sheet.getByTestId('order-detail-customer'));
   expect(block.getByText('Customer')).toBeTruthy();
   expect(block.getByText('Guest')).toBeTruthy();
