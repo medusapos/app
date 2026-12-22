@@ -724,6 +724,15 @@ describe('SettingsScreen', () => {
     expect(playScanTone).not.toHaveBeenCalled();
   });
 
+  it.each([[50, 30], [30, 50]])('covers gaps of %dms then %dms with one threshold raise', async (first, second) => {
+    const press = await mountScannerTest({ avgKeyMs: 24 });
+    press(['1']); press(['2'], first); press(['3'], second); press([...'45678', 'Enter']);
+    expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 58ms/);
+    fireEvent.click(screen.getByTestId('barcode-test-apply-raise-threshold'));
+    press(['1']); press(['2'], first); press(['3'], second); press([...'45678', 'Enter']);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Detected as a scan/);
+  });
+
   it('accepts fast digits when only Enter arrives late', async () => {
     const press = await mountScannerTest({ avgKeyMs: 24 });
     press([...'12345678'], 10); press(['Enter'], 30);
