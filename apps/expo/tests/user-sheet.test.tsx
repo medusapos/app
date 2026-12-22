@@ -143,6 +143,44 @@ it('subscribes only while open and unsubscribes when closed', async () => {
   expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
 });
 
+it('starts sales today again at local midnight while the sheet stays open', async () => {
+  await mount();
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 8, 28, 23, 59));
+    sales.orders = todayOrders([[500, 'register-1', 'EUR', 'admin@store.test']]);
+    open();
+    expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€5.00');
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(sales.unsubscribe).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(2 * 60_000); });
+    expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€0.00');
+    expect(watchFresh).toHaveBeenCalledTimes(2);
+    expect(watchFresh).toHaveBeenNthCalledWith(2, useOutboxContext().orders,
+      { selector: { createdAt: { $gte: localDayStartIso('2026-09-29') } } });
+    expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not resubscribe at midnight if the sheet closed before midnight', async () => {
+  await mount();
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 8, 28, 23, 59));
+    open();
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
+    act(() => { vi.advanceTimersByTime(2 * 60_000); });
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each([['Alex Smith', 'AS', 1280], [undefined, 'A', 1280], ['Alex Smith', 'AS', 360], ['Alex Smith', 'AS', 1024]] as const)(
   'shows the account identity for %s (%s) at %i px', async (name, initials, width) => {
     seedSignIn();
