@@ -151,6 +151,8 @@ test('a browser without BarcodeDetector scans EAN-13 with the local reader and s
   });
   await page.addInitScript(code => {
     for (let o: object | null = window; o; o = Object.getPrototypeOf(o)) Reflect.deleteProperty(o, 'BarcodeDetector');
+    // The camera is already allowed: this test is about reading the code.
+    navigator.permissions.query = async () => Object.assign(new EventTarget(), { name: 'camera', state: 'granted' as const, onchange: null });
     navigator.mediaDevices.getUserMedia = async () => {
       const left = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
       const right = left.map(bits => bits.replace(/[01]/g, bit => bit === '0' ? '1' : '0'));
