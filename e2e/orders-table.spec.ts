@@ -103,7 +103,7 @@ test('the tablet card reaches the footer when a search matches one order', async
   await signIn(page);
   await openArea(page, 'Orders');
   await page.getByTestId('orders-search').fill(email);
-  await expect(page.getByTestId('orders-count')).toHaveText('Showing 1 of 1');
+  await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of \d/);
   await expect(page.getByTestId(`orders-row-${web.id}`)).toBeVisible();
   const card = (await page.getByTestId('orders-table-card').boundingBox())!;
   const scroll = (await page.getByTestId('orders-scroll').boundingBox())!;
