@@ -5,6 +5,7 @@ import {
 } from '@tallyui/pos';
 import { formatReceiptDate } from './format-date';
 import { nativePrintHtml } from './native-print';
+import { localDay } from './reports';
 import type { SessionStorage } from './session';
 
 export type ReceiptTemplateId = 'standard' | 'thermal-80mm' | 'thermal-58mm' | 'gift';
@@ -152,14 +153,17 @@ export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing:
   {{#note}}<div style="margin-top: 16px; padding-left: 10px; border-left: 3px solid #111;"><div style="margin-bottom: 4px; font: 600 10px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.2em; text-transform: uppercase; color: #6b6b6b;">A message for you</div>
     <div style="font-style: italic; white-space: pre-wrap;">{{note}}</div></div>{{/note}}
   <div style="margin-top: 20px; padding-top: 10px; border-top: 1px solid #111; font: 11px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">${GIFT_RECEIPT_RETURN_POLICY}
-    <div style="margin-top: 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.06em;">#{{orderNumber}}</div></div>
+    <div style="margin-top: 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.06em; white-space: nowrap;">#{{orderNumber}}{{#day}} · {{day}}{{/day}}</div></div>
 </div>`;
 
 export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
+  const soldAt = new Date(header.date);
   return {
     storeName: header.storeName, addressLines: (header.storeAddress ?? '').split('\n').map(line => line.trim()).filter(Boolean),
     // The template writes the #; a store order's number already has one.
     orderNumber: header.orderNumber.replace(/^#/, ''), date: formatReceiptDate(header.date), cashier: header.cashier,
+    // The foot repeats the day, so a slip with its top torn off can still be checked against the return period.
+    day: Number.isNaN(soldAt.getTime()) ? '' : localDay(soldAt),
     cashierLabel: header.cashierKind === 'till' ? 'Till' : 'Cashier', customer: header.customer,
     lines: lineItems.map(({ name, sku, quantity, attributes }) => ({ name, sku, qty: quantity,
       options: Object.entries(attributes ?? {}).map(([key, value]) => ({ text: `${key}: ${value}` })) })),
