@@ -217,7 +217,7 @@ it.each([true, false])('shows the last closure door only for a bound register (b
   const empty = { pending: 0, rejected: 0, stuck: 0 };
   render(<><UserSheet session={{ baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' }}
     displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying={false} open
-    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} paidMinor={0}
+    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} cashierParked={0} paidMinor={0}
     onOpenChange={onOpenChange} onRegister={onRegister} onChooseRegister={vi.fn()} signOut={vi.fn()} signOutLocked={false} lockMessage="" /><PortalHost /></>);
   if (!bound) {
     expect(screen.queryByTestId('cashier-sheet-drawer')).toBeNull();
@@ -602,6 +602,33 @@ it('shows the singular label for a cashier with one open cart', async () => {
   expect(within(ana).getByTestId('cashier-sheet-open-carts-ana@store.test').textContent).toBe('1 open cart');
 });
 
+it.each([
+  ['cashier-sheet-hand-to-ben@store.test', '1 parked sale'],
+  ['cashier-sheet-sign-out', '3 parked sales'],
+])('shows the parked sales warning for %s as %s', async (button, warning) => {
+  seedHandToCashiers();
+  const draft = { itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' as const };
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [
+    { ...draft, id: 'admin-1', parkedBy: 'admin@store.test' },
+    { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
+  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId(button));
+  expect(screen.getByTestId('switch-warning-parkedSales').textContent).toBe(warning);
+});
+
+it('omits the parked sales warning when handing over to Ben and only Ben has carts', async () => {
+  seedHandToCashiers();
+  const draft = { itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' as const };
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [
+    { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
+  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');
+  expect(screen.queryByTestId('switch-warning-parkedSales')).toBeNull();
+});
+
 it.each(['confirm', 'cancel'])('opens the hand-over confirm for the selected cashier: %s', async (action) => {
   seedHandToCashiers();
   await mount(); open();
@@ -631,7 +658,7 @@ it('holds hand-over and sign-out while a payment is in progress', () => {
   const empty = { pending: 0, rejected: 0, stuck: 0 };
   render(<><UserSheet session={{ baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' }}
     displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying open
-    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} paidMinor={0}
+    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} cashierParked={0} paidMinor={0}
     onOpenChange={vi.fn()} onRegister={vi.fn()} onChooseRegister={vi.fn()} signOut={signOut} signOutLocked={false} lockMessage="" /><PortalHost /></>);
   expect(screen.getByTestId('cashier-sheet-hold').textContent).toBe('Finish the payment first');
   expect(screen.queryByTestId('user-sheet-locked')).toBeNull();
