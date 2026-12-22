@@ -244,7 +244,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Button>
     </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
-      <DialogContent side="right" testID="printer-dialog" className="max-w-xl flex-col p-0">
+      <DialogContent side="right" testID="printer-dialog" className="max-w-[800px] flex-col p-0">
         <View className="flex-row items-start justify-between gap-3 p-4">
           <DialogTitle className="text-lg font-semibold">{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
           <DialogClose asChild>

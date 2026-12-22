@@ -654,8 +654,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Add printer')).toBeTruthy();
-    expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-xl');
-    expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-lg');
+    expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-[800px]');
+    expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-xl');
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
