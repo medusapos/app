@@ -646,6 +646,39 @@ it('holds hand-over and sign-out while a payment is in progress', () => {
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
 });
 
+it('holds sign-out until the bound register loads, then asks about the open drawer', () => {
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerPending: true, register: { ...register, session: null } });
+  const signOut = vi.fn();
+  const empty = { pending: 0, rejected: 0, stuck: 0 };
+  const props = {
+    session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' },
+    displayName: 'Admin', initials: 'A', storeName: 'Test shop', currency: 'EUR', online: true, paying: false, open: true,
+    openCarts: new Map(), outbox: { sales: empty, tillUpdates: empty }, parkedSales: 0, paidMinor: 0,
+    onOpenChange: vi.fn(), onRegister: vi.fn(), onChooseRegister: vi.fn(), signOut, signOutLocked: false, lockMessage: '',
+  };
+  const { rerender } = render(<><UserSheet {...props} /><PortalHost /></>);
+  const button = screen.getByTestId('cashier-sheet-sign-out');
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(signOut).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('switch-confirm')).toBeNull();
+
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerPending: false, register });
+  rerender(<><UserSheet {...props} /><PortalHost /></>);
+  fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open at €100.00. Close it first?');
+  expect(signOut).not.toHaveBeenCalled();
+});
+
+it('allows sign-out while the register is pending without a bound register', async () => {
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerPending: true, boundRegisterId: null, register: { ...useRegister().register, session: null } });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+  expect(screen.queryByTestId('switch-confirm')).toBeNull();
+  expect(localStorage.getItem('medusapos.session')).toBeNull();
+});
+
 it('holds hand-over but allows sign-out while counting', async () => {
   seedHandToCashiers();
   const register = useRegister().register;
