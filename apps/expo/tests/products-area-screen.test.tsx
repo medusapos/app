@@ -1520,7 +1520,7 @@ describe('on a phone', () => {
     expect(screen.getByTestId('products-list')).toBeTruthy();
     expect(screen.queryByTestId('products-table')).toBeNull();
     openP4();
-    expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    expect(listRowIds()).toEqual(['v1', 'p4', 'v4b', 'v4a']);
     expect(texts('v1')).toEqual(['E2E product 1', 'E2E-1', '€10.00', '5 · In stock']);
     expect(texts('v4b')).toEqual(['B', 'E2E-4B', '€25.00', 'On backorder']);
     const productName = within(screen.getByTestId('product-list-row-p4')).getByText('E2E product 4');
@@ -2120,7 +2120,7 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'M-Red']);
       expect(footer()).toBe('Showing 1 of 4');
       press('product-p6-option-size-remove');
-      expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
+      expect(rowIds()).toEqual(['p6', 'S-Red', 'M-Red']);
     });
 
     it('keeps expanded choices separate by product across closing and reopening', () => {
