@@ -600,14 +600,12 @@ export default function ProductsAreaScreen() {
   };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
-  // Category and tag stay because they're saved per store.
+  // As in v2, Clear and Refresh clears the search and every filter.
   const clearAndRefresh = () => {
     ready?.clearAndRefresh?.();
     scanToast.clear();
     setSearch('');
-    setCollection(null);
-    setStockStatus(null);
-    setOnSaleOnly(false);
+    resetFilters();
   };
   const query = place && placeSearchRemoved ? '' : search.trim();
   const showPlaceSearch = useMemo(() => {
