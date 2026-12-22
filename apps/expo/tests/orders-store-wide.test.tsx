@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { BehaviorSubject, map } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
   type StoreOrder, type StoreOrderPage } from '@tallyui/core';
@@ -12,6 +13,8 @@ import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { loadReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { formatDate, formatOrderDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
@@ -25,7 +28,8 @@ import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEX
   from '../app/orders';
 import { setWindowWidth } from './window-width';
 
-const { listOrders, searchCustomersPage, sessionState, connector } = vi.hoisted(() => ({
+const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({
+  emailReceipt: vi.fn(async () => {}),
   listOrders: vi.fn(),
   searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
@@ -40,7 +44,7 @@ vi.mock('expo-router', () => ({
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
-    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage,
+    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage, emailReceipt,
       ...(connector.getOrders && { getOrders: connector.getOrders }) }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
@@ -143,7 +147,7 @@ beforeEach(() => {
     removeItem: (key: string) => { data.delete(key); },
   });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); withdrawCatalogue('sale'); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Orders Customer pill search', () => {
   const grace = { id: 'cus_grace', name: 'Grace Hopper' };
@@ -720,6 +724,47 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(within(screen.getByTestId('orders-table')).getByTestId(`orders-row-${mine.id}-receipt-button`));
     await settle();
     expect(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt-view')).toBeTruthy();
+  });
+
+  it.each([
+    [context.baseUrl, 'offline', 'Send when online'],
+    [context.baseUrl, 'synced', 'Send'],
+    ['https://other.test', 'offline', 'Send'],
+  ] as const)('receipt email with %s %s shows %s', async (baseUrl, pullState, label) => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl, pullState, status: 'ready',
+      products: [], traits: medusaProductTraits, currency: 'EUR' };
+    publishCatalogue(snapshot);
+    const mine = { ...sale('Red hat', 'applied'), serverRefs: { orderId: 'order_1', totalMinor: 1200 } };
+    withSales(mine);
+    const outbox = useOutboxContext();
+    vi.mocked(useOutboxContext).mockReturnValue({ ...outbox,
+      orders: { findOne: (id: string) => ({ exec: async () => id === mine.id ? mine : null }) } as unknown as typeof outbox.orders,
+    });
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: mine.id })]));
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    await mount();
+    fireEvent.click(screen.getByTestId(`orders-row-${mine.id}-receipt-button`));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    const email = 'buyer@example.com';
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: email } });
+    const send = screen.getByTestId('receipt-email-send');
+    expect(send.textContent).toBe(label);
+    fireEvent.click(send);
+    if (label === 'Send when online') {
+      await settle();
+      expect(emailReceipt).not.toHaveBeenCalled();
+      expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toMatchObject([
+        { saleId: mine.id, email, status: 'pending', attempts: 0 },
+      ]);
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+    } else {
+      expect(emailReceipt).toHaveBeenCalledTimes(1);
+    }
+    await settle();
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, mine.serverRefs.orderId, email);
+    expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
   it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {

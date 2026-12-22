@@ -9,7 +9,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { orderPillIcon } from '../components/filter-chip-icons';
 import { ListSkeleton } from '../components/list-skeleton';
-import { OFFLINE_MARK, OfflineMark } from '../components/offline-mark';
+import { OFFLINE_MARK, OfflineMark, useStoreOffline } from '../components/offline-mark';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
@@ -74,6 +74,7 @@ function useKeptWhileOpen(id: string | null, found: StoreOrder | null): StoreOrd
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const networkOnline = useNetworkOnline();
+  const storeOnline = !useStoreOffline();
   const editOrders = useEditOrders(session);
   const [orderEdits, setOrderEdits] = useState(0);
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
@@ -85,7 +86,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     [connector.id, session.baseUrl, session.token]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
-  const drain = useReceiptEmailQueueDrain(networkOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
+  const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
@@ -319,7 +320,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
-      receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
+      receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
       refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry}
