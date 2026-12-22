@@ -768,13 +768,13 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale());
       mount();
       expect(screen.queryByTestId('products-tax-based-on')).toBeNull();
-      expect(footer()).toBe('Showing 3 of 3');
+      expect(footer()).toBe('Showing 2 of 2');
 
       saveCachedSettings(localStorage, session.baseUrl, { ...settings, taxRates: [{ name: 'VAT', rate: 25, isDefault: true }] });
       saveCachedPricing(localStorage, session.baseUrl, pricing);
       act(() => publishCatalogue(sale()));
       const bar = within(screen.getByTestId('products-footer'));
-      expect(bar.getByText('Showing 3 of 3')).toBeTruthy();
+      expect(bar.getByText('Showing 2 of 2')).toBeTruthy();
       fireEvent.click(bar.getByTestId('products-tax-based-on'));
       expect(screen.getByText('25% · Default')).toBeTruthy();
       expect(screen.getByText('Prices exclude tax')).toBeTruthy();
