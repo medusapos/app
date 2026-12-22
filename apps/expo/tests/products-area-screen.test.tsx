@@ -10,7 +10,7 @@ import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
 import { clearAreaState } from '../lib/area-state';
 import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { formatShortDay } from '../lib/format-date';
+import { formatRecordAge } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
   PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
@@ -166,9 +166,9 @@ describe('ProductsAreaScreen', () => {
       mount();
     });
 
-    it('D4 shows short day labels and leaves missing dates blank', () => {
-      expect(screen.getByTestId('product-created-v1').textContent).toBe(formatShortDay(newer));
-      expect(screen.getByTestId('product-modified-v1').textContent).toBe(formatShortDay(modified));
+    it('D4 shows record ages and leaves missing dates blank', () => {
+      expect(screen.getByTestId('product-created-v1').textContent).toBe(formatRecordAge(newer));
+      expect(screen.getByTestId('product-modified-v1').textContent).toBe(formatRecordAge(modified));
       expect(screen.getByTestId('product-created-blank').textContent).toBe('');
       expect(screen.getByTestId('product-modified-blank').textContent).toBe('');
     });
@@ -187,6 +187,22 @@ describe('ProductsAreaScreen', () => {
       fireEvent.click(header);
       expect(order()).toEqual(before);
     });
+  });
+
+  it('refreshes a recent Date Modified every minute', () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ dateModified: true }));
+      sessionState.session = session;
+      const updated_at = new Date(Date.now() - 59_000).toISOString();
+      publishCatalogue(sale({ products: [{ ...products[0], updated_at }] }));
+      mount();
+      expect(screen.getByTestId('product-modified-v1').textContent).toBe('less than a minute ago');
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByTestId('product-modified-v1').textContent).toBe('1 minute ago');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('saves the chosen SKU sort for this store', () => {
@@ -1975,6 +1991,15 @@ describe('variation sub-rows', () => {
     expect(within(screen.getByTestId('product-list-row-p4')).getByTestId('product-variations-p4').textContent).toBe('2 variations');
     fireEvent.click(toggle());
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+  });
+
+  it('on a phone shows the variations count below the expanded rows until the product collapses', () => {
+    setWindowWidth(390, 844);
+    show();
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('products-variations-showing-p4').textContent).toBe('Showing 2 of 2');
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId('products-variations-showing-p4')).toBeNull();
   });
 });
 

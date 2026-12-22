@@ -26,7 +26,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useAreaSort } from '../lib/area-sort';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { formatShortDay } from '../lib/format-date';
+import { formatRecordAge } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
@@ -37,7 +37,7 @@ import {
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
-  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
+  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
@@ -217,6 +217,21 @@ function VariableProductImage({ row }: { row: ProductItem }) {
   </Pressable>;
 }
 
+function RecordAge({ value, testID }: { value: string; testID: string }) {
+  const [now = new Date(), setNow] = useState<Date>();
+  const diff = now.getTime() - Date.parse(value);
+  const recent = diff >= -60_000 && diff < 24 * 3_600_000;
+  useEffect(() => {
+    if (!recent) {
+      setNow(undefined);
+      return;
+    }
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, [recent]);
+  return <Text numberOfLines={1} testID={testID}>{formatRecordAge(value, now)}</Text>;
+}
+
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
   { id: 'image', header: 'Image', hideHeader: true, width: 96, render: (row) =>
@@ -259,9 +274,9 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
       testID={`product-sale-price-${row.id}`}>{missing ? '–' : row.salePrice}</Text>;
   } },
   { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
-    <Text numberOfLines={1} testID={`product-created-${row.id}`}>{formatShortDay(row.createdAt)}</Text> },
+    <RecordAge value={row.createdAt} testID={`product-created-${row.id}`} /> },
   { id: 'dateModified', header: 'Date Modified', flex: 1.5, render: (row) =>
-    <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
+    <RecordAge value={row.updatedAt} testID={`product-modified-${row.id}`} /> },
 ];
 
 // v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
@@ -281,16 +296,19 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
   </View>;
 }
 
-// v2's phone row: the thumbnail while Image is on, name over SKU, price over the stock line. Only the › opens the product, as in the table;
-// a variation sub-row is indented under its product row and shows the variant's title.
+// As in v2, pressing the phone row opens the product or variation. The › stays the keyboard way in.
+// A variation sub-row is indented under its product row and shows the variant's title.
 function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: boolean; variation: boolean; onOpen: () => void }) {
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
-    {image ? <ProductThumb row={row} phone /> : null}
-    <View className="min-w-0 flex-1">
-      <Text numberOfLines={1}>{row.label}</Text>
-      {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
-    </View>
-    <PhonePriceStock row={row} />
+    <Pressable testID={`product-row-press-${row.id}`} className="min-w-0 flex-1 flex-row gap-3"
+      accessible={false} tabIndex={-1} onPress={onOpen}>
+      {image ? <ProductThumb row={row} phone /> : null}
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1}>{row.label}</Text>
+        {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
+      </View>
+      <PhonePriceStock row={row} />
+    </Pressable>
     <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
       onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;
@@ -299,12 +317,15 @@ function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: 
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
 function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
   return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
-    {image ? <ProductThumb row={item} phone /> : null}
-    <View className="min-w-0 flex-1">
-      <Text numberOfLines={1}>{item.name}</Text>
-      <VariationsToggle item={item} />
-    </View>
-    <PhonePriceStock row={item} />
+    <Pressable testID={`product-row-press-${item.id}`} className="min-w-0 flex-1 flex-row gap-3"
+      accessible={false} tabIndex={-1} onPress={onOpen}>
+      {image ? <ProductThumb row={item} phone /> : null}
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1}>{item.name}</Text>
+        <VariationsToggle item={item} />
+      </View>
+      <PhonePriceStock row={item} />
+    </Pressable>
     <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
       onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;
@@ -610,11 +631,18 @@ export default function ProductsAreaScreen() {
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
-      renderItem={(item: ProductAreaItem) => {
-        if (item.kind === 'product') return <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />;
+      renderItem={(item: ProductAreaItem, index) => {
+        const footer = variationsFooterAt(listItems, index);
         const variation = variationIds.has(item.id);
-        return <PhoneRow row={item} image={columns.settings.image} variation={variation}
-          onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+        const row = item.kind === 'product'
+          ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
+          : <PhoneRow row={item} image={columns.settings.image} variation={variation}
+            onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+        return footer ? <>{row}
+          <Text testID={`products-variations-showing-${footer.productId}`} className="px-4 py-2 text-right text-xs text-muted-foreground border-b border-border">
+            {`Showing ${footer.shown.toLocaleString()} of ${footer.total.toLocaleString()}`}
+          </Text>
+        </> : row;
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">

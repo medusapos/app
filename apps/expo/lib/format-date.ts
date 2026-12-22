@@ -31,6 +31,9 @@ export function formatRefundAge(value: string | null | undefined, now: Date = ne
   return `about ${relative.format(-Math.round(diff / 3_600_000), 'hour')}`;
 }
 
+/** Product record ages follow v2's useDateFormat. */
+export const formatRecordAge = formatRefundAge;
+
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 

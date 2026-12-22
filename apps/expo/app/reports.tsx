@@ -34,6 +34,8 @@ import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 // What a printed summary says when the store's refunds were not read in full: its Refunded row may be short or missing.
 const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Refunded figure may be short.";
 const REFUNDS_READING_NOTE = 'Refunds were still being read from the store, so the Refunded figure may be short.';
+// v2's reports/panels/use-print-waiting.ts (reports.print_waiting_refunds).
+const PRINT_WAITING_REFUNDS = 'Still loading refunds for this range';
 
 // ADR 0009: the app uses phone layout below 600 px.
 const PHONE_BREAKPOINT = 600;
@@ -280,6 +282,8 @@ export default function ReportsScreen() {
     {view === 'sales' && orders !== null && ctx && summary ? <>
       {/* The error shows in the print sheet, where Print report is pressed now. */}
       <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={null}
+        printWaiting={refundsRead.state === 'reading' && (openCard === 'refunds' || openCard === 'products' || openCard === 'categories')
+          ? PRINT_WAITING_REFUNDS : null}
         {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
         onToggleRow={(id) => setLeftOutOrders((current) => {
           const next = new Set(current);
