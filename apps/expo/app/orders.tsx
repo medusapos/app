@@ -156,6 +156,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
+  const [seenRegisters, setSeenRegisters] = useAreaState<string[]>(session, 'orders.registers', []);
+  useEffect(() => {
+    const ids = new Set(seenRegisters);
+    for (const id of store.registers.values()) {
+      if (id !== null) ids.add(id);
+    }
+    if (ids.size > seenRegisters.length) setSeenRegisters([...ids]);
+  }, [store.registers, seenRegisters, setSeenRegisters]);
   // An empty list on return can't supply the selected customer's name.
   const [customer, setCustomer] = useAreaState<CustomerOption | undefined>(session, 'orders.customer', undefined);
   const options = useMemo(() => {
@@ -163,12 +171,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     const id = filters.customerId;
     const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
       ?? (customer?.value === id ? customer.label : id) } : undefined;
-    const register = [{ value: registerId, label: registerLabel(registerId) }];
-    if (filters.registerId && filters.registerId !== registerId) {
-      register.push({ value: filters.registerId, label: registerLabel(filters.registerId) });
-    }
+    const ids = new Set([registerId, ...seenRegisters]);
+    if (filters.registerId) ids.add(filters.registerId);
+    const register = [...ids].map(value => ({ value, label: registerLabel(value) }));
     return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked), register };
-  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, registerLabel, filters.registerId]);
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf,
+    registerId, seenRegisters, registerLabel, filters.registerId]);
   const selected = options.customer.find(option => option.value === filters.customerId);
   if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
