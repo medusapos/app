@@ -229,13 +229,13 @@ test('after a reload a captured card payment is checked and included once in the
   await expect(retry).toBeVisible();
   expect(commands).toHaveLength(0);
   const { clientPaymentId } = mock.collects[0];
-  await page.getByTestId(`tender-leg-${clientPaymentId}-restart-check`).click();
-  await expect.poll(() => mock.statuses.length).toBe(before + 1);
+  // The check settles the last open payment, so "Complete on paid" completes the sale without a second press (TallyUI 6.52.0, #3057).
+  await Promise.all([appliedResponse(page), page.getByTestId(`tender-leg-${clientPaymentId}-restart-check`).click()]);
+  expect(mock.statuses.length).toBe(before + 1);
   expect(mock.statuses.at(-1)?.get('paymentIntentId')).toBe('pi_e2e_1');
   expect(mock.statuses.at(-1)?.get('clientPaymentId')).toBe(clientPaymentId);
   await expect(page.getByTestId(`tender-leg-${clientPaymentId}-restart-recheck`)).toHaveCount(0);
-  await expect(retry).toBeEnabled();
-  await Promise.all([appliedResponse(page), retry.click()]);
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
   expect(commands).toHaveLength(1);
   expect(commands[0].payload.payments).toEqual([
     expect.objectContaining({ method: 'external', amountMinor: 200, clientPaymentId, reference: 'pi_e2e_1' }),
