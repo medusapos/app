@@ -100,6 +100,7 @@ import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinter, 
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
+import { useCameraHeight } from '../lib/camera-height';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
@@ -504,7 +505,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
-  const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const cameraHeight = useCameraHeight(defaultStorage(), session.baseUrl, session.email, scannerSettings.cameraHeight);
   const onTooShort = (code: string) => {
     if (counting) return scanToast.show({ kind: 'counting' });
     if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
@@ -517,11 +519,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const onCameraHeightChange = (height: number) => {
-    const cameraHeight = Math.round(height);
-    if (cameraHeight === scannerSettings.cameraHeight) return;
-    try { saveScannerSettings({ ...scannerSettings, cameraHeight }); } catch { /* keep the saved height */ }
-  };
   const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
   const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
@@ -831,7 +828,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={cameraActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
-        scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
+        scanCount: camera.scanCount, height: cameraHeight.height, onHeightChange: cameraHeight.save }} />
     </View>
     {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
     {quiet ? <View testID="sync-status-quiet" />

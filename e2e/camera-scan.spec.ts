@@ -173,10 +173,13 @@ test('the scanner\'s dragged height is kept', async ({ page }) => {
   await page.mouse.up();
   expect(Math.abs(await height() - 240)).toBeLessThanOrEqual(2);
   const saved = () => page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith('medusapos.scanner.'));
-    return key ? JSON.parse(localStorage.getItem(key)!) as { camera?: boolean; cameraHeight?: number } : null;
+    const key = Object.keys(localStorage).find((k) => k.startsWith('medusapos.camera-height.'));
+    return key ? JSON.parse(localStorage.getItem(key)!) as number : null;
   });
-  await expect.poll(async () => { const s = await saved(); return s?.camera === true && Math.abs(s.cameraHeight! - 240) <= 2; }).toBe(true);
+  await expect.poll(async () => Math.abs((await saved() ?? 0) - 240)).toBeLessThanOrEqual(2);
+  const sharedHeights = await page.evaluate(() => Object.keys(localStorage)
+    .filter((key) => key.startsWith('medusapos.scanner.')).map((key) => JSON.parse(localStorage.getItem(key)!).cameraHeight));
+  expect(sharedHeights).not.toContain(await saved());
   await page.reload();
   await button(page).click();
   await expect.poll(async () => Math.abs(await height() - 240)).toBeLessThanOrEqual(2);
