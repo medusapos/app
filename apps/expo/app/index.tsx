@@ -87,6 +87,7 @@ import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
 import { useOutboxContext } from '../lib/outbox-context';
+import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
 import { usePrinterProfiles } from '../lib/printers';
 import { isStoredOpensDrawer, offersReceiptPickers, printReceiptToNetwork, useCashDrawerOnSale } from '../lib/thermal-printing';
@@ -216,7 +217,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (fresh.length) void reconcileStock();
   }, [recent, reconcileStock]);
   // The Orders badge counts sales needing attention and card refunds to check.
-  const attentionCount = needsAttention(recent, { stuckCommandIds: outboxState.stuck?.commandIds }).length;
+  const outstanding = useOutstandingSales();
+  const attentionCount = needsAttention(mergeSales(recent, outstanding), { stuckCommandIds: outboxState.stuck?.commandIds }).length;
   const refundChecks = useRefundChecks(session);
   useFrameBadge('orders', attentionCount + refundChecks.length);
   // The session's capability, not the held sync context's: a sale checks what the store accepts now (ADR-062).
