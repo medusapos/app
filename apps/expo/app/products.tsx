@@ -622,8 +622,10 @@ export default function ProductsAreaScreen() {
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <OfflineMark testID="products-offline" />
-      <SearchInput className="flex-1" value={search} onChangeText={setSearch} onKeyPress={onSearchKeyPress} placeholder="Search Products"
-        accessibilityLabel="Search Products" testID="products-search" />
+      <View className="min-w-0 flex-1">
+        <SearchInput className={phone ? 'w-full' : 'w-full max-w-[640px]'} value={search} onChangeText={setSearch}
+          onKeyPress={onSearchKeyPress} placeholder="Search Products" accessibilityLabel="Search Products" testID="products-search" />
+      </View>
       <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
         openPlace(null);
         saveProductSettings({ ...productSettings, variations });
