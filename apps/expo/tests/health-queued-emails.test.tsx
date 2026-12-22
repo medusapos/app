@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { QueuedEmailsPanel } from '../components/health-queued-emails';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { receiptEmailQueueKey, type QueuedReceiptEmail } from '../lib/receipt-email-queue';
 
 const { emailReceipt, findOne, online } = vi.hoisted(() => ({
@@ -30,7 +32,7 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(181_000);
   online.mockReturnValue(false);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); withdrawCatalogue('health'); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it('renders no panel for an empty queue', () => {
   mount();
@@ -62,6 +64,21 @@ it('shows the failed alert, reason, fallback order number and retry action, olde
   expect(row.getByText('Invalid address')).toBeTruthy();
   expect(row.getByTestId(id('failed', failed)).textContent).toBe('failed');
   expect(row.getByTestId(id('retry', failed)).textContent).toBe('Send again');
+});
+
+it('holds a pending email while the store is offline and sends it once when the pull recovers', async () => {
+  online.mockReturnValue(true);
+  const snapshot: CatalogueSnapshot = { owner: 'health', baseUrl: session.baseUrl, pullState: 'offline',
+    status: 'ready', products: [], traits: medusaProductTraits, currency: 'EUR' };
+  publishCatalogue(snapshot);
+  findOne.mockReturnValue({ exec: async () => ({ id: pending.saleId, serverRefs: { orderId: 'server-17' } }) });
+  mount(pending);
+  await act(async () => {});
+  expect(emailReceipt).not.toHaveBeenCalled();
+  expect(screen.getByTestId(id('pending', pending))).toBeTruthy();
+  await act(async () => { publishCatalogue({ ...snapshot, pullState: 'synced' }); });
+  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ baseUrl: session.baseUrl }), 'server-17', pending.email);
+  expect(screen.queryByTestId('db-queued-emails')).toBeNull();
 });
 
 it('sends a failed row again using its server order id', async () => {
