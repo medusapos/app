@@ -2702,7 +2702,7 @@ describe('the Variations choice', () => {
       expect(size.textContent).toBe('Size');
       expect(slot.getByTestId('products-option-color').textContent).toBe('Color');
       press('products-option-size');
-      expect(screen.getByTestId('products-option-size-search').getAttribute('placeholder')).toBe('Search Size');
+      expect(screen.queryByTestId('products-option-size-search')).toBeNull();
       press('products-option-size-value-M');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
       expect(footer()).toBe('Showing 2 of 4');
@@ -2712,6 +2712,71 @@ describe('the Variations choice', () => {
       expect(size.textContent).toBe('Size');
       expect(rowIds()).toHaveLength(4);
       expect(footer()).toBe('Showing 4 of 4');
+    });
+
+    // A product whose Size option has `count` values, open in place with the Size list open.
+    const openSizes = (count: number) => {
+      const values = Array.from({ length: count }, (_, i) => `W${i + 1}`);
+      storage();
+      show([{ id: 'p8', title: 'Jeans', options: [{ id: 'size', title: 'Size', values: values.map((value) => ({ value })) }],
+        variants: values.map((value) => ({ id: value, title: value, prices: eur(1000), stock: { status: 'in_stock' as const },
+          options: [{ option_id: 'size', value }] })) }]);
+      press('product-variations-p8');
+      press('products-option-size');
+    };
+    const sizeIds = () => within(screen.getByTestId('products-option-size-menu')).getAllByRole('radio').map((row) => row.getAttribute('data-testid'));
+    const size = (value: string) => screen.getByTestId(`products-option-size-value-${value}`);
+    const key = (name: string) => act(() => { fireEvent.keyDown(document.activeElement!, { key: name }); });
+
+    it('ten values open as a plain list without a search box', () => {
+      openSizes(10);
+      expect(screen.queryByTestId('products-option-size-search')).toBeNull();
+      expect(sizeIds()).toHaveLength(10);
+      press('products-option-size-value-W10');
+      expect(rowIds()).toEqual(['W10']);
+    });
+
+    it('eleven values keep the search box, which has the focus and narrows the list', () => {
+      openSizes(11);
+      const search = screen.getByTestId('products-option-size-search');
+      expect(search.getAttribute('placeholder')).toBe('Search Size');
+      expect(document.activeElement).toBe(search);
+      expect(sizeIds()).toHaveLength(11);
+      fireEvent.change(search, { target: { value: 'W11' } });
+      expect(sizeIds()).toEqual(['products-option-size-value-W11']);
+      key('ArrowDown');
+      expect(document.activeElement).toBe(size('W11'));
+      key('ArrowUp');
+      expect(document.activeElement).toBe(search);
+    });
+
+    it('a plain list opens on the first or the chosen value; the arrows stop at the ends, Enter picks, Escape goes back to the chip', () => {
+      openSizes(3);
+      expect(document.activeElement).toBe(size('W1'));
+      for (const [name, value] of [['ArrowUp', 'W1'], ['ArrowDown', 'W2'], ['ArrowDown', 'W3'], ['ArrowDown', 'W3'], ['ArrowUp', 'W2']]) {
+        key(name);
+        expect(document.activeElement).toBe(size(value));
+      }
+      const row = size('W2');
+      act(() => { fireEvent.keyDown(row, { key: 'Enter' }); fireEvent.keyUp(row, { key: 'Enter' }); });
+      expect(screen.queryByTestId('products-option-size-menu')).toBeNull();
+      expect(rowIds()).toEqual(['W2']);
+      press('products-option-size');
+      expect(document.activeElement).toBe(size('W2'));
+      key('Escape');
+      expect(screen.queryByTestId('products-option-size-menu')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByTestId('products-option-size'));
+      expect(rowIds()).toEqual(['W2']);
+    });
+
+    it('a plain list moves no focus on a phone or tablet app', () => {
+      const original = Platform.OS;
+      Platform.OS = 'ios';
+      try {
+        openSizes(3);
+        expect(size('W1')).toBeTruthy();
+        expect(screen.getByTestId('products-option-size-menu').contains(document.activeElement)).toBe(false);
+      } finally { Platform.OS = original; }
     });
 
     it('two chips narrow together and with In stock; a combination with no variant says so and keeps the chips', () => {
