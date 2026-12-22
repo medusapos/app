@@ -2494,6 +2494,18 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
     await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
   } },
+  // AUDIT 17: the category filter is v2's menu chip (reports/bar.tsx), tinted while it narrows the report.
+  { id: '13.8', title: 'Reports: Top products by category', state: 'Top products narrowed to Food: the tinted category chip with its x, and its menu open with Food ticked', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-products-open').click();
+    const chip = page.getByTestId('report-sheet').getByTestId('report-sheet-category');
+    await chip.click();
+    await page.getByRole('radio', { name: 'Food', exact: true }).click();
+    await expect(page.getByTestId('report-sheet-category-clear')).toBeVisible();
+    await chip.click();
+    await expect(page.getByRole('radio', { name: 'Food', exact: true })).toBeChecked();
+  } },
   { id: '13b', title: 'Closure history', state: 'Closures view after a close', reach: async (page) => {
     await closeRegister(page);
     await openArea(page, 'Reports');

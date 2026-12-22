@@ -1101,6 +1101,26 @@ describe('ReportsScreen', () => {
     expect(screen.getAllByTestId('report-sheet-row')).toHaveLength(2);
   });
 
+  it('highlights the chosen Top products category, checks its row and clears it in one press', async () => {
+    wideWindow();
+    publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'shirt', categories: [{ id: 'clothing', name: 'Clothing' }] }] });
+    const sheet = within(await openProductsReport());
+    const trigger = sheet.getByTestId('report-sheet-category');
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByTestId('report-sheet-category-clothing'));
+    expect(trigger.parentElement!.getAttribute('data-class')?.split(' ')).toContain('bg-primary/10');
+    expect(sheet.getByTestId('report-sheet-category-clear')).toBeTruthy();
+    fireEvent.click(trigger);
+    const chosen = await screen.findByTestId('report-sheet-category-clothing');
+    expect(chosen.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('report-sheet-category-all').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(chosen);
+    fireEvent.click(sheet.getByTestId('report-sheet-category-clear'));
+    expect(trigger.getAttribute('aria-label')).toBe('Category: All categories');
+    expect(sheet.queryByTestId('report-sheet-category-clear')).toBeNull();
+  });
+
   it('exports only ticked orders and keeps the ticks when the sheet closes', async () => {
     wideWindow();
     await store.orders.insert(order(1200, 'cash'));
