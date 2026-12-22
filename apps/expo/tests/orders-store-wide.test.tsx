@@ -937,6 +937,35 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
   });
 
+  it('keeps the refund check beside a no-match search and lists orders again on Clear filters', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    listOrders.mockImplementation(async (_, query) => page(query.search ? [] : [storeOrder(4)]));
+    await mount();
+    expect(openButtons()).toEqual(['Open order #1004']);
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    expect(screen.getByTestId('refund-check-row')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(openButtons()).toEqual(['Open order #1004']);
+  });
+
+  it('hides the empty state with a refund check and no orders or search', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    await mount();
+    expect(screen.getByTestId('refund-check-row')).toBeTruthy();
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+  });
+
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
     const mine = sale('Red hat', 'applied');
     withSales(mine);
