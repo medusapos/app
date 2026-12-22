@@ -2487,12 +2487,11 @@ export const rows: CaptureRow[] = [
     await cell.click();
     await expect(page.getByTestId('filter-chip-category')).toHaveText('Food');
     await expect(page.getByTestId(`product-row-${variant.id}`)).toBeVisible();
-  }, after: async (page) => {
+  }, after: async () => {
     const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;
     const { product_categories: categories } = await admin('GET', '/admin/product-categories?limit=50&fields=id,name');
     const drinks = categories.find((category: { name: string }) => category.name === 'Drinks').id;
     await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: drinks }], metadata: { capture_category: '' } });
-    await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
   } },
   // 22w: every column has a switch, Product and Actions too; Product's display switches go away with it (v2 columns-form).
   { id: '12.34', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {

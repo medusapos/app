@@ -14,7 +14,7 @@ import { formatRecordAge } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
   PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
-  PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, loadProductsAreaCategory, saveProductsAreaCategory, saveProductsAreaTag,
+  PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
 import { playScanTone } from '../lib/scan-beep';
@@ -497,11 +497,10 @@ describe('ProductsAreaScreen', () => {
       expect(within(cell).getAllByRole('button').map((button) => button.textContent)).toEqual(['Drinks', 'Food']);
     });
 
-    it('C2 filters by the second category and saves it for the store', () => {
+    it('C2 filters by the second category', () => {
       press('product-category-v5-cat_food');
       expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
       expect(rowIds()).toEqual(['p4', 'v5']);
-      expect(loadProductsAreaCategory(localStorage, session.baseUrl)).toBe('cat_food');
     });
 
     it('C3 keeps the search and In Stock when pressing a category', () => {
@@ -521,21 +520,21 @@ describe('ProductsAreaScreen', () => {
     });
   });
 
-  it('restores the category chosen in an earlier visit', () => {
-    stubStorage();
+  it('restores the category chosen in an earlier visit until the session ends', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
     mount();
     pickCategory('cat_food');
-    expect(loadProductsAreaCategory(localStorage, session.baseUrl)).toBe('cat_food');
     cleanup();
     mount();
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
     press('filter-chip-category-remove');
-    expect(loadProductsAreaCategory(localStorage, session.baseUrl)).toBeNull();
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+    pickCategory('cat_food');
     cleanup();
+    clearAreaState();
     mount();
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
@@ -543,8 +542,11 @@ describe('ProductsAreaScreen', () => {
   });
 
   it('keeps the choice per store', () => {
-    stubStorage();
-    saveProductsAreaCategory(localStorage, 'https://other.test', 'cat_food');
+    sessionState.session = { ...session, baseUrl: 'https://other.test' };
+    publishCatalogue(sale({ baseUrl: sessionState.session.baseUrl, products: categorized }));
+    mount();
+    pickCategory('cat_food');
+    cleanup();
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
     mount();
@@ -553,11 +555,13 @@ describe('ProductsAreaScreen', () => {
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
 
-  it('shows All products for a stored category missing from the catalogue', () => {
-    stubStorage();
-    saveProductsAreaCategory(localStorage, session.baseUrl, 'cat_gone');
+  it('shows All products for a chosen category missing from the catalogue', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
+    mount();
+    pickCategory('cat_food');
+    cleanup();
+    publishCatalogue(sale({ products: [categorized[0], products[1]] }));
     mount();
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
@@ -789,7 +793,7 @@ describe('ProductsAreaScreen', () => {
     });
   });
 
-  // v2's Tags pill, by Medusa product tags: one tag at a time, its value on the chip with a cross, kept per store.
+  // v2's Tags pill, by Medusa product tags: one tag at a time, its value on the chip with a cross, kept for the session.
   describe('the Tags chip', () => {
     const organic = { id: 'tag_organic', value: 'Organic' };
     const seasonal = { id: 'tag_seasonal', value: 'Seasonal' };
@@ -892,7 +896,7 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale({ products: tagged }));
       mountTags();
       // react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors;
-      // a node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
+      // a node's fiber is the one it was created with, so each state is read on a fresh mount in the same session.
       type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
       const classes = (node: Element) => {
         const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
@@ -1018,8 +1022,16 @@ describe('ProductsAreaScreen', () => {
       expect(screen.queryByTestId('products-tags-menu')).toBeNull();
     });
 
-    it('restores the chosen tag on a new mount, per store, and counts a stored tag gone from the catalogue as none', () => {
-      stubStorage();
+    it('ignores the category and tag saved by older versions on mount', () => {
+      localStorage.setItem('medusapos.products-area.' + session.baseUrl, JSON.stringify({ category: 'cat_food' }));
+      localStorage.setItem('medusapos.products-area-tag.' + session.baseUrl, JSON.stringify({ tag: organic.id }));
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      expect([screen.getByTestId('filter-chip-category').textContent, chip().textContent]).toEqual(['Category', 'Tags']);
+    });
+
+    it('restores the tag only in the same session and counts a tag gone from the catalogue as none', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
       mountTags();
@@ -1029,14 +1041,24 @@ describe('ProductsAreaScreen', () => {
       expect(chip().textContent).toBe('Organic');
       expect(rowIds()).toEqual(['v1', 'v5']);
       cleanup();
-      stubStorage();
-      saveProductsAreaTag(localStorage, 'https://other.test', 'tag_organic');
+      clearAreaState();
+      mountTags();
+      expect(chip().textContent).toBe('Tags');
+      cleanup();
+      sessionState.session = { ...session, baseUrl: 'https://other.test' };
+      publishCatalogue(sale({ baseUrl: sessionState.session.baseUrl, products: tagged }));
+      mountTags();
+      pick(organic);
+      cleanup();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
       mountTags();
       expect(chip().textContent).toBe('Tags');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
+      pick(organic);
       cleanup();
-      saveProductsAreaTag(localStorage, session.baseUrl, 'tag_gone');
+      publishCatalogue(sale({ products: tagged.map((doc) => ({ ...doc, tags: doc.tags?.filter((tag) => tag.id !== organic.id) })) }));
       mountTags();
       expect(chip().textContent).toBe('Tags');
       press('product-variations-p4');
