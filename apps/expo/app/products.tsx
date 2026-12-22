@@ -87,7 +87,7 @@ const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; 
   { choices: {}, change: () => {} });
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
-const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
+const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes' | 'actions', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
@@ -123,9 +123,15 @@ const barcodeTraits: Pick<ProductTraits<ProductAreaItem>, 'getBarcode' | 'getVar
   getVariantCount: () => 1,
 };
 
+// A nested Pressable keeps clicks on the input and its messages from opening the row.
+function CellEditor({ children }: { children: React.ReactNode }) {
+  if (useContext(ProductLines).actions) return children;
+  return <Pressable accessible={false} tabIndex={-1} className="self-stretch">{children}</Pressable>;
+}
+
 function BarcodeCell({ row }: { row: ProductAreaItem }) {
   const render = useContext(BarcodeEditing);
-  return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : render(row);
+  return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : <CellEditor>{render(row)}</CellEditor>;
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
@@ -140,7 +146,7 @@ function StockCell({ row }: { row: ProductAreaItem }) {
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && stockEdit && counted
-    ? <EditableStockCount row={row} edit={edit} readOnly={text} /> : text;
+    ? <CellEditor><EditableStockCount row={row} edit={edit} readOnly={text} /></CellEditor> : text;
 }
 
 // As in v2's status-filter-cell.tsx, pressing a known status filters the table to it.
@@ -168,7 +174,7 @@ function RegularPriceCell({ row }: { row: ProductAreaItem }) {
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && row.kind === 'variant'
-    ? <EditableRegularPrice row={row} edit={edit} readOnly={text} /> : text;
+    ? <CellEditor><EditableRegularPrice row={row} edit={edit} readOnly={text} /></CellEditor> : text;
 }
 
 // A variant row's Product cell: its label, then a muted line per sub-switch that is on and has a value.
@@ -450,6 +456,12 @@ export default function ProductsAreaScreen() {
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
     closeProduct();
   }, [openProductId, openSheet, restoring, ready, closeProduct]);
+  const openRow = useCallback((row: ProductAreaItem) => {
+    if (row.kind === 'product') openProduct(row.id);
+    else openProduct(owners.get(row.id), variationIds.has(row.id) ? row.id : undefined);
+  }, [openProduct, owners, variationIds]);
+  // v2's products.tsx calls this pressWhenActionsHidden.
+  const onSelect = columns.settings.actions ? undefined : openRow;
   const tableColumns = useMemo(() => columns.order.filter((id) => columns.settings[id])
     .flatMap<ProductTableColumn<ProductAreaItem>>((orderId) => orderId === 'actions' ? {
       id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
@@ -457,10 +469,10 @@ export default function ProductsAreaScreen() {
         const variation = row.kind === 'variant' && variationIds.has(row.id);
         return <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`}
           accessibilityLabel={variation ? 'Open variation' : 'Open product'}
-          onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id), variation ? row.id : undefined)}>
+          onPress={() => openRow(row)}>
           <ChevronRightIcon size={16} /></IconButton>;
       },
-    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, owners, variationIds, openProduct]);
+    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, variationIds, openRow]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -666,7 +678,7 @@ export default function ProductsAreaScreen() {
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
-        resizableColumns
+        resizableColumns onSelect={onSelect}
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
