@@ -30,7 +30,8 @@ import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { useOrderSort } from '../lib/order-sort';
-import { filterOrders, orderFilterOptions } from '../lib/order-filters';
+import { filterOrders, GUEST_CUSTOMER, orderFilterOptions } from '../lib/order-filters';
+import { GUEST_ORDERS_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
 import { orderPhone, orderViewAddresses, storeOrderTableCells } from '../lib/orders-table';
@@ -98,7 +99,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
   useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
   useDeviceScans(pathname === '/orders', onScan);
-  const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
+  const canFilterGuests = (session.capabilities?.pluginContract ?? 0) >= GUEST_ORDERS_PLUGIN_CONTRACT;
+  const [savedFilters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
+  const filters = !canFilterGuests && savedFilters.customerId === GUEST_CUSTOMER.value
+    ? { ...savedFilters, customerId: undefined } : savedFilters;
+  if (filters !== savedFilters) setFilters(filters);
   const { saleId, orderId } = useLocalSearchParams();
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
@@ -160,7 +165,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const options = useMemo(() => {
     const local = orderFilterOptions(recent, store.orders);
     const id = filters.customerId;
-    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
+    const picked = id === GUEST_CUSTOMER.value ? GUEST_CUSTOMER
+      : id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
       ?? (customer?.value === id ? customer.label : id) } : undefined;
     const register = [{ value: registerId, label: registerLabel(registerId) }];
     if (filters.registerId && filters.registerId !== registerId) {
@@ -253,6 +259,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
+          canFilterGuests={canFilterGuests}
           onFilterStatus={onFilterStatus}
           onFilterRegister={onFilterRegister}
           columns={columns.settings} order={columns.order}
@@ -276,6 +283,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         loadingLabel={firstLoad ? ORDERS_LOADING_TEXT : undefined}
         stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
+        canFilterGuests={canFilterGuests}
         onFilterStatus={onFilterStatus}
         onFilterRegister={onFilterRegister}
         columns={columns.settings} order={columns.order}

@@ -18,7 +18,7 @@ There is no migration since 0.8.0: `npx medusa db:migrate` finds nothing new fro
 - no peer dependency change (Medusa 2.21.0);
 - nothing new needed on the Stripe key.
 
-The plugin contract goes from 30 to 33 (31 `editOrders`, 32 `editVariants`, 33 coupon search and paging).
+The plugin contract goes from 30 to 34 (31 `editOrders`, 32 `editVariants`, 33 coupon search and paging, 34 `customerId=guest` for orders with no customer).
 
 The MedusaPOS app still works with 0.8.0. It asks for each newer answer only when `/info` reports the contract that has it. With an older plugin:
 - the Coupons area lists the first 100 coupons and searches only those, as before;

@@ -115,6 +115,13 @@ describe('order filters', () => {
     }, 'UTC')).toEqual(orders);
   });
 
+  it('keeps only sales without a customer id or email for the guest filter', () => {
+    const guest = order();
+    const identified = order({ customer: { id: 'cus_1' } });
+    const emailed = order({ customer: { email: 'buyer@example.test' } });
+    expect(filterOrders([guest, identified, emailed], '', { customerId: 'guest' }, 'UTC')).toEqual([guest]);
+  });
+
   it('offers present payments, distinct sorted customer labels and all Medusa statuses', () => {
     const named = order({ customer: { id: 'named', name: 'Zoe', email: 'unused@example.test' } });
     const emailed = order({ customer: { id: 'emailed', email: 'amy@example.test' },

@@ -9,7 +9,7 @@ import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrd
 import { formatDayHeader, formatShortDay } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
-import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
+import { GUEST_CUSTOMER, MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { isOrderSortField, type OrderSort } from '../lib/order-sort';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRegisterId, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
@@ -56,6 +56,7 @@ export function PosSourceBadge({ testID }: { testID: string }) {
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled, onReceipt, onReceiptStore, onReopen, onResume, loadingLabel,
   onFilterCustomer,
+  canFilterGuests,
   onFilterStatus,
   onFilterRegister,
   cashierNames,
@@ -84,6 +85,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onReceipt?: (orderId: string) => void;
   onReceiptStore?: (order: StoreOrder) => void;
   onFilterCustomer?: (customerId: string) => void;
+  canFilterGuests?: boolean;
   onFilterStatus?: (status: string) => void;
   onFilterRegister?: (registerId: string) => void;
 }) {
@@ -323,7 +325,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         const address = orderBillingCell(item, billing);
         const shippingAddress = columns.customerShipping ? orderShippingCell(item, shipping) : '';
         const billingText = cellText(address);
-        const customerId = item.order.customer?.id;
+        const customerId = item.order.customer?.id || (canFilterGuests && (item.kind === 'store' || !item.order.customer?.email)
+          ? GUEST_CUSTOMER.value : undefined);
         const focused = keys?.focusId === item.key;
         return <Fragment key={item.key}>
           {/* The notices row below carries the line under an attention row. */}
@@ -338,7 +341,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={columnClass[id]}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                  accessibilityLabel={`Filter orders by ${cells.customer}`} className="max-w-full self-start rounded-full border border-border px-2"
+                  accessibilityLabel={`Filter orders by ${customerId === GUEST_CUSTOMER.value ? GUEST_CUSTOMER.label : cells.customer}`}
+                  className="max-w-full self-start rounded-full border border-border px-2"
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}

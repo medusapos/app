@@ -51,6 +51,8 @@ export const ORDER_EDIT_PLUGIN_CONTRACT = 31;
 export const VARIANT_EDIT_PLUGIN_CONTRACT = 32;
 // Contract 33: q, offset and limit on GET /tally/v1/promotions with an exact count (AUDIT 32)
 export const COUPON_PAGE_PLUGIN_CONTRACT = 33;
+// Contract 34: customerId=guest on GET /tally/v1/orders, orders with no customer (AUDIT 18)
+export const GUEST_ORDERS_PLUGIN_CONTRACT = 34;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -65,6 +67,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   ORDER_EDIT_PLUGIN_CONTRACT,
   VARIANT_EDIT_PLUGIN_CONTRACT,
   COUPON_PAGE_PLUGIN_CONTRACT,
+  GUEST_ORDERS_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */
