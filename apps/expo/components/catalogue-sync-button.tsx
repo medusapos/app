@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { View } from 'react-native';
 import { Line, Path } from 'react-native-svg';
 import {
   createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Text,
+  Tooltip, TooltipContent, TooltipTrigger,
 } from '@tallyui/components';
 
 // lucide refresh-cw
@@ -17,32 +18,23 @@ type TriggerHandle = View & { open?: () => void };
 
 /**
  * v2's catalogue sync arrow: a tap syncs; a press and hold (or a right click on web) opens Sync and Clear and Refresh.
- * The menu is fully controlled: the trigger's own open on a tap is ignored, so only a long press opens it.
+ * The hidden trigger anchors the menu above the button without opening it on a tap.
  */
 export function CatalogueSyncButton({ onSync, onClearAndRefresh, syncing, testID = 'catalogue-sync', disabled = false,
   accessibilityLabel = 'Sync products', menuTestIDs = { sync: 'catalogue-sync-now', clear: 'catalogue-clear-refresh' } }: {
   onSync: () => void; onClearAndRefresh: () => void; syncing: boolean;
   testID?: string; menuTestIDs?: { sync: string; clear: string }; accessibilityLabel?: string; disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const trigger = useRef<TriggerHandle>(null);
-  const opening = useRef(false);
   const openMenu = () => {
     if (disabled) return;
-    opening.current = true;
     trigger.current?.open?.();
-    opening.current = false;
   };
   // react-native-web forwards onContextMenu; RN's Pressable types do not name it.
   const contextMenu = { onContextMenu: (event: { preventDefault(): void }) => { event.preventDefault(); openMenu(); } };
-  return <DropdownMenu open={open} onOpenChange={(next) => { if (!next || opening.current) setOpen(next); }}>
-    <DropdownMenuTrigger ref={trigger} asChild disabled={disabled} onPress={onSync}>
-      <IconButton testID={testID} accessibilityLabel={accessibilityLabel} accessibilityHint="Press and hold for more options"
-        aria-busy={syncing} delayLongPress={400} onLongPress={openMenu} {...contextMenu}>
-        <View className="text-muted-foreground" style={{ opacity: syncing ? 0.5 : 1 }}><RefreshIcon size={16} /></View>
-      </IconButton>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
+  const menu = <DropdownMenu>
+    <DropdownMenuTrigger ref={trigger} tabIndex={-1} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+    <DropdownMenuContent side="top" align="end">
       <DropdownMenuItem testID={menuTestIDs.sync} className="gap-2" onPress={onSync}>
         <View className="text-foreground"><RefreshIcon size={16} /></View><Text>Sync</Text>
       </DropdownMenuItem>
@@ -52,4 +44,16 @@ export function CatalogueSyncButton({ onSync, onClearAndRefresh, syncing, testID
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
+  return <View>
+    {menu}
+    <Tooltip>
+      <TooltipTrigger asChild disabled={disabled}>
+        <IconButton testID={testID} accessibilityLabel={accessibilityLabel} accessibilityHint="Press and hold for more options"
+          aria-busy={syncing} onPress={onSync} delayLongPress={400} onLongPress={openMenu} {...contextMenu}>
+          <View testID={`${testID}-glyph`} className={`text-muted-foreground ${syncing ? 'animate-spin' : ''}`}><RefreshIcon size={16} /></View>
+        </IconButton>
+      </TooltipTrigger>
+      <TooltipContent><Text>Press to sync, long press for more options</Text></TooltipContent>
+    </Tooltip>
+  </View>;
 }

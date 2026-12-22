@@ -4,7 +4,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS, saveProductsAreaCategory,
-  filterPlaceRowsByOptions, variantAttributes, variationsFooterAt,
+  filterPlaceRowsByOptions, PRODUCTS_SHOWING, variantAttributes, variationsFooterAt,
   saveProductsAreaTag, STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
 import type { SessionStorage } from './session';
@@ -638,6 +638,11 @@ describe('productAreaPlaceItems', () => {
   it('gives nothing for an empty shown list', () => {
     expect(productAreaPlaceItems([], product, { field: 'name', dir: 'asc' }, valueOf)).toEqual([]);
   });
+});
+
+it('formats both counts in the Products footer with the local number format', () => {
+  expect(PRODUCTS_SHOWING(1234, 12345)).toBe(`Showing ${(1234).toLocaleString()} of ${(12345).toLocaleString()}`);
+  expect(PRODUCTS_SHOWING(3, 12)).toBe('Showing 3 of 12');
 });
 
 describe('PRODUCTS_VARIATIONS', () => {
