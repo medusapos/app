@@ -14,6 +14,7 @@ import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, us
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
+import { NativeThermalReceipt } from './native-thermal-receipt';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
@@ -50,7 +51,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   const page = pickers && Platform.OS === 'web' ? receiptHtmlPage(templateId, receipt) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
   const printNetwork = paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : undefined;
-  // A native till sends the chosen template's page to the OS print dialog (at2b).
+  // A native till draws thermal templates directly and sends the chosen template's page to the OS print dialog.
   const printNative = nativePrintHtml ? () => printSalePage(receiptPrintPage(templateId, receipt)) : undefined;
   // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
   const receiptRef = useRef<View>(null);
@@ -63,6 +64,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
     <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
       {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
       {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
+        : Platform.OS !== 'web' && paper ? <ReceiptZoom><NativeThermalReceipt receipt={receipt} paper={paper} /></ReceiptZoom>
         : <ReceiptZoom><View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
         </View></ReceiptZoom>}
