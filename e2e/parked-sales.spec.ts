@@ -29,6 +29,8 @@ test('park a sale, sell another, resume the first and complete it: both orders r
   const firstApplied = appliedResponse(page);
   expect(await sellBySku(page, [], 'exact')).toBe(5);
   const first = (await (await firstApplied).json()).results;
+  // A reload before the till has stored the answer sends the sale again (same id).
+  await expectSalesSynced(page);
   await page.reload();
   await expectSalesSynced(page);
   expect(commands).toHaveLength(2);
@@ -62,6 +64,8 @@ test('an edited unit price settles in Medusa at the till\'s total with no warnin
   const applied = appliedResponse(page);
   expect(await sellBySku(page, [], 'exact')).toBe(7.2);
   const { results } = await (await applied).json();
+  // A reload before the till has stored the answer sends the sale again (same id).
+  await expectSalesSynced(page);
   await page.reload();
   await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
