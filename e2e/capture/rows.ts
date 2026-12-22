@@ -327,6 +327,7 @@ async function addSetupReportPrinter(page: Page) {
   await form.getByTestId('printer-form-vendor-epson').click();
   await form.getByTestId('printer-form-address').fill('192.168.1.61');
   await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByTestId('printer-saved-done').click();
   await expect(page.getByTestId('printer-dialog')).toBeHidden();
   await expect(setupReportPrinter(page)).toBeVisible();
   return (await setupReportPrinter(page).getAttribute('data-testid'))!;
@@ -2983,6 +2984,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-address').fill('192.168.1.60');
     await form.getByTestId('printer-form-language-star-prnt').click();
     await form.getByRole('button', { name: 'Save' }).click();
+    await page.getByTestId('printer-saved-done').click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
       .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
