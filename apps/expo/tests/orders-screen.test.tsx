@@ -146,6 +146,33 @@ describe('a barcode scan (Orders)', () => {
     expect(box().value).toBe('1042');
   });
 
+  it.each(['wedge', 'device'])('ignores a %s scan until the order sheet closes', async (source) => {
+    setWindowWidth(1024, 768);
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: 1200 });
+    const order: PosOrder = { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied' };
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [order] });
+    const hub: { current?: ReturnType<typeof useScanHub> } = {};
+    function HubProbe() { hub.current = useScanHub(); return null; }
+    render(<SessionProvider><ScanHubProvider profiles={{ read: async () => [], save: async () => {} }}
+      settings={scanner}><HubProbe /><OrdersScreen /><PortalHost /></ScanHubProvider></SessionProvider>);
+    await act(async () => {});
+    const scan = () => source === 'wedge' ? scanOnBody('#1042!') :
+      act(() => { hub.current!.emit({ code: '1042', source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
+    fireEvent.change(box(), { target: { value: 'blue' } });
+    fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(order)}` }));
+    expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
+    scan();
+    expect(box().value).toBe('blue');
+    expect(playScanTone).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('order-detail-close'));
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+    scan();
+    expect(box().value).toBe('1042');
+    expect(playScanTone).toHaveBeenCalledOnce();
+  });
+
   it('no beep while Play a sound on scan is off', async () => {
     saveScannerSettings(localStorage, 'https://store.test', { ...scanner, playSound: false });
     await mount();

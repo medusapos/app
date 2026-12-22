@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -1724,6 +1725,26 @@ describe('a barcode scan', () => {
     expect(toast.getByText('1 product matches')).toBeTruthy();
     act(() => { vi.advanceTimersByTime(SCAN_TOAST_MS); });
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it('ignores a wedge scan until the product sheet closes', () => {
+    mountWith(scanner, () => {
+      publishCatalogue(sale({ products: medusaProducts, traits: medusaProductTraits }));
+      return mount();
+    });
+    fireEvent.change(box(), { target: { value: 'E2E-1' } });
+    press('product-open-v1');
+    expect(screen.getByTestId('product-edit-sheet')).toBeTruthy();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-1');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(playScanTone).not.toHaveBeenCalled();
+    press('product-edit-sheet-close');
+    expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-4B');
+    expect(screen.getByTestId('scan-toast')).toBeTruthy();
+    expect(playScanTone).toHaveBeenCalledOnce();
   });
 
   it('puts a device scan into the box, filters the rows and shows the match count', () => {
