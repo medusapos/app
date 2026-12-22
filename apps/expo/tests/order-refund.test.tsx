@@ -5,6 +5,7 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import {
   formatMoney, type OrderRefundEnvelope, type ServerCapabilities, type StoreOrder, type StoreOrderLine, type StoreOrderRefund, type SyncContext,
@@ -15,6 +16,7 @@ import {
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
@@ -326,6 +328,46 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(form.getByText('Refund Order #1001')).toBeTruthy();
     // The rule above Cancel and Refund reaches both edges of the 24 px padded panel.
     expect(classes(form.getByTestId('refund-cancel').parentElement!)).toEqual(expect.arrayContaining(['-mx-6', 'border-t', 'px-6']));
+  });
+
+  it('holds confirmation while the store is offline and keeps the entries when it syncs', async () => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl: sessionState.session!.baseUrl, products: [],
+      traits: medusaProductTraits, currency: 'EUR', status: 'ready', pullState: 'offline' };
+    send.mockImplementation(async (batch) => applied(batch));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form, 'Damaged');
+    fireEvent.click(form.getByTestId('refund-submit'));
+    await screen.findByTestId('refund-confirm');
+    try {
+      act(() => publishCatalogue(snapshot));
+      expect(form.getByTestId('refund-offline-reason')).toBeTruthy();
+      expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
+      expect(screen.getByTestId('refund-confirm').getAttribute('aria-disabled')).toBe('true');
+
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+      expect(form.queryByTestId('refund-offline-reason')).toBeNull();
+      expect((form.getByTestId('refund-reason') as HTMLTextAreaElement).value).toBe('Damaged');
+      expect(screen.getByTestId('refund-confirm').getAttribute('aria-disabled')).not.toBe('true');
+      passConfirmGuard();
+      fireEvent.click(screen.getByTestId('refund-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+      expect(sent().payload).toMatchObject({ reason: 'Damaged', lines: [{ quantity: 1 }] });
+    } finally { act(() => withdrawCatalogue(snapshot.owner)); }
+  });
+
+  it('allows a refund while another store is offline', async () => {
+    try {
+      publishCatalogue({ owner: 'sale', baseUrl: 'https://other.test', products: [], traits: medusaProductTraits,
+        currency: 'EUR', status: 'ready', pullState: 'offline' });
+      render(sheet({ store: twoUnits }));
+      const form = await openModal();
+      plus(form, 'line_1');
+      reason(form);
+      expect(form.queryByTestId('refund-offline-reason')).toBeNull();
+      expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true');
+    } finally { act(() => withdrawCatalogue('sale')); }
   });
 
   it.each(['refund-cancel', 'refund-modal-dismiss'])('%s closes the idle refund panel', async (button) => {
