@@ -37,7 +37,7 @@ export function SummaryPayments({ currency, payments, totalMinor, paidMinor, rem
     <Text className="font-semibold text-foreground">Payments</Text>
     {payments.length > 0 && <View>
       {payments.map(payment => <View key={payment.id} className="border-b border-border py-2">
-        <SummaryPaymentRow payment={payment} currency={currency} semiboldName />
+        <SummaryPaymentRow payment={payment} currency={currency} />
       </View>)}
     </View>}
     <OrderSummaryLine testID="summary-total" label="Total" amount={money(totalMinor)} />
@@ -47,26 +47,31 @@ export function SummaryPayments({ currency, payments, totalMinor, paidMinor, rem
   </View>;
 }
 
-export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-payment', capturedLabel, semiboldName, children }: {
+export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-payment', capturedLabel, section, children }: {
   payment: SummaryPayment; currency: string; testIDPrefix?: string; capturedLabel?: string; children?: ReactNode;
-  semiboldName?: boolean;
+  /** The order sheets' ruled row (v2 ledger-pane.tsx); without it, the paid screen's and the tender's summary row. */
+  section?: boolean;
 }): JSX.Element {
   const t = useT();
   const money = (amount: number) => formatMoney({ amount, currency })!;
   const testID = `${testIDPrefix}-${payment.id}`;
+  const detailClass = section ? 'text-xs text-muted-foreground' : 'text-muted-foreground';
   return (
-    <View testID={testID} className="gap-1">
+    <View testID={testID} className={section ? 'gap-1 border-b border-border py-2' : 'gap-1'}>
       <View className="flex-row items-center gap-3">
         {payment.status === 'voided' ? <View className="flex-1 flex-row items-center justify-between">
           {/* v2's cancelled row: label and amount struck through (class for web, style for native, as TU's ledger). */}
           <Text testID={`${testID}-label`} style={{ textDecorationLine: 'line-through' }}
-            className="text-sm text-muted-foreground line-through">{payment.label}</Text>
+            className={section ? 'flex-1 text-base font-medium text-muted-foreground line-through' : 'text-sm text-muted-foreground line-through'}>{payment.label}</Text>
           <Text testID={`${testID}-amount`} style={{ textDecorationLine: 'line-through' }}
-            className="text-sm line-through">{money(payment.amountMinor)}</Text>
-        </View> : semiboldName ? <View className="flex-1 flex-row items-center justify-between">
+            className={section ? 'text-sm tabular-nums text-muted-foreground line-through' : 'text-sm line-through'}>{money(payment.amountMinor)}</Text>
+        </View> : section ? <>
+          <Text className="flex-1 text-base font-medium text-foreground">{payment.label}</Text>
+          <Text className="text-sm tabular-nums text-foreground">{money(payment.amountMinor)}</Text>
+        </> : <View className="flex-1 flex-row items-center justify-between">
           <Text className="font-semibold text-foreground">{payment.label}</Text>
           <Text className="text-sm tabular-nums">{money(payment.amountMinor)}</Text>
-        </View> : <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />}
+        </View>}
         {payment.status === 'voided' ? <Text testID={`${testID}-status`}
           className="text-sm text-muted-foreground">{t('pos_checkout.cancelled')}</Text>
           : payment.status !== undefined && <View className="flex-row items-center gap-1">
@@ -76,13 +81,13 @@ export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-p
         </View>}
       </View>
       {payment.time !== undefined && <Text testID={`${testID}-time`}
-        className="text-muted-foreground tabular-nums">{payment.time}</Text>}
-      {payment.tenderedMinor !== undefined && <Text testID={`${testID}-tendered`} className="text-muted-foreground">
+        className={`${detailClass} tabular-nums`}>{payment.time}</Text>}
+      {payment.tenderedMinor !== undefined && <Text testID={`${testID}-tendered`} className={detailClass}>
         {`Tendered ${money(payment.tenderedMinor)} · change ${money(payment.changeMinor ?? 0)}`}
       </Text>}
       {children}
       {payment.recordedOffline && <Text testID={`summary-recorded-offline-${payment.id}`}
-        className="text-muted-foreground">Recorded offline</Text>}
+        className={detailClass}>Recorded offline</Text>}
     </View>
   );
 }

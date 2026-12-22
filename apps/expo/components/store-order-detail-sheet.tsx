@@ -192,16 +192,17 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
+          <Text className="mt-2 text-base font-semibold text-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
-            currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
+            section currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),
-              amountMinor: payment.amountMinor, status: 'captured' }} /> : <View key={payment.id ?? index} className="flex-row justify-between">
-            <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKinds)}</Text>
-            <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
+              amountMinor: payment.amountMinor, status: 'captured' }}>
+            {tendered && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
+              className="text-xs text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
+          </SummaryPaymentRow> : <View key={payment.id ?? index} className="flex-row items-center gap-3 border-b border-border py-2">
+            <Text className="flex-1 text-base font-medium text-foreground">{storeOrderPaymentLabel(order, payment, tillKinds)}</Text>
+            <Text className="text-sm tabular-nums text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
-          {tendered && order.clientOrderId && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
-            className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {order.clientOrderId && order.needsPayment !== true && refundedMinor === null
             && !order.lines.some(line => (line.returnedQuantity ?? 0) > 0)
             && order.payments.reduce((total, payment) => total + payment.amountMinor, 0) >= order.totalMinor

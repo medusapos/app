@@ -193,18 +193,18 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={exactPaidMinor(order)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
+          <Text className="mt-2 text-base font-semibold text-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
-            key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment"
+            key={payment.id} section currency={order.currency} testIDPrefix="order-detail-payment"
             // v2 (docs orders/index.mdx, tender labels.ts): a captured cash leg reads Paid, any other Captured.
             capturedLabel={payment.method === 'cash' ? 'Paid' : undefined}
             payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
               tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment), status: payment.status ?? 'captured' }}>
-            {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-sm text-muted-foreground">
+            {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-xs text-muted-foreground">
               {payment.reference}</Text> : null}
             {payment.tenderedMinor === undefined && (payment.changeMinor ?? 0) > 0 ? <View testID={`order-detail-payment-change-${payment.id}`} className="flex-row justify-between">
-              <Text className="text-sm text-muted-foreground">Change</Text>
-              <Text className="text-sm text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
+              <Text className="text-xs text-muted-foreground">Change</Text>
+              <Text className="text-xs text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
             </View> : null}
           </SummaryPaymentRow>)}
           {detailReceipt.paidBack?.map((cut, index) => <Text key={index} testID={`order-detail-paid-back-${index}`} className="text-sm text-foreground">
