@@ -89,6 +89,18 @@ describe('wide orders with a fine pointer', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('makes the customer note a button the keyboard reaches, without opening the order', () => {
+    const onOpenStore = vi.fn();
+    renderTable(undefined, onOpenStore);
+    render(<PortalHost />);
+    const icon = screen.getByRole('button', { name: 'Customer note' });
+    expect(icon).toBe(screen.getByTestId('orders-row-one-note-icon'));
+    expect(icon.tabIndex).toBe(0);
+    fireEvent.click(icon);
+    expect(screen.getByTestId('orders-row-one-note-text').textContent).toBe('Ring the bell');
+    expect(onOpenStore).not.toHaveBeenCalled();
+  });
+
   it('opens only from the chevron when Actions is shown', () => {
     const onOpenStore = vi.fn();
     renderTable(undefined, onOpenStore);
