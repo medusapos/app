@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ORDER_COLUMNS, type useOrderColumns } from '../lib/order-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
@@ -24,11 +24,11 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        <ScrollView className="flex-1" contentContainerClassName="gap-4">
-          <Text>Columns</Text>
+        <ScrollView className="flex-1">
+          <Text accessibilityRole="header" className="text-sm font-semibold text-foreground">Columns</Text>
           {order.map((unit) => {
             const moving = drag?.id === unit;
-            return <View key={unit} className={`gap-4${moving ? ' bg-card' : ''}`}
+            return <View key={unit} className={`gap-4 p-2${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[unit] = nativeEvent.layout; }}>
               {ORDER_COLUMNS.filter(({ id, parent }) => id === unit || (parent === unit && settings[unit])).map(({ id, label, parent }) => {
@@ -47,10 +47,10 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
             </View>;
           })}
         </ScrollView>
-        <View className="flex-row justify-between gap-2">
+        <DialogFooter bordered className="-mx-6 flex-row justify-between gap-2 px-6 sm:justify-between">
           <RestoreDefaultsButton testID="orders-settings-restore" onPress={reset} />
           <Button variant="outline" testID="orders-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
-        </View>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   </>;
