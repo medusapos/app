@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CouponsTable, couponStatus, couponUsage } from '../components/coupons-table';
 import { DEFAULT_COUPON_COLUMNS, type CouponColumn } from '../lib/coupon-columns';
-import { formatShortDay } from '../lib/format-date';
+import { formatDayYear, formatShortDay } from '../lib/format-date';
 import type { CouponListing } from '../lib/store-coupons';
 import { setWindowWidth } from './window-width';
 
@@ -49,6 +49,19 @@ it('the wide table shows each status badge, the Usage cell and a › only for ro
   expect(screen.getByTestId('coupon-cell-OFF-usage').textContent).toBe('1 / 100');
   expect(screen.queryByTestId('coupon-open-SAVE10')).toBeNull();
   for (const { code } of listings.slice(1)) expect(screen.getByRole('link', { name: `Open ${code} in Medusa Admin` })).toBeTruthy();
+});
+
+it('the wide table distinguishes expiry years and leaves missing dates blank', () => {
+  setWindowWidth(1024, 768);
+  const nextYear = { ...coupons[0], code: 'NEXT', endsAt: '2027-12-31T00:00:00.000Z' };
+  render(<CouponsTable coupons={[...coupons, nextYear]} />);
+  const first = screen.getByTestId('coupon-cell-SAVE10-expires').textContent;
+  const second = screen.getByTestId('coupon-cell-NEXT-expires').textContent;
+  expect(first).toContain('2026');
+  expect(first).toBe(formatDayYear(endsAt));
+  expect(second).toContain('2027');
+  expect(second).not.toBe(first);
+  expect(screen.getByTestId('coupon-cell-FLAT5-expires').textContent).toBe('');
 });
 
 it('the Usage column switch hides the Usage cell', () => {
