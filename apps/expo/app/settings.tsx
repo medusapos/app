@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, 
 import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import { cn, type ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
@@ -39,6 +39,7 @@ import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { THEME_CHOICES, useThemeChoice } from '../lib/theme-choice';
 import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-choice';
 import { brokenScanGap, keyTimeMs } from '../lib/use-wedge-scan';
+import { useDeviceScans } from '../lib/use-device-scans';
 import { playScanTone } from '../lib/scan-beep';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
@@ -527,9 +528,16 @@ function ScannerSection({ session }: { session: Session }) {
   const latest = useRef(settings); latest.current = settings;
   const [keyDisplay, setKeyDisplay] = useState('');
   const [attempts, setAttempts] = useState<TraceKey[][]>([]);
+  const [deviceCode, setDeviceCode] = useState<string | null>(null);
+  const pathname = usePathname();
+  useDeviceScans(pathname === '/settings', code => {
+    setDeviceCode(code);
+    playScanFeedback(settings, 'success');
+  });
   const keys = attempts[0]?.map(entry => entry.key) ?? [];
   const history = attempts.map(attempt => analyzeAttempt(attempt, settings));
   const analysis = history[0] ?? null;
+  const detectedCode = deviceCode ?? history.find(result => result.detectedAsScan && !result.tooShort)?.code ?? '';
   useEffect(() => () => clearTimeout(timer.current), []);
   function analyzeAttempt(attempt: TraceKey[], { avgKeyMs: threshold, minChars, prefix, suffix }: typeof settings): TraceAnalysis {
     let result = analyzeScanTrace(attempt, { threshold, minChars, prefix, suffix, gapRule: 'every' });
@@ -549,7 +557,10 @@ function ScannerSection({ session }: { session: Session }) {
     trace.current = [];
     setAttempts(previous => [attempt, ...previous].slice(0, 5));
     const result = analyzeAttempt(attempt, latest.current);
-    if (result.detectedAsScan && !result.tooShort) playScanFeedback(latest.current, 'success');
+    if (result.detectedAsScan && !result.tooShort) {
+      setDeviceCode(null);
+      playScanFeedback(latest.current, 'success');
+    }
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
     recordKey(event.nativeEvent.key, keyTimeMs(event.nativeEvent));
@@ -596,7 +607,7 @@ function ScannerSection({ session }: { session: Session }) {
           help={isWeb ? 'Scan a barcode with this page open.' : 'Click or tap here, then scan a barcode.'}
           value={keyDisplay} editable={!isWeb} onKeyPress={isWeb ? undefined : captureKey} blurOnSubmit={false} submitBehavior="submit" />
         <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" {...readoutProps}
-          aria-disabled={isWeb ? undefined : true} editable={false} value={analysis?.code ?? ''} />
+          aria-disabled={isWeb ? undefined : true} editable={false} value={detectedCode} />
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {

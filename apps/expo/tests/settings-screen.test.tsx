@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
-import { WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
+import { useScanHub, WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
 import { router } from 'expo-router';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
 import { playScanTone } from '../lib/scan-beep';
@@ -15,6 +15,7 @@ import { loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-custome
 import { loadDefaultCustomerIsCashier } from '../lib/cashier-customer';
 import SettingsScreen from '../app/settings';
 import { AppFrame } from '../components/app-frame';
+import { DeviceScannerProvider } from '../components/device-scanner';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers, searchCustomersPage, paging } = vi.hoisted(() => ({
@@ -502,10 +503,10 @@ describe('SettingsScreen', () => {
     expect(screen.queryByTestId('settings-scanner-camera')).toBeNull();
   });
 
-  async function mountScannerTest(settings: Partial<typeof DEFAULT_SCANNER_SETTINGS> = {}, target?: HTMLElement) {
+  async function mountScannerTest(settings: Partial<typeof DEFAULT_SCANNER_SETTINGS> = {}, target?: HTMLElement, children?: ReactNode) {
     params.section = 'scanner';
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, ...settings });
-    await mount();
+    await mount(children);
     vi.useFakeTimers();
     const field = target ?? document.body;
     return (keys: readonly string[], gap = 10) => {
@@ -668,6 +669,33 @@ describe('SettingsScreen', () => {
     press([...'ABCD', 'Enter'], 150);
     expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
     expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('typing');
+  });
+
+  it('keeps the last detected barcode after slow typing and a too-short scan', async () => {
+    const press = await mountScannerTest({ minChars: 8 });
+    press([...'12345678', 'Enter']);
+    press([...'87654321', 'Enter'], 150);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('12345678');
+    press([...'ABC', 'Enter']);
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('12345678');
+  });
+
+  it('shows and beeps for a device scan without a timed attempt until a typed scan replaces it', async () => {
+    const hub: { current?: ReturnType<typeof useScanHub> } = {};
+    function HubProbe() { hub.current = useScanHub(); return null; }
+    const press = await mountScannerTest({ playSound: true, soundTheme: 'soft', soundVolume: 0.25 }, document.body,
+      <DeviceScannerProvider><HubProbe /><SettingsScreen /></DeviceScannerProvider>);
+    act(() => { hub.current!.emit({ code: 'USB12345', source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('USB12345');
+    expect(playScanTone).toHaveBeenCalledWith('soft', 'success', 0.25);
+    expect(playScanTone).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('barcode-test-history-0-code')).toBeNull();
+    expect(screen.queryByTestId('barcode-test-headline')).toBeNull();
+    press([...'87654321', 'Enter'], 150);
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('USB12345');
+    press([...'12345678', 'Enter']);
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('12345678');
   });
 
   it('finishes an unterminated trace after the quiet period', async () => {
