@@ -542,6 +542,26 @@ describe('ProductsAreaScreen', () => {
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
 
+  it('Clear and Refresh clears the chosen category across visits', () => {
+    stubStorage();
+    const clearAndRefresh = vi.fn();
+    sessionState.session = session;
+    publishCatalogue(sale({ products: categorized, sync: vi.fn(), clearAndRefresh }));
+    mount();
+    pickCategory('cat_food');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect(rowIds()).toEqual(['p4']);
+    fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
+    fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
+    expect(clearAndRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+    press('product-variations-p4');
+    expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
+    cleanup();
+    mount();
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+  });
+
   it('keeps the choice per store', () => {
     stubStorage();
     saveProductsAreaCategory(localStorage, 'https://other.test', 'cat_food');
@@ -1063,18 +1083,24 @@ describe('ProductsAreaScreen', () => {
         .map((row) => row.getAttribute('data-testid'))).toEqual(['product-list-row-v1', 'product-list-row-v5']);
     });
 
-    it('Clear and Refresh keeps the chosen tag', () => {
+    it('Clear and Refresh clears the chosen tag across visits', () => {
       stubStorage();
       const clearAndRefresh = vi.fn();
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged, sync: vi.fn(), clearAndRefresh }));
       mountTags();
       pick(organic);
+      expect(chip().textContent).toBe('Organic');
+      expect(rowIds()).toEqual(['v1', 'v5']);
       fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
       fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
       expect(clearAndRefresh).toHaveBeenCalledTimes(1);
-      expect(chip().textContent).toBe('Organic');
-      expect(rowIds()).toEqual(['v1', 'v5']);
+      expect(chip().textContent).toBe('Tags');
+      press('product-variations-p4');
+      expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
+      cleanup();
+      mountTags();
+      expect(chip().textContent).toBe('Tags');
     });
   });
 
