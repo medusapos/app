@@ -580,7 +580,7 @@ export default function ProductsAreaScreen() {
   };
   const query = search.trim();
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
-    activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
+    activeId !== null && categoryNames.get(activeId), activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>

@@ -578,7 +578,7 @@ describe('ProductsAreaScreen', () => {
     expect(rowIds()).toEqual(['p4', 'v4a']);
     fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
     expect(rowIds()).toEqual([]);
-    expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['“E2E-4B”', 'In Stock']))).toBeTruthy();
+    expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['“E2E-4B”', 'In Stock', 'Food']))).toBeTruthy();
     cleanup();
     mount();
     expectStock('In Stock');
@@ -588,6 +588,19 @@ describe('ProductsAreaScreen', () => {
     fireEvent.change(screen.getByTestId('products-search'), { target: { value: '' } });
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v4a']);
+  });
+
+  it('names a category whose products have no variant to list, and Clear filters brings the list back', () => {
+    stubStorage();
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [...categorized, { id: 'p6', title: 'E2E product 6', categories: [{ id: 'cat_gifts', name: 'Gifts' }], variants: [] }] }));
+    mount();
+    pickCategory('cat_gifts');
+    expect(rowIds()).toEqual([]);
+    expect(screen.getByTestId('products-no-match').textContent).toBe(PRODUCTS_NONE_MATCH(3, ['Gifts']));
+    expect(screen.queryByText(PRODUCTS_EMPTY)).toBeNull();
+    press('products-clear-filters');
+    expect(rowIds()).toEqual(['p4', 'v1']);
   });
 
   it('says nothing is in stock when the In Stock pill leaves no row and there is no search', () => {
@@ -971,7 +984,7 @@ describe('ProductsAreaScreen', () => {
       pick(seasonal);
       pickCategory('cat_drinks');
       expect(rowIds()).toEqual([]);
-      expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['Seasonal']))).toBeTruthy();
+      expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['Drinks', 'Seasonal']))).toBeTruthy();
       pickCategory('cat_food');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v5']);
@@ -980,7 +993,7 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 1 of 4');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-5' } });
       expect(rowIds()).toEqual([]);
-      expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['“E2E-5”', 'In Stock', 'Seasonal']))).toBeTruthy();
+      expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['“E2E-5”', 'In Stock', 'Food', 'Seasonal']))).toBeTruthy();
     });
 
     it('Clear filters takes the tag and the category off, as v2', () => {
@@ -1267,7 +1280,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['v5']);
       pickStock('in_stock');
       expect(rowIds()).toEqual([]);
-      expect(screen.getByText(PRODUCTS_NONE_MATCH(6, ['In Stock', 'Featured']))).toBeTruthy();
+      expect(screen.getByText(PRODUCTS_NONE_MATCH(6, ['In Stock', 'Food', 'Featured']))).toBeTruthy();
     });
 
     it('the cross removes the collection and a new pick survives remount until cleared', async () => {
