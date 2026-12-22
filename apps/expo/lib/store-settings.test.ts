@@ -9,7 +9,7 @@ import {
 const session = { baseUrl: 'http://localhost:9000', email: 'admin@tally.test', token: 'jwt' };
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
-  location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', receiptAddress: 'Street 1\nCopenhagen', countryCode: 'dk' },
+  location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', receiptAddress: 'Street 1\nCopenhagen\nDK', countryCode: 'dk' },
   salesChannel: { id: 'sc_1', name: 'Shop floor' },
   regions: [{ id: 'reg_de', name: 'Germany' }, { id: 'reg_eu', name: 'Europe' }],
 };
@@ -199,9 +199,9 @@ describe('fetchStoreSettings', () => {
   });
   it.each([
     [{ address_1: 'Nørregade 1', address_2: '2nd floor', postal_code: '1165', city: 'Copenhagen', province: 'Capital', phone: '+45 1234 5678' },
-      'Nørregade 1\n2nd floor\n1165 Copenhagen\nCapital\n+45 1234 5678'],
-    [{ city: 'Copenhagen' }, 'Copenhagen'],
-    [{ postal_code: '1165' }, '1165'],
+      'Nørregade 1\n2nd floor\n1165 Copenhagen\nCapital\nDK\n+45 1234 5678'],
+    [{ city: 'Copenhagen' }, 'Copenhagen\nDK'],
+    [{ postal_code: '1165' }, '1165\nDK'],
     [{ phone: '+45 1234 5678' }, '+45 1234 5678'],
     [{}, undefined],
   ] as const)('builds receipt lines from the available address parts: %j', async (parts, expected) => {
