@@ -1672,7 +1672,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
       pickStock('in_stock');
       expect(rowIds()).toEqual(['p4', 'v4a']);
-      expect(footer()).toBe('Showing 1 of 2');
+      expect(footer()).toBe('Showing 1 of 1');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
       expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“hat”', 'In Stock', 'On Sale']))).toBeTruthy();
     });
@@ -2508,7 +2508,7 @@ describe('the Variations choice', () => {
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
       press('products-option-size-remove');
-      expect(rowIds()).toEqual(['M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      expect(rowIds()).toEqual(['S-Blue', 'S-Red', 'M-Blue', 'M-Red']);
       press('products-place-back');
       expect(search.value).toBe('S Blue');
       expect(rowIds()).toEqual(['p6', 'S-Blue']);
@@ -2666,7 +2666,7 @@ describe('the Variations choice', () => {
       const row = within(screen.getByTestId('product-row-p6'));
       fireEvent.click(row.getByRole('button', { name: 'Fit: Regular, Hoodie' }));
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
-      expect(rowIds()).toEqual(['M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      expect(rowIds()).toEqual(['S-Blue', 'S-Red', 'M-Blue', 'M-Red']);
       expect(screen.getByTestId('products-option-fit').textContent).toBe('Fit: Regular');
     });
 
@@ -2882,7 +2882,7 @@ describe('the Variations choice', () => {
       expect(footer()).toBe('Showing 2 of 2');
       press('products-place-back');
       expect(rowIds()).toEqual(['v1']);
-      expect(footer()).toBe('Showing 1 of 3');
+      expect(footer()).toBe('Showing 1 of 2');
     });
 
     it('names only In Stock when p4 has no stock and list filters are selected', () => {
@@ -3074,7 +3074,7 @@ describe('the Variations choice', () => {
     press('products-settings-close');
     expect(rowIds()).toEqual(['p4', 'p6']);
     press('product-variations-p6');
-    expect(rowIds()).toEqual(['p4', 'p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+    expect(rowIds()).toEqual(['p4', 'p6', 'S-Blue', 'S-Red', 'M-Blue', 'M-Red']);
     expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size');
   });
 

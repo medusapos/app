@@ -160,7 +160,7 @@ describe("the paid screen on an iOS till", () => {
     fireEvent.click(await screen.findByTestId('receipt-template-option-standard'));
     expect(await screen.findByTestId('paid-receipt')).toBeTruthy();
     expect(screen.queryByTestId('gift-receipt')).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print again' })); });
     expect(native.print).toHaveBeenLastCalledWith(standardReceiptPage(printed()));
   });
 
@@ -253,7 +253,7 @@ describe('the Orders reprint on an iOS till', () => {
   it("prints that receipt's page for the chosen template", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-58mm');
     await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
-    expect(screen.getByTestId('receipt-order').textContent).toContain('Sample');
+    expect(screen.getByTestId('receipt-thermal-native').textContent).toContain('Sample');
     expect(screen.queryByTestId('gift-receipt')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     expect(screen.getByTestId('receipt-thermal-native')).toBeTruthy();

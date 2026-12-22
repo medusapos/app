@@ -23,7 +23,7 @@ export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter,
   const hidden = settings.filterBar.hidden;
   const draggable = filterBarOrder !== undefined && saveFilterBarOrder !== undefined;
   const rows = draggable ? filterBarOrder : [...FILTER_BAR_IDS];
-  const { boxes, drag, startDrag } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
+  const { boxes, drag, gripProps } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent side="right" testID="filter-bar-sheet" className="flex-col gap-4">
       <View className="flex-row items-center justify-between">
@@ -44,12 +44,12 @@ export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter,
               {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
               {draggable && <View testID={`product-settings-filter-bar-drag-${id}`} accessibilityLabel={`Drag to move ${FILTER_BAR_LABELS[id]}`}
                 className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                {...gripProps(id)}>
                 <GripVerticalIcon size={16} />
               </View>}
               <View className="text-foreground"><Icon size={16} /></View>
             </>}
-            trailing={<Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
+            trailing={<Switch size="sm" testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
               checked={!hidden.includes(id)} onCheckedChange={(on) => {
                 if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
                 else if (hideFilter) hideFilter(id);

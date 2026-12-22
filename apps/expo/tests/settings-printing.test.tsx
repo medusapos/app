@@ -682,7 +682,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer explains browser support before Name on the web', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     const notice = dialog.getByTestId('printer-form-web-notice');
     expect(notice.textContent).toBe('Web browsers can print directly to Epson and Star Micronics printers over the network.');
@@ -694,7 +694,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     Platform.OS = 'ios';
     try {
       const group = await openPrinting();
-      fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+      fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
       const dialog = within(await screen.findByTestId('printer-dialog'));
       expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
     } finally { Platform.OS = original; }
@@ -1121,7 +1121,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
     fireEvent.click(dialog.getByTestId('printer-dialog-close'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     const reopened = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(reopened.getByTestId('printer-form-vendor-epson'));
@@ -1182,7 +1182,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     fireEvent.click(dialog.getByTestId('printer-form-cancel'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     dialog = within(await screen.findByTestId('printer-dialog'));
     await act(async () => { settle(); });
     expect(dialog.queryByTestId('printer-form-test-status')).toBeNull();

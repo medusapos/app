@@ -549,11 +549,11 @@ describe('productAreaItems', () => {
     expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['0', '1', '2']);
   });
 
-  it.each(['sku', 'barcode'] as const)('sorts a product as blank with its variants sorted by %s directly below', (field) => {
+  it.each(['sku', 'barcode'] as const)('sorts a product as blank by %s with its variants in catalogue order below', (field) => {
     const shown = rows.map((row, i) => ({ ...row, [field]: ['001', 'A2', 'A10'][i] }));
     const codeOf = (item: ProductAreaItem) => item[field];
     expect(ids(productAreaItems(shown, products, { field, dir: 'asc' }, open, codeOf)))
-      .toEqual(['mug', 'mug-b', 'mug-a', 'shirt-one']);
+      .toEqual(['mug', 'mug-a', 'mug-b', 'shirt-one']);
     expect(ids(productAreaItems(shown, products, { field, dir: 'desc' }, open, codeOf)))
       .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });

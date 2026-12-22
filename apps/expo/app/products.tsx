@@ -612,7 +612,7 @@ export default function ProductsAreaScreen() {
       }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
-  }, [inPlace, isOpen, openPlace]);
+  }, [inPlace, isOpen, openPlace, setSearch]);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Opened by an option, or with its search chip removed, the product shows its rows without the search.
   const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);

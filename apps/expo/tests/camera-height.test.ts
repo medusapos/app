@@ -3,6 +3,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useCameraHeight } from '../lib/camera-height';
 
+// Newer Node versions have their own localStorage global, which hides jsdom's.
+const { localStorage, Storage } = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
 const store = 'https://store.test';
 const email = 'cashier@example.com';
 const key = `medusapos.camera-height.${store}.${email}`;

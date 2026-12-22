@@ -72,7 +72,7 @@ describe('Send feedback link', () => {
   it('keeps the sign-in fields, Sign in and Send feedback inside the login scroll view', () => {
     render(<SessionProvider><LoginScreen /></SessionProvider>);
     const scroll = within(screen.getByTestId('login-scroll'));
-    expect(scroll.getByLabelText('Backend URL')).toBeTruthy();
+    expect(scroll.getByLabelText("Your store's address")).toBeTruthy();
     expect(scroll.getByLabelText('Email')).toBeTruthy();
     expect(scroll.getByLabelText('Password')).toBeTruthy();
     expect(scroll.getByRole('button', { name: 'Sign in' })).toBeTruthy();

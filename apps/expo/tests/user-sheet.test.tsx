@@ -681,7 +681,7 @@ it('holds sign-out until the bound register loads, then asks about the open draw
   const props = {
     session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' },
     displayName: 'Admin', initials: 'A', storeName: 'Test shop', currency: 'EUR', online: true, paying: false, open: true,
-    openCarts: new Map(), outbox: { sales: empty, tillUpdates: empty }, parkedSales: 0, paidMinor: 0,
+    openCarts: new Map(), outbox: { sales: empty, tillUpdates: empty }, parkedSales: 0, cashierParked: 0, paidMinor: 0,
     onOpenChange: vi.fn(), onRegister: vi.fn(), onChooseRegister: vi.fn(), signOut, signOutLocked: false, lockMessage: '',
   };
   const { rerender } = render(<><UserSheet {...props} /><PortalHost /></>);
