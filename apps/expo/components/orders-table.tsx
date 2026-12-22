@@ -133,7 +133,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const [hoveredField, setHoveredField] = useState<OrderSort['field'] | null>(null);
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
-    const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
+    // As v2, a sale the store has already taken sorts with the rest; only unsent ones stay on top.
+    const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId && item.order.syncStatus !== 'applied';
     const sorted = sortProducts(items.filter((item) => !pinned(item)), active, (item) => {
       if (active.field === 'total') return item.kind === 'store' ? storeOrderSoldTotalMinor(item.order) ?? item.order.totalMinor : item.order.totalMinor;
       if (active.field === 'date') return Date.parse(orderRowDate(item));
