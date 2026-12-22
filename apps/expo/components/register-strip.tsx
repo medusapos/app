@@ -1,5 +1,5 @@
 import { Fragment, useState, type JSX, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { ChevronRightIcon, IconButton } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
@@ -18,6 +18,7 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, on
   onOpenLastClosure?: () => void;
 }): JSX.Element {
   const [panelOpen, setPanelOpen] = useState(false);
+  const phone = useWindowDimensions().width < 600; // ADR 0009 phone breakpoint
   const { session, terms, lastClosure, blind } = register;
   const open = session?.status === 'open';
   const active = open || session?.status === 'counting';
@@ -70,7 +71,24 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, on
         </IconButton> : null}
       </View> : null}
     </View>
-    {equation ? <View testID="register-strip-equation" className="flex-row flex-wrap items-center justify-end gap-2">
+    {/* WCPOS v2's reports/till-strip.tsx keeps each sign in its till-ledger row on phones. */}
+    {equation && phone ? <View testID="register-strip-equation" className="gap-1">
+      {equation.chips.map((chip) => <View key={chip.key} testID={`register-strip-${chip.key}`}
+        className="flex-row items-center gap-2 rounded-md bg-muted px-2.5 py-1">
+        <Text className="w-4 text-center font-semibold text-muted-foreground">{chip.op ?? ''}</Text>
+        <Text className="flex-1 text-muted-foreground">{chip.label}</Text>
+        <Text className="text-right font-semibold tabular-nums text-foreground">
+          {ctx.formatMoney(minorToDecimal(chip.amountMinor, ctx.exponent))}
+        </Text>
+      </View>)}
+      <View testID="register-strip-expected" className="flex-row items-center gap-2 rounded-md bg-primary px-2.5 py-1">
+        <Text className="w-4 text-center font-semibold text-primary-foreground">=</Text>
+        <Text className="flex-1 text-primary-foreground">Expected</Text>
+        <Text className="text-right font-semibold tabular-nums text-primary-foreground">
+          {ctx.formatMoney(minorToDecimal(equation.expectedMinor, ctx.exponent))}
+        </Text>
+      </View>
+    </View> : equation ? <View testID="register-strip-equation" className="flex-row flex-wrap items-center justify-end gap-2">
       {equation.chips.map((chip) => <Fragment key={chip.key}>
         {chip.op ? <Text className="text-muted-foreground">{chip.op}</Text> : null}
         <View testID={`register-strip-${chip.key}`} className="rounded-md bg-muted px-3 py-1">
