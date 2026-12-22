@@ -2039,6 +2039,20 @@ describe('the Variations choice', () => {
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
 
+    it('focuses Products on entry, keeps focus through a catalogue refresh and goes back to the list', () => {
+      openHoodie();
+      expect(document.activeElement).toBe(screen.getByTestId('products-place-back'));
+      const search = screen.getByTestId('products-search');
+      act(() => { search.focus(); });
+      act(() => publishCatalogue(sale({ products: [...products, { ...hoodie, title: 'Blue Hoodie' }] })));
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Blue Hoodie');
+      expect(document.activeElement).toBe(search);
+      press('products-place-back');
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      press('product-variations-p4');
+      expect(document.activeElement).toBe(screen.getByTestId('products-place-back'));
+    });
+
     it('searching for Jacket closes Hoodie in place and shows only Jacket', () => {
       storage();
       show([hoodie, jacket]);
