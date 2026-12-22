@@ -3318,9 +3318,10 @@ describe('the Regular price edit', () => {
     const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue(snapshot(1000)), update: vi.fn<ProductEdit['update']>() };
     const sync = vi.fn();
     sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
-    publishCatalogue(sale({ syncContext, sync, clearAndRefresh: () => {}, ...(withEdit ? { productEdit } : {}) }));
+    const catalogue = sale({ syncContext, sync, clearAndRefresh: () => {}, ...(withEdit ? { productEdit } : {}) });
+    publishCatalogue(catalogue);
     const permissionReads = () => fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tally/v1/permissions'));
-    return { productEdit, sync, permissionReads };
+    return { productEdit, sync, permissionReads, catalogue };
   };
   const inputs = () => document.querySelectorAll('[data-testid^="product-edit-basePrice-"]');
   const openInput = async (productEdit: ReturnType<typeof setUp>['productEdit']) => {
@@ -3479,6 +3480,17 @@ describe('the Regular price edit', () => {
     expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
   });
 
+  it('shows a later catalogue price after leaving the regular price unchanged', async () => {
+    const { productEdit, catalogue } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    await act(async () => { fireEvent.blur(input); });
+    expect(input.value).toBe('10.00');
+    const variant = { ...products[0].variants[0], prices: eur(1400) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    expect(input.value).toBe('€14.00');
+  });
+
   it('U5: a refused forbidden write shows its notice and does not sync', async () => {
     const { productEdit, sync } = setUp();
     productEdit.update.mockResolvedValue({ status: 'refused', code: 'forbidden' });
@@ -3568,11 +3580,14 @@ describe('the Stock count edit', () => {
       update: vi.fn<ProductEdit['update']>() };
     const sync = vi.fn();
     sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
-    publishCatalogue(sale({ syncContext, productEdit, sync, clearAndRefresh: () => {} }));
+    const catalogue = sale({ syncContext, productEdit, sync, clearAndRefresh: () => {} });
+    publishCatalogue(catalogue);
     const writes = () => fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith('/tally/v1/stock-levels') && options?.method === 'POST')
       .map(([, options]) => JSON.parse(String(options?.body)));
-    return { store, fetchMock, writes, sync };
+    return { store, fetchMock, writes, sync, catalogue };
   };
+  const updatedVariant = { ...products[0].variants[0], stock: { status: 'in_stock', quantity: 8 } };
+  const updatedProducts = [{ ...products[0], variants: [updatedVariant] }, products[1]];
   const openInput = async () => {
     const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
     expect(input.value).toBe('5');
@@ -3696,6 +3711,36 @@ describe('the Stock count edit', () => {
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('shows a later catalogue count after leaving the stock count unchanged', async () => {
+    const { catalogue } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await act(async () => { fireEvent.blur(input); });
+    expect(input.value).toBe('6');
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('8');
+  });
+
+  it('keeps the saved count until the catalogue brings another count', async () => {
+    const { catalogue, writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await typeAndBlur(input, '7');
+    expect(writes()).toHaveLength(1);
+    expect(input.value).toBe('7');
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('8');
+  });
+
+  it('keeps the typed count while focused when the catalogue changes', async () => {
+    const { catalogue } = setUp();
+    await mountRead();
+    const input = await openInput();
+    fireEvent.change(input, { target: { value: '9' } });
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('9');
   });
 
   it('E4: Escape restores the count and blurs without writing', async () => {
