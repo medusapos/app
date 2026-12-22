@@ -16,6 +16,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark, useStoreOffline } from '../components/offline-mark';
+import { ProductNotFoundSheet } from '../components/product-not-found-sheet';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
@@ -416,19 +417,22 @@ export default function ProductsAreaScreen() {
   const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
   const [openVariantId, setOpenVariantId] = useState(() => typeof variantId === 'string' && variantId ? variantId : undefined);
   const [restoring, setRestoring] = useState(openProductId !== null);
+  const [notFoundSearch, setNotFoundSearch] = useState<string | null>(null);
   const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
     setRestoring(false);
+    setNotFoundSearch(null);
     setOpenProductId(id);
     setOpenVariantId(variationId);
     router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
   }, [openVariantId]);
   const closeProduct = useCallback(() => {
     setRestoring(false);
+    setNotFoundSearch(null);
     setOpenProductId(null);
     setOpenVariantId(undefined);
-    router.setParams(openVariantId ? { productId: undefined, variantId: undefined } : { productId: undefined });
-  }, [openVariantId]);
+    router.setParams(openVariantId || notFoundSearch !== null ? { productId: undefined, variantId: undefined } : { productId: undefined });
+  }, [openVariantId, notFoundSearch]);
   const productDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
   const variationName = openVariantId ? rows.find(({ id }) => id === openVariantId)?.name : undefined;
@@ -444,12 +448,21 @@ export default function ProductsAreaScreen() {
     if (openProductId === null) return;
     if (openSheet) {
       if (restoring) setRestoring(false);
+      if (notFoundSearch !== null) setNotFoundSearch(null);
+      return;
+    }
+    if (notFoundSearch !== null) {
+      if (search !== notFoundSearch) closeProduct();
       return;
     }
     // Only the initial address can be waiting for a product still arriving in the first pull.
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
+    if (restoring && ready?.pullState === 'synced') {
+      setNotFoundSearch(search);
+      return;
+    }
     closeProduct();
-  }, [openProductId, openSheet, restoring, ready, closeProduct]);
+  }, [openProductId, openSheet, restoring, ready, closeProduct, notFoundSearch, search]);
   const tableColumns = useMemo(() => columns.order.filter((id) => columns.settings[id])
     .flatMap<ProductTableColumn<ProductAreaItem>>((orderId) => orderId === 'actions' ? {
       id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
@@ -676,6 +689,7 @@ export default function ProductsAreaScreen() {
         resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
+    {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
         disabled={ready.syncing} onPress={ready.sync}>

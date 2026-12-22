@@ -107,12 +107,16 @@ it.each(['connecting', 'syncing'] as const)('waits for a variation while %s even
   expect(sheet().getByText('Edit E2E product 4 · B')).toBeTruthy();
 });
 
-it('drops both ids when the requested variation is missing', () => {
+it('shows a missing variation and drops both ids on close', () => {
   productId = 'p4';
   variantId = 'v4b';
   publish([p1, withoutB]);
   mount();
   expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(within(screen.getByTestId('product-not-found')).getByText('No variation found')).toBeTruthy();
+  expect(router.setParams).not.toHaveBeenCalled();
+  press('product-not-found-close');
+  expect(screen.queryByTestId('product-not-found')).toBeNull();
   expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
   publish();
   expect(screen.queryByTestId(sheetId)).toBeNull();
@@ -166,7 +170,22 @@ it.each(['connecting', 'syncing'] as const)('waits for the requested product whi
   expect(sheet().getByText('Edit E2E product 4')).toBeTruthy();
 });
 
-it.each(['synced', 'error', 'offline'] as const)('drops a missing product when the pull is %s', (state) => {
+it.each([undefined, 'v4b'])('shows a missing product after sync and clears both ids on close (variantId %s)', (id) => {
+  productId = 'p4';
+  variantId = id;
+  publish([p1]);
+  mount();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(within(screen.getByTestId('product-not-found')).getByText('No product found')).toBeTruthy();
+  expect(router.setParams).not.toHaveBeenCalled();
+  press('product-not-found-close');
+  expect(screen.queryByTestId('product-not-found')).toBeNull();
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
+  publish();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+it.each(['error', 'offline'] as const)('drops a missing product when the pull is %s', (state) => {
   productId = 'p4';
   publish([p1], state);
   mount();
@@ -174,6 +193,25 @@ it.each(['synced', 'error', 'offline'] as const)('drops a missing product when t
   expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined }]]);
   publish();
   expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+it('keeps the missing panel through another pull and opens the product when it arrives', () => {
+  productId = 'p4';
+  publish([p1]);
+  mount();
+  expect(screen.getByTestId('product-not-found')).toBeTruthy();
+  publish([p1], 'syncing');
+  expect(screen.getByTestId('product-not-found')).toBeTruthy();
+  publish([p1], 'offline');
+  expect(screen.getByTestId('product-not-found')).toBeTruthy();
+  publish();
+  expect(sheet().getByText('Edit E2E product 4')).toBeTruthy();
+  expect(screen.queryByTestId('product-not-found')).toBeNull();
+  expect(router.setParams).not.toHaveBeenCalled();
+  publish([p1]);
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(screen.queryByTestId('product-not-found')).toBeNull();
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined }]]);
 });
 
 it('keeps the cashier’s choice when the requested product arrives', () => {
@@ -208,4 +246,14 @@ it.each([{ id: '' }, { id: ['p4'] }])('ignores an empty or array parameter and l
   publish();
   expect(screen.queryByTestId(sheetId)).toBeNull();
   expect(router.setParams).not.toHaveBeenCalled();
+});
+
+it('closes the missing panel on a new search', () => {
+  productId = 'p4';
+  publish([p1]);
+  mount();
+  expect(screen.getByTestId('product-not-found')).toBeTruthy();
+  fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-1' } });
+  expect(screen.queryByTestId('product-not-found')).toBeNull();
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
 });
