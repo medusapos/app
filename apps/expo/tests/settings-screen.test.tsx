@@ -495,9 +495,16 @@ describe('SettingsScreen', () => {
     } finally { Platform.OS = original; }
   });
 
-  it('on the web without BarcodeDetector the Use camera switch is not drawn', async () => {
+  it('on the web without BarcodeDetector the Use camera switch is drawn', async () => {
     params.section = 'scanner';
     supportedBrowser({ detector: false });
+    await mount();
+    expect(screen.getByTestId('barcode-sound-enabled')).toBeTruthy();
+    expect(screen.getByTestId('settings-scanner-camera')).toBeTruthy();
+  });
+
+  it('on the web without a camera API the Use camera switch is hidden', async () => {
+    params.section = 'scanner';
     await mount();
     expect(screen.getByTestId('barcode-sound-enabled')).toBeTruthy();
     expect(screen.queryByTestId('settings-scanner-camera')).toBeNull();

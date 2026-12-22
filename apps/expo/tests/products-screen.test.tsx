@@ -3457,7 +3457,7 @@ describe('ProductsScreen search scanner prefix and suffix', () => {
 });
 
 // v2's camera scan (web): the Use camera setting (on by default) draws TU's camera button beside the search.
-// It needs a camera API and a BarcodeDetector (jsdom has neither, so a supported browser is stubbed), and it is drawn
+// It needs a camera API (stubbed in jsdom), and it is drawn
 // only while the Sale's cart is in front, so the camera stops under an area.
 describe('ProductsScreen camera scan', () => {
   function supportedBrowser() {
@@ -3567,8 +3567,15 @@ describe('ProductsScreen camera scan', () => {
     } finally { Platform.OS = original; }
   });
 
-  it('with it on but no BarcodeDetector in the browser, no camera button', async () => {
+  it('with it on but no BarcodeDetector in the browser, the camera button shows', async () => {
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });
+    cameraOn();
+    await mount();
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+    expect(screen.getByTestId('camera-scan-button')).toBeTruthy();
+  });
+
+  it('with it on but no camera API in the browser, no camera button', async () => {
     cameraOn();
     await mount();
     expect(screen.getByRole('searchbox')).toBeTruthy();

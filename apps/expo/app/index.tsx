@@ -104,6 +104,7 @@ import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useCameraHeight } from '../lib/camera-height';
+import { cameraDecoder } from '../lib/camera-decoder';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
@@ -518,8 +519,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // subscription. Short camera reads warn on every decode.
   const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
+  const decoder = useMemo(cameraDecoder, []);
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
-  // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
+  // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
   const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
   const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
@@ -837,7 +839,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={cameraActive && cameraOn && !counting}
-      cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
+      cameraScanner={{ decoder, viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         readiness: !online ? 'Offline — only products already on this device will scan.'
           : catalogueState === 'loading' ? 'Sync is still starting — some products may not be found yet.' : undefined,
         scanCount: camera.scanCount, height: cameraHeight.height, onHeightChange: cameraHeight.save }} />
