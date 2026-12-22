@@ -290,7 +290,7 @@ function RegisterSection({ session }: { session: Session }) {
       </View>
     </View>
     <SettingsRow label="Remind the cashier to close at" actionAlign="end" divider action={
-      <Switch accessibilityLabel="Remind the cashier to close at" testID="settings-close-reminder" className="flex-row"
+      <Switch size="sm" accessibilityLabel="Remind the cashier to close at" testID="settings-close-reminder" className="flex-row"
         checked={closeAt !== null} onCheckedChange={(on) => { saveTime(on ? DEFAULT_CLOSE_REMINDER : null); setInvalidTime(null); }} />
     } />
     <View className="gap-1 px-4 pb-4">
@@ -352,7 +352,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     {connector.searchCustomers && <SettingsRow label="Default customer is cashier" actionAlign="end" divider action={
       // TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
       // items-center would center the thumb and the "on" translate would push it past the track.
-      <Switch accessibilityLabel="Default customer is cashier" testID="settings-default-customer-is-cashier" className="flex-row"
+      <Switch size="sm" accessibilityLabel="Default customer is cashier" testID="settings-default-customer-is-cashier" className="flex-row"
         checked={cashier.on} onCheckedChange={cashier.setOn} />
     } />}
     {connector.searchCustomers && cashierStatus ? <View className="px-4 pb-4">
@@ -594,7 +594,7 @@ function ScannerSection({ session }: { session: Session }) {
     {cameraSupported ? <SettingsGroup title="Camera" divider>
       <SettingsRow label="Use camera" actionAlign="end"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={
-        <Switch accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
+        <Switch size="sm" accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
           try { save({ ...settings, camera: checked }); setSwitchError(null); }
           catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }} />

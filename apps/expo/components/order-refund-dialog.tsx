@@ -110,7 +110,7 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
       <Text testID="order-refund-destination" className="text-sm text-muted-foreground">{`To ${label}`}</Text>
       <View className="flex-row items-center justify-between">
         <Label nativeID="order-refund-restock-label">Restock</Label>
-        <Switch testID="order-refund-restock" aria-labelledby="order-refund-restock-label" checked={restock} disabled />
+        <Switch size="sm" testID="order-refund-restock" aria-labelledby="order-refund-restock-label" checked={restock} disabled />
       </View>
       <Textarea testID="order-refund-reason" value={reason} editable={false} placeholder="Reason"
         accessibilityLabel="Reason" maxLength={REFUND_REASON_MAX} />

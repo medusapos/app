@@ -94,7 +94,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           <View className="flex-row items-center gap-3">
             {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                 items-center would center the thumb and the "on" translate would push it past the track. */}
-            <Switch testID="product-settings-out-of-stock" className="flex-row" aria-labelledby="product-settings-out-of-stock-label"
+            <Switch size="sm" testID="product-settings-out-of-stock" className="flex-row" aria-labelledby="product-settings-out-of-stock-label"
               checked={showOutOfStock} onCheckedChange={onShowOutOfStockChange} />
             <Label nativeID="product-settings-out-of-stock-label">Show out-of-stock products</Label>
           </View>
@@ -112,7 +112,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
                 onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
                 <GripVerticalIcon size={16} />
               </View>}
-              <Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
+              <Switch size="sm" testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
                 checked={!hidden.includes(id)} onCheckedChange={(on) => {
                   if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
                   else if (hideFilter) hideFilter(id);
@@ -159,7 +159,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           </ToggleGroup>
           <Text>Tile Fields</Text>
           {TILE_FIELDS.map((field) => <View key={field} className="flex-row items-center gap-3">
-            <Switch testID={`product-settings-tile-field-${field}`} className="flex-row" aria-labelledby={`product-settings-tile-field-${field}-label`}
+            <Switch size="sm" testID={`product-settings-tile-field-${field}`} className="flex-row" aria-labelledby={`product-settings-tile-field-${field}-label`}
               checked={settings.tileFields[field]}
               onCheckedChange={(on) => save({ ...settings, tileFields: { ...settings.tileFields, [field]: on } })} />
             <Label nativeID={`product-settings-tile-field-${field}-label`}>{TILE_FIELD_LABELS[field]}</Label>
@@ -169,13 +169,13 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             <Text>Columns</Text>
             <Text>Product Name</Text>
             {UNDER_NAME_LINES.map((line) => <View key={line} className="flex-row items-center gap-3 pl-6">
-              <Switch testID={`product-settings-under-name-${line}`} className="flex-row" aria-labelledby={`product-settings-under-name-${line}-label`}
+              <Switch size="sm" testID={`product-settings-under-name-${line}`} className="flex-row" aria-labelledby={`product-settings-under-name-${line}-label`}
                 checked={settings.tableColumns.underName[line]}
                 onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, underName: { ...settings.tableColumns.underName, [line]: on } } })} />
               <Label nativeID={`product-settings-under-name-${line}-label`}>{COLUMN_LABELS[line]}</Label>
             </View>)}
             {TABLE_COLUMN_CHOICES.map((column) => <View key={column} className="flex-row items-center gap-3">
-              <Switch testID={`product-settings-column-${column}`} className="flex-row" aria-labelledby={`product-settings-column-${column}-label`}
+              <Switch size="sm" testID={`product-settings-column-${column}`} className="flex-row" aria-labelledby={`product-settings-column-${column}-label`}
                 checked={settings.tableColumns.show[column]}
                 onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, show: { ...settings.tableColumns.show, [column]: on } } })} />
               <Label nativeID={`product-settings-column-${column}-label`}>{COLUMN_LABELS[column]}</Label>
