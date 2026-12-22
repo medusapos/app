@@ -495,6 +495,13 @@ function CardReadersSection({ session }: { session: Session }) {
   <PaymentProvidersGroup providers={read.providers ?? []} />
   </>;
 }
+// Match the key glyphs in v2's test-panel.tsx.
+function keyGlyph(key: string) {
+  if (key === 'Shift') return '⇧';
+  if (key === 'Enter' || key === 'Return') return '↵';
+  return key.length === 1 ? key : '';
+}
+
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
@@ -551,7 +558,7 @@ function ScannerSection({ session }: { session: Session }) {
     clearTimeout(timer.current);
     const first = trace.current.length === 0;
     trace.current.push({ key, timeMs });
-    setKeyDisplay(previous => (first ? '' : previous) + (key === 'Enter' ? '↵' : key.length === 1 ? key : ''));
+    setKeyDisplay(previous => (first ? '' : previous) + keyGlyph(key));
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
