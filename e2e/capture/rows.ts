@@ -141,7 +141,11 @@ async function healthArea(page: Page, size: Size, id: string) {
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
-export function cameraStub({ code, denied }: { code: string; denied: boolean }) {
+export function cameraStub({ code, denied, prompt }: { code: string; denied: boolean; prompt?: boolean }) {
+  const query = navigator.permissions.query.bind(navigator.permissions);
+  const state: PermissionState = prompt ? 'prompt' : denied ? 'denied' : 'granted';
+  const status = Object.assign(new EventTarget(), { name: 'camera', state, onchange: null });
+  navigator.permissions.query = (descriptor) => descriptor.name === 'camera' ? Promise.resolve(status) : query(descriptor);
   const w = window as unknown as { BarcodeDetector: unknown; __cameraCode?: boolean; __cameraStream?: MediaStream };
   navigator.mediaDevices.getUserMedia = async () => denied ? Promise.reject(new DOMException('denied', 'NotAllowedError'))
     : (w.__cameraStream = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).captureStream());
@@ -151,7 +155,8 @@ export function cameraStub({ code, denied }: { code: string; denied: boolean }) 
 // Stubs the camera before Settings draws the switch, so the host browser's BarcodeDetector never matters, and turns Use
 // camera on by clicking only if a stored choice turned it off. It's on by default, as in v2, so nothing needs restoring.
 async function cameraOn(page: Page, size: Size) {
-  await page.evaluate(cameraStub, { code: '', denied: false });
+  const stub = await page.addInitScript(cameraStub, { code: '', denied: false });
+  try { await page.reload(); } finally { await stub.dispose(); }
   await settings(page, size, 'scanner');
   const camera = page.getByRole('switch', { name: 'Use camera to scan barcodes' });
   if (await camera.getAttribute('aria-checked') === 'false') await camera.click();

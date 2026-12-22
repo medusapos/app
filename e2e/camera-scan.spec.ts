@@ -31,6 +31,17 @@ test('the camera scan button shows by default', async ({ page }) => {
   await expect(button(page)).toBeVisible();
 });
 
+test('a first camera scan explains access before asking for the camera', async ({ page }) => {
+  await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false, prompt: true });
+  await signIn(page);
+  await button(page).click();
+  await expect(page.getByTestId('camera-permission-request')).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as CameraWindow).__cameraStream === undefined)).toBe(true);
+  await page.getByRole('button', { name: 'Allow camera' }).click();
+  await expect(panel(page)).toBeVisible();
+});
+
 test('turning Use camera off hides the camera scan button on the Sale', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
