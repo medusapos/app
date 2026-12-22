@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
+
 ## 0.9.0 — 2026-12-21
 
 **Upgrade if your operators use `tally-ledger-resolve … resume` or `move` on parked till refunds.** In 0.8.0 and earlier, those commands and the till's retry of an interrupted refund could pay a customer who had already been paid back another way while the refund was parked (#1501). See "Fixed" below.
