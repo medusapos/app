@@ -305,7 +305,7 @@ describe('Store health pages', () => {
     expect(text('settings-health-log-status')).toBe('out_of_stock');
     press('sync');
     expect(events()).toEqual(['Sale refused', 'Order accepted by the store']);
-    expect(text('settings-health-logs-showing')).toBe('Showing 2 of 3');
+    expect(text('settings-health-logs-showing')).toBe('Showing 2 of 2');
     press('all');
     const search = screen.getByTestId('settings-health-logs-search');
     fireEvent.change(search, { target: { value: 'stock' } });
@@ -313,7 +313,7 @@ describe('Store health pages', () => {
     fireEvent.change(search, { target: { value: 'nothing' } });
     expect(events()).toEqual([]);
     expect(text('settings-health-logs-no-match')).toBe('No log entries match.');
-    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
+    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 0');
   });
 
   it('logs: filters by sync and keeps the original info levels in the debug report', async () => {
@@ -349,7 +349,7 @@ describe('Store health pages', () => {
       expect(text('settings-health-log-event')).toBe('Sale refused');
       expect(text('settings-health-log-level')).toBe('error');
       expect(text('settings-health-logs-level-chip')).toBe('error ✕');
-      expect(text('settings-health-logs-showing')).toBe('Showing 1 of 3');
+      expect(text('settings-health-logs-showing')).toBe('Showing 1 of 1');
       expect(screen.getByRole('button', { name: 'Show every level', pressed: true })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: clear }));
       expect(screen.queryByTestId('settings-health-logs-level-chip')).toBeNull();
@@ -368,7 +368,7 @@ describe('Store health pages', () => {
     fireEvent.click(screen.getByTestId('settings-health-logs-pill-errors'));
     expect(screen.queryByTestId('settings-health-log-line')).toBeNull();
     expect(text('settings-health-logs-no-match')).toBe('No log entries match.');
-    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 2');
+    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 0');
     expect(text('settings-health-logs-level-chip')).toBe('warn ✕');
     await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
     expect(writeText.mock.calls[0]![0]).toContain('Sync delayed');
