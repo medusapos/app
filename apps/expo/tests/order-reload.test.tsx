@@ -126,11 +126,18 @@ it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Lo
   getOrders.mockResolvedValue(answer);
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  expect(screen.getByTestId('orders-not-found').textContent).toContain('No order found');
+  expect(setParams).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('store-order-dismiss'));
+  await settle();
+  expect(screen.queryByTestId('orders-not-found')).toBeNull();
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
   fireEvent.click(screen.getByTestId('orders-load-more'));
   await settle();
   expect(screen.getByTestId('orders-row-order_1')).toBeTruthy();
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  expect(screen.queryByTestId('orders-not-found')).toBeNull();
+  expect(getOrders).toHaveBeenCalledOnce();
   // The address was given up once: the next page ends no second wait.
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
 });
@@ -140,6 +147,7 @@ it('gives up an unlisted order when the individual read fails', async () => {
   getOrders.mockRejectedValue(new Error('Read failed'));
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  expect(screen.queryByTestId('orders-not-found')).toBeNull();
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
 });
 
@@ -158,6 +166,15 @@ it('waits for the list when getOrders is unavailable', async () => {
   await mount({ orderId: order.id });
   expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1001');
   expect(setParams).not.toHaveBeenCalled();
+});
+
+it('gives up an unlisted order quietly when getOrders is unavailable', async () => {
+  connector.getOrders = undefined;
+  listOrders.mockResolvedValue({ orders: [other], hasMore: false });
+  await mount({ orderId: order.id });
+  expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  expect(screen.queryByTestId('orders-not-found')).toBeNull();
+  expect(setParams.mock.calls).toStrictEqual([[cleared]]);
 });
 
 it('keeps the order the cashier opened before the read answered', async () => {

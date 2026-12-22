@@ -12,6 +12,7 @@ import { ListSkeleton } from '../components/list-skeleton';
 import { OFFLINE_MARK, OfflineMark } from '../components/offline-mark';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
 import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { RefundChecksBlock } from '../components/refund-checks-block';
@@ -103,7 +104,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
   const restoring = useRef(false);
-  const [restoreMissed, setRestoreMissed] = useState(!connector.getOrders);
+  const [restoreMiss, setRestoreMiss] = useState<'missing' | 'failed' | null>(connector.getOrders ? null : 'failed');
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
@@ -206,13 +207,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       if (!restoring.current) return;
       const order = orders.find(item => item.id === openStoreId);
       if (order) setCheckedOrder(order);
-      else setRestoreMissed(true);
-    }, () => { if (restoring.current) setRestoreMissed(true); });
+      else setRestoreMiss('missing');
+    }, () => { if (restoring.current) setRestoreMiss('failed'); });
   }, []);
+  const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
   useEffect(() => {
     if (openStore) restoring.current = false;
-    else if (restoring.current && restoreMissed && !store.loading) onClose();
-  }, [openStore, restoreMissed, store.loading]);
+    else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
+  }, [openStore, restoreMiss, store.loading, showNotFound]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
   const [storeSyncs, setStoreSyncs] = useState(0);
@@ -313,6 +315,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
+    {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
