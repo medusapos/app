@@ -131,9 +131,9 @@ describe('handToCashiers', () => {
     ]);
   });
 
-  it('keeps only the eight most recent other cashiers', () => {
+  it('lists all nine other cashiers, latest sign-in first', () => {
     const signIns = Array.from({ length: 10 }, (_, index) => ({ email: `${index}@test`, at: new Date(index).toISOString() }));
-    expect(handToCashiers(signIns, {}, '9@test').map(({ name }) => name)).toEqual(['8', '7', '6', '5', '4', '3', '2', '1']);
+    expect(handToCashiers(signIns, {}, '9@test').map(({ name }) => name)).toEqual(['8', '7', '6', '5', '4', '3', '2', '1', '0']);
   });
 });
 
