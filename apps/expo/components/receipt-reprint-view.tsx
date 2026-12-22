@@ -72,7 +72,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
       autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View dataSet={{ print: 'receipt' }} className={`min-h-0 flex-1 px-3 pb-3${pickers ? '' : ' pt-3'}`}>
-      <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }}>{page ? <ThermalPaidReceipt page={page} />
+      <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }} enlarge={!!paper}>{page ? <ThermalPaidReceipt page={page} />
         : Platform.OS !== 'web' && templateId === 'gift' ? <GiftReceiptPreview receipt={receipt} />
         : Platform.OS !== 'web' && paper ? <NativeThermalReceipt receipt={receipt} paper={paper} />
         : <View ref={receiptRef}>
