@@ -1687,7 +1687,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     await mount();
     const head = within(table()).getByText('Billing Address', { exact: true }).closest('[role="columnheader"]');
     expect(head?.getAttribute('data-class')).toBe('flex-[2]');
-    expect(screen.getByTestId('orders-row-order_1-billing').getAttribute('data-class')).toBe(head?.getAttribute('data-class'));
+    expect(screen.getByTestId('orders-row-order_1-billing').getAttribute('data-class')?.split(' ')).toContain('flex-[2]');
   });
 });
 

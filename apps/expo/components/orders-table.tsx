@@ -245,7 +245,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   // As in v2's orders/row.tsx, the customer shares the number's line and the amounts sit beside the chevron.
   if (phone) return <View testID={testID} className="-mx-4" {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>
   {groups.map((group) => <Fragment key={group.day ?? ''}>
-    {group.day ? <View testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50 px-4 py-2">
+    {group.day ? <View testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50 px-3 py-2">
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
     {group.rows.map((item) => {
@@ -258,20 +258,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
             {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
               onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
-            onPress={open} className={`border-b-0 px-4 py-3${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}
-            bodyClassName="gap-1" trailing={<View className="flex-row items-center gap-2">
+            onPress={open} className={`border-b-0${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}
+            bodyClassName="gap-1" trailing={<>
               <View>
                 <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>
                 {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
               </View>
               <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
-            </View>}>
+            </>}>
             <View className="flex-row items-center gap-1">
               <Text testID={`${row}-number`} numberOfLines={1} className="shrink-0 text-foreground">{cells.number}</Text>
               <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-foreground">{`\u00a0· ${cells.customer}`}</Text>
               {note !== '' && note !== '—' ? <View testID={`${row}-note-icon`} accessibilityLabel="Customer note" className="text-muted-foreground"><NoteIcon size={16} /></View> : null}
             </View>
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row items-center gap-1">
               <View testID={`${row}-status`}>{statusBadge}</View>
               <View className="min-w-0 flex-1 flex-row">
                 <Text numberOfLines={1} className="shrink-0 text-sm text-muted-foreground">
@@ -281,12 +281,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             </View>
           </ListRow>
         </View>
-        {notices ? <View testID={`${row}-notices`} className="gap-1 border-b border-border px-4 pb-3">
+        {notices ? <View testID={`${row}-notices`} className="gap-1 border-b border-border px-3 pb-3">
           {syncNotices(notices, row, cells.retryable)}
         </View> : null}
       </Fragment>;
     })}
   </Fragment>)}</View>;
+  const cellClass = (id: OrderedColumn) => `${columnClass[id]} justify-center py-1.5`;
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
   return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : fill ? ' grow' : ''}`}
@@ -343,12 +344,12 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             <RowPress {...(!chevronOpens && { accessibilityRole: 'button', accessibilityLabel: `Open order ${cells.number}`, onPress: open })}
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
                 onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
-              className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
+              className={`min-h-row flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
-              case 'status': return <TableCell key={id} testID={`${row}-status`} className={columnClass[id]}>{statusBadge}</TableCell>;
+              case 'status': return <TableCell key={id} testID={`${row}-status`} className={cellClass(id)}>{statusBadge}</TableCell>;
               // v2's Order column shows a store order's bare number; labels, phone rows and till references keep the "#".
-              case 'number': return <TableCell key={id} testID={`${row}-number`} className={columnClass[id]}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
-              case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={columnClass[id]}>
+              case 'number': return <TableCell key={id} testID={`${row}-number`} className={cellClass(id)}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
+              case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={cellClass(id)}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
                   accessibilityLabel={`Filter orders by ${cells.customer}`} className={FILTER_CHIP_CLASS}
@@ -358,14 +359,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground">{address}</Text>}
                 {shippingAddress !== '' && <Text testID={`${row}-customer-shipping`} className="text-sm text-muted-foreground">{shippingAddress}</Text>}
               </TableCell>;
-              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className={columnClass[id]}><Text className={muted(billingText)}>{billingText}</Text></TableCell>;
+              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className={cellClass(id)}><Text className={muted(billingText)}>{billingText}</Text></TableCell>;
               case 'shipping': {
                 const text = cellText(orderShippingCell(item, shipping));
-                return <TableCell key={id} testID={`${row}-shipping`} className={columnClass[id]}><Text className={muted(text)}>{text}</Text></TableCell>;
+                return <TableCell key={id} testID={`${row}-shipping`} className={cellClass(id)}><Text className={muted(text)}>{text}</Text></TableCell>;
               }
               case 'note': {
                 const note = orderNoteCell(item, notes);
-                return <TableCell key={id} testID={`${row}-note`} className={columnClass[id]}>
+                return <TableCell key={id} testID={`${row}-note`} className={cellClass(id)}>
                   {note !== '' && note !== '—' ? <Tooltip delayDuration={150}>
                     <TooltipTrigger asChild openOnPress onPress={(event) => event.stopPropagation()}>
                       <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={undefined}
@@ -376,24 +377,24 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   </Tooltip> : null}
                 </TableCell>;
               }
-              case 'date': return <TableCell key={id} testID={`${row}-date`} className={columnClass[id]}>
+              case 'date': return <TableCell key={id} testID={`${row}-date`} className={cellClass(id)}>
                 <Text className="text-foreground">{formatDate(cells.date)}</Text>
               </TableCell>;
               case 'dateModified': {
                 const storeId = item.kind === 'store' ? item.order.id : item.storeId;
                 const date = storeId === undefined ? undefined : modified?.get(storeId);
-                return <TableCell key={id} testID={`${row}-dateModified`} className={columnClass[id]}>
+                return <TableCell key={id} testID={`${row}-dateModified`} className={cellClass(id)}>
                   {date && <Text className="text-foreground">{formatDate(date)}</Text>}
                 </TableCell>;
               }
-              case 'createdVia': return <TableCell key={id} testID={`${row}-createdVia`} className={columnClass.createdVia}>
+              case 'createdVia': return <TableCell key={id} testID={`${row}-createdVia`} className={cellClass(id)}>
                 {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
               </TableCell>;
-              case 'cashier': return <TableCell key={id} testID={`${row}-cashier`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
+              case 'cashier': return <TableCell key={id} testID={`${row}-cashier`} className={cellClass(id)}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'register': {
                 const text = cellText(orderRegisterCell(item, registers, registerLabel));
                 const registerId = orderRegisterId(item, registers);
-                return <TableCell key={id} testID={`${row}-register`} className={columnClass[id]}>
+                return <TableCell key={id} testID={`${row}-register`} className={cellClass(id)}>
                   {onFilterRegister && registerId && text && text !== '—' ? <Pressable testID={`${row}-register-chip`}
                     accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
                     accessibilityLabel={`Filter orders by ${text}`} className={FILTER_CHIP_CLASS}
@@ -402,8 +403,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   </Pressable> : <Text numberOfLines={1} className={muted(text)}>{text}</Text>}
                 </TableCell>;
               }
-              case 'payment': return <TableCell key={id} testID={`${row}-payment`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
-              case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={columnClass[id]}>
+              case 'payment': return <TableCell key={id} testID={`${row}-payment`} className={cellClass(id)}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
+              case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={cellClass(id)}>
                 {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Tooltip delayDuration={150}>
                   <TooltipTrigger asChild>
                     <Pressable testID={`${row}-receipt-button`} role={undefined}
@@ -416,14 +417,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   <TooltipContent><TableText>Receipt</TableText></TooltipContent>
                 </Tooltip>}
               </TableCell>;
-              case 'actions': return <TableCell key={id} testID={`${row}-actions`} className={columnClass[id]}>
+              case 'actions': return <TableCell key={id} testID={`${row}-actions`} className={cellClass(id)}>
                 {chevronOpens ? <IconButton testID={`${row}-open`} accessibilityLabel={`Open order ${cells.number}`} onPress={open}>
                   <ChevronRightIcon size={20} />
                 </IconButton> : <Text className="text-muted-foreground">›</Text>}
               </TableCell>;
               case 'total': {
                 const refunded = orderRefundedCell(item);
-                return <TableCell key={id} testID={`${row}-total`} className={columnClass[id]}>
+                return <TableCell key={id} testID={`${row}-total`} className={cellClass(id)}>
                   <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
                   {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
                   {columns.totalPayment && cells.payment !== '—' && <Text testID={`${row}-total-payment`} className="text-right text-sm text-muted-foreground" numberOfLines={1}>{cells.payment}</Text>}

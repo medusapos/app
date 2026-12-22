@@ -67,6 +67,10 @@ it('gives a phone order button press feedback and a 56 pt floor inside the row d
   const row = screen.getByTestId('orders-row-one');
   const button = within(row).getByRole('button', { name: 'Open order #one' });
   expect(classes(button)).toEqual(expect.arrayContaining(['active:bg-accent', 'min-h-14', 'border-b-0']));
+  expect(classes(button)).toEqual(expect.arrayContaining(['px-3', 'py-2']));
+  const amount = within(button).getByTestId('orders-row-one-total').parentElement!;
+  expect(amount.parentElement).toBe(button);
+  expect(amount.nextElementSibling?.querySelector('svg')).toBeTruthy();
   expect(classes(row)).toEqual(expect.arrayContaining(['border-b']));
 });
 
@@ -322,6 +326,20 @@ it.each([
       expect(tokens).not.toContain('px-4');
     }
   });
+});
+
+it('centres order cells with compact vertical padding and a minimum row height', () => {
+  renderTable();
+  const row = within(screen.getByTestId('orders-row-one'));
+  expect(classes(row.getByRole('button', { name: 'Open order #one' }))).toContain('min-h-row');
+  for (const cell of row.getAllByRole('cell')) {
+    expect(classes(cell)).toEqual(expect.arrayContaining(['justify-center', 'py-1.5']));
+    expect(classes(cell)).not.toContain('py-4');
+  }
+  for (const head of screen.getAllByRole('columnheader')) {
+    expect(classes(head)).not.toContain('justify-center');
+    expect(classes(head)).not.toContain('py-1.5');
+  }
 });
 
 it.each([
