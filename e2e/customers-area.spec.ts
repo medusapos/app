@@ -8,7 +8,7 @@ test('the Customers area finds and edits a customer', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Customers');
   await page.getByTestId('customers-search').fill(email);
-  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).getByTestId(`customer-row-${id}-open`).click();
   await page.getByPlaceholder('Phone number').fill('+44 20 7946 0000');
   await page.getByTestId('customer-save').click();
   await expect(page.getByLabel(`Ada Lovelace, ${email}, +44 20 7946 0000`, { exact: true })).toBeVisible();
@@ -97,7 +97,7 @@ test('the Customers area edits a stored billing address in place', async ({ page
   await signIn(page);
   await openArea(page, 'Customers');
   await page.getByTestId('customers-search').fill(email);
-  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).getByTestId(`customer-row-${id}-open`).click();
   await expect(page.getByLabel('Address line 1', { exact: true })).toHaveValue('1 Old St');
   await page.getByLabel('City', { exact: true }).fill('Leeds');
   await page.getByTestId('customer-save').click();
@@ -202,7 +202,7 @@ test('the Customers table opens by Last name ascending, a header tap reverses an
   await page.getByTestId('customers-search').fill(uuid);
   await expect(page.getByTestId(`customer-row-${young}`)).toBeVisible();
   await expect(page.getByTestId(`customer-row-${abbott}`)).toBeVisible();
-  const rows = page.locator('[data-testid^="customer-row-"]');
+  const rows = page.locator('[role="row"] > [data-testid^="customer-row-"]');
   const header = page.getByTestId('customers-sort-lastName');
   await expect(header.getByTestId('customers-sort-lastName-asc')).toBeVisible();
   await expect(rows).toHaveCount(2);

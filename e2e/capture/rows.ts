@@ -2112,10 +2112,10 @@ export const rows: CaptureRow[] = [
       await page.reload();
       await openArea(page, 'Customers');
       await page.getByTestId('customers-search').fill(tag);
-      await expect(page.getByTestId(/^customer-row-/)).toHaveCount(3);
+      await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(3);
       await page.getByTestId('customers-sort-id').click();
       await expect(page.getByTestId('customers-sort-id-asc')).toBeVisible();
-      await expect(page.getByTestId(/^customer-row-/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
+      await expect(page.getByTestId(/^customer-row-(?!.*-open$)/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
     } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
   } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
@@ -2161,7 +2161,7 @@ export const rows: CaptureRow[] = [
     await sixtyCustomers();
     await page.route(customersPage(url => Number(url.searchParams.get('offset')) > 0), () => {});
     await openArea(page, 'Customers');
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
     await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     const list = page.getByTestId('customers-list');
     await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
@@ -2174,11 +2174,11 @@ export const rows: CaptureRow[] = [
     await sixtyCustomers();
     await page.route(customersPage(url => !!url.searchParams.get('q')), () => {});
     await openArea(page, 'Customers');
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
     await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     await page.getByTestId('customers-search').fill('ada');
     await expect(page.getByTestId('customers-searching-line')).toBeVisible();
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
   }, after: dropSixty },
   { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;

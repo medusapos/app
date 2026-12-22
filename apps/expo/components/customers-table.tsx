@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
-  Avatar, avatarInitials, ChevronDownIcon, ChevronUpIcon, ListRow, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
+  Avatar, avatarInitials, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, IconButton, ListRow, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText, usePointer,
 } from '@tallyui/components';
 import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
@@ -31,6 +31,8 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   const sort = onSortChange ? controlledSort : localSort;
   const setSort = onSortChange ?? setLocalSort;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const visible = order.filter((id) => columns[id]);
+  const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
   if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const activeSort = sort; // v2's DataTable only hides the column, so its sort stays active.
   const rows = sortProducts(customers, activeSort, (customer, field) => customer[field as SortField]);
@@ -59,7 +61,6 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           leading={leading} trailing={trailing} onPress={() => onOpen(customer)}>{body}</ListRow>
       : <View key={customer.id} {...rowProps(customer)} className={className}>{leading}<View className="min-w-0 flex-1">{body}</View>{trailing}</View>;
   })}</View>;
-  const visible = order.filter((id) => columns[id]);
   const sticky = Platform.OS === 'web';
   const sortHead = (field: SortField, label: string, className?: string) => {
     const dir = activeSort?.field === field ? activeSort.dir : null;
@@ -108,11 +109,17 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
               {customerAddressLines(customer[id]).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
             </TableCell>;
             case 'createdAt': return <TableCell key={id} testID={`${cell}-created`}><Text className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell>;
-            case 'actions': return onOpen ? <TableCell key={id} className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null;
+            case 'actions': return onOpen ? <TableCell key={id} className="w-10 flex-none items-end">
+              {chevronOpens ? <IconButton testID={`${props.testID}-open`}
+                accessibilityLabel={`Open customer ${customer.name || customer.email || customer.phone || customer.id}`}
+                onPress={() => onOpen(customer)}>
+                <ChevronRightIcon size={20} />
+              </IconButton> : <ChevronRightIcon size={20} className="text-muted-foreground" />}
+            </TableCell> : null;
           } })}
         </>;
-        return <TableRow key={customer.id}>
-          {onOpen
+        return <TableRow key={customer.id} className={onOpen && chevronOpens ? 'web:hover:bg-transparent' : undefined}>
+          {onOpen && !chevronOpens
             ? <Pressable {...props} className={`${props.className} active:bg-accent web:hover:bg-accent`} accessibilityRole="button" onPress={() => onOpen(customer)}>{cells}</Pressable>
             : <View {...props}>{cells}</View>}
         </TableRow>;

@@ -19,7 +19,8 @@ test('the Customers area saves a different shipping address beside the stored bi
   await signIn(page);
   await openArea(page, 'Customers');
   await page.getByTestId('customers-search').fill(email);
-  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true })
+    .getByRole('button', { name: 'Open customer Ada Lovelace', exact: true }).click();
   await expect(page.getByLabel('Address line 1', { exact: true })).toHaveValue('1 Old St');
   await expect(page.getByText('Same as billing', { exact: true })).toBeVisible();
   await page.getByTestId('customer-shipping-different').click();
@@ -71,7 +72,8 @@ const openCustomer = async (page: Page, email: string) => {
   await signIn(page);
   await openArea(page, 'Customers');
   await page.getByTestId('customers-search').fill(email);
-  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+  await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true })
+    .getByRole('button', { name: 'Open customer Ada Lovelace', exact: true }).click();
   await expect(page.getByLabel('Address line 1', { exact: true })).toHaveValue('1 Old St');
 };
 
