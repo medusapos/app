@@ -7,9 +7,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FittedReceiptFrame, fittedFrameWidth, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
-afterEach(cleanup);
+const viewport = vi.hoisted((): { width?: number } => ({}));
+vi.mock('react-native', async (importOriginal) => {
+  const native = await importOriginal<typeof import('react-native')>();
+  return {
+    ...native,
+    useWindowDimensions: () => {
+      const dimensions = native.useWindowDimensions();
+      return viewport.width === undefined ? dimensions : { ...dimensions, width: viewport.width };
+    },
+  };
+});
+
+afterEach(() => { cleanup(); delete viewport.width; });
 
 describe('ReceiptPickers', () => {
+  // react-native-web leaves className off the DOM.
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  function classes(node: Element): string[] {
+    let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+    while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+    return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+  }
+
   const network: PrinterProfile = { id: 'kitchen', name: 'Kitchen printer', connectionType: 'network', address: '10.0.0.9' };
   const epson: PrinterProfile = { ...network, id: 'counter', name: 'Counter', vendor: 'epson' };
   const mount = (onTemplateChange = vi.fn()) => {
@@ -25,15 +45,25 @@ describe('ReceiptPickers', () => {
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
   });
 
-  it('gives both triggers and every template and printer option a 48px minimum height', () => {
-    // react-native-web leaves className off the DOM.
-    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
-    function classes(node: Element): string[] {
-      let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
-      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
-      return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+  it('stacks Template and Printer above their selects at 390 px', () => {
+    viewport.width = 390;
+    mount();
+    for (const label of [screen.getByText('Template'), screen.getByText('Printer')]) {
+      expect(classes(label)).not.toContain('w-32');
+      expect(classes(label.parentElement!)).not.toContain('flex-row');
     }
+  });
 
+  it('keeps Template and Printer beside their selects at 1024 px', () => {
+    viewport.width = 1024;
+    mount();
+    for (const label of [screen.getByText('Template'), screen.getByText('Printer')]) {
+      expect(classes(label)).toContain('w-32');
+      expect(classes(label.parentElement!)).toContain('flex-row');
+    }
+  });
+
+  it('gives both triggers and every template and printer option a 48px minimum height', () => {
     render(<><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()} printers={[epson]} /><PortalHost /></>);
     const template = screen.getByTestId('receipt-template-select');
     const printer = screen.getByTestId('receipt-printer-select');
