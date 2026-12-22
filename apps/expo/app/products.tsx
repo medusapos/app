@@ -35,10 +35,10 @@ import {
   PRODUCTS_EDIT_DENIED,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
-  filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
+  filterProductAreaRowsOnSale, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts,
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
-  PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
+  PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
@@ -388,10 +388,9 @@ export default function ProductsAreaScreen() {
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  const [categoryId, setCategoryId] = useState<string | null>(() =>
-    session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);
-  const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
-  // Collection, In stock and On sale last for this cashier's session.
+  // These filters last for this cashier's session.
+  const [categoryId, selectCategory] = useAreaState<string | null>(session, 'products.category', null);
+  const [tagId, selectTag] = useAreaState<string | null>(session, 'products.tag', null);
   const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
   const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
   const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
@@ -607,14 +606,6 @@ export default function ProductsAreaScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
-  const selectCategory = (id: string | null) => {
-    setCategoryId(id);
-    saveProductsAreaCategory(defaultStorage(), session.baseUrl, id);
-  };
-  const selectTag = (id: string | null) => {
-    setTagId(id);
-    saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
-  };
   const resetFilters = () => {
     setOnSaleOnly(false);
     setStockStatus(null);
@@ -688,7 +679,7 @@ export default function ProductsAreaScreen() {
       }} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {/* Only the category and tag are kept per store. The whole row scrolls sideways. */}
+    {/* The whole row scrolls sideways. */}
     {ready ? <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="products-filter-row"
       style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
       <View style={{ flexShrink: 0 }}>

@@ -1,7 +1,6 @@
 import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel } from '@tallyui/core';
 import { catalogueEntries, productCategories, sortProducts, type ProductSort, type ProductSortValue } from '@tallyui/pos';
 import { matchesWords } from './search-words';
-import type { SessionStorage } from './session';
 
 export type ProductAreaRow = {
   id: string; name: string; sku: string; barcode: string; price: string; stock: string;
@@ -394,42 +393,4 @@ export function filterProductAreaRowsByStockStatus(rows: ProductAreaRow[], statu
 export function filterProductAreaRowsOnSale(rows: ProductAreaRow[], onSaleOnly: boolean): ProductAreaRow[] {
   if (!onSaleOnly) return rows;
   return rows.filter((row) => row.onSale);
-}
-
-// The Products area's category choice per store on this device, kept apart from the Sale's catalogue view.
-const CATEGORY_PREFIX = 'medusapos.products-area.';
-
-/** The stored category id, or null for All or a missing, corrupt or unreadable value. */
-export function loadProductsAreaCategory(storage: SessionStorage | null, baseUrl: string): string | null {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(CATEGORY_PREFIX + baseUrl) ?? 'null');
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    const category = (value as { category?: unknown }).category;
-    return typeof category === 'string' && category !== '' ? category : null;
-  } catch { return null; }
-}
-
-export function saveProductsAreaCategory(storage: SessionStorage | null, baseUrl: string, categoryId: string | null): void {
-  try {
-    storage?.setItem(CATEGORY_PREFIX + baseUrl, JSON.stringify({ category: categoryId }));
-  } catch (error) { console.warn('Could not save the Products category:', error); }
-}
-
-// The Products area's tag choice per store on this device, beside its category choice.
-const TAG_PREFIX = 'medusapos.products-area-tag.';
-
-/** The stored tag id, or null for none or a missing, corrupt or unreadable value. */
-export function loadProductsAreaTag(storage: SessionStorage | null, baseUrl: string): string | null {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(TAG_PREFIX + baseUrl) ?? 'null');
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    const tag = (value as { tag?: unknown }).tag;
-    return typeof tag === 'string' && tag !== '' ? tag : null;
-  } catch { return null; }
-}
-
-export function saveProductsAreaTag(storage: SessionStorage | null, baseUrl: string, tagId: string | null): void {
-  try {
-    storage?.setItem(TAG_PREFIX + baseUrl, JSON.stringify({ tag: tagId }));
-  } catch (error) { console.warn('Could not save the Products tag:', error); }
 }
