@@ -87,9 +87,10 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     const levelButton = <LogLevel level={kind} active={active} table={showTable} onPress={() => setLevel(active ? null : kind)} />;
     const ok = entry.syncRecord?.outcome === 'ok';
     const chip = !ok && entry.syncRecord?.code && (entry.level === 'error' || entry.level === 'warn');
-    const tone = ok ? 'text-success' : 'text-foreground';
+    // v2's CodeChip (logs/ledger.tsx): the code in a pale red tint, monospace and semibold.
+    const tone = ok ? 'text-success' : chip ? 'text-destructive-text' : 'text-foreground';
     const status = <Text testID="settings-health-log-status" numberOfLines={1}
-      className={`shrink max-w-full ${tone} ${chip ? 'rounded border border-border px-1 text-xs' : 'text-sm'}`}>{logStatus(entry)}</Text>;
+      className={`shrink max-w-full ${tone} ${chip ? 'rounded-md bg-destructive/15 px-2 py-0.5 font-mono text-xs font-semibold' : 'text-sm'}`}>{logStatus(entry)}</Text>;
     return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
       <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
       {levelButton}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDayHeader, formatOrderDate, formatReceiptDate, formatRefundAge, formatShortDay } from './format-date';
+import { formatDate, formatDayHeader, formatOrderDate, formatReceiptDate, formatRecordAge, formatRefundAge, formatShortDay } from './format-date';
 
 describe('formatDate', () => {
   it('formats a valid date in the local locale', () => {
@@ -44,6 +44,22 @@ describe('formatRefundAge', () => {
     expect(formatRefundAge(null, now)).toBe('');
     expect(formatRefundAge(undefined, now)).toBe('');
     expect(formatRefundAge('not a date', now)).toBe('not a date');
+  });
+});
+
+describe('formatRecordAge', () => {
+  const now = new Date(2026, 11, 21, 12);
+
+  it('shows recent ages in minutes or approximate hours', () => {
+    const minutes = new Date(now.getTime() - 5 * 60_000);
+    const hours = new Date(now.getTime() - 8 * 3_600_000);
+    expect(formatRecordAge(minutes.toISOString(), now)).toBe('5 minutes ago');
+    expect(formatRecordAge(hours.toISOString(), now)).toMatch(/^about .*hour/);
+  });
+
+  it('shows the long date with the year for older records', () => {
+    const stamp = new Date(2025, 11, 21, 12);
+    expect(formatRecordAge(stamp.toISOString(), now)).toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(stamp));
   });
 });
 

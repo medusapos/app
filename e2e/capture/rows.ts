@@ -301,10 +301,18 @@ async function tillJson(page: Page, size: Size, branch?: string) {
   await jsonTreeRoot(page, 'order-detail', branch);
 }
 
+// A wide table on a mouse opens an order only from its chevron (v2 orders/cells/actions.tsx); elsewhere the row is the button.
+async function openOrderRow(page: Page, id: string) {
+  const row = page.getByTestId('orders-table').getByTestId(`orders-row-${id}`);
+  const chevron = row.getByTestId(`orders-row-${id}-open`);
+  await row.waitFor();
+  await (await chevron.count() ? chevron : row).click();
+}
+
 async function storeJson(page: Page, branch?: string) {
   const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
   await openArea(page, 'Orders');
-  await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+  await openOrderRow(page, order.id);
   await page.getByTestId('store-order-detail-sheet').getByTestId('store-order-tab-json').click();
   await jsonTreeRoot(page, 'store-order', branch);
 }
@@ -1577,7 +1585,7 @@ export const rows: CaptureRow[] = [
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
       { first_name: 'Grace', last_name: 'Hopper', company: 'Hopper Systems', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
     await openArea(page, 'Orders');
-    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await openOrderRow(page, order.id);
     const sheet = page.getByTestId('store-order-detail-sheet');
     await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
@@ -1593,7 +1601,7 @@ export const rows: CaptureRow[] = [
   { id: '10.3.9.1', title: 'Order sheet meta line, web order', state: "A web order's store sheet: the store name in the foreground colour and no POS badge (v2 or-4)", only: ['tablet'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
     await openArea(page, 'Orders');
-    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await openOrderRow(page, order.id);
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
@@ -1603,7 +1611,7 @@ export const rows: CaptureRow[] = [
     try {
       const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
       await openArea(page, 'Orders');
-      await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+      await openOrderRow(page, order.id);
       // The box keeps its size while the picture loads, so wait for the picture itself.
       const picture = page.getByTestId('store-order-detail-sheet').getByTestId('order-detail-line-image-0').locator('img');
       await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete ? img.naturalWidth : 0).catch(() => 0)).toBeGreaterThan(0);
@@ -1615,7 +1623,7 @@ export const rows: CaptureRow[] = [
     const token = await adminToken();
     const order = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
     await openArea(page, 'Orders');
-    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await openOrderRow(page, order.id);
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('order-detail-status')).not.toHaveText(/cancel/i);
     const canceled = await fetch(`${backend}/admin/orders/${order.id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
@@ -1626,7 +1634,7 @@ export const rows: CaptureRow[] = [
   { id: '10.3.15', title: 'Order sheet Sync, store out of reach', state: "Sync pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 orders View tab)", only: ['tablet', 'phone'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
     await openArea(page, 'Orders');
-    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await openOrderRow(page, order.id);
     await page.route(`**/admin/orders/${order.id}?**`, (route) => route.abort());
     const sheet = page.getByTestId('store-order-detail-sheet');
     await sheet.getByTestId('order-detail-sync').click();
@@ -1748,6 +1756,16 @@ export const rows: CaptureRow[] = [
     const row = card.getByTestId(`orders-row-${order.id}`);
     expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  } },
+  // AUDIT 18: v2's orders/cells/actions.tsx makes the chevron the Open button for a mouse.
+  { id: '10.15', title: 'Orders chevron opens on a mouse', state: 'Orders on a desktop with Actions shown: the pointer over the till sale\'s chevron, a button named Open order; the row itself is not a button (v2 cells/actions.tsx)', only: ['desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    const card = page.getByTestId('orders-table-card');
+    const chevron = card.getByTestId(/^orders-row-.*-open$/).first();
+    await expect(chevron).toHaveAccessibleName(/^Open order /);
+    await expect(card.getByRole('button', { name: /^Open order / })).toHaveCount(await card.getByTestId(/^orders-row-.*-open$/).count());
+    await chevron.hover();
   } },
   { id: '10.9', title: 'Order Settings, Customer Note', state: 'Order Settings open with the defaults: Customer Note on, after Billing Address (v2 or-3)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
@@ -2486,6 +2504,18 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('receipt-dialog');
     await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
     await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
+  } },
+  // AUDIT 17: the category filter is v2's menu chip (reports/bar.tsx), tinted while it narrows the report.
+  { id: '13.8', title: 'Reports: Top products by category', state: 'Top products narrowed to Food: the tinted category chip with its x, and its menu open with Food ticked', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-products-open').click();
+    const chip = page.getByTestId('report-sheet').getByTestId('report-sheet-category');
+    await chip.click();
+    await page.getByRole('radio', { name: 'Food', exact: true }).click();
+    await expect(page.getByTestId('report-sheet-category-clear')).toBeVisible();
+    await chip.click();
+    await expect(page.getByRole('radio', { name: 'Food', exact: true })).toBeChecked();
   } },
   { id: '13b', title: 'Closure history', state: 'Closures view after a close', reach: async (page) => {
     await closeRegister(page);
