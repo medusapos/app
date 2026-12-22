@@ -254,7 +254,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
     const resolved = variants.map(({ id }) => variantOptionValues(product, id, options));
     const optionFilters = options.flatMap(({ id, title, values }) => {
       const carried = new Set(resolved.flatMap((chosen) => chosen.get(id) ?? []));
-      if (carried.size < 2) return [];
+      if (carried.size === 0) return [];
       const ordered = new Set([...values.map(({ value }) => value).filter((value) => carried.has(value)), ...carried]);
       return [{ id, title, values: [...ordered].map((value) => ({ id: value, value })) }];
     });

@@ -2152,7 +2152,21 @@ describe('the Variations choice', () => {
       expect(footer()).toBe('Showing 2 of 4');
     });
 
-    it('an option with one value stays a plain text line', () => {
+    it('tapping the only Fit value opens Hoodie in place with all variations and Fit set to Regular', () => {
+      storage();
+      const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
+      const variants = hoodie.variants.map((variant) => ({
+        ...variant, options: [...variant.options, { option_id: 'fit', value: 'Regular' }],
+      }));
+      show([{ ...hoodie, options: [...hoodie.options, fit], variants }]);
+      const row = within(screen.getByTestId('product-row-p6'));
+      fireEvent.click(row.getByRole('button', { name: 'Fit: Regular, Hoodie' }));
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      expect(screen.getByTestId('products-option-fit').textContent).toBe('Fit: Regular');
+    });
+
+    it('an option no variation carries stays a plain text line', () => {
       const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
       show([{ ...hoodie, options: [...hoodie.options, fit] }]);
       const row = within(screen.getByTestId('product-row-p6'));
