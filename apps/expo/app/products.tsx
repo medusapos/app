@@ -1,10 +1,10 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
@@ -526,6 +526,10 @@ export default function ProductsAreaScreen() {
   if (placeId !== null && search !== placeSearch) openPlace(null);
   const place = useMemo(() => inPlace && placeId ? products.find((product) => product.id === placeId) ?? null : null,
     [inPlace, placeId, products]);
+  const placeBack = useRef<View>(null);
+  useEffect(() => {
+    if (placeId && Platform.OS === 'web') (placeBack.current as unknown as HTMLElement)?.focus({ preventScroll: true });
+  }, [placeId]);
   // On web, v2's Esc goes back as the Products link does.
   useEscapeBack(pathname === '/products' && place !== null, () => openPlace(null));
   // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
@@ -659,12 +663,16 @@ export default function ProductsAreaScreen() {
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
-    {ready && place ? <View className="flex-row items-center gap-1 px-4 pb-2" testID="products-place">
-      <Pressable role="button" testID="products-place-back" onPress={() => openPlace(null)} className="py-1">
-        <Text className="text-primary">Products</Text>
+    {ready && place ? <View className="min-h-11 flex-row flex-wrap items-center gap-1 px-4 pb-2" testID="products-place">
+      <Pressable ref={placeBack} role="button" testID="products-place-back" onPress={() => openPlace(null)}
+        className="min-h-11 items-center justify-center">
+        {(state) => <View className={`flex-row items-center gap-1 rounded-md px-2 py-1 ${state.pressed || ('hovered' in state && state.hovered) ? 'bg-muted' : ''}`}>
+          {phone ? <ChevronLeftIcon size={16} aria-hidden /> : null}
+          <Text className="font-medium text-foreground">Products</Text>
+        </View>}
       </Pressable>
-      <ChevronDownIcon size={14} style={{ transform: [{ rotate: '-90deg' }] }} />
-      <Text className="font-semibold" testID="products-place-name">{place.name}</Text>
+      {phone ? null : <ChevronRightIcon size={14} className="text-muted-foreground" aria-hidden />}
+      <Text className="min-w-0 shrink font-semibold text-foreground" testID="products-place-name">{place.name}</Text>
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
