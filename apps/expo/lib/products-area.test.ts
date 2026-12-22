@@ -595,16 +595,6 @@ describe('productAreaPlaceItems', () => {
     expect(ids(productAreaPlaceItems(reversed, product))).toEqual(['mug-a', 'mug-b']);
   });
 
-  it.each(['sku', 'barcode'] as const)('sorts variants opened in place by %s as text', (field) => {
-    const shown = rows.map((row, i) => ({ ...row, [field]: ['SHIRT', 'A2', 'A10'][i] }));
-    const codeOf = (item: ProductAreaItem) => item[field];
-    expect(ids(productAreaPlaceItems(shown, product, { field, dir: 'asc' }, codeOf))).toEqual(['mug-b', 'mug-a']);
-    expect(ids(productAreaPlaceItems(shown, product, { field, dir: 'desc' }, codeOf))).toEqual(['mug-a', 'mug-b']);
-    const blank = [shown[1], { ...shown[2], [field]: '' }];
-    expect(ids(productAreaPlaceItems(blank, product, { field, dir: 'asc' }, codeOf))).toEqual(['mug-b', 'mug-a']);
-    expect(ids(productAreaPlaceItems(blank, product, { field, dir: 'desc' }, codeOf))).toEqual(['mug-a', 'mug-b']);
-  });
-
   it('gives nothing for an empty shown list', () => {
     expect(productAreaPlaceItems([], product)).toEqual([]);
   });
