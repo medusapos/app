@@ -95,16 +95,17 @@ it('shows a red refund sum under Total for partial and multiple refunds, and no 
   expect(screen.queryByTestId(`orders-row-${guest.id}-refunded`)).toBeNull();
 });
 
-it.each([
+for (const phone of [false, true]) it.each([
   { moves: ['ArrowDown'], expected: sale },
   { moves: ['ArrowDown', 'ArrowDown'], expected: guest },
   { moves: ['ArrowDown', 'ArrowUp'], expected: sale },
-])('opens the day-grouped row after $moves and Enter', ({ moves, expected }) => {
+])(`opens the day-grouped row after $moves and Enter${phone ? ' on a phone' : ''}`, ({ moves, expected }) => {
+  if (phone) setWindowWidth(390, 844);
   const older = { ...sale, id: 'older', reference: 'older', placedAt: '2026-11-23T09:00:00Z' };
   const onOpenStore = vi.fn();
-  render(<OrdersTable testID="orders" days rows={[older, sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
+  const table = render(<OrdersTable testID="orders" days rows={[older, sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} />);
-  const body = screen.getAllByRole('rowgroup')[1]!;
+  const body = phone ? screen.getByTestId('orders') : screen.getAllByRole('rowgroup')[1]!;
   expect(body.tabIndex).toBe(0);
   body.focus();
   expect(document.activeElement).toBe(body);
@@ -113,9 +114,16 @@ it.each([
     const row = within(body).getByRole('button', { name: `Open order #${order.reference}` });
     expect(row.getAttribute('tabindex')).toBe(order === expected ? '0' : '-1');
     if (order === expected) expect(document.activeElement).toBe(row);
+    // The keyboard's focus ring sits on the focused row (after one move: jsdom drops it on a second focus move,
+    // which a real browser keeps; capture row 10.0k shows it after ArrowDown twice).
+    if (order === expected && moves.length === 1) expect(classes(row)).toContain('web:outline-primary');
   }
   fireEvent.keyDown(body, { key: 'Enter' });
   expect(onOpenStore).toHaveBeenCalledExactlyOnceWith(expected);
+  if (phone) {
+    table.unmount();
+    setWindowWidth(1024, 768);
+  }
 });
 
 it("with Receipt on, a till sale's row has a printer button and a store order's cell is empty", () => {

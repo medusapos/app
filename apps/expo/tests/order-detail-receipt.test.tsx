@@ -124,8 +124,11 @@ describe('order detail Receipt (row 10.3)', () => {
 
   it('Back from a reprint opened by initialView returns to the order detail', async () => {
     render(sheet(sale(), undefined, undefined, 'receipt'));
-    fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
+    const view = await screen.findByTestId('order-detail-receipt-view');
+    expect(screen.queryByTestId('order-detail-tab-view')).toBeNull();
+    fireEvent.click(within(view).getByRole('button', { name: 'Back' }));
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.getByTestId('order-detail-tab-view')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
   });
 

@@ -1068,6 +1068,27 @@ export const rows: CaptureRow[] = [
     await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
+  { id: '07f.1', title: 'Paid, offline, Paper theme', state: 'Paid while offline in the Paper theme: Awaiting store in the darker warning text colour (v2 off-4)', only: ['tablet'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-paper').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-paper').click();
+    await openArea(page, 'POS');
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await completeSale(page);
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+  }, after: async (page, size) => {
+    await page.context().setOffline(false);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-light').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-light').click();
+  } },
   { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
@@ -1807,6 +1828,18 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('order-filter-status')).toContainText('Completed');
     await expect(pending).toHaveCount(0);
     await expect(chip).toBeVisible();
+  } },
+  { id: '10.0k', title: 'Orders on a phone: keyboard focus', state: 'Orders on a phone after ArrowDown twice: the second order carries the focus ring (Enter opens it), as the wide table', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    const table = page.getByTestId('orders-table');
+    const rows = table.getByRole('button', { name: /^Open order / });
+    await expect(rows.nth(1)).toBeVisible();
+    await table.getByTestId(/^orders-row-day-/).first().click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
   } },
   { id: '10.13', title: 'Order Settings, Receipt', state: 'Order Settings scrolled to its end: Receipt listed after Payment Method, off (v2 or-3, Receipt off at first)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
@@ -2630,6 +2663,13 @@ export const rows: CaptureRow[] = [
   { id: '14b', title: 'User menu', state: 'User sheet open', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+  } },
+  { id: '14b.sales', title: 'User menu, sales today', state: "User sheet after two sales: Your sales today and its amount on one row, no sales-count line (v2 j1-3)", only: ['phone', 'tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-2');
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('cashier-sheet-sales-today')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet-sales-count')).toHaveCount(0);
   } },
   // 26d: v2's header line is the store, the register and since when; a named cashier's login email is not on the sheet.
   { id: '14b.name', title: 'User menu, named cashier', state: "User sheet of a cashier with a name: the store and since when under it, no login email (v2 user-sheet)", only: ['tablet'], reach: async (page) => {
