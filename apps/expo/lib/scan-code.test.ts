@@ -34,6 +34,49 @@ describe('findEntryByScannedCode', () => {
   });
 });
 
+describe('UPC-E scan matches', () => {
+  const withBarcode = (barcode: string) => ({ ...short, variant: { ...short.variant, barcode } });
+  const compressed = withBarcode('01234565');
+  const full = withBarcode('012345000065');
+  const zeroPadded = withBarcode('0012345000065');
+
+  it.each(['upc_e', 'UPC-E'])('tries UPC-A before its padded form for %s', (label) => {
+    expect(findEntryByScannedCode([zeroPadded, full], '01234565', label)).toBe(full);
+    expect(findEntryByScannedCode([zeroPadded], '01234565', label)).toBe(zeroPadded);
+  });
+
+  it.each([undefined, 'ean_8'])('does not expand a short code with label %s', (label) => {
+    expect(findEntryByScannedCode([full, zeroPadded], '01234565', label)).toBeUndefined();
+    expect(findEntryByScannedCode([compressed], '01234565', label)).toBe(compressed);
+  });
+
+  it.each([
+    ['11234520', '112200003450'],
+    ['01234531', '012300000451'],
+    ['01234543', '012340000053'],
+    ['01234565', '012345000065'],
+  ])('matches %s and %s in both directions', (upce, upca) => {
+    const printed = withBarcode(upce), expanded = withBarcode(upca);
+    expect(findEntryByScannedCode([expanded], upce, 'upc_e')).toBe(expanded);
+    expect(findEntryByScannedCode([printed], upca)).toBe(printed);
+    expect(findEntryByScannedCode([printed], '0' + upca)).toBe(printed);
+  });
+
+  it.each([['01234564', '012345000064'], ['96385074', '963850000074']])(
+    'rejects equivalent forms for an invalid check digit or number system in %s', (upce, upca) => {
+      expect(findEntryByScannedCode([full, withBarcode(upca)], upce, 'upc_e')).toBeUndefined();
+      expect(findEntryByScannedCode([withBarcode(upce)], upca)).toBeUndefined();
+    });
+
+  it('prefers direct matches, then the retail twin, and never matches an equivalent SKU', () => {
+    const directSku = { ...sku, variant: { ...sku.variant, sku: '01234565' } };
+    expect(findEntryByScannedCode([full, compressed], '01234565', 'upc_e')).toBe(compressed);
+    expect(findEntryByScannedCode([full, directSku], '01234565', 'upc_e')).toBe(directSku);
+    expect(findEntryByScannedCode([compressed, zeroPadded], '012345000065')).toBe(zeroPadded);
+    expect(findEntryByScannedCode([directSku], '012345000065')).toBeUndefined();
+  });
+});
+
 describe('countScanMatches', () => {
   it('counts exact barcodes before SKUs, then SKUs before twin barcodes', () => {
     const upcSku = { ...sku, variant: { ...sku.variant, sku: upc } };

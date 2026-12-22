@@ -3792,7 +3792,7 @@ async function mountWithHub() {
     settings={{ prefix: '', suffix: '', minChars: 3 }}><HubProbe /><ProductsScreen /></ScanHubProvider><PortalHost /></SessionProvider>;
   let view!: ReturnType<typeof render>;
   await act(async () => { view = render(tree()); });
-  const scan = (code: string) => act(() => { hub.current!.emit({ code, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
+  const scan = (code: string, symbology?: string) => act(() => { hub.current!.emit({ code, symbology, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
   return Object.assign(scan, { rerender: () => act(async () => { view.rerender(tree()); }) });
 }
 
@@ -3809,6 +3809,14 @@ describe('ProductsScreen device scans', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('searchbox'));
     scan('AB123');
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
+  it('adds a product saved under its full UPC-A barcode for a labelled UPC-E device scan', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'mug', title: 'Mug', status: 'published',
+      variants: [{ id: 'mug-one', barcode: '012345000065', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    const scan = await mountWithHub();
+    scan('01234565', 'upc_e');
+    expect(cartLineCells('Mug')).toEqual(['1', 'Mug', '€12.00', '€12.00']);
   });
 
   it('leaves the cart and Sale toast untouched while Products is open', async () => {

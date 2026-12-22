@@ -111,13 +111,12 @@ import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
-import { useDeviceScans } from '../lib/use-device-scans';
+import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { usePaidHaptic } from '../lib/use-paid-haptic';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
 import { stepSale, useShortcut } from '../lib/shortcuts';
-import { useWedgeScan } from '../lib/use-wedge-scan';
 
 const STATE_LABEL: Record<SyncState, string> = {
   connecting: 'Connecting',
@@ -510,7 +509,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
     scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   };
-  // v2's camera scan (web and native): decodes go to the scan hub, which useDeviceScans already hands to onScan, so no second
+  // v2's camera scan (web and native): decodes go to the scan hub, which useSaleScans already hands to onScan, so no second
   // subscription. Short camera reads warn on every decode.
   const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
@@ -536,10 +535,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tender = useTender(sale, methods);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
-  const onScan = (code: string) => {
+  const onScan = (code: string, symbology?: string) => {
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
-    const hit = findScanTarget(entries, allEntries, code);
+    const hit = findScanTarget(entries, allEntries, code, symbology);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
     if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: 'not-found', code }); return; }
     const { entry } = hit;
@@ -570,9 +569,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useWedgeScan(wedgeActive, scannerSettings, onScan, onTooShort);
-  // A device scanner reaches the Sale only with the cart or paid screen in front (every layout on `/`), never on an area; Products takes its own scans.
-  useDeviceScans(wedgeActive, onScan);
+  useSaleScans(wedgeActive, scannerSettings, onScan, onTooShort);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);

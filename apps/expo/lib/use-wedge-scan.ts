@@ -27,8 +27,10 @@ export function stripScanAffixes(raw: string, settings: ScannerSettings): string
 // Listen for keyboard-wedge scans on document only while active; native is a no-op. On web, ignore editable
 // targets, modifier shortcuts and key repeats. TallyUI delivers the burst once it settles, with or without Enter;
 // settings.minChars applies after the detector strips the prefix and suffix.
-export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void): void {
+export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void,
+  onTimedScan?: (code: string, startedAtMs: number) => void): void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
+  const onTimedScanRef = useRef(onTimedScan); onTimedScanRef.current = onTimedScan;
   const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   useEffect(() => {
@@ -41,7 +43,10 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
       },
       onScan: (code, meta) => {
         if (meta.startedAtMs === brokenStartMs) return;
-        if (code.length >= settingsRef.current.minChars) return onScanRef.current(code);
+        if (code.length >= settingsRef.current.minChars) {
+          if (onTimedScanRef.current) return onTimedScanRef.current(code, meta.startedAtMs);
+          return onScanRef.current(code);
+        }
         if (!onTooShortRef.current || code.length < 2 || (!meta.terminated && !/^\d+$/.test(code))) return;
         const now = Date.now();
         if (now - lastTooShortMs < TOO_SHORT_COOLDOWN_MS) return;
