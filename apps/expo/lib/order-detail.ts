@@ -15,19 +15,26 @@ export function orderStatusBadge(order: PosOrder): OrderStatus {
 }
 
 // Every figure comes from TallyUI's receipt builder; only shipping and fees are summed for their single rows.
-export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string): {
+export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string, pricesIncludeTax?: boolean): {
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string;
   discount?: string; shipping?: string; fees?: string; taxLines: OrderDetailTaxLine[];
 } {
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
+  // Till line totals use the order's tax mode, while display amounts use the receipt's.
+  const canShowDiscount = receipt.totals.discountMinor > 0 && !receipt.totals.taxExempt
+    && (pricesIncludeTax === undefined || pricesIncludeTax === receipt.totals.taxInclusive);
   return {
-    lineItems: receipt.lineItems.map((line) => ({
-      name: line.name, quantity: line.quantity, total: money(line.displayAmountMinor),
-      ...(line.sku ? { sku: line.sku } : {}),
-      ...(line.quantity !== 0 ? {
-        unitPrice: money(Math.round(Math.abs(line.displayAmountMinor / line.quantity))),
-      } : {}),
-    })),
+    lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor }) => {
+      const discounted = canShowDiscount && quantity !== 0 && Math.abs(lineTotalMinor) < Math.abs(displayAmountMinor)
+        && (lineTotalMinor === 0 || Math.sign(lineTotalMinor) === Math.sign(displayAmountMinor));
+      const amount = discounted ? lineTotalMinor : displayAmountMinor;
+      return {
+        name, quantity, total: money(amount),
+        ...(sku ? { sku } : {}),
+        ...(quantity !== 0 ? { unitPrice: money(Math.round(Math.abs(amount / quantity))) } : {}),
+        ...(discounted ? { originalUnitPrice: money(Math.round(Math.abs(displayAmountMinor / quantity))) } : {}),
+      };
+    }),
     subtotal: money(receipt.totals.subtotalMinor),
     tax: money(receipt.totals.taxMinor),
     total: money(receipt.totals.totalMinor),
@@ -45,7 +52,7 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
 }
 
 export function orderDetailFigures(order: PosOrder, methods?: readonly PaymentMethodDescriptor[]) {
-  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel);
+  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel, order.pricesIncludeTax);
 }
 
 // The receipts' tax row; the rate arrives in parts per million (10 000 ppm = 1%).

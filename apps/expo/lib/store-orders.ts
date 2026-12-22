@@ -56,6 +56,7 @@ export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: Readonly
   taxLines: OrderDetailTaxLine[];
 } {
   const receipt = buildReceiptDataFromStoreOrder(order, { storeName: '' });
+  // The store receipt builder uses order.pricesIncludeTax for both displayAmountMinor and lineTotalMinor.
   const figures = receiptDetailFigures(receipt);
   // The receipt builder and formatter keep one item per order line, in order.
   if (thumbnails) figures.lineItems.forEach((item, index) => {
