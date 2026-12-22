@@ -270,6 +270,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onFilterStatus={onFilterStatus}
           onFilterRegister={onFilterRegister}
           columns={columns.settings} order={columns.order}
+          addresses={store.addresses}
           paymentKinds={store.paymentKinds}
           registers={store.registers} registerLabel={registerLabel}
           cashierNames={cashierNames}
@@ -293,6 +294,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onFilterStatus={onFilterStatus}
         onFilterRegister={onFilterRegister}
         columns={columns.settings} order={columns.order}
+        addresses={store.addresses}
         paymentKinds={store.paymentKinds}
         registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}

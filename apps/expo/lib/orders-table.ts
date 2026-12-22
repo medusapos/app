@@ -11,13 +11,23 @@ const cashierCell = (ref: string, cashierNames: Readonly<Record<string, string>>
   return typeof name === 'string' && name ? name : ref || '—';
 };
 
+function customerCell(customer: PosOrder['customer'], stored?: OrderRowAddresses): string {
+  const name = customer?.name?.trim();
+  if (name) return name;
+  for (const address of [customer?.billing, customer?.shipping, stored?.billing, stored?.shipping]) {
+    const recipient = [address?.firstName?.trim(), address?.lastName?.trim()].filter(Boolean).join(' ');
+    if (recipient) return recipient;
+  }
+  return customer?.email?.trim() || 'Guest';
+}
+
 // The words one Orders table row shows; the total is the stored figure, formatted, never a sum the app makes.
-export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<string, string>> = {}): {
+export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<string, string>> = {}, stored?: OrderRowAddresses): {
   customer: string; cashier: string; payment: string; total: string; retryable: boolean;
 } {
   const payments = [...new Set(order.payments.map((payment) => paymentLabel(payment.method)))];
   return {
-    customer: order.customer?.name || order.customer?.email || 'Guest',
+    customer: customerCell(order.customer, stored),
     cashier: cashierCell(typeof order.cashierRef === 'string' ? order.cashierRef : '', cashierNames),
     payment: payments.length > 0 ? payments.join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
@@ -57,13 +67,13 @@ export function storeOrderSoldTotalMinor(order: StoreOrder): number | undefined 
 
 // `cashierRef` is the store order's tally_cashier_ref from the row read: undefined (unanswered) and null show "—".
 export function storeOrderTableCells(order: StoreOrder, tillKinds?: readonly PaymentMethodKind[] | null, cashierRef?: string | null,
-  cashierNames: Readonly<Record<string, string>> = {}): {
+  cashierNames: Readonly<Record<string, string>> = {}, stored?: OrderRowAddresses): {
   status: OrderStatus; number: string; customer: string; date: string; cashier: string; payment: string; total: string;
 } {
   return {
     status: storeOrderStatus(order.status),
     number: `#${order.reference}`,
-    customer: order.customer?.name || order.customer?.email || 'Guest',
+    customer: customerCell(order.customer, stored),
     date: order.placedAt,
     cashier: cashierCell(cashierRef ?? '', cashierNames),
     payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKinds)))].join(', ') : '—',

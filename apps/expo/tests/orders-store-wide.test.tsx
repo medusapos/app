@@ -482,6 +482,32 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_1', 'status')).toBe('Completed');
   });
 
+  it('shows Guest until the row read supplies the billing name', async () => {
+    const reads = holdBilling();
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })]));
+    await mount();
+    expect(cell('order_1', 'customer')).toBe('Guest');
+    await act(async () => {
+      reads[0]!(billingAnswer([{ id: 'order_1', billing_address: { first_name: 'Grace', last_name: 'Hopper' } }]));
+    });
+    await settle();
+    expect(cell('order_1', 'customer')).toBe('Grace Hopper');
+  });
+
+  it('sorts guest orders by the billing names shown in Customer', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2, { customer: null }), storeOrder(1, { customer: null })]));
+    billingFetch.mockResolvedValue(billingAnswer([
+      { id: 'order_2', billing_address: { first_name: 'Grace', last_name: 'Hopper' } },
+      { id: 'order_1', billing_address: { first_name: 'Ada', last_name: 'Lovelace' } },
+    ]));
+    await mount();
+    expect(cell('order_2', 'customer')).toBe('Grace Hopper');
+    expect(cell('order_1', 'customer')).toBe('Ada Lovelace');
+    expect(openButtons()).toEqual(['Open order #1002', 'Open order #1001']);
+    fireEvent.click(screen.getByTestId('orders-sort-customer'));
+    expect(openButtons()).toEqual(['Open order #1001', 'Open order #1002']);
+  });
+
   it('a store order this till rang up is one row, the till\'s own', async () => {
     const mine = sale('Red hat', 'applied');
     withSales(mine);
