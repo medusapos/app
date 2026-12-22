@@ -296,7 +296,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           const dir = active.field === field ? active.dir : null;
           return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
-              onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
+              onPress={() => onSortChange?.({ field, dir: dir === 'asc' ? 'desc' : 'asc' })}>
               {text}{dir && <View testID={`orders-sort-${field}-${dir}`} className="ml-1 shrink-0">
                 {dir === 'asc'
                   ? <ChevronUpIcon size={14} className="text-muted-foreground" />

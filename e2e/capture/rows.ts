@@ -1833,6 +1833,8 @@ export const rows: CaptureRow[] = [
   }, after: async (page) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.getByTestId('orders-sort-date').click();
+    await expect(page.getByTestId('orders-sort-date-asc')).toBeVisible();
+    await page.getByTestId('orders-sort-date').click();
     await expect(page.getByTestId('orders-sort-date-desc')).toBeVisible();
   } },
   { id: '10.3.8.1', title: 'Orders: a long billing address in full', state: 'Orders with a web order whose billing address runs long (street, apartment, city, postcode): the Billing Address cell shows all of it, wrapped, no two-line cut (v2 or-1)', only: ['tablet', 'desktop'], reach: async (page) => {
