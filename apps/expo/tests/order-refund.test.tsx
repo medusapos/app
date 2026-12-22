@@ -273,6 +273,9 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(sent()).toMatchObject({ version: 2, payload: { totalMinor: total, adjustmentMinor: 0, destination: 'cash' } });
     // Row 8: Net Payment is the exact capture less the refund on the exact basis (as sent, less its own rounding).
     await waitFor(() => expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(exact - (partial ? total : total - minor))));
+    const status = screen.getByTestId('order-detail-status').textContent;
+    if (partial) expect(status).toBe('Partially refunded');
+    else expect(status).not.toBe('Partially refunded');
     if (partial) expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
     else expect(sent().payload.cashRoundingMinor).toBe(minor);
   });
