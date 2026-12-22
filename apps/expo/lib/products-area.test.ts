@@ -413,7 +413,20 @@ describe('productAreaProducts', () => {
   it("ranges the regular price over each variant's price before a sale", () => {
     const onSale = [{ amount: 1000, currency: 'EUR', kind: 'base' as const }, { amount: 800, currency: 'EUR', kind: 'sale' as const }];
     const [mug] = productAreaProducts([twoOf({ prices: onSale }, { prices: eur(600) })], traits, 'EUR');
-    expect([mug.price, mug.regularPrice, mug.salePrice, mug.onSale]).toEqual(['€6.00 – €8.00', '€6.00 – €10.00', '', false]);
+    expect([mug.price, mug.regularPrice, mug.salePrice, mug.onSale]).toEqual(['€6.00 – €8.00', '€6.00 – €10.00', '€8.00', false]);
+  });
+
+  it.each([
+    { sales: [800, 500], expected: '€5.00 – €8.00' },
+    { sales: [800, 800], expected: '€8.00' },
+    { sales: [null, 800, null], expected: '€8.00' },
+    { sales: [null, null], expected: '' },
+  ])('shows "$expected" for variant sale prices $sales', ({ sales, expected }) => {
+    const variants: VariantSummary[] = sales.map((amount, index) => ({
+      id: `mug-${index}`, stock: { status: 'in_stock' },
+      prices: amount === null ? eur(1000) : [...eur(1000), { amount, currency: 'EUR', kind: 'sale' }],
+    }));
+    expect(productAreaProducts([{ id: 'mug', title: 'Mug', variants }], traits, 'EUR')[0].salePrice).toBe(expected);
   });
 
   it('gives one line per option group from getVariantOptions, none without it, and a variant id for an untitled variant', () => {
