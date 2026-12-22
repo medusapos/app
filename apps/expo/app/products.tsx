@@ -141,7 +141,7 @@ function StockCell({ row }: { row: ProductAreaItem }) {
     testID={`product-stock-${row.id}`}>{row.stock}</Text>;
   if (denied && counted) return <Tooltip>
     <TooltipTrigger asChild>
-      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+      <Pressable role="none" tabIndex={0} className="items-center">{text}</Pressable>
     </TooltipTrigger>
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
@@ -276,8 +276,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
-  { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
-  { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
+  { id: 'stock', header: 'Stock', align: 'center', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
+  { id: 'stockStatus', header: 'Stock status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
