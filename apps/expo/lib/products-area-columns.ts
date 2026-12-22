@@ -8,8 +8,8 @@ export type ProductsAreaColumn = 'image' | 'id' | 'name' | 'type' | 'sku' | 'bar
 export const PRODUCTS_AREA_COLUMNS: { id: ProductsAreaColumn; label: string }[] = [
   { id: 'image', label: 'Image' }, { id: 'id', label: 'ID' }, { id: 'name', label: 'Product' }, { id: 'type', label: 'Type' }, { id: 'sku', label: 'SKU' },
   { id: 'barcode', label: 'Barcode' }, { id: 'stock', label: 'Stock' },
-  { id: 'stockStatus', label: 'Stock status' }, { id: 'category', label: 'Category' }, { id: 'tags', label: 'Tags' }, { id: 'price', label: 'Price' },
-  { id: 'regularPrice', label: 'Regular price' }, { id: 'salePrice', label: 'Sale price' },
+  { id: 'stockStatus', label: 'Stock Status' }, { id: 'category', label: 'Categories' }, { id: 'tags', label: 'Tags' }, { id: 'price', label: 'Price' },
+  { id: 'regularPrice', label: 'Regular Price' }, { id: 'salePrice', label: 'Sale Price' },
   { id: 'dateCreated', label: 'Date Created' }, { id: 'dateModified', label: 'Date Modified' },
   { id: 'actions', label: 'Actions' },
 ];

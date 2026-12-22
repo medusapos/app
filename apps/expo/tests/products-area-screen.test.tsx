@@ -395,7 +395,7 @@ describe('ProductsAreaScreen', () => {
     const loading = within(screen.getByTestId('products-loading'));
     expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
     expect(loading.getAllByRole('columnheader').map((head) => head.getAttribute('aria-label') ?? head.textContent))
-      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock status', 'Category', 'Regular price', 'Sale price', 'Actions']);
+      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock Status', 'Categories', 'Regular Price', 'Sale Price', 'Actions']);
     expect(loading.getAllByTestId('product-table-skeleton-row').length).toBeGreaterThan(0);
     expect(screen.queryAllByTestId(/^product-row-/)).toHaveLength(0);
     expect(screen.queryByTestId('products-table')).toBeNull();
@@ -530,7 +530,7 @@ describe('ProductsAreaScreen', () => {
     });
 
     it('C1 shows each category as a button in row order', () => {
-      const header = screen.getByRole('columnheader', { name: /Category/ });
+      const header = screen.getByRole('columnheader', { name: /Categories/ });
       const index = screen.getAllByRole('columnheader').indexOf(header);
       const cell = within(screen.getByTestId('product-row-v5')).getAllByRole('cell')[index];
       expect(cell.textContent).toBe('Drinks, Food');
