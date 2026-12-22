@@ -111,6 +111,10 @@ it.each([390, 1024])('at %i px lists orders with cashiers and ticks and dims onl
   expect(onToggleRow).toHaveBeenCalledExactlyOnceWith('order-b');
   fireEvent.click(screen.getByTestId('report-sheet-tick-all'));
   expect(onToggleAll).toHaveBeenCalledOnce();
+  // v2's orders panel draws every tick, the mixed one too, at size-11 (reports/panels/orders-panel.tsx).
+  for (const box of [screen.getByTestId('report-sheet-tick-all'), ...screen.getAllByTestId('report-sheet-tick')]) {
+    expect(box.getAttribute('data-class')?.split(' ')).toContain('size-11');
+  }
 });
 
 it('at 390 px shows the empty panel note without rows', () => {
