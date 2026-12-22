@@ -77,7 +77,7 @@ it('DR-4: public HTTP and invalid URLs are refused; LAN and normalized HTTPS are
   expect(screen.getByTestId('display-store-error').textContent).toBe('Use https://. Plain http:// is only allowed for localhost and private network addresses.');
   expect(localStorage.setItem).not.toHaveBeenCalled();
   await connect('ftp://x');
-  expect(screen.getByTestId('display-store-error').textContent).toBe('Enter a valid backend URL starting with https://.');
+  expect(screen.getByTestId('display-store-error').textContent).toBe("Enter your store's address, like mystore.com.");
   expect(localStorage.setItem).not.toHaveBeenCalled();
   await connect('http://192.168.1.20:9000');
   expect(localStorage.getItem(DISPLAY_STORE_KEY)).toBe('http://192.168.1.20:9000');

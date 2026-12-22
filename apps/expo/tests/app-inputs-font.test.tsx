@@ -46,7 +46,7 @@ function checkFace(component: ReactElement, getInput: () => HTMLElement, face = 
   });
 }
 
-describe.each(['Backend URL', 'Email', 'Password'])('Login: %s', (label) => {
+describe.each(["Your store's address", 'Email', 'Password'])('Login: %s', (label) => {
   checkFace(<SessionProvider><LoginScreen /></SessionProvider>, () => screen.getByLabelText(label));
 });
 

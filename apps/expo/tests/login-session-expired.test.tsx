@@ -17,7 +17,7 @@ it('shows the expiry notice and prefills only the ended backend URL and email', 
   useSession.mockReturnValue({ session: null, signOutNotice: SESSION_EXPIRED_MESSAGE, signedOutAs });
   render(<LoginScreen />);
   expect(screen.getByText('Session expired — sign in to reconnect to the store.')).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(signedOutAs.baseUrl);
+  expect(screen.getByLabelText<HTMLInputElement>("Your store's address").value).toBe(signedOutAs.baseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(document.activeElement).toBe(screen.getByLabelText('Password'));
@@ -29,19 +29,28 @@ it('uses the default fields and shows no expiry notice without an ended identity
   useSession.mockReturnValue({ session: null, signOutNotice: null, signedOutAs: null });
   render(<LoginScreen />);
   expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).toBeNull();
-  expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(storeConfig.defaultBaseUrl);
+  expect(screen.getByLabelText<HTMLInputElement>("Your store's address").value).toBe(storeConfig.defaultBaseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('');
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(document.activeElement).toBe(screen.getByLabelText('Email'));
 });
 
-it('focuses Backend URL when the default URL is empty', () => {
+it('shows the example when the store address field is empty', () => {
+  useSession.mockReturnValue({ signedOutAs: null });
+  render(<LoginScreen />);
+  const field = screen.getByLabelText<HTMLInputElement>("Your store's address");
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field.value).toBe('');
+  expect(field.placeholder).toBe('mystore.com');
+});
+
+it('focuses the store address when the default URL is empty', () => {
   const defaultBaseUrl = storeConfig.defaultBaseUrl;
   try {
     storeConfig.defaultBaseUrl = '';
     useSession.mockReturnValue({ signedOutAs: null });
     render(<LoginScreen />);
-    const url = screen.getByLabelText('Backend URL');
+    const url = screen.getByLabelText("Your store's address");
     expect(document.activeElement).toBe(url);
     fireEvent.change(url, { target: { value: 'h' } });
     expect(document.activeElement).toBe(url);
@@ -50,7 +59,7 @@ it('focuses Backend URL when the default URL is empty', () => {
   }
 });
 
-it.each(['Password', 'Email', 'Backend URL'])('clears a sign-in error when %s is edited', async (field) => {
+it.each(['Password', 'Email', "Your store's address"])('clears a sign-in error when %s is edited', async (field) => {
   const signIn = vi.fn().mockRejectedValue(new LoginError('invalid_credentials', 'Rejected'));
   const signedOutAs = { baseUrl: 'https://store.test', email: 'cashier@store.test' };
   useSession.mockReturnValue({ signIn, signedOutAs });

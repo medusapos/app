@@ -34,14 +34,19 @@ export function isPrivateHost(hostname: string): boolean {
   return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
+export function withDefaultScheme(input: string): string {
+  const address = input.trim();
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+}
+
 export function normalizeBaseUrl(input: string): string {
-  const baseUrl = input.trim().replace(/\/+$/, '');
+  const baseUrl = withDefaultScheme(input).replace(/\/+$/, '');
   let url: URL;
   try {
     url = new URL(baseUrl);
-  } catch { throw new LoginError('invalid_url', 'Enter a valid backend URL starting with https://.'); }
+  } catch { throw new LoginError('invalid_url', "Enter your store's address, like mystore.com."); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new LoginError('invalid_url', 'Enter a valid backend URL starting with https://.');
+    throw new LoginError('invalid_url', "Enter your store's address, like mystore.com.");
   }
   if (url.protocol === 'http:' && !isPrivateHost(url.hostname)) {
     throw new LoginError('insecure_url', 'Use https://. Plain http:// is only allowed for localhost and private network addresses.');

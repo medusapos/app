@@ -43,8 +43,9 @@ export default function LoginScreen() {
     <View className="flex-1 justify-center bg-background px-6">
       <Stack.Screen options={{ title: 'Sign in' }} />
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
-        <Text className="text-foreground">Backend URL</Text>
-        <InputField accessibilityLabel="Backend URL" value={baseUrl} autoFocus={initialFocus === 'url'}
+        <Text className="text-foreground">{"Your store's address"}</Text>
+        <InputField accessibilityLabel="Your store's address" value={baseUrl} autoFocus={initialFocus === 'url'}
+          placeholder="mystore.com" placeholderTextColorClassName="accent-muted-foreground"
           onChangeText={(value) => { setBaseUrl(value); setError(null); }}
           autoCapitalize="none" autoCorrect={false} keyboardType="url"
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />

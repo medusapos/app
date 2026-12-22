@@ -30,7 +30,15 @@ describe('normalizeBaseUrl', () => {
     expect(normalizeBaseUrl('  https://store.test///  ')).toBe('https://store.test');
     expect(normalizeBaseUrl(session.baseUrl)).toBe(session.baseUrl);
   });
-  it.each(['ftp://store.test', 'store.test', '', 'https://'])('rejects %j', (url) => {
+  it.each([
+    ['store.test', 'https://store.test'],
+    ['store.test:8443/shop/', 'https://store.test:8443/shop'],
+    ['localhost:9000', 'https://localhost:9000'],
+    ['  store.test  ', 'https://store.test'],
+  ])('adds HTTPS to %j', (address, expected) => {
+    expect(normalizeBaseUrl(address)).toBe(expected);
+  });
+  it.each(['ftp://store.test', 'my store', '', 'https://'])('rejects %j', (url) => {
     expect(() => normalizeBaseUrl(url)).toThrow(LoginError);
     expect(() => normalizeBaseUrl(url)).toThrow(expect.objectContaining({ code: 'invalid_url' }));
   });
