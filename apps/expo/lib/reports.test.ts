@@ -272,6 +272,10 @@ describe('reportScope', () => {
     expect(period('2026-10-01', '2026-10-31')).toBe('Last Month · October');
   });
 
+  it('does not name a range that only starts like a preset', () => {
+    expect(period('2026-10-01', '2026-10-15')).not.toContain('Last Month');
+  });
+
   it('shows just the dates for a range without a matching preset', () => {
     const range = period('2026-10-28', '2026-11-03');
     expect(range).not.toContain(' · ');
