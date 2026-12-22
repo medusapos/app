@@ -338,13 +338,21 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
   });
 
-  it("choosing 58mm in the reprint's picker shows the 58mm page and saves the choice", async () => {
-    render(sheet(sale()));
+  it("choosing 58mm in the reprint's picker shows the 58mm page only for that order", async () => {
+    const { rerender } = render(sheet(sale()));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
     expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
-    expect(loadReceiptTemplate(localStorage, 'https://store.test')).toBe('thermal-58mm');
+    expect(loadReceiptTemplate(localStorage, 'https://store.test')).toBe('standard');
+
+    fireEvent.click(screen.getByTestId('paid-new-sale'));
+    await screen.findByTestId('order-detail-receipt');
+    const nextOrder = sale();
+    rerender(sheet(nextOrder));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
+    expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${orderReference(nextOrder)}`);
   });
 
   it('Receipt swaps the detail for TallyUI\'s receipt of the sale, with the cached store name', async () => {
