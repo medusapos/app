@@ -81,7 +81,9 @@ export function reportPanel(card: PanelCardId, input: {
   const category = card === 'products' ? input.category : undefined;
   const amount = category ? figures.products.reduce((sum, row) => sum + row.netMinor, 0) : totals.grossMinor;
   const orderStatus = (count: number, minor: number) => `${count} ${count === 1 ? 'order' : 'orders'} · ${money(minor)}`;
-  let status = orderStatus(totals.orderCount, amount);
+  // v2 (panel.tsx productStatus) counts the listed products, not orders, while a category filters them.
+  const productCount = figures.products.length;
+  let status = category ? `${productCount} ${productCount === 1 ? 'product' : 'products'} · ${money(amount)}` : orderStatus(totals.orderCount, amount);
   const costStatus = () => {
     if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${totals.margin.missingQuantity} of ${totals.items} items`;
   };
