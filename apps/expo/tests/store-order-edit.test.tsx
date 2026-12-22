@@ -35,8 +35,8 @@ function options(placed = order, editable = { billing: true, shipping: true }, o
     lock: { online, storageDegraded: false, rows: [] }, editable, onSaved: vi.fn() };
 }
 
-function sheet(placed: StoreOrder, edit?: ReturnType<typeof options>) {
-  return <><StoreOrderDetailSheet order={placed} edit={edit} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
+function sheet(placed: StoreOrder, edit?: ReturnType<typeof options>, props?: { cashier?: string; onClose?: () => void }) {
+  return <><StoreOrderDetailSheet order={placed} edit={edit} onClose={vi.fn()} {...props} formatDate={iso => iso.slice(0, 10)} />
     <PortalHost /></>;
 }
 
@@ -115,6 +115,49 @@ it('S5 shows metadata addresses read-only with the reason for each', async () =>
 it('S6 drops the status row supplied by the connector', async () => {
   await openEdit();
   expect(screen.queryByTestId(`${form}-status`)).toBeNull();
+});
+
+it('keeps Close outside the scrolling Edit form and closes the sheet once', async () => {
+  const onClose = vi.fn();
+  render(sheet(order, options(), { onClose }));
+  fireEvent.click(await screen.findByTestId(tab));
+  const fields = await screen.findByTestId(form);
+  const close = screen.getByTestId('store-order-edit-close');
+  expect(close.textContent).toBe('Close');
+  let scroll = fields.parentElement;
+  while (scroll && getComputedStyle(scroll).overflowY !== 'auto') scroll = scroll.parentElement;
+  expect(scroll?.contains(close)).toBe(false);
+  fireEvent.click(close);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('keeps Close visible while reading the order and after a failed read', async () => {
+  const edit = options();
+  let fail!: (error: Error) => void;
+  edit.connector.orderEdit.read.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  render(sheet(order, edit));
+  fireEvent.click(await screen.findByTestId(tab));
+  await screen.findByText('Reading the order…');
+  expect(screen.getByTestId('store-order-edit-close').textContent).toBe('Close');
+  fail(new Error('offline'));
+  await screen.findByText("The store didn't answer. Try again.");
+  expect(screen.getByTestId('store-order-edit-close').textContent).toBe('Close');
+});
+
+it('names the cashier who rang the sale above the Edit form', async () => {
+  render(sheet(order, options(), { cashier: 'Brenda' }));
+  fireEvent.click(await screen.findByTestId(tab));
+  const fields = await screen.findByTestId(form);
+  const row = screen.getByTestId('store-order-edit-cashier');
+  expect(row.textContent).toBe('CashierBrendaSet at the sale');
+  expect(row.compareDocumentPosition(fields) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it.each(['—', undefined])('omits the Edit cashier row for %s', async cashier => {
+  render(sheet(order, options(), { cashier }));
+  fireEvent.click(await screen.findByTestId(tab));
+  await screen.findByTestId(form);
+  expect(screen.queryByTestId('store-order-edit-cashier')).toBeNull();
 });
 
 it('S7 shows the offline lock and disables saving', async () => {
