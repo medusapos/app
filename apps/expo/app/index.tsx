@@ -60,7 +60,7 @@ import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { GiftReceiptPreview } from '../components/gift-receipt-preview';
 import { NativeThermalReceipt } from '../components/native-thermal-receipt';
-import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, resolveReceiptPrinter, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
 import {
@@ -99,7 +99,7 @@ import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, sameSort, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { nativePrintHtml } from '../lib/native-print';
-import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinterPick, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
@@ -982,7 +982,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
-  const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
+  const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session.baseUrl, receiptTemplateId, saleId);
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
@@ -1026,7 +1026,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
-  const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
+  const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers,
+    resolveReceiptPrinter(receiptTemplateId, printers, printerId, autoId).printer.id) : undefined;
   const [lastPrint, setLastPrint] = useState<{ saleId: string; label: string }>();
   const printedLabel = lastPrint?.saleId === saleId ? lastPrint?.label : undefined;
   const onPrintDone = () => {
@@ -1074,7 +1075,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {printedLabel ? <Text testID="paid-print-done" className="mt-2 text-center text-muted-foreground">{printedLabel}</Text> : null}
     </View>}
     {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
-      printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
+      autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} topInset={paidHeadline ? 0 : leadInset} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />

@@ -6,13 +6,14 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
-import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { Cart, orderReference, Receipt, Tender } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { OutboxStrip, StripHeightContext } from '../components/store-refused';
 import { COLLAPSED_STRIP_HEIGHT } from '../components/sign-in-again';
 import { formatDate } from '../lib/format-date';
 import { useOutboxContext } from '../lib/outbox-context';
+import { printerProfilesOf } from '../lib/printers';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import * as receiptTemplates from '../lib/receipt-templates';
 import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
@@ -773,16 +774,36 @@ describe('the paid screen network receipt', () => {
     expect(text).not.toContain(order.saleId!);
   });
 
-  it('saves the paid screen printer selection and prints directly to Counter', async () => {
+  it('prints only this receipt to Counter and returns to Auto on the next sale', async () => {
     const dialog = vi.spyOn(window, 'print').mockImplementation(() => {});
     await completeSale('external');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
     fireEvent.click(await screen.findByTestId('receipt-printer-option-counter'));
-    expect(loadReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm')).toBe('counter');
+    expect(loadReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
     await act(async () => { click('Print receipt'); });
     expect(eposCalls()).toHaveLength(1);
     expect(document.getElementById('tallyui-print-frame')).toBeNull();
     expect(dialog).not.toHaveBeenCalled();
+    click('New sale');
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    await act(async () => { take(); });
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+  });
+
+  it('prints to the saved Counter printer when the picked printer disappears', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    const back = await printerProfilesOf(useOutboxContext().orders!)!.insert({ id: 'back', name: 'Back room', connectionType: 'network',
+      vendor: 'epson', address: '10.0.0.6', port: 9100, language: 'esc-pos' });
+    await completeSale('external');
+    fireEvent.click(screen.getByTestId('receipt-printer-select'));
+    fireEvent.click(await screen.findByTestId('receipt-printer-option-back'));
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Back room');
+    await act(async () => { await back.remove(); });
+    expect(await screen.findByText('Auto — Counter')).toBeTruthy();
+    await act(async () => { click('Print receipt'); });
+    expect(eposCalls().map(([url]) => url)).toEqual([expect.stringContaining('10.0.0.5:8008/cgi-bin/epos/')]);
   });
 
   it('clears a failed print status when switching from Counter to the print dialog', async () => {

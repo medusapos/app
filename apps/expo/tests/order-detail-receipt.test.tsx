@@ -536,7 +536,7 @@ describe('order detail Receipt (row 10.3)', () => {
       const order = sale();
       render(sheet(order));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
-      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter'));
+      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter'));
       expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
       fireEvent.click(screen.getByTestId('paid-print'));
       const epos = await waitFor(() => {
@@ -562,7 +562,7 @@ describe('order detail Receipt (row 10.3)', () => {
       vi.stubGlobal('fetch', requests);
       render(sheet(sale()));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
-      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter'));
+      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter'));
       requests.mockClear();
       fireEvent.click(screen.getByTestId('paid-print'));
       await waitFor(() => expect(requests).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/epos/'), expect.anything()));
@@ -570,20 +570,25 @@ describe('order detail Receipt (row 10.3)', () => {
       expect(Buffer.from(hex, 'hex').toString('latin1').split('\n')).toContain('-'.repeat(32));
     });
 
-    it("the reprint's Printer select lists Counter for 80mm and saves the choice", async () => {
+    it("the reprint's Printer select sends this 80mm receipt to Counter without saving the choice", async () => {
       saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+      const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
+      vi.stubGlobal('fetch', requests);
       render(sheet(sale()));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
       fireEvent.click(screen.getByTestId('paid-print'));
       expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
       fireEvent.click(screen.getByTestId('receipt-printer-select'));
       await screen.findByTestId('receipt-printer-option-counter');
-      expect(screen.getAllByTestId(/^receipt-printer-option-/).map((option) => option.textContent)).toEqual(['Auto — Print dialog', 'Counter']);
+      expect(screen.getAllByTestId(/^receipt-printer-option-/).map((option) => option.textContent)).toEqual(['Print dialog', 'Counter']);
       fireEvent.click(screen.getByTestId('receipt-printer-option-counter'));
-      expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm')).toBe('counter');
+      expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
       expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-58mm')).toBe(SYSTEM_PRINTER_ID);
       expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter');
       expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
+      requests.mockClear();
+      fireEvent.click(screen.getByTestId('paid-print'));
+      await waitFor(() => expect(requests).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('10.0.0.5:8008/cgi-bin/epos/'), expect.anything()));
     });
 
     it('a reprint whose saved printer was deleted prints the page through the print dialog', async () => {
@@ -610,7 +615,7 @@ describe('order detail Receipt (row 10.3)', () => {
       const dialog = vi.spyOn(window, 'print').mockImplementation(() => {});
       render(sheet(sale()));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
-      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter'));
+      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter'));
       vi.mocked(fetch).mockClear();
       fireEvent.click(screen.getByTestId('paid-print'));
       expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");

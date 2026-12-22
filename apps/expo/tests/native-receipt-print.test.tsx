@@ -207,7 +207,7 @@ describe("the paid screen on an iOS till", () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
     saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
     await completeSale();
-    expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Counter');
+    expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Auto — Counter');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(eposCalls()).toHaveLength(1);
     expect(native.print).not.toHaveBeenCalled();

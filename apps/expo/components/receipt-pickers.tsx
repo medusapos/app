@@ -13,19 +13,21 @@ const PHONE_MAX_WIDTH = 768;
 export const printerLabel = (profile: PrinterProfile) => profile.isBuiltIn ? 'Auto — Print dialog' : profile.name;
 
 // v2's paid-screen Template and Printer selects, above the receipt; screen only, not printed.
-export function ReceiptPickers({ templateId, onTemplateChange, printers, printerId, onPrinterChange, topInset = 0 }: {
+export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPrinterId, printerPick, onPrinterChange, topInset = 0 }: {
   templateId: ReceiptTemplateId;
   onTemplateChange: (id: ReceiptTemplateId) => void;
   printers: PrinterProfile[];
-  printerId?: string;
-  onPrinterChange?: (printerId: string) => void;
+  autoPrinterId?: string;
+  printerPick?: string | null;
+  onPrinterChange?: (id: string | null) => void;
   /** Space above the block when it leads the paid screen (no headline above it). */
   topInset?: number;
 }) {
   const phone = useWindowDimensions().width < PHONE_MAX_WIDTH;
   const template = RECEIPT_TEMPLATES.find((t) => t.id === templateId) ?? RECEIPT_TEMPLATES[0]!;
-  const listed = receiptPrintersFor(templateId, printers);
-  const printer = listed.find((profile) => profile.id === printerId) ?? listed[0];
+  const { listed, printer } = resolveReceiptPrinter(templateId, printers, printerPick, autoPrinterId);
+  const picked = printer.id === printerPick;
+  const name = printer.isBuiltIn ? 'Print dialog' : printer.name;
   const row = (label: string, select: ReactNode) => <View className={phone ? 'flex-col gap-1' : 'flex-row items-center gap-4'}>
     <Text className={phone ? 'text-sm text-muted-foreground' : 'w-32 shrink-0 text-sm text-muted-foreground'}>{label}</Text>
     <View className={phone ? 'w-full' : 'flex-1'}>{select}</View>
@@ -41,12 +43,17 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, printer
         </SelectItem>)}
       </SelectContent>
     </Select>)}
-    {printer ? row('Printer', <Select value={{ value: printer.id, label: printerLabel(printer) }} onValueChange={(option) => { if (option) onPrinterChange?.(option.value); }}>
+    {row('Printer', <Select value={{ value: picked ? printer.id : '', label: picked ? name : `Auto — ${name}` }}
+      onValueChange={(option) => { if (option) onPrinterChange?.(option.value || null); }}>
       <SelectTrigger testID="receipt-printer-select" accessibilityLabel="Printer" className="min-h-12"><SelectValue placeholder="Printer" /></SelectTrigger>
       <SelectContent>
-        {listed.map((p) => <SelectItem key={p.id} testID={`receipt-printer-option-${p.id}`} value={p.id} label={printerLabel(p)} className="min-h-12"><Text>{printerLabel(p)}</Text></SelectItem>)}
+        <SelectItem testID="receipt-printer-auto" value="" label="Auto" className="min-h-12"><Text>Auto</Text></SelectItem>
+        {listed.map((p) => {
+          const label = p.isBuiltIn ? 'Print dialog' : p.name;
+          return <SelectItem key={p.id} testID={`receipt-printer-option-${p.id}`} value={p.id} label={label} className="min-h-12"><Text>{label}</Text></SelectItem>;
+        })}
       </SelectContent>
-    </Select>) : null}
+    </Select>)}
   </View>;
 }
 
@@ -66,6 +73,12 @@ export function receiptPrintersFor(templateId: ReceiptTemplateId, printers: Prin
   return RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper
     // Android sends to no network printer yet (at1), so it lists none.
     ? system.concat(printers.filter((profile) => Platform.OS !== 'android' && profile.connectionType === 'network' && networkSinkFor(profile) !== null)) : system;
+}
+
+export function resolveReceiptPrinter(templateId: ReceiptTemplateId, printers: PrinterProfile[], printerId?: string | null, autoId?: string) {
+  const listed = receiptPrintersFor(templateId, printers);
+  const printer = listed.find((p) => p.id === printerId) ?? listed.find((p) => p.id === autoId) ?? listed[0]!;
+  return { listed, printer };
 }
 
 export function chosenNetworkPrinter(templateId: ReceiptTemplateId, printers: PrinterProfile[], printerId: string): PrinterProfile | undefined {

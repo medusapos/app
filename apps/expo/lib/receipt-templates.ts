@@ -81,6 +81,15 @@ export function useReceiptPrinter(storage: SessionStorage | null, baseUrl: strin
   return { printerId: useSyncExternalStore(subscribe, read, read), save: (id: string) => saveReceiptPrinter(storage, baseUrl, templateId, id) };
 }
 
+export function useReceiptPrinterPick(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, documentKey?: string) {
+  const { printerId: autoId } = useReceiptPrinter(storage, baseUrl, templateId);
+  const [selection, setSelection] = useState<{ templateId: ReceiptTemplateId; documentKey?: string; id: string } | null>(null);
+  const pick = selection && selection.templateId === templateId && selection.documentKey === documentKey ? selection.id : null;
+  if (selection && pick === null) setSelection(null);
+  return { autoId, pick, printerId: pick ?? autoId,
+    setPick: (id: string | null) => setSelection(id === null ? null : { templateId, documentKey, id }) };
+}
+
 // A fixed sale for previews and test prints: two lines, paid in cash with change, no tax.
 export function sampleReceipt(store: { name: string; address?: string; currency: string }, now: Date = new Date()): ReceiptData {
   return {
