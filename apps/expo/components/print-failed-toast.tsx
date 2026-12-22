@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Text, Toast, ToastClose, ToastDescription, ToastTitle } from '@tallyui/components';
-import { PRINT_FAILED, printFailureText } from '../lib/print-failure';
+import { PRINT_FAILED, PRINT_UNCONFIRMED, printFailureText } from '../lib/print-failure';
 import { printWindow } from '../lib/printing-settings';
 import { WarningIcon } from './offline-toast';
 
@@ -46,7 +46,7 @@ export function PrintFailedToast({ text, retry, close, testIDs }: {
     <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
     <View className="text-warning"><WarningIcon size={24} /></View>
     <View className="flex-1">
-      <ToastTitle className="text-foreground">Receipt didn't print</ToastTitle>
+      <ToastTitle className="text-foreground">{text === PRINT_UNCONFIRMED ? 'Print not confirmed' : "Receipt didn't print"}</ToastTitle>
       <ToastDescription testID={testIDs?.description} className="text-foreground">{text}</ToastDescription>
     </View>
     {retry && <Button size="sm" variant="default" testID="print-failed-reprint" {...retry}><Text>Reprint</Text></Button>}
