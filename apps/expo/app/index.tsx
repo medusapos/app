@@ -523,8 +523,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
+  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
+  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);

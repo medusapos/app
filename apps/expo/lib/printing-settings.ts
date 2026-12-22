@@ -1,46 +1,53 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cashierSettingsKey } from './cashier-settings-key';
 import { isPrintCancelled } from './print-failure';
 import type { SessionStorage } from './session';
 
 export type PrintingSettings = { autoPrintReceipt: boolean };
 
-// v2's "Automatically print receipt after checkout": off by default and per device. Medusa has no store setting
-// for it, so it is kept per till per store.
+// v2's "Automatically print receipt after checkout": off by default and saved per cashier per store.
 export const DEFAULT_PRINTING_SETTINGS: PrintingSettings = { autoPrintReceipt: false };
 
 const PREFIX = 'medusapos.printing.';
 // Lets the receipt lay out before the print dialog opens, as PRINT_SETTLE_MS in closure-print.ts does.
 const AUTO_PRINT_SETTLE_MS = 50;
 
-/** Tolerates a missing or corrupt value, falling back to the defaults. */
-export function loadPrintingSettings(storage: SessionStorage | null, baseUrl: string): PrintingSettings {
+function readPrintingSettings(storage: SessionStorage | null, key: string): PrintingSettings | null {
   try {
-    const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
+    const value: unknown = JSON.parse(storage?.getItem(key) ?? 'null');
     return typeof value === 'object' && value !== null && typeof (value as PrintingSettings).autoPrintReceipt === 'boolean'
-      ? { autoPrintReceipt: (value as PrintingSettings).autoPrintReceipt } : DEFAULT_PRINTING_SETTINGS;
-  } catch { return DEFAULT_PRINTING_SETTINGS; }
+      ? { autoPrintReceipt: (value as PrintingSettings).autoPrintReceipt } : null;
+  } catch { return null; }
 }
 
-export function savePrintingSettings(storage: SessionStorage | null, baseUrl: string, settings: PrintingSettings): void {
-  storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
+export function loadPrintingSettings(storage: SessionStorage | null, baseUrl: string, email = ''): PrintingSettings {
+  const tillKey = PREFIX + baseUrl;
+  const key = cashierSettingsKey(tillKey, email);
+  const cashierSettings = key === tillKey ? null : readPrintingSettings(storage, key);
+  return cashierSettings ?? readPrintingSettings(storage, tillKey) ?? DEFAULT_PRINTING_SETTINGS;
+}
+
+export function savePrintingSettings(storage: SessionStorage | null, baseUrl: string, settings: PrintingSettings, email = ''): void {
+  storage?.setItem(cashierSettingsKey(PREFIX + baseUrl, email), JSON.stringify(settings));
 }
 
 // Shared by every reader in this tab (one till, one instance); a save notifies every mounted reader.
 const listeners = new Set<() => void>();
 
-/** The current till's printing settings, live: a `save` from any mounted caller updates every other one. */
-export function usePrintingSettings(storage: SessionStorage | null, baseUrl: string): {
+/** A save refreshes every mounted reader with its cashier's settings. */
+export function usePrintingSettings(storage: SessionStorage | null, baseUrl: string, email: string): {
   settings: PrintingSettings; save: (next: PrintingSettings) => void;
 } {
-  const [settings, setSettings] = useState(() => loadPrintingSettings(storage, baseUrl));
+  const [revision, setRevision] = useState(0);
+  const settings = useMemo(() => loadPrintingSettings(storage, baseUrl, email), [storage, baseUrl, email, revision]);
   useEffect(() => {
-    const reload = () => setSettings(loadPrintingSettings(storage, baseUrl));
+    const reload = () => setRevision((value) => value + 1);
     reload(); listeners.add(reload);
     return () => { listeners.delete(reload); };
-  }, [storage, baseUrl]);
+  }, []);
   const save = useCallback((next: PrintingSettings) => {
-    savePrintingSettings(storage, baseUrl, next); listeners.forEach((listener) => listener());
-  }, [storage, baseUrl]);
+    savePrintingSettings(storage, baseUrl, next, email); listeners.forEach((listener) => listener());
+  }, [storage, baseUrl, email]);
   return { settings, save };
 }
 

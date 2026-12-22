@@ -18,6 +18,24 @@ function fakeStorage(initial: Record<string, string> = {}) {
 const KEY = 'medusapos.printing.https://a.test';
 
 describe('printing-settings storage', () => {
+  it('uses the till until a cashier saves a valid value of their own', () => {
+    const url = 'https://a.test';
+    const till = { autoPrintReceipt: true };
+    const text = JSON.stringify(till, null, 2);
+    const storage = fakeStorage({ [KEY]: text });
+    const write = vi.spyOn(storage, 'setItem');
+    expect(loadPrintingSettings(storage, url, 'ada@test')).toEqual(till);
+    savePrintingSettings(storage, url, DEFAULT_PRINTING_SETTINGS, ' Ada@Test ');
+    expect(write).toHaveBeenCalledExactlyOnceWith(KEY + '|ada@test', JSON.stringify(DEFAULT_PRINTING_SETTINGS));
+    expect(loadPrintingSettings(storage, url, 'ada@test')).toEqual(DEFAULT_PRINTING_SETTINGS);
+    expect(loadPrintingSettings(storage, url, 'ben@test')).toEqual(till);
+    expect(storage.getItem(KEY)).toBe(text);
+    for (const broken of ['not json', '{"autoPrintReceipt":"yes"}']) {
+      storage.setItem(KEY + '|ada@test', broken);
+      expect(loadPrintingSettings(storage, url, 'ada@test')).toEqual(till);
+    }
+  });
+
   it.each([
     ['empty storage', {}],
     ['invalid JSON', { [KEY]: 'not json' }],
@@ -41,7 +59,7 @@ describe('usePrintingSettings', () => {
     const storage = fakeStorage();
     let save!: ReturnType<typeof usePrintingSettings>['save'];
     function Reader({ label }: { label: string }) {
-      const printing = usePrintingSettings(storage, 'https://a.test');
+      const printing = usePrintingSettings(storage, 'https://a.test', 'ada@test');
       if (label === 'first') save = printing.save;
       return <span aria-label={label}>{String(printing.settings.autoPrintReceipt)}</span>;
     }
@@ -49,6 +67,20 @@ describe('usePrintingSettings', () => {
     expect(screen.getByLabelText('second').textContent).toBe('false');
     act(() => save({ autoPrintReceipt: true }));
     expect(screen.getByLabelText('second').textContent).toBe('true');
+  });
+
+  it('reads the new cashier on the first render after a switch', () => {
+    const storage = fakeStorage();
+    const url = 'https://a.test';
+    savePrintingSettings(storage, url, { autoPrintReceipt: true }, 'ada@test');
+    const enabled: boolean[] = [];
+    const reader = renderHook((email: string) => {
+      enabled.push(usePrintingSettings(storage, url, email).settings.autoPrintReceipt);
+    }, { initialProps: 'ada@test' });
+    expect(enabled[0]).toBe(true);
+    enabled.length = 0;
+    reader.rerender('ben@test');
+    expect(enabled[0]).toBe(false);
   });
 });
 
