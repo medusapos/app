@@ -33,7 +33,7 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
   settings, save, reset, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder, addQuickFilter }: ReturnType<typeof useProductSettings> & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
-  showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; categoryCount: number;
+  showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; categoryCount?: number;
   // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
   // switched off here is put back to how the panel starts; without it the switch only takes the filter off the bar.
   open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
@@ -80,13 +80,16 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           <View className="rounded-lg border border-border overflow-hidden">
             {(['chips', 'tiles'] as const).map((browse) => {
               const selected = settings.browse === browse;
+              // v2's ui-settings-form.tsx keeps Categories available until the count is known.
+              const disabled = browse === 'tiles' && categoryCount === 0;
               return <Pressable key={browse} testID={`product-settings-browse-${browse}`} accessibilityRole="button"
+                disabled={disabled} aria-disabled={disabled}
                 accessibilityState={{ selected }} aria-selected={selected} onPress={() => save({ ...settings, browse })}
-                className={`min-h-11 flex-row items-center gap-2 px-3 ${browse === 'tiles' ? 'border-t border-border border-t-border' : ''} ${selected ? 'bg-muted border-l-2 border-primary border-l-primary' : 'border-l-2 border-transparent border-l-transparent'}`}>
+                className={`min-h-11 flex-row items-center gap-2 px-3 ${disabled ? 'opacity-50' : ''} ${browse === 'tiles' ? 'border-t border-border border-t-border' : ''} ${selected ? 'bg-muted border-l-2 border-primary border-l-primary' : 'border-l-2 border-transparent border-l-transparent'}`}>
                 {selected ? <CheckIcon size={16} /> : <View className="w-4" />}
                 <Text testID={`product-settings-browse-${browse}-label`}>{browse === 'chips' ? 'All products' : 'Categories'}</Text>
                 {browse === 'tiles' && <Text testID="product-settings-browse-tiles-count" className="ml-auto text-sm text-muted-foreground">
-                  {categoryCount === 0 ? 'No categories yet' : `${categoryCount} ${categoryCount === 1 ? 'category' : 'categories'}`}
+                  {categoryCount === undefined ? '' : categoryCount === 0 ? 'No categories yet' : `${categoryCount} ${categoryCount === 1 ? 'category' : 'categories'}`}
                 </Text>}
               </Pressable>;
             })}
