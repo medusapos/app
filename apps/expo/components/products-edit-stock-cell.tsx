@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, View, type TextInput } from 'react-native
 import { InputField, Text } from '@tallyui/components';
 import type { ProductEditController } from '@tallyui/pos';
 import type { ProductAreaItem } from '../lib/products-area';
+import { useSelectOnOpen } from '../lib/use-select-on-open';
 import { noticeText } from './products-edit-price-cell';
 import { STANDALONE_FIELD } from './standalone-field';
 
@@ -20,6 +21,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
   useEffect(() => {
     if (notice?.kind === 'refused') setText(snapshotText);
   }, [notice, snapshotText]);
+  useSelectOnOpen(input, cell?.phase, text, snapshotText);
   if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
   const commit = () => {
     if (cell.phase !== 'open' || !stock) return;

@@ -5,6 +5,7 @@ import { InputField, parsePrice, Text } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
 import type { ProductEditController, ProductEditNotice } from '@tallyui/pos';
 import type { ProductAreaItem } from '../lib/products-area';
+import { useSelectOnOpen } from '../lib/use-select-on-open';
 
 /** Minor units as input text: no grouping, the currency's places, in the store's decimal separator ('.' without one). */
 function inputText(amount: number, currency: string, separator = '.'): string {
@@ -55,6 +56,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   useEffect(() => {
     if (notice?.kind === 'refused') setText(snapshotText);
   }, [notice, snapshotText]);
+  useSelectOnOpen(input, cell?.phase, text, snapshotText);
 
   if (!target || !cell) return <>{readOnly}</>;
   const commit = () => {
