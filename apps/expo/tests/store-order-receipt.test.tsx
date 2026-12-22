@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import { printSalePage, saveReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, receiptHtmlPage, receiptTemplatePage, saveReceiptTemplate } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -19,9 +19,10 @@ vi.mock('@tallyui/components', async (original) => {
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
 }));
-vi.mock('../lib/receipt-templates', async (original) => ({
-  ...await original<typeof import('../lib/receipt-templates')>(), printSalePage: vi.fn(),
-}));
+vi.mock('../lib/receipt-templates', async (original) => {
+  const actual = await original<typeof import('../lib/receipt-templates')>();
+  return { ...actual, printSalePage: vi.fn(), receiptHtmlPage: vi.fn(actual.receiptHtmlPage) };
+});
 
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
@@ -31,6 +32,7 @@ const formatDate = (iso: string) => iso.slice(0, 10);
 
 beforeEach(() => {
   vi.mocked(printSalePage).mockClear();
+  vi.mocked(receiptHtmlPage).mockClear();
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -54,8 +56,8 @@ function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
   };
 }
 
-function sheet(order: StoreOrder | null, cashier?: string) {
-  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} onClose={vi.fn()} formatDate={formatDate} />
+function sheet(order: StoreOrder | null, cashier?: string, note?: string) {
+  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} note={note} onClose={vi.fn()} formatDate={formatDate} />
     <PortalHost /></SessionProvider>;
 }
 
@@ -129,6 +131,24 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     fireEvent.click(receipt.getByRole('button', { name: 'Print receipt' }));
     expect(print).toHaveBeenCalledTimes(1);
     expect(receipt.getByTestId('paid-print').textContent).toBe('Print again');
+  });
+
+  it.each(['Ring the bell', '—', '   ', undefined])('Standard receipt with customer note %s', async (note) => {
+    render(sheet(storeOrder(), undefined, note));
+    const receipt = await openReceipt();
+    if (note === 'Ring the bell') expect(receipt.getByTestId('receipt-note').textContent).toBe(note);
+    else expect(receipt.queryByTestId('receipt-note')).toBeNull();
+  });
+
+  it.each(['Ring the bell', '—', '   ', undefined])('Thermal 80mm receipt with customer note %s', async (note) => {
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(storeOrder(), undefined, note));
+    const receipt = await openReceipt();
+    const page = receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    const data = vi.mocked(receiptHtmlPage).mock.lastCall![1];
+    expect(data.footer.barcode).toBe('1001');
+    if (note === 'Ring the bell') expect(page).toContain(note);
+    else expect(page).toBe(receiptTemplatePage('80mm', { ...data, footer: { barcode: '1001' } }));
   });
 
   it('with Thermal 80mm saved, the reprint shows the thermal page of this order', async () => {

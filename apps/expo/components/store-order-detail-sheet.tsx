@@ -115,13 +115,16 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const builtReceipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
+  const receiptNote = note?.trim();
   // The reprint names a kindless payment as the sheet does (Manual payment, not pp_system_default).
   const receipt = builtReceipt && order ? { ...builtReceipt, payments: builtReceipt.payments.map((payment, index) => {
     const source = order.payments[index];
     if (source.kind) return payment;
     const label = storeOrderPaymentLabel(order, source, tillKinds);
     return label ? { ...payment, method: label, methodTitle: label } : payment;
-  }) } : null;
+  }),
+    footer: receiptNote && receiptNote !== '—' ? { ...builtReceipt.footer, note: receiptNote } : builtReceipt.footer,
+  } : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
     tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
