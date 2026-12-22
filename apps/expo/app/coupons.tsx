@@ -52,7 +52,7 @@ export default function CouponsScreen() {
 
 function CouponsList({ session }: { session: Session }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const columns = useCouponColumns(defaultStorage(), session.baseUrl);
+  const columns = useCouponColumns(defaultStorage(), session.baseUrl, session.email);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
   const [storeTotal, setStoreTotal] = useState<{ count: number; truncated: boolean } | null>(null);

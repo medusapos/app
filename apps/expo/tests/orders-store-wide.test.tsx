@@ -2130,7 +2130,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Cashier');
     expect(screen.queryByTestId('orders-row-order_1-cashier')).toBeNull();
     expect(heads()).toEqual(expect.arrayContaining(['Status', 'Customer', 'Total']));
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ cashier: false });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toMatchObject({ cashier: false });
   });
 
   it('M3: enabling Date Modified shows each store order’s updated date in the Date Created format', async () => {
@@ -2244,7 +2244,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Total');
     expect(screen.queryByTestId('orders-row-order_1-total')).toBeNull();
     expect(screen.queryByTestId('orders-settings-column-totalPayment')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.' + context.baseUrl)!)).toMatchObject({ total: false, totalPayment: true });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.' + context.baseUrl + '|admin@store.test')!)).toMatchObject({ total: false, totalPayment: true });
     fireEvent.click(column('total'));
     expect(heads()).toContain('Total');
     expect(cell('order_1', 'total')).toContain(formatMoney({ amount: 1500, currency: 'EUR' }));
@@ -2272,7 +2272,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(sheet.getByRole('switch', { name: 'Payment Method', checked: false })).toBe(column('totalPayment'));
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
     fireEvent.click(column('totalPayment'));
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ totalPayment: true });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toMatchObject({ totalPayment: true });
     expect(cell('order_1', 'total-payment')).toBe('Card reader');
     expect(cell('order_1', 'payment')).toBe('Card reader');
     fireEvent.click(column('payment'));
@@ -2313,7 +2313,7 @@ describe('Order Settings (row 10.1)', () => {
     fireEvent.click(column('customer'));
     expect(screen.queryByTestId('orders-settings-column-customerBilling')).toBeNull();
     expect(screen.queryByTestId('orders-settings-column-customerShipping')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toEqual({
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toEqual({
       ...DEFAULT_ORDER_COLUMNS, customerBilling: true, customer: false,
     });
     expect(heads()).not.toContain('Customer');

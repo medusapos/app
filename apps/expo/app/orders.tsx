@@ -78,7 +78,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const storeOnline = !useStoreOffline();
   const editOrders = useEditOrders(session);
   const [orderEdits, setOrderEdits] = useState(0);
-  const columns = useOrderColumns(defaultStorage(), session.baseUrl);
+  const columns = useOrderColumns(defaultStorage(), session.baseUrl, session.email);
   const [sort, setSort] = useOrderSort(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();

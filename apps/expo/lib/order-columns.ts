@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCashierColumnStorage } from './cashier-storage-key';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
@@ -42,7 +43,8 @@ export function saveOrderColumns(storage: SessionStorage | null, baseUrl: string
 }
 
 const listeners = new Set<() => void>();
-export function useOrderColumns(storage: SessionStorage | null, baseUrl: string) {
+export function useOrderColumns(storeStorage: SessionStorage | null, baseUrl: string, email = '') {
+  const storage = useCashierColumnStorage(storeStorage, email);
   const [settings, setSettings] = useState(() => loadOrderColumns(storage, baseUrl));
   const [order, setOrder] = useState(() => loadColumnOrder(storage, ORDER_PREFIX + baseUrl, DEFAULT_ORDER_COLUMN_ORDER));
   useEffect(() => {

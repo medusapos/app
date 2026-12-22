@@ -413,7 +413,7 @@ export default function ProductsAreaScreen() {
   const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
   const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
   const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
-  const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '');
+  const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
   const retry = useCallback(() => setRead((count) => count + 1), []);
