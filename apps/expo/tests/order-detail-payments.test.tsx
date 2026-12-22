@@ -54,7 +54,7 @@ it('split sale draws each leg with its status, only the cash leg has a tendered 
   await showSale({ id: 'card', method: 'external', amountMinor: 500 },
     { id: 'cash', method: 'cash', amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 });
   expect(screen.getByText('Payments')).toBeTruthy();
-  expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Paid');
+  expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Captured');
   expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
   expect(screen.queryByTestId('order-detail-payment-card-tendered')).toBeNull();
   expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(1000)} · change ${money(300)}`);
