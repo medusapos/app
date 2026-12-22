@@ -1813,6 +1813,26 @@ describe('a barcode scan', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
+  it('ignores a wedge scan until the product sheet closes', () => {
+    mountWith(scanner, () => {
+      publishCatalogue(sale({ products: medusaProducts, traits: medusaProductTraits }));
+      return mount();
+    });
+    fireEvent.change(box(), { target: { value: 'E2E-1' } });
+    press('product-open-v1');
+    expect(screen.getByTestId('product-edit-sheet')).toBeTruthy();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-1');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(playScanTone).not.toHaveBeenCalled();
+    press('product-edit-sheet-close');
+    expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+    scanOnBody('#E2E-4B!');
+    expect(box().value).toBe('E2E-4B');
+    expect(screen.getByTestId('scan-toast')).toBeTruthy();
+    expect(playScanTone).toHaveBeenCalledOnce();
+  });
+
   it('puts a device scan into the box, filters the rows and shows the match count', () => {
     const hub: { current?: ReturnType<typeof useScanHub> } = {};
     function HubProbe() { hub.current = useScanHub(); return null; }

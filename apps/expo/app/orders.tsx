@@ -97,8 +97,6 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const scanToast = useScanToast();
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
-  useDeviceScans(pathname === '/orders', onScan);
   const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
   const { saleId, orderId } = useLocalSearchParams();
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
@@ -199,6 +197,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
+  const scansActive = pathname === '/orders' && !openSale && !openStore;
+  useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
+  useDeviceScans(scansActive, onScan);
   // Only the id from mount starts a read. The list can supply the order first.
   useEffect(() => {
     if (!openStoreId || restoring.current) return;

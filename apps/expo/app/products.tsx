@@ -386,8 +386,6 @@ export default function ProductsAreaScreen() {
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  useWedgeScan(pathname === '/products', scannerSettings, onScan, onTooShort);
-  useDeviceScans(pathname === '/products', onScan);
   const [categoryId, setCategoryId] = useState<string | null>(() =>
     session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);
   const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
@@ -457,6 +455,9 @@ export default function ProductsAreaScreen() {
     if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
     return { doc, traits: sheetTraits };
   }, [productDoc, traits, currency, openVariantId, variationName]);
+  const scansActive = pathname === '/products' && !(ready && openSheet);
+  useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
+  useDeviceScans(scansActive, onScan);
   useEffect(() => {
     if (openProductId === null) return;
     if (openSheet) {
