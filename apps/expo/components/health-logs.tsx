@@ -34,7 +34,7 @@ function LogLevel({ level, active, onPress, table }: {
 
 function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
   return <View className="flex-row items-center gap-2">
-    <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{scope}</Text>
+    <Text testID="settings-health-log-scope" className="font-mono text-xs text-muted-foreground">{scope}</Text>
     {count > 1 && <View className="rounded-full bg-muted px-2">
       <Text testID="settings-health-log-count" className="text-xs text-muted-foreground">×{count.toLocaleString()}</Text>
     </View>}
@@ -96,8 +96,8 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     const tone = ok ? 'text-success' : chip ? 'text-destructive-text' : 'text-foreground';
     const status = <Text testID="settings-health-log-status" numberOfLines={1}
       className={`shrink max-w-full ${tone} ${chip ? 'rounded-md bg-destructive/15 px-2 py-0.5 font-mono text-xs font-semibold' : 'text-sm'}`}>{logStatus(entry)}</Text>;
-    return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
-      <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+    return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row items-baseline gap-2 border-t border-border py-2">
+      <Text testID="settings-health-log-time" className="w-24 font-mono text-xs tabular-nums text-muted-foreground">{logTime(entry.timestamp, now)}</Text>
       {levelButton}
       <View className="flex-1">
         <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
@@ -106,7 +106,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
       <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
     </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
       <View className="flex-row items-center gap-2">
-        <Text testID="settings-health-log-time" className="text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+        <Text testID="settings-health-log-time" className="font-mono text-xs tabular-nums text-muted-foreground">{logTime(entry.timestamp, now)}</Text>
         {levelButton}
         <View className="flex-1" />
         {status}

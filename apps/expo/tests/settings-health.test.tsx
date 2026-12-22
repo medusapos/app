@@ -83,6 +83,16 @@ async function mount() {
 }
 const text = (testID: string) => screen.getByTestId(testID).textContent;
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 describe('Store health pages', () => {
   const unknown = { device: null, server: null, size: null };
   const otherCollections = { variants: { ...unknown, device: 50 }, orders: { ...unknown, device: 2 },
@@ -278,6 +288,8 @@ describe('Store health pages', () => {
     await mount();
     expect(screen.queryByTestId('settings-health-logs-header')).toBeNull();
     const line = within(screen.getByTestId('settings-health-log-line'));
+    expect(classes(line.getByTestId('settings-health-log-time'))).toContain('font-mono');
+    expect(classes(screen.getByTestId('settings-health-log-line'))).not.toContain('items-baseline');
     expect(line.getByTestId('settings-health-log-event').textContent).toBe('x');
     expect(line.getByTestId('settings-health-log-level').textContent).toBe('warn');
     expect(line.getByTestId('settings-health-log-scope').textContent).toBe('sale');
@@ -288,6 +300,9 @@ describe('Store health pages', () => {
     await mount();
     const header = within(screen.getByTestId('settings-health-logs-header'));
     for (const label of ['TIME', 'LEVEL', 'EVENT', 'STATUS']) expect(header.getByText(label)).toBeTruthy();
+    expect(classes(screen.getByTestId('settings-health-log-time'))).toEqual(expect.arrayContaining(['font-mono', 'text-muted-foreground']));
+    expect(classes(screen.getByTestId('settings-health-log-scope'))).toContain('font-mono');
+    expect(classes(screen.getByTestId('settings-health-log-line'))).toContain('items-baseline');
   });
 
   it.each([768, 390])('shows ×3 beside the repeated scope and no count for a single event at width %i', async width => {
