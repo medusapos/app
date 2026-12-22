@@ -5,7 +5,7 @@ import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext,
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
-import { storeOrderPaymentLabel } from '../lib/orders-table';
+import { storeOrderPaymentLabel, storeOrderTableCells } from '../lib/orders-table';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -30,7 +30,10 @@ type StoreOrderEdit = {
   onSaved: () => void;
 };
 
-function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrderEdit; cashier?: string }) {
+function EditView({ order, edit, cashier, tillKinds }: {
+  order: StoreOrder; edit: StoreOrderEdit; cashier?: string;
+  tillKinds?: readonly PaymentMethodKind[] | null;
+}) {
   const phone = useWindowDimensions().width < 600;
   const { connector, context, lock, editable } = edit;
   const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
@@ -45,6 +48,11 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
       ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
   </Text>{footer}</>;
   const { billingAddress, shippingAddress, locked } = view.form;
+  const payment = storeOrderTableCells(order, tillKinds).payment;
+  const paymentDetails = <>
+    <Text className="min-w-0 flex-1 text-sm text-foreground">{payment}</Text>
+    <Text className="shrink-0 text-xs text-muted-foreground">Set at checkout</Text>
+  </>;
   type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
   const wrap = (save: Save): Save => save && (async change => {
     const result = await save(change);
@@ -70,6 +78,11 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
         : { value: shippingAddress.value, reason: order.clientOrderId
           ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
           : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />
+    {payment ? <View testID="store-order-edit-payment"
+      className={phone ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-4 px-4 py-3'}>
+      <Text className={phone ? 'text-sm text-muted-foreground' : 'w-[128px] shrink-0 text-sm text-muted-foreground'}>Payment</Text>
+      {phone ? <View className="flex-row items-center gap-4">{paymentDetails}</View> : paymentDetails}
+    </View> : null}
   </ScrollView>{footer}</>;
 }
 
@@ -219,7 +232,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onReceipt={() => setReprint('fromOrder')} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView order={order} edit={edit} cashier={cashier} />
+        <EditView order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
