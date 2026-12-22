@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
@@ -35,19 +35,28 @@ it('hides the bookmark when all four filters are off', () => {
   expect(screen.queryByTestId('save-as-button')).toBeNull();
 });
 
-it('opens with active rows checked and saves both with the trimmed name', () => {
+it('opens with active rows checked and saves both with the trimmed name', async () => {
   mount(); click('save-as-button');
   expect(get('save-as-sheet')).toBeTruthy();
   expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   expect(screen.getByRole('checkbox', { name: 'In category: Drinks' }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: 'On Sale' }).getAttribute('aria-checked')).toBe('true');
-  expect(get('save-as-preview').textContent).toBe('Button name');
+  expect(get('save-as-preview').textContent).toBe('e.g. Sale wines');
+  await waitFor(() => expect(document.activeElement).toBe(get('save-as-name')));
   expect(get('save-as-add').getAttribute('aria-disabled')).toBe('true');
   typeName('  Sale drinks ');
   expect(get('save-as-preview').textContent).toBe('Sale drinks');
   click('save-as-add');
   expect(onAdd).toHaveBeenCalledWith('Sale drinks', current);
   expect(screen.queryByTestId('save-as-sheet')).toBeNull();
+});
+
+it('shows an icon beside each Save as condition checkbox', () => {
+  mount({ ...current, tag: 'red', collection: 'summer' }, [], { query: 'wine' });
+  click('save-as-button');
+  for (const key of ['category', 'onSale', 'tag', 'collection', 'search']) {
+    expect(get(`save-as-row-${key}`).nextElementSibling?.querySelector('svg')).toBeTruthy();
+  }
 });
 
 it('previews the ticked filters, displays at most five names and saves just the kept category', () => {

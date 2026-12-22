@@ -3,12 +3,13 @@ import { Pressable, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   Button, Checkbox, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
+  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, SearchIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import {
   anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, sameSort, savedButtonLit, type SavedFilterButton, type SavedFilters,
 } from '../lib/saved-filter-buttons';
+import { CoinIcon, FolderIcon } from './filter-chip-icons';
 
 type Labels = { category: string | null; tag: string | null; collection: string | null };
 type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null };
@@ -140,9 +141,10 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
     onSale: active.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : active.tag,
     collection: unchecked.includes('collection') ? null : active.collection };
   const names = open ? matchNames(kept, searchTicked ? term : undefined) : [];
+  const namePlaceholder = 'e.g. Sale wines';
   const rows = [
-    ['categoryId', `In category: ${labels.category ?? active.categoryId}`], ['onSale', 'On Sale'],
-    ['tag', `Tag: ${labels.tag ?? active.tag}`], ['collection', `Collection: ${labels.collection ?? active.collection}`],
+    ['categoryId', `In category: ${labels.category ?? active.categoryId}`, FolderIcon], ['onSale', 'On Sale', CoinIcon],
+    ['tag', `Tag: ${labels.tag ?? active.tag}`, TagIcon], ['collection', `Collection: ${labels.collection ?? active.collection}`, FolderIcon],
   ] as const;
   return <View className="flex-row items-center gap-2">
     {buttons.map((button, index) => {
@@ -164,25 +166,27 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
         </View>
         <View className="gap-1.5">
           <Text className="text-sm font-medium">Button name</Text>
-          <Input><Input.Field testID="save-as-name" accessibilityLabel="Button name" placeholder="e.g. Sale wines" value={name} onChangeText={setName} /></Input>
+          <Input><Input.Field testID="save-as-name" accessibilityLabel="Button name" autoFocus placeholder={namePlaceholder} value={name} onChangeText={setName} /></Input>
         </View>
         <View className="items-start">
           <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the bar</Text>
           <View className="self-stretch rounded-md bg-muted p-3 items-start">
             <View testID="save-as-preview" className={`${chip} border-dashed border-muted-foreground/40 bg-card`}>
-              <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || 'Button name'}</Text>
+              <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || namePlaceholder}</Text>
             </View>
           </View>
         </View>
         <View className="gap-1">
           <Text className="text-sm font-medium">Keeps what is on screen now</Text>
-          {rows.map(([key, label]) => active[key] ? <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
+          {rows.map(([key, label, Icon]) => active[key] ? <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
             <Checkbox testID={`save-as-row-${key === 'categoryId' ? 'category' : key}`} accessibilityLabel={label} checked={!unchecked.includes(key)}
               onCheckedChange={(checked) => setUnchecked((prev) => checked ? prev.filter((item) => item !== key) : [...prev, key])} />
+            <View className="text-foreground"><Icon size={16} /></View>
             <Text>{label}</Text>
           </View> : null)}
           {term !== '' && <View className="flex-row items-center gap-3 py-3 border-b border-border">
             <Checkbox testID="save-as-row-search" accessibilityLabel={`Search: ${term}`} checked={searchTicked} onCheckedChange={setSearchTicked} />
+            <View className="text-foreground"><SearchIcon size={16} /></View>
             <Text>{`Search: ${term}`}</Text>
           </View>}
         </View>
