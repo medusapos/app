@@ -60,8 +60,8 @@ export function customerSafeSale({ order, stage }: SaleDisplayInput): SaleDispla
   return { order: strip(order), stage: stage.kind === 'receipt' ? { ...stage, order: strip(stage.order) } : stage };
 }
 
-// TallyUI has no default, so the idle delay is the app's choice.
-const DISPLAY_IDLE_AFTER_COMPLETE_MS = 10_000;
+// WCPOS v2's delay (display-session.ts IDLE_AFTER_COMPLETE_MS): long enough to read the thank-you, then Welcome.
+const DISPLAY_IDLE_AFTER_COMPLETE_MS = 8_000;
 export function displayConfigFor(display: Pick<DisplayRecord, 'displayId' | 'name'>, settings: StoreSettings | null, locale: string): DisplayConfig {
   return { contract: '1.0', display: { id: display.displayId, name: display.name },
     // The stock location id is internal, and the display never uses it.
