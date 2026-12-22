@@ -158,6 +158,18 @@ it('SC-5: the phone row shows Not paired beside its chevron', async () => {
   expect(screen.getAllByTestId(/^settings-list-.*-detail$/)).toHaveLength(1);
 });
 
+it('SC-8: opening Customer Display refreshes the paired displays once', async () => {
+  vi.useFakeTimers();
+  localStorage.setItem('medusapos.display-paired.https://store.test', '1');
+  const list = vi.spyOn(memory.signalling, 'list').mockReturnValue(new Promise(() => {}));
+  await mount(true);
+  await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+  await act(async () => { fireEvent.click(screen.getByTestId('settings-nav-customer-display')); });
+  expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => { setWindowWidth(1200); });
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
 it('SC-6: the wide row updates after confirming and forgetting a display', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('RTCPeerConnection', class {
