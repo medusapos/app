@@ -1491,6 +1491,31 @@ describe('Reopen a store order (row 10.3)', () => {
     expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
     expect(takeReopen(sessionState.session!.baseUrl)).toBeNull();
   });
+
+  it('Reopen on this till’s applied sale closes the sheet and sends its store order to Sale', async () => {
+    const mine = sale('Blue shirt', 'applied');
+    const placed = storeOrder(3, { clientOrderId: mine.id });
+    withSales(mine);
+    listOrders.mockResolvedValue(page([placed]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(mine)}` }));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('order-detail-sheet')).getByRole('button', { name: 'Re-open' }));
+    await settle();
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+    expect(vi.mocked(router.dismissTo)).toHaveBeenCalledWith('/');
+    expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
+  });
+
+  it.each([['pending', true], ['rejected', true], ['applied', false]] as const)(
+    'hides Re-open in the till sheet for a %s sale with store order loaded=%s', async (status, loaded) => {
+      const mine = sale('Blue shirt', status);
+      withSales(mine);
+      if (loaded) listOrders.mockResolvedValue(page([storeOrder(3, { clientOrderId: mine.id })]));
+      vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+      await mount();
+      expect(within(screen.getByTestId('order-detail-sheet')).queryByRole('button', { name: 'Re-open' })).toBeNull();
+    });
 });
 
 describe('Orders states', () => {

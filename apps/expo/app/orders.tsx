@@ -133,6 +133,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     setOpenStoreId(null);
     router.setParams({ saleId: undefined, orderId: undefined });
   };
+  const onReopen = (order: StoreOrder) => {
+    // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
+    requestReopen(order, session.baseUrl);
+    onClose();
+    showSale();
+  };
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
   // to list it: the refund form reads what is left of each line from the store's copy.
   const appliedRefunds = useAppliedRefundCount(refundsCollection(localOrders));
@@ -346,7 +352,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
-    <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
+    <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose} onReopen={onReopen}
       receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
@@ -382,11 +388,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       tillKinds={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names the till's kinds.
       tendered={openStore ? (store.tendered.get(openStore.id) ?? null) : undefined}
       thumbnails={openStore ? store.thumbnails.get(openStore.id) : undefined}
-      onReopen={(order) => {
-        // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
-        requestReopen(order, session.baseUrl); setOpenStoreId(null);
-        const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href);
-      }} />
+      onReopen={onReopen} />
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
