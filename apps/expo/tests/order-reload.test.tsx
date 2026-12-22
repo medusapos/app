@@ -127,6 +127,17 @@ it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Lo
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   expect(screen.getByTestId('orders-not-found').textContent).toContain('No order found');
+  // A scan leaves the search behind the sheet alone.
+  const search = screen.getByTestId('orders-search') as HTMLInputElement;
+  const scan = async () => {
+    for (const key of [...'1042', 'Enter']) {
+      vi.setSystemTime(Date.now() + 10);
+      fireEvent.keyDown(document.body, { key });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+  };
+  await scan();
+  expect(search.value).toBe('');
   expect(setParams).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('store-order-dismiss'));
   await settle();
@@ -140,6 +151,8 @@ it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Lo
   expect(getOrders).toHaveBeenCalledOnce();
   // The address was given up once: the next page ends no second wait.
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
+  await scan();
+  expect(search.value).toBe('1042');
 });
 
 it('gives up an unlisted order when the individual read fails', async () => {
