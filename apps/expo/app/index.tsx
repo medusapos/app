@@ -751,7 +751,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
-  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
+  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange}
+    categoryCount={catalogueLoaded || categoryCount > 0 ? categoryCount : undefined}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
     open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}

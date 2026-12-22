@@ -1309,6 +1309,38 @@ describe('Product settings sheet', () => {
     }
   });
 
+  it.each(['chips', 'tiles'])('disables Categories with no categories loaded and keeps the saved %s choice', async (browse) => {
+    const saved = JSON.stringify({ browse });
+    localStorage.setItem(settingsKey, saved);
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: products.map((product) => ({ ...product, categories: [] })) }));
+    await mount();
+    click('button');
+    const row = screen.getByTestId('product-settings-browse-tiles');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
+    click('browse-tiles');
+    expect(localStorage.getItem(settingsKey)).toBe(saved);
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-selected')).toBe(String(browse === 'tiles'));
+  });
+
+  it('allows selecting Categories with one category', async () => {
+    await mount();
+    click('button');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-disabled')).toBeNull();
+    click('browse-tiles');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps Categories enabled with a blank count while products are syncing without categories', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({
+      state: 'syncing', products: products.map((product) => ({ ...product, categories: [] })),
+    }));
+    await mount();
+    click('button');
+    expect(screen.getByTestId('product-settings-browse-tiles').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByTestId('product-settings-browse-tiles-count').textContent).toBe('');
+  });
+
   it('puts each switch before its label', async () => {
     await mount();
     click('button');
