@@ -29,7 +29,7 @@ import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '../lib/scanner-settings';
-import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
+import { formatTaxRate, loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
 import { DEFAULT_CLOSE_REMINDER, useCloseReminder } from '../lib/close-reminder';
@@ -262,7 +262,7 @@ function TaxSection({ session }: { session: Session }) {
     </SettingsGroup>
     <SettingsGroup divider title="Tax Rates" testID="settings-tax-rates">
       {taxRates?.length ? taxRates.map((taxRate, index) => <SettingsRow key={index} label={taxRate.name} divider={index > 0} action={
-        <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{`${taxRate.rate !== undefined ? `${taxRate.rate}%` : UNKNOWN}${taxRate.isDefault ? ' · Default' : ''}`}</Text>
+        <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{formatTaxRate(taxRate)}</Text>
       } aside={<AdminLink session={session} label={taxRate.name} page="taxRegions" testID={`settings-tax-rate-${index}-admin`} />} />) : <SettingsRow label="Tax rates" action={
         <Text testID="settings-tax-rates-none" className="max-w-40 text-right text-sm text-foreground">{taxRates ? 'None' : UNKNOWN}</Text>
       } aside={<AdminLink session={session} label="Tax rates" page="taxRegions" testID="settings-tax-rates-admin" />} />}
