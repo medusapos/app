@@ -84,7 +84,8 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         counting: drawerStatus === 'counting',
         cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
-        onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
+        // v2 (user-sheet.tsx:731-759) offers Another account only outside a payment; named cashiers stay, held.
+        onAnotherAccount: paying ? undefined : () => handTo('the next cashier'), disabled: signOutLocked,
       } : undefined}
       awaitingStore={outbox.sales.pending}
       store={storeName ? { name: storeName } : undefined}
