@@ -43,7 +43,7 @@ test('a super admin still signs in and sells', async ({ page }) => {
 });
 
 // Row 78: the store says a POS cashier may not edit prices (nor orders), so the Regular price stays plain text.
-test('a POS cashier sees the Regular price as plain text, not an input', async ({ page }) => {
+test('a POS cashier sees the Regular price and the barcode as plain text, not inputs', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const permissions = page.waitForResponse(response => new URL(response.url()).pathname === '/tally/v1/permissions'
     && response.request().method() === 'GET');
@@ -54,7 +54,11 @@ test('a POS cashier sees the Regular price as plain text, not an input', async (
   expect((await answer.json()).permissions).toEqual({ editProducts: false, editOrders: false, editVariants: false });
   await page.getByTestId('products-settings-button').click();
   await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('products-settings-column-barcode').click();
   await page.getByTestId('products-settings-close').click();
   await expect(page.locator('[data-testid^="product-regular-price-"]').first()).toBeVisible();
   await expect(page.locator('[data-testid^="product-edit-basePrice-"]')).toHaveCount(0);
+  // AUDIT 30: nor a variant's barcode.
+  await expect(page.getByRole('main', { name: 'Products' }).getByText('2000000000011', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('product-edit-barcode')).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readEditProducts } from './product-edit-permission';
+import { readEditProducts, readProductPermissions } from './product-edit-permission';
 import { authHeaders } from './pos-connector';
 
 const session = { baseUrl: 'https://store.test', token: 'jwt' };
@@ -7,6 +7,17 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const answering = (response: Response) => vi.fn<typeof fetch>().mockResolvedValue(response);
 
 afterEach(() => { vi.useRealTimers(); });
+
+it.each([
+  [32, { editProducts: false, editVariants: true }, 200, 'denied', 'allowed'],
+  [31, { editProducts: false, editVariants: true }, 200, 'denied', 'unknown'],
+  [32, { editProducts: true }, 200, 'allowed', 'unknown'],
+  [32, { editProducts: true, editVariants: true }, 500, 'unknown', 'unknown'],
+] as const)('reads both permissions once at contract %i with %j and HTTP %i', async (contract, permissions, status, editProducts, editVariants) => {
+  const fetchMock = answering(json({ permissions }, status));
+  await expect(readProductPermissions(session, contract, fetchMock)).resolves.toEqual({ editProducts, editVariants });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
 
 it('below contract 12 answers unknown without a request', async () => {
   const fetchMock = answering(json({ permissions: { editProducts: true } }));
