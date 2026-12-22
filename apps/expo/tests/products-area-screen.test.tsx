@@ -1976,6 +1976,15 @@ describe('variation sub-rows', () => {
     fireEvent.click(toggle());
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
   });
+
+  it('on a phone shows the variations count below the expanded rows until the product collapses', () => {
+    setWindowWidth(390, 844);
+    show();
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('products-variations-showing-p4').textContent).toBe('Showing 2 of 2');
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId('products-variations-showing-p4')).toBeNull();
+  });
 });
 
 // v2's Product Settings › Variations, shared with the Sale's product panel: Open in place (a new device) fills the list with

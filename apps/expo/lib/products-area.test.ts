@@ -4,7 +4,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS, saveProductsAreaCategory,
-  filterPlaceRowsByOptions, variantAttributes,
+  filterPlaceRowsByOptions, variantAttributes, variationsFooterAt,
   saveProductsAreaTag, STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
 import type { SessionStorage } from './session';
@@ -556,6 +556,27 @@ describe('productAreaItems', () => {
     expect(items[0]).toMatchObject({ kind: 'product', open: true });
     expect(items.slice(1, 3).map((item) => item.kind === 'variant' && [item.sub, item.label, item.sku]))
       .toEqual([[true, 'A', 'MUG-A'], [true, 'B', 'MUG-B']]);
+  });
+
+  it('has no variations footer for a closed product', () => {
+    const items = productAreaItems(rows, products, asc, closed, valueOf);
+    expect(variationsFooterAt(items, 0)).toBeNull();
+    const none = products.map((product) => ({ ...product, optionMatches: new Set<string>() }));
+    expect(variationsFooterAt(productAreaItems(rows, none, asc, closed, valueOf), 0)).toBeNull();
+  });
+
+  it('puts the variations footer only on the last sub-row of an open product', () => {
+    const items = productAreaItems(rows, products, asc, open, valueOf);
+    expect(variationsFooterAt(items, 0)).toBeNull();
+    expect(variationsFooterAt(items, 1)).toBeNull();
+    expect(variationsFooterAt(items, 2)).toEqual({ productId: 'mug', shown: 2, total: 2 });
+    expect(variationsFooterAt(items, 3)).toBeNull();
+  });
+
+  it('puts the variations footer on the open product when no options match', () => {
+    const filtered = products.map((product) => ({ ...product, optionMatches: new Set<string>() }));
+    const items = productAreaItems(rows, filtered, asc, open, valueOf);
+    expect(variationsFooterAt(items, 0)).toEqual({ productId: 'mug', shown: 0, total: 2 });
   });
 
   it('lists only the shown variants under an open product, and leaves out a product with none shown', () => {
