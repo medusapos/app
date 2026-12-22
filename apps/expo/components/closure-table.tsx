@@ -3,7 +3,7 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Badge, badgeTextVariants, Table, TableBody, TableRow, TableCell, TableHead, TableHeader, Text as TableText } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
-import { closureDayLabel, closureDays, closureDayTotal, type ClosureDay, type ClosureTableRow } from '../lib/reports';
+import { closureDayHeading, closureDays, closureDayTotal, type ClosureDay, type ClosureTableRow } from '../lib/reports';
 
 // Closures follows v2's 768 px boundary because the fixed columns need that room. Other area tables keep 600 px.
 export const PHONE_BREAKPOINT = 768;
@@ -52,10 +52,10 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
     const total = closureDayTotal(group, ctx);
     const counted = closureDayTotal({ countedMinor: group.countedMinor, varianceMinor: null }, ctx);
     return <TableRow key={`day-${group.day}`} testID={`${testID}-day-${group.day}`} className="bg-muted">
-      <TableCell><Text testID={`${testID}-day-${group.day}-label`} className="font-semibold text-foreground">
-        {closureDayLabel(group.day, today, ctx.locale)}
+      <TableCell className="min-w-0"><Text testID={`${testID}-day-${group.day}-label`} className="font-semibold text-foreground">
+        {closureDayHeading(group.day, today, ctx.locale)}
       </Text></TableCell>
-      {total ? <TableCell className="items-end">
+      {total ? <TableCell className="flex-none items-end">
         <Text testID={`${testID}-day-${group.day}-total`} className="text-right tabular-nums">
           <Text className="text-muted-foreground">{counted}</Text>
           {total.length > counted.length ? <Text className={varianceClass(group.varianceMinor)}>{total.slice(counted.length)}</Text> : null}

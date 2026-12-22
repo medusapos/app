@@ -188,6 +188,15 @@ it('keeps the day group rows with their labels and totals', () => {
   expect(screen.getByTestId('closures-day-2026-11-09')).toBeTruthy();
 });
 
+it('shows the full weekday and year for an older day and reserves space for the total on a phone', () => {
+  viewport.width = 390;
+  render(<ClosureTable rows={[rows[1]]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-12" />);
+  const label = screen.getByTestId('closures-day-2026-11-10-label');
+  expect(label.textContent).toContain('Tuesday');
+  expect(label.textContent).toContain('2026');
+  expect(classes(screen.getByTestId('closures-day-2026-11-10-total').parentElement!)).toContain('flex-none');
+});
+
 it('opens an openable row and gives a refused row no press', () => {
   mount();
   fireEvent.click(screen.getByTestId('row-c12-open'));
