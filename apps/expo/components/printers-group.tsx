@@ -245,7 +245,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           </DialogClose>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
-          <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          <PrinterForm printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
