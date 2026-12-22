@@ -77,7 +77,7 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
           })}
         </ScrollView>
         <DialogFooter bordered className="flex-row justify-between sm:justify-between gap-2">
-          {/* v2: Restore puts the columns back; Variations stays as chosen. */}
+          {/* Restore resets the columns and sort. Variations stays as chosen. */}
           <RestoreDefaultsButton testID="products-settings-restore" onPress={reset} />
           <Button variant="outline" testID="products-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </DialogFooter>

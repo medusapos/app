@@ -1991,6 +1991,17 @@ describe('Order Settings (row 10.1)', () => {
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
   });
 
+  it('restores and saves Date descending after sorting by Total', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-sort-total'));
+    expect(screen.getByTestId('orders-sort-total-asc')).toBeTruthy();
+    open();
+    fireEvent.click(screen.getByTestId('orders-settings-restore'));
+    expect(screen.getByTestId('orders-sort-date-desc')).toBeTruthy();
+    expect(screen.queryByTestId('orders-sort-total-asc')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('medusapos.order-sort.' + context.baseUrl) ?? 'null')).toEqual({ field: 'date', dir: 'desc' });
+  });
+
   it('shows the billing address under Customer only when enabled and keeps its choice while hidden', async () => {
     billingFetch.mockResolvedValue(billingAnswer([address('order_1', 'Shop St 1')]));
     await mount();

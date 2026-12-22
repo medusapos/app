@@ -489,6 +489,24 @@ describe('with searchCustomersPage', () => {
     expect(card.queryByTestId('customers-footer')).toBeNull();
   });
 
+  it('restores and saves Last Name ascending after sorting by First Name', async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    });
+    render(<><CustomersScreen /><PortalHost /></>);
+    await debounce();
+    fireEvent.click(screen.getByTestId('customers-sort-firstName'));
+    expect(screen.getByTestId('customers-sort-firstName-asc')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('customers-settings-button'));
+    fireEvent.click(screen.getByTestId('customers-settings-restore'));
+    expect(screen.getByTestId('customers-sort-lastName-asc')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('medusapos.customers-sort.' + context.baseUrl) ?? 'null')).toEqual({ field: 'lastName', dir: 'asc' });
+    vi.unstubAllGlobals();
+  });
+
   it('keeps the heads in the card on a no-match, with Clear search inside', async () => {
     searchCustomersPage.mockResolvedValue({ customers: [], total: 0 });
     render(<CustomersScreen />);

@@ -665,7 +665,11 @@ export default function ProductsAreaScreen() {
         <SearchInput className={phone ? 'w-full' : 'w-full max-w-[640px]'} value={search} onChangeText={setSearch}
           onKeyPress={onSearchKeyPress} placeholder="Search Products" accessibilityLabel="Search Products" testID="products-search" />
       </View>
-      <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+      <ProductsAreaColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(NAME_SORT);
+      }} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
         openPlace(null);
         saveProductSettings({ ...productSettings, variations });
       }} />

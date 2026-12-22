@@ -30,7 +30,7 @@ import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
-import { useOrderSort } from '../lib/order-sort';
+import { DEFAULT_ORDER_SORT, useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
@@ -235,7 +235,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           value={search} onChangeText={setSearch} placeholder="Search Orders"
           accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
       </View>
-      {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
+      {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(DEFAULT_ORDER_SORT);
+      }} />}
       {!openMenu && <AreaAccountButton />}
     </View>
     <View className="px-4 pb-2">
