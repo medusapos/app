@@ -1080,9 +1080,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
   const headerTitle = phoneTender ? `Checkout Order ${orderReference(sale.order)}` : storeRegisterTitle(storeName, boundRegisterId, registerName);
-  const paidColumnHeader = !phone && sale.stage.kind === 'receipt';
+  const showColumnHeader = !phone && (sale.stage.kind === 'receipt' || sale.stage.kind === 'tender');
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
-  const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
+  const headerControls = (<View dataSet={{ print: 'hide' }} className={showColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
     {!phone && <WideHeaderRegister currency={pricing.currency} online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
     {headerRegisterState && <HeaderRegisterState label={headerRegisterState}
       onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
@@ -1094,13 +1094,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="text-foreground"><XIcon size={24} /></View>
     </IconButton>}
   </View>);
-  const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
-    <View testID="paid-column-header" className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
+  const columnHeader = showColumnHeader ? (
+    <View testID={sale.stage.kind === 'tender' ? 'tender-column-header' : 'paid-column-header'}
+      className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
       <View className="min-w-0 max-w-full flex-row items-center"><FrameMenuButton />
         <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
       </View>
       {headerControls}
     </View>
+  ) : null;
+  const paidSummaryColumn = !phone && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
+    {columnHeader}
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
     {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
@@ -1120,6 +1124,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
   const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
+    {columnHeader}
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
@@ -1134,14 +1139,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender shows "Checkout Order" followed by the order reference and a close button.
-        title: headerTitle, headerShown: !paidColumnHeader,
+        title: headerTitle, headerShown: !showColumnHeader,
         // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
         ...(phone ? { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } } : {}),
         // Orders, Reports and Settings are in the app frame (the rail, or on a phone the drawer this button opens).
-        headerLeft: () => phoneTender ? null : <FrameMenuButton />, headerRight: () => (
-          headerControls
-      ) }} />
+        headerLeft: () => phoneTender || showColumnHeader ? null : <FrameMenuButton />,
+        headerRight: () => showColumnHeader ? null : headerControls,
+      }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
         online={online} openCarts={openCarts} paying={sale.order.payments.some(isInMotion)}
@@ -1177,6 +1182,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
         registerName={registerName ?? undefined}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
+      {/* No navigation header during a wide tender, so the notes below and both columns clear the strip here. */}
+      {!phone && sale.stage.kind === 'tender' ? <View testID="tender-strip-inset" style={{ height: topInset }} /> : null}
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
       {sale.stage.kind === 'receipt' ? !phone ? <ResizableSplit testID="paid-layout" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
         start={paidReceipt} end={paidSummaryColumn} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
