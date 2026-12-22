@@ -46,7 +46,7 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
   return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 p-4">
     <View className="border-b border-border py-1">
       <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
-        createdAt: posOrder.createdAt, customer: order.customer ? { name: order.customer.name } : null }} />
+        createdAt: posOrder.createdAt, customer: order.customer ?? null, addresses: order.addresses }} />
     </View>
     <CartColumnHeads columns={columns} />
     <ScrollView testID="paid-summary-scroll" className="min-h-0 flex-1" contentContainerClassName="gap-3">

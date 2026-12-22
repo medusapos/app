@@ -111,6 +111,20 @@ it('titles the summary with the finalized order reference, Guest and Today', () 
   expect(screen.getByTestId('paid-summary-title').textContent).toContain(`${orderReference(posOrder)} · Guest · Today · `);
 });
 
+// v2 pos/cart/cart-header.tsx: the billing name, then the shipping name, then the account's.
+it.each<[string, Partial<ReturnType<typeof renderSummary>['order']>, string]>([
+  ['the billing name over the account name',
+    { customer: { id: 'c', name: 'Acme Account', billing: { firstName: 'Ada', lastName: 'Jensen' } } }, 'Ada Jensen'],
+  ['the shipping name when there is no billing name',
+    { customer: null, addresses: { shipping: { firstName: 'Mia', lastName: 'Holm' } } }, 'Mia Holm'],
+  ['the sale\'s own addresses over the customer\'s',
+    { customer: { id: 'c', name: 'Acme Account', billing: { firstName: 'Ada', lastName: 'Jensen' } }, addresses: {} }, 'Acme Account'],
+])('titles the summary with %s', (_, over, name) => {
+  const { order, props, rerender } = renderSummary();
+  rerender(<PaidSummary {...props} order={{ ...order, ...over }} />);
+  expect(screen.getByTestId('paid-summary-title').textContent).toContain(` · ${name} · Today · `);
+});
+
 it('shows each cart line total and confirms payment in full', () => {
   const { order, summary } = renderSummary();
   for (const line of order.lineItems) {
