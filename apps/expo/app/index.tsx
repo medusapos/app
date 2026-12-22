@@ -341,7 +341,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);
   // customerSafeSale already replaced each method ID with its customer-facing label.
-  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method });
+  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method,
+    declinedMessage: 'Payment declined — please try another payment method.' });
   // v2's cart foot: one "Checkout {total}" opens the tender on Cash through the register gate, where the cashier picks
   // the method (Card terminal included), and a ⋮ menu holds Order details (v2's sheet, holding the note) and Void,
   // which asks first: the open sale has no copy to restore.
