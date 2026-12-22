@@ -1,7 +1,8 @@
 import { PrintError } from '@tallyui/pos';
 import { describe, expect, it } from 'vitest';
-import { isPrintCancelled, NETWORK_PRINT_FAILED, NetworkPrintError, printFailureText, testPrintFailureText } from './print-failure';
-import { isPrintCancelled, NETWORK_PRINT_FAILED, NetworkPrintError, PRINT_FAILED, PRINT_UNCONFIRMED, printFailureText } from './print-failure';
+import {
+  isPrintCancelled, NETWORK_PRINT_FAILED, NetworkPrintError, PRINT_FAILED, PRINT_UNCONFIRMED, printFailureText, testPrintFailureText,
+} from './print-failure';
 
 describe('printFailureText', () => {
   it('distinguishes a network failure from the same error on the system printer', () => {
