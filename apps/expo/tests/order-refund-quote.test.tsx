@@ -101,7 +101,7 @@ describe('Till refund quotes', () => {
   async function confirm(form: Form) {
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(form.getByTestId('refund-submit'));
-    const confirm = await form.findByTestId('refund-confirm');
+    const confirm = await screen.findByTestId('refund-confirm');
     passConfirmGuard();
     fireEvent.click(confirm);
   }
@@ -128,7 +128,7 @@ describe('Till refund quotes', () => {
     expect(form.getByTestId('refund-total').textContent).toBe(money(1190));
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(form.getByTestId('refund-submit'));
-    expect(form.queryByTestId('refund-confirm')).toBeNull();
+    expect(screen.queryByTestId('refund-confirm')).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 

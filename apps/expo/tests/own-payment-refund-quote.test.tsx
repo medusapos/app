@@ -88,7 +88,7 @@ for (const [reference, units] of Object.entries(cases)) {
       expect(form.getByTestId('refund-total').textContent).toBe(formatMoney({ amount: serverMinor, currency: order.currency }));
       expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true');
       fireEvent.click(form.getByTestId('refund-submit'));
-      const confirm = await form.findByTestId('refund-confirm');
+      const confirm = await screen.findByTestId('refund-confirm');
       passConfirmGuard();
       fireEvent.click(confirm);
       await waitFor(() => expect(send).toHaveBeenCalledTimes(1));

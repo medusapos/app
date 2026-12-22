@@ -115,7 +115,7 @@ const reason = (form: Awaited<ReturnType<typeof modal>>, value = ' Damaged ') =>
 const submit = async (form: Awaited<ReturnType<typeof modal>>) => {
   await waitFor(() => expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(form.getByTestId('refund-submit'));
-  const confirm = await form.findByTestId('refund-confirm');
+  const confirm = await screen.findByTestId('refund-confirm');
   passConfirmGuard();
   fireEvent.click(confirm);
 };
@@ -383,9 +383,9 @@ describe('Refund in the Orders sheet (#569)', () => {
     plus(form, 'line_1');
     reason(form);
     await submit(form);
-    fireEvent.click(form.getByTestId('refund-confirm'));
+    fireEvent.click(screen.getByTestId('refund-confirm'));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    fireEvent.click(form.getByTestId('refund-confirm'));
+    fireEvent.click(screen.getByTestId('refund-confirm'));
     await act(async () => answer());
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
@@ -746,7 +746,7 @@ describe('Refund form across a reread (#636)', () => {
     view.reread(1);
     await view.answer();
     const current = await modal();
-    const confirm = current.queryByTestId('refund-confirm');
+    const confirm = screen.queryByTestId('refund-confirm');
     if (confirm) { passConfirmGuard(); fireEvent.click(confirm); }
     else {
       plus(current, 'line_1');

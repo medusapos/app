@@ -120,7 +120,7 @@ const submit = async (form: Awaited<ReturnType<typeof modal>>) => {
   fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
   await waitFor(() => expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(form.getByTestId('refund-submit'));
-  const confirm = await form.findByTestId('refund-confirm');
+  const confirm = await screen.findByTestId('refund-confirm');
   passConfirmGuard();
   fireEvent.click(confirm);
 };
@@ -485,7 +485,7 @@ describe('A same-channel web order refunds to its own payment (ae13, contract 20
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(form.getByTestId('refund-submit'));
     await settled();
-    expect(form.queryByTestId('refund-confirm')).toBeNull();
+    expect(screen.queryByTestId('refund-confirm')).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 

@@ -31,7 +31,7 @@ vi.mock('../lib/store-settings', async (original) => ({
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 const record = vi.fn(async (_order: PosOrder) => {});
-const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 function openMenu(name?: string) {
   fireEvent.click(screen.getByTestId('cart-add-menu'));
   if (name) fireEvent.click(screen.getByRole('menuitem', { name }));
@@ -112,7 +112,7 @@ it('a fee added at the till shows in the cart and raises the total', async () =>
   expect(screen.getByTestId('cart-fee-0').textContent).toContain('Gift wrap');
   expect(await totalMinor()).toBe(before + 200);
   // TallyUI 4.0.0's CartLineStrip (v2's line strip): pressing the fee's total opens its Edit and Remove.
-  click('Edit total of Gift wrap');
+  click(/^Gift wrap, .*actions$/);
   click('Remove Gift wrap');
   expect(screen.queryByTestId('cart-fee-0')).toBeNull();
   expect(await totalMinor()).toBe(before);
@@ -239,7 +239,7 @@ it("without chargeTaxMode a fee's Edit offers no Amount Includes Tax", async () 
   fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Gift wrap' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
-  click('Edit total of Gift wrap');
+  click(/^Gift wrap, .*actions$/);
   click('Edit Gift wrap');
   expect(within(screen.getByTestId('charge-form')).queryByRole('switch', { name: 'Amount Includes Tax' })).toBeNull();
 });

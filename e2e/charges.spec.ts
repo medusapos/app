@@ -101,7 +101,7 @@ test('an edited fee and shipping switched to Amount Includes Tax reach Medusa ta
     await form.getByLabel('Amount', { exact: true }).fill(amount);
     await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
     await expect(form).toBeHidden();
-    await page.getByRole('button', { name: `Edit total of ${name}`, exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(`^${name}, .*actions$`) }).click();
     await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
     const includesTax = form.getByRole('switch', { name: 'Amount Includes Tax', exact: true });
     await expect(includesTax).toHaveAttribute('aria-checked', 'false');
