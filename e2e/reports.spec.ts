@@ -119,7 +119,7 @@ test.describe('at 1280 × 800', () => {
       await expect(drink).toBeVisible();
       const trigger = sheet.getByTestId('report-sheet-category');
       await trigger.click();
-      await page.getByRole('menuitem', { name: 'Food', exact: true }).click();
+      await page.getByRole('radio', { name: 'Food', exact: true }).click();
       await expect(trigger).toHaveText('Food');
       await expect(rows).toHaveCount(1);
       await expect(rows.getByRole('cell').first()).toHaveText('E2E product 3');

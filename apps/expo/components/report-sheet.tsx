@@ -2,10 +2,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
-  ChevronLeftIcon, createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  ChevronLeftIcon, createSvgIcon,
   Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
   TableRow, Text, XIcon,
 } from '@tallyui/components';
+import { FilterMenuChip } from './closure-filters';
 import type { ReportPanel } from '../lib/report-panels';
 
 const PHONE_BREAKPOINT = 600;
@@ -46,19 +47,13 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
             <Text role="heading" testID="report-sheet-title" className="shrink text-lg font-semibold">{panel.title}</Text>
           </View> : <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>}
           <Text testID="report-sheet-covers" className="text-sm text-muted-foreground">{covers}</Text>
-          {categories && onCategoryChange ? <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="self-start" testID="report-sheet-category" accessibilityLabel={`Category: ${categoryName}`}>
-                <FolderIcon size={16} /><Text>{categoryName}</Text>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem testID="report-sheet-category-all" onPress={() => onCategoryChange(null)}><Text>All categories</Text></DropdownMenuItem>
-              {categories.map(({ id, name }) => <DropdownMenuItem key={id} testID={`report-sheet-category-${id}`} onPress={() => onCategoryChange(id)}>
-                <Text>{name}</Text>
-              </DropdownMenuItem>)}
-            </DropdownMenuContent>
-          </DropdownMenu> : null}
+          {categories && onCategoryChange ? <View className="self-start">
+            <FilterMenuChip value={categoryId ?? 'all'} defaultValue="all" icon={FolderIcon} triggerLabel={`Category: ${categoryName}`}
+              options={[{ value: 'all', label: 'All categories' }, ...categories.map(({ id, name }) => ({ value: id, label: name }))]}
+              onChange={(v) => onCategoryChange(v === 'all' ? null : v)}
+              ids={{ trigger: 'report-sheet-category', menu: 'report-sheet-category-menu',
+                row: (value) => `report-sheet-category-${value}`, clear: 'report-sheet-category-clear' }} />
+          </View> : null}
         </View>
         {!phone && <DialogClose asChild>
           <IconButton variant="ghost" size="sm" accessibilityLabel="Close"><XIcon size={16} /></IconButton>
