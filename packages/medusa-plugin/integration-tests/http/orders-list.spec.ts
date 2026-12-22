@@ -196,6 +196,32 @@ medusaIntegrationTestRunner({
       expect(missing.data).toEqual({ orders: [], hasMore: false, total: 0 })
     })
 
+    it('matches digits across billing and shipping phone punctuation without converting country codes', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ first_name: 'Ada', last_name: 'Lovelace' })
+      const orders = container.resolve(Modules.ORDER)
+      const billing = await orders.createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, billing_address: { phone: '(04) 1234 5678' },
+      })
+      const shipping = await orders.createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id, shipping_address: { phone: '+61 412-345-678' },
+      })
+
+      const prefix = await list('?search=0412')
+      expect(prefix.data.orders.map(order => order.id)).toContain(billing.id)
+      expect(prefix.data.orders.map(order => order.id)).not.toContain(shipping.id)
+      const shared = await list('?search=412345')
+      expect(shared.data.orders.map(order => order.id)).toContain(billing.id)
+      expect(shared.data.orders.map(order => order.id)).toContain(shipping.id)
+      for (const term of ['61412345678', '412345 Lovelace']) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id)).toContain(shipping.id)
+        expect(response.data.orders.map(order => order.id)).not.toContain(billing.id)
+      }
+      const exact = await list('?search=%230412')
+      expect(exact.data.orders.map(order => order.id)).not.toContain(billing.id)
+      expect(exact.data.orders.map(order => order.id)).not.toContain(shipping.id)
+    })
+
     it('includes every admin match for eight digits as well as a receipt-only match', async () => {
       const addressed = await container.resolve(Modules.ORDER).createOrders({
         currency_code: 'eur', sales_channel_id: channelId, shipping_address: { postal_code: `0${digits}9` },
