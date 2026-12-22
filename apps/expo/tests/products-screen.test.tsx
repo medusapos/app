@@ -2186,7 +2186,7 @@ describe('Orders screen and sync status', () => {
       order, { ...order, id: 'applied', syncStatus: 'applied', warnings: [] },
     ] });
     await mount(true, true);
-    expect(screen.queryByText('Needs attention')).toBeNull();
+    expect(screen.queryByTestId('orders-attention-title')).toBeNull();
     expect(screen.queryByTestId('orders-attention')).toBeNull();
     const table = within(screen.getByTestId('orders-table'));
     expect(table.getByTestId(`orders-row-${order.id}`)).toBeTruthy();
@@ -2206,7 +2206,7 @@ describe('Orders screen and sync status', () => {
     ] });
     await mount(true, true);
     // The first Today heads the attention group, the second the main table.
-    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs attention', 'Today', 'Today']);
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['2 sales need attention', 'Today', 'Today']);
     // needsAttention takes the refused sale and the applied one with store warnings; the plain pending sale stays out.
     const attention = within(screen.getByTestId('orders-attention'));
     expect(attention.getByTestId('orders-attention-row-rejected')).toBeTruthy();
