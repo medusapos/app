@@ -4,7 +4,7 @@ import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, usePointer, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -53,6 +53,7 @@ const networkLine = (profile: PrinterProfile) => [
 export function PrintersGroup({ session }: { session: Session }) {
   const flat = useContext(SettingsFlatContext);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const finePointer = usePointer() === 'fine';
   const web = Platform.OS === 'web';
   const networkable = web || Platform.OS === 'ios';
   const android = Platform.OS === 'android';
@@ -224,14 +225,14 @@ export function PrintersGroup({ session }: { session: Session }) {
         <View className="text-primary"><ExternalLinkIcon size={12} /></View>
       </Button>
     </EmptyState> : null}
-    {networkable && collection ? <View className="flex-row px-4 py-3">
-      <Button variant={noNetworkPrinters ? 'default' : 'outline'} testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
+    <View className="items-start gap-2 px-4 pt-3 pb-4">
+      {networkable && collection ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
+        testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
         <View className={noNetworkPrinters ? 'text-primary-foreground' : 'text-foreground'}><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
-      </Button>
-    </View> : null}
-    <View className="px-4 pb-4">
-      <Button testID="printing-having-trouble" variant="link" size="sm" role="link" className="h-11 self-start px-0" onPress={openPrinterGuide}>
+      </Button> : null}
+      <Button testID="printing-having-trouble" variant="link" size="sm" role="link"
+        className={`self-start px-0 ${finePointer ? 'h-auto py-0' : 'h-11'}`} onPress={openPrinterGuide}>
         <Text className="text-xs">Having trouble?</Text>
         <View className="text-primary"><ExternalLinkIcon size={12} /></View>
       </Button>
