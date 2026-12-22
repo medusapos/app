@@ -355,8 +355,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-note`} className={columnClass[id]}>
                   {note !== '' && note !== '—' ? <Tooltip delayDuration={150}>
                     <TooltipTrigger asChild openOnPress onPress={(event) => event.stopPropagation()}>
-                      <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={undefined}
-                        accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                      <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={chevronOpens ? 'button' : undefined}
+                        accessibilityRole={Platform.OS === 'web' && !chevronOpens ? undefined : 'button'} focusable={Platform.OS === 'web' ? chevronOpens : undefined}
                         className="text-muted-foreground"><NoteIcon size={16} /></Pressable>
                     </TooltipTrigger>
                     <TooltipContent><TableText testID={`${row}-note-text`}>{note}</TableText></TooltipContent>
