@@ -1,6 +1,7 @@
 import type { OrderFilterBarProps, OrderFilterOption } from '@tallyui/components';
 import { ORDER_FILTER_FIELDS, type OrderFilterField, type StoreOrder } from '@tallyui/core';
 import { inRange, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
+import type { CustomerOption } from './order-customer-search';
 import { matchesWords } from './search-words';
 import type { OrdersRow } from './store-orders';
 
@@ -41,21 +42,22 @@ export function orderRowFilterStatus(row: OrdersRow): MedusaOrderStatus | undefi
 
 // Customers come from the till's sales and the store orders on screen; the till's sales name them first.
 export function orderFilterOptions(orders: PosOrder[], storeOrders: StoreOrder[] = []): Required<Pick<NonNullable<OrderFilterBarProps['options']>,
-  'status' | 'paymentMethod' | 'customer'>> {
+  'status' | 'paymentMethod'>> & { customer: CustomerOption[] } {
   const methods = new Set(orders.flatMap((order) => order.payments.map((payment) => payment.method)));
   const paymentMethod: NonNullable<OrderFilterBarProps['options']>['paymentMethod'] = [];
   if (methods.has('cash')) paymentMethod.push({ value: 'cash', label: 'Cash', kind: 'cash' });
   if (methods.has('external')) paymentMethod.push({ value: 'external', label: 'Card terminal', kind: 'card' });
-  const customers = new Map<string, string>();
+  const customers = new Map<string, CustomerOption>();
   for (const { customer } of [...orders, ...storeOrders]) {
-    if (customer?.id && !customers.has(customer.id)) {
-      customers.set(customer.id, customer.name || customer.email || customer.id);
-    }
+    if (!customer?.id) continue;
+    const option = customers.get(customer.id) ?? { value: customer.id, label: customer.name || customer.email || customer.id };
+    if (!option.email && customer.email) option.email = customer.email;
+    customers.set(customer.id, option);
   }
   return {
     status: MEDUSA_ORDER_STATUS_OPTIONS,
     paymentMethod,
-    customer: Array.from(customers, ([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)),
+    customer: Array.from(customers.values()).sort((a, b) => a.label.localeCompare(b.label)),
   };
 }
 

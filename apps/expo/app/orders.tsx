@@ -146,7 +146,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       if (order) { setCheckedOrder(order); onOpenStore(order); }
     }, () => {});
   };
-  const customerSearch = useOrderCustomerSearch(connector, context, networkOnline && store.filterFields.includes('customerId'), onUnauthorized);
+  const customerSearch = useOrderCustomerSearch(connector, context, store.filterFields.includes('customerId'), networkOnline, onUnauthorized);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
   const onFilterStatus = store.filterFields.includes('status')
