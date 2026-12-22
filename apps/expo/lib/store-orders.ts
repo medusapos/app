@@ -57,7 +57,10 @@ export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: Readonly
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string; fees?: string;
   taxLines: OrderDetailTaxLine[];
 } {
-  const receipt = buildReceiptDataFromStoreOrder(order, { storeName: '' });
+  const taxLines = order.taxLines.map((line) => line.label.includes('%')
+    ? line
+    : { ...line, label: `${line.label} ${line.ratePpm / 10000}%` });
+  const receipt = buildReceiptDataFromStoreOrder({ ...order, taxLines }, { storeName: '' });
   const figures = receiptDetailFigures(receipt);
   // The receipt builder and formatter keep one item per order line, in order.
   if (thumbnails) figures.lineItems.forEach((item, index) => {
