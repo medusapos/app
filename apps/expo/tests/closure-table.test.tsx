@@ -93,6 +93,15 @@ it('T2: without the action no row offers recount', () => {
   expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
 });
 
+it.each([1024, 400])('wraps a long register name in the title instead of cutting it at width %i (v2 closures list)', (width) => {
+  viewport.width = width;
+  const long = 'Front counter by the north entrance, second till';
+  render(<ClosureTable rows={[{ ...rows[0], registerName: long }]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  const title = screen.getByTestId('row-c12-title');
+  expect(title.textContent).toBe(`Closure 12 · ${long}`);
+  expect(getComputedStyle(title).whiteSpace).not.toBe('nowrap');
+});
+
 it('shows each closure as a two-line row with the counted total and the result at the right', () => {
   mount();
   const row = within(screen.getByTestId('row-c12'));

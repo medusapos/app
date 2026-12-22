@@ -81,7 +81,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
     const result = row.varianceMinor === null ? null : resultBadge(`${id}-result`, row.varianceMinor);
     const cells = <>
       <TableCell className={`min-w-0 gap-0.5 ${columns.title}`}>
-        <Text testID={`${id}-title`} numberOfLines={1} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
+        <Text testID={`${id}-title`} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
         <Text testID={`${id}-detail`} className="text-sm text-muted-foreground">
           {`${formatClosureDate(row.openedAt, ctx).time} → ${formatClosureDate(row.closedAt, ctx).time} · `}
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
