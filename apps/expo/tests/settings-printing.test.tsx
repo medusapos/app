@@ -867,6 +867,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5' }));
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
+    expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Cash drawer opened');
     expect(printTestReceipt).not.toHaveBeenCalled();
     expect(await saved()).toEqual([]);
   });
@@ -876,6 +877,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     vi.mocked(openDrawerOn).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
     expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe("Couldn't open the drawer. Check the printer's address and that it is on.");
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
     expect(within(dialog.getByTestId('printer-form-test-status')).getByTestId('printer-form-test-status-help').textContent).toBe('Having trouble?');
   });
 
@@ -924,6 +926,29 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
     await act(async () => { fireEvent.click(button); });
     expect(openDrawerOn).toHaveBeenCalledTimes(2);
+  });
+
+  it('a drawer answer arriving after the form closes shows no toast', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-kick'));
+    expect(openDrawerOn).toHaveBeenCalledTimes(1);
+    fireEvent.click(dialog.getByTestId('printer-dialog-close'));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    await act(async () => { settle(); });
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
+  });
+
+  it('Test Print in the form clears the drawer toast and shows no toast on success', async () => {
+    const dialog = await addPrinterForm();
+    vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Cash drawer opened');
+    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
   });
 
   it('a send still pending from a closed form does not hold the reopened form', async () => {

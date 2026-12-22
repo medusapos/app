@@ -117,6 +117,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
     const actions = formPending.current;
     if (actions.has(kind)) return;
+    toast.clear();
     const mine = ++opening.current;
     const refusal = printerDraftRefusal({ ...draft, autoOpenDrawer: false });
     if (refusal) return setFormTest({ status: 'failed', message: refusal });
@@ -124,7 +125,9 @@ export function PrintersGroup({ session }: { session: Session }) {
     setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
     const settle = (status: PrintStatus, message: string) => {
       actions.delete(kind);
-      if (opening.current === mine) setFormTest({ status, message });
+      if (opening.current !== mine) return;
+      setFormTest({ status, message });
+      if (kind === 'drawer' && status === 'sent') toast.show(message);
     };
     const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
       : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
