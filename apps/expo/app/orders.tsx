@@ -46,6 +46,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 export const ORDERS_LOADING_TEXT = 'Loading orders…';
+export const ORDERS_SEARCHING_TEXT = 'Searching…';
 export const ORDERS_EMPTY_TEXT = 'No orders yet';
 export const ORDERS_EMPTY_DESCRIPTION = 'Sales you take will appear here.';
 export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
@@ -284,7 +285,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || refundChecks.length > 0 || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
+        emptyState={firstLoad || (store.refused && !store.loaded) || refundChecks.length > 0 || attention.length > 0 ? undefined
+          : !fallback && store.searchPending ? <Text testID="orders-search-pending"
+            className={`text-center text-foreground${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>{ORDERS_SEARCHING_TEXT}</Text>
+          : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"

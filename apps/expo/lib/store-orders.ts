@@ -237,6 +237,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
     // v2's pending searching state is never shown for Load more.
     searching: loading && page === 1 && (result?.orders.length ?? 0) > 0,
+    searchPending: search.trim() !== '' && result !== null && page === 1 && result.orders.length === 0 &&
+      (search.trim() !== debounced || loading),
     unreadable: result?.unreadable ?? 0, loading, failure, loadMore, retry, filterFields,
     billing: billing.context === context ? billing.byId : NO_BILLING,
     addresses: billing.context === context ? billing.addresses : NO_ADDRESSES,
