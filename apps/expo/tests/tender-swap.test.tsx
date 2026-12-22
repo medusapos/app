@@ -91,7 +91,7 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   const title = within(summary).getByTestId('cart-checkout-title');
   expect(within(summary).getAllByRole('heading')[0]).toBe(title);
   expect(title.textContent).toMatch(/^\S{8} · Guest · Today · \d{1,2}:\d{2}/);
-  expect(within(summary).queryByText('Guest')).toBeNull();
+  expect(within(summary).getAllByText('Guest')).toEqual([within(title).getByTestId('cart-checkout-title-customer')]);
   expect(within(summary).queryByRole('button')).toBeNull();
   expect(within(summary).queryByTestId('cart-checkout')).toBeNull();
   expect(slot.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

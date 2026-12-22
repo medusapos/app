@@ -126,7 +126,7 @@ describe('StorageHealth: an order-store open failure other than a storage-worker
       dm4.closed = true;
       const view = render(<StorageHealth><Harness session={session} /></StorageHealth>);
       // record() rejects with the opening error only after the open's catch ran, onOpenError included.
-      await waitFor(() => expect(outbox.record({} as PosOrder)).rejects.toBeInstanceOf(PosOrderOpenClosedError));
+      await waitFor(() => expect(outbox.record({ payments: [], totalMinor: 0 } as unknown as PosOrder)).rejects.toBeInstanceOf(PosOrderOpenClosedError));
       expect(latest).toBeNull();
       expect(screen.queryByText("Saved sales can't be opened")).toBeNull();
       expect(reportStorageStartFailure).not.toHaveBeenCalled();

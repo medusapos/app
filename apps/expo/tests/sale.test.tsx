@@ -245,7 +245,10 @@ describe('sale', () => {
     // TallyUI 5.0.0 use-sale.ts addTender: the cash leg is net (the due), the keyed 50.00 is its tenderedMinor.
     expect(captured()[0]).toMatchObject({ amountMinor: 4375, tenderedMinor: 5000, changeMinor: 625 });
     expect(sale.error).toBeNull();
-    // TallyUI 5.0.0 tender-pane.tsx:328: Back with a taken leg opens the cancel view; Cancel and void voids it
+    confirmVoid(captured()[0].id);
+    keyIn('20.00');
+    take();
+    // TallyUI 5.0.0 tender-pane.tsx:328: Back with part of the money taken opens the cancel view; Cancel and void voids it
     // (cancel-payment-view.tsx:75), and a voided leg stays on the ledger.
     click('Back');
     click('Cancel and void');
@@ -253,6 +256,22 @@ describe('sale', () => {
     expect(captured()).toEqual([]);
     expect(sale.order.balanceDueMinor).toBe(sale.order.totalMinor);
   }, 15_000);
+
+  // v2's X on a fully paid sale is Done (ruling of 20 Dec 2026, TallyUI 6.51.0).
+  it('Back on a fully paid tender completes the sale once and asks nothing', async () => {
+    const completed = vi.fn();
+    render(<><SaleHarness onSaleCompleted={completed} /><PortalHost /></>);
+    addSaleLines();
+    click('Cash');
+    keyIn('50.00');
+    take();
+    expect(sale.stage.kind).toBe('tender');
+    const back = screen.getByRole('button', { name: 'Back' });
+    await act(async () => { fireEvent.click(back); fireEvent.click(back); });
+    expect(sale.stage.kind).toBe('receipt');
+    expect(screen.queryByTestId('tender-cancel-view')).toBeNull();
+    expect(completed).toHaveBeenCalledTimes(1);
+  });
 
   it('records quick cash amounts through the same single pending payment', async () => {
     render(<SaleHarness />);
