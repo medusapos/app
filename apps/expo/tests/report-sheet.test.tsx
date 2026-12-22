@@ -59,6 +59,19 @@ it('at 1024 px keeps both Close buttons in the dialog', () => {
   expect(screen.queryByRole('button', { name: 'Sales' })).toBeNull();
 });
 
+it('disables Print report and shows the reason while waiting for refunds', () => {
+  const printWaiting = 'Still loading refunds for this range';
+  render(<><ReportSheet {...props} panel={products} onPrint={vi.fn()} printWaiting={printWaiting} /><PortalHost /></>);
+  expect(screen.getByTestId('report-sheet-print').getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByTestId('report-sheet-print-waiting').textContent).toBe(printWaiting);
+});
+
+it('enables Print report without a waiting note when printWaiting is absent', () => {
+  render(<><ReportSheet {...props} panel={products} onPrint={vi.fn()} /><PortalHost /></>);
+  expect(screen.queryByTestId('report-sheet-print-waiting')).toBeNull();
+  expect(screen.getByTestId('report-sheet-print').getAttribute('aria-disabled')).not.toBe('true');
+});
+
 it('at 390 px leads with the product and Amount, then labels the remaining figures in column order', () => {
   render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
   expect(screen.queryByRole('columnheader')).toBeNull();
