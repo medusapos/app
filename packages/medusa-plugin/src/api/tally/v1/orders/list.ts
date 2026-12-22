@@ -121,7 +121,17 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
   for (const word of words) {
     const escaped = word.replace(/[\\%_]/g, '\\$&')
+    const displayId = wholeNumber(word.replace(/^#/, ''))
     candidates.whereRaw(`(ord.email ilike :pattern or ord.metadata->>'tally_client_id' ilike :suffix
+      or ord.display_id = :displayId
+      or ord.metadata->'tally_customer_shipping'->>'firstName' ilike :pattern
+      or ord.metadata->'tally_customer_shipping'->>'lastName' ilike :pattern
+      or ord.metadata->'tally_customer_shipping'->>'company' ilike :pattern
+      or ord.metadata->'tally_customer_shipping'->>'phone' ilike :pattern
+      or ord.metadata->'tally_customer_billing'->>'firstName' ilike :pattern
+      or ord.metadata->'tally_customer_billing'->>'lastName' ilike :pattern
+      or ord.metadata->'tally_customer_billing'->>'company' ilike :pattern
+      or ord.metadata->'tally_customer_billing'->>'phone' ilike :pattern
       or exists (
         select 1 from customer as c where c.id = ord.customer_id and c.deleted_at is null
           and (c.first_name ilike :pattern or c.last_name ilike :pattern or c.company_name ilike :pattern or c.email ilike :pattern)
@@ -133,7 +143,10 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
         join order_line_item as line on line.id = item.item_id and line.deleted_at is null
         where item.order_id = ord.id and item.version = ord.version and item.deleted_at is null
           and (line.title ilike :pattern or line.product_title ilike :pattern or line.variant_sku ilike :pattern)
-      ))`, { pattern: `%${escaped}%`, suffix: [...word].length >= 8 ? `%${escaped}` : null })
+      ))`, {
+      pattern: `%${escaped}%`, suffix: [...word].length >= 8 ? `%${escaped}` : null,
+      displayId: displayId !== undefined && displayId <= MAX_DISPLAY_ID ? displayId : null,
+    })
   }
   return candidates.orderBy('ord.created_at', 'desc').limit(cap).pluck('ord.id')
 }
