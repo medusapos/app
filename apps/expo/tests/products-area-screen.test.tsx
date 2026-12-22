@@ -634,7 +634,7 @@ describe('ProductsAreaScreen', () => {
       mount();
       const card = screen.getByTestId('products-table-card');
       expect(card.contains(screen.getByTestId('products-table'))).toBe(true);
-      expect(footer()).toBe('Showing 3 of 3');
+      expect(footer()).toBe('Showing 2 of 2');
       expect(card.contains(screen.getByTestId('products-footer'))).toBe(false);
       expect(screen.getByTestId('products-settings-button')).toBeTruthy();
     });
@@ -697,16 +697,16 @@ describe('ProductsAreaScreen', () => {
       mount();
       press('product-variations-p4');
       expect(rowIds()).toHaveLength(4);
-      expect(footer()).toBe('Showing 3 of 3');
+      expect(footer()).toBe('Showing 2 of 2');
       pickStock('in_stock');
       expect(rowIds()).toHaveLength(3);
-      expect(footer()).toBe('Showing 2 of 3');
+      expect(footer()).toBe('Showing 2 of 2');
       pickCategory('cat_food');
       expect(rowIds()).toHaveLength(2);
-      expect(footer()).toBe('Showing 1 of 3');
+      expect(footer()).toBe('Showing 1 of 2');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
       expect(rowIds()).toHaveLength(0);
-      expect(footer()).toBe('Showing 0 of 3');
+      expect(footer()).toBe('Showing 0 of 2');
     });
 
     it('on a phone the list has the same footer and no card', () => {
@@ -716,9 +716,9 @@ describe('ProductsAreaScreen', () => {
       mount();
       expect(screen.getByTestId('products-list')).toBeTruthy();
       expect(screen.queryByTestId('products-table-card')).toBeNull();
-      expect(footer()).toBe('Showing 3 of 3');
+      expect(footer()).toBe('Showing 2 of 2');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
-      expect(footer()).toBe('Showing 1 of 3');
+      expect(footer()).toBe('Showing 1 of 2');
     });
 
     it('no footer while the catalogue loads', () => {
@@ -742,8 +742,8 @@ describe('ProductsAreaScreen', () => {
       mount();
       const button = screen.getByTestId('catalogue-sync');
       expect(footer().contains(button)).toBe(true);
-      expect(screen.getByText('Showing 3 of 3').compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(footer().textContent).toBe('Showing 3 of 3');
+      expect(screen.getByText('Showing 2 of 2').compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(footer().textContent).toBe('Showing 2 of 2');
       fireEvent.click(button);
       expect(sync).toHaveBeenCalledTimes(1);
       expect(clearAndRefresh).not.toHaveBeenCalled();
@@ -784,7 +784,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale());
       mount();
-      expect(footer().textContent).toBe('Showing 3 of 3');
+      expect(footer().textContent).toBe('Showing 2 of 2');
       expect(within(footer()).queryByTestId('catalogue-sync')).toBeNull();
     });
   });
@@ -934,14 +934,14 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['v1', 'v5']);
       expect(chip().textContent).toBe('Organic');
       expect(chip().getAttribute('aria-label')).toBe('Tag: Organic');
-      expect(footer()).toBe('Showing 2 of 4');
+      expect(footer()).toBe('Showing 2 of 3');
       press('products-tags');
       expect(screen.getByTestId('products-tag-tag_organic').getAttribute('aria-checked')).toBe('true');
       press('products-tag-tag_seasonal');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v5']);
       expect(chip().textContent).toBe('Seasonal');
-      expect(footer()).toBe('Showing 3 of 4');
+      expect(footer()).toBe('Showing 2 of 3');
     });
 
     it('the search box narrows the tag list, says when no tag matches, and is empty again on the next opening', () => {
@@ -977,7 +977,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v5']);
       pickStock('in_stock');
       expect(rowIds()).toEqual(['p4', 'v4a']);
-      expect(footer()).toBe('Showing 1 of 4');
+      expect(footer()).toBe('Showing 1 of 3');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-5' } });
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['“E2E-5”', 'In Stock', 'Seasonal']))).toBeTruthy();
@@ -1041,7 +1041,7 @@ describe('ProductsAreaScreen', () => {
       expect(chip().textContent).toBe('Tags');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
-      expect(footer()).toBe('Showing 4 of 4');
+      expect(footer()).toBe('Showing 3 of 3');
     });
 
     it('no Tags chip when the catalogue has no tags', () => {
@@ -1182,7 +1182,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['v1', 'v5']);
       expect(chip().textContent).toBe('Featured');
       expect(chip().getAttribute('aria-label')).toBe('Collection: Featured');
-      expect(footer()).toBe('Showing 2 of 6');
+      expect(footer()).toBe('Showing 2 of 5');
     });
 
     it("draws exactly the bar's In Stock, On Sale and Category pills, then the Tags and Collections chips", async () => {
@@ -1233,14 +1233,14 @@ describe('ProductsAreaScreen', () => {
       await screen.findByTestId('products-collections');
       pick('pcol_featured');
       expect(rowIds()).toEqual(['v1', 'v5']);
-      expect(footer()).toBe('Showing 2 of 6');
+      expect(footer()).toBe('Showing 2 of 5');
       search('E2E-5');
       expect(rowIds()).toEqual(['v5']);
-      expect(footer()).toBe('Showing 1 of 6');
+      expect(footer()).toBe('Showing 1 of 5');
       search('');
       pickStock('in_stock');
       expect(rowIds()).toEqual(['v1']);
-      expect(footer()).toBe('Showing 1 of 6');
+      expect(footer()).toBe('Showing 1 of 5');
       press('filter-chip-group-stock-remove');
       press('products-collections-remove');
       press('products-tags');
@@ -1248,7 +1248,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v5']);
       expect(screen.getByTestId('products-tags').getAttribute('aria-label')).toBe('Tag: Seasonal');
       expect(chip().textContent).toBe('Collections');
-      expect(footer()).toBe('Showing 3 of 6');
+      expect(footer()).toBe('Showing 2 of 5');
     });
 
     it('says no product matches the search, else none in the collection when In stock empties it', async () => {
@@ -1295,7 +1295,7 @@ describe('ProductsAreaScreen', () => {
       await mountCollections();
       expect((await screen.findByTestId('products-collections')).textContent).toBe('Collections');
       expect(rowIds()).toEqual(['p4', 'v1', 'v5', 'v6', 'v7']);
-      expect(footer()).toBe('Showing 6 of 6');
+      expect(footer()).toBe('Showing 5 of 5');
     });
 
     it('no chip and no read when no product has a collection or no key is cached, and no chip when the read is refused', async () => {
@@ -1368,22 +1368,22 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
       press('filter-chip-onSale');
-      expect(footer()).toBe('Showing 3 of 4');
+      expect(footer()).toBe('Showing 3 of 3');
       pickStock('in_stock');
       expect(rowIds()).toEqual(['v1']);
-      expect(footer()).toBe('Showing 1 of 4');
+      expect(footer()).toBe('Showing 1 of 3');
       press('filter-chip-group-stock-remove');
       pickCategory('cat_food');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4b', 'v5']);
-      expect(footer()).toBe('Showing 2 of 4');
+      expect(footer()).toBe('Showing 2 of 3');
       press('products-tags');
       press(`products-tag-${seasonal.id}`);
       expect(rowIds()).toEqual(['p4', 'v4b']);
-      expect(footer()).toBe('Showing 1 of 4');
+      expect(footer()).toBe('Showing 1 of 3');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-5' } });
       expect(rowIds()).toEqual([]);
-      expect(footer()).toBe('Showing 0 of 4');
+      expect(footer()).toBe('Showing 0 of 3');
     });
 
     it('stays pressed on remount until cleared, then shows every row', () => {
@@ -1700,7 +1700,7 @@ describe('a barcode scan', () => {
     const toast = within(screen.getByTestId('scan-toast'));
     expect(toast.getByText('Barcode scanned: E2E-4B')).toBeTruthy();
     expect(toast.getByText('1 product matches')).toBeTruthy();
-    expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 3');
+    expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 2');
   });
 
   it('warns on a short wedge scan without replacing the search or beeping', () => {
@@ -1962,7 +1962,7 @@ describe('variation sub-rows', () => {
     expect(rowIds()).toEqual(['p4', 'v4b']);
     expect(toggle().textContent).toBe('1 of 2 variations');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 3');
+    expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 2');
   });
 
   it('the In Stock pill narrows p4 to v4a', () => {
@@ -2104,21 +2104,32 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
     });
 
+    it('in Expanded rows the footer counts each product once before and after expansion and search', () => {
+      show([hoodie, jacket]);
+      expect(footer()).toBe('Showing 2 of 2');
+      press('product-variations-p6');
+      expect(rowIds()).toContain('S-Blue');
+      expect(footer()).toBe('Showing 2 of 2');
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      expect(footer()).toBe('Showing 1 of 2');
+    });
+
     it('in Expanded rows a value filters variants and a second value narrows them and clears search', () => {
       show([hoodie]);
       expect(rowIds()).toEqual(['p6']);
       press('product-option-p6-Size-M');
       expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
-      expect(footer()).toBe('Showing 2 of 4');
+      expect(footer()).toBe('Showing 1 of 1');
       const search = screen.getByTestId('products-search') as HTMLInputElement;
       fireEvent.change(search, { target: { value: 'S Blue' } });
       expect(rowIds()).toEqual(['p6']);
       expect(screen.getByTestId('product-variations-p6').textContent).toBe('0 of 4 variations');
-      expect(footer()).toBe('Showing 0 of 4');
+      expect(footer()).toBe('Showing 1 of 1');
       press('product-option-p6-Color-Red');
       expect(search.value).toBe('');
       expect(rowIds()).toEqual(['p6', 'M-Red']);
-      expect(footer()).toBe('Showing 1 of 4');
+      expect(footer()).toBe('Showing 1 of 1');
       press('product-p6-option-size-remove');
       expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
     });
@@ -2135,7 +2146,7 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'p7', 'j-S-Blue', 'j-S-Red']);
       press('product-image-toggle-p6');
       expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
-      expect(footer()).toBe('Showing 4 of 8');
+      expect(footer()).toBe('Showing 2 of 2');
     });
 
     it('on a phone the expanded product has a pill per option and changing one filters its rows', () => {
@@ -2149,7 +2160,7 @@ describe('the Variations choice', () => {
       expect(within(pills).getByTestId('product-p6-option-color').textContent).toBe('Color: Blue');
       expect(screen.getByTestId('product-list-row-M-Blue')).toBeTruthy();
       expect(screen.queryByTestId('product-list-row-M-Red')).toBeNull();
-      expect(footer()).toBe('Showing 2 of 4');
+      expect(footer()).toBe('Showing 1 of 1');
     });
 
     it('an option with one value stays a plain text line', () => {
@@ -2320,7 +2331,7 @@ describe('the Variations choice', () => {
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect(rowIds()).toEqual(['v1', 'p4']);
     expect(toggle().hasAttribute('aria-expanded')).toBe(false);
-    expect(footer()).toBe('Showing 3 of 3');
+    expect(footer()).toBe('Showing 2 of 2');
   });
 
   it('in place the In Stock pill narrows the variants, and n counts them of the product', () => {
