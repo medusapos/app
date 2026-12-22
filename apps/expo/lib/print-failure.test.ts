@@ -1,6 +1,6 @@
 import { PrintError } from '@tallyui/pos';
 import { describe, expect, it } from 'vitest';
-import { isPrintCancelled, NetworkPrintError, printFailureText } from './print-failure';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, NetworkPrintError, printFailureText, testPrintFailureText } from './print-failure';
 
 describe('printFailureText', () => {
   it('distinguishes a network failure from the same error on the system printer', () => {
@@ -18,6 +18,23 @@ describe('printFailureText', () => {
     const error = new PrintError('unsupported', 'Unsupported printer');
     expect(printFailureText(new NetworkPrintError(error))).toBe(error.message);
     expect(printFailureText(error)).toBe("Couldn't print. Try again.");
+  });
+});
+
+describe('testPrintFailureText', () => {
+  const paper = 'Check the paper and close the cover, then try again.';
+  it.each([
+    [new Error('Epson print failed (code: EPTR_REC_EMPTY)'), paper],
+    [new Error('Star printer reported status: CoverOpen'), paper],
+    [new Error('Epson ePOS printer at http://10.0.0.5 did not answer within 15000 ms'),
+      'The printer did not answer. Check it is on and connected, then try again.'],
+    [new Error('Epson ePOS printer at http://10.0.0.5/service.cgi?timeout=10000 did not answer'), NETWORK_PRINT_FAILED],
+    [new Error('connect ECONNREFUSED'), 'The printer refused the connection. Check its network settings, then try again.'],
+    [new Error('EACCES'), 'The app was not allowed to reach the printer. Allow it in your system settings, then try again.'],
+    [new Error('Star WebPRNT printer at https://paper.local did not answer'), NETWORK_PRINT_FAILED],
+    [null, NETWORK_PRINT_FAILED],
+  ])('describes %s', (error, expected) => {
+    expect(testPrintFailureText(error)).toBe(expected);
   });
 });
 

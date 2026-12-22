@@ -15,6 +15,21 @@ export function printFailureText(error: unknown): string {
   return error.code === 'unsupported' ? error.message : NETWORK_PRINT_FAILED;
 }
 
+// Follows WCPOS v2's settings/printer/describe-printer-error.ts.
+export function testPrintFailureText(error: unknown): string {
+  const message = typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+    ? error.message.replace(/https?:\/\/\S+/gi, '') : '';
+  if (/EACCES|permission/i.test(message))
+    return 'The app was not allowed to reach the printer. Allow it in your system settings, then try again.';
+  if (/CoverOpen|COVER_OPEN|REC_EMPTY|PaperEnd|paper/i.test(message))
+    return 'Check the paper and close the cover, then try again.';
+  if (/within \d+ ms|timed out|timeout/i.test(message))
+    return 'The printer did not answer. Check it is on and connected, then try again.';
+  if (/ECONNREFUSED|connection refused/i.test(message))
+    return 'The printer refused the connection. Check its network settings, then try again.';
+  return NETWORK_PRINT_FAILED;
+}
+
 export function isPrintCancelled(error: unknown): boolean {
   // The system transport keeps expo-print's error code on the cause.
   return [error, error instanceof PrintError ? error.cause : undefined].some((reason) =>
