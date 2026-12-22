@@ -90,6 +90,22 @@ describe('order filters', () => {
     expect(filterOrders([spaced], '0412', {}, 'UTC')).toEqual([]);
   });
 
+  it('searches billing and shipping names and companies but excludes streets and cities', () => {
+    const sale = order({
+      customer: {
+        name: 'Ada Lovelace',
+        billing: { company: 'Analytical Engines', address1: '12 Oxford Street' },
+        shipping: { firstName: 'Grace', lastName: 'Hopper', company: 'Navy Yard', city: 'Boston' },
+      },
+    });
+    const orders = [order(), order({ customer: { name: 'Ada Lovelace' } }), sale];
+    for (const search of ['analytical', 'hopper', 'navy ada']) {
+      expect(filterOrders(orders, search, {}, 'UTC')).toEqual([sale]);
+    }
+    expect(filterOrders(orders, 'oxford', {}, 'UTC')).toEqual([]);
+    expect(filterOrders(orders, 'boston', {}, 'UTC')).toEqual([]);
+  });
+
   it('matches a customer and an item in either order and requires both', () => {
     const sale = order({ customer: { id: 'ada', name: 'Ada Lovelace' } });
     expect(filterOrders([sale], 'lovelace shirt', {}, 'UTC')).toEqual([sale]);

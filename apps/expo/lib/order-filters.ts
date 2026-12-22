@@ -72,6 +72,9 @@ export function filterOrders(orders: PosOrder[], search: string, value: OrderFil
     if (query && !matchesWords(query, [
       order.id, order.serverRefs?.displayId, order.customer?.name, order.customer?.email,
       ...(byOrderNumber ? [] : phoneSearchFields(order.customer)),
+      // These are v2's order search fields for billing and shipping addresses.
+      order.customer?.billing?.firstName, order.customer?.billing?.lastName, order.customer?.billing?.company,
+      order.customer?.shipping?.firstName, order.customer?.shipping?.lastName, order.customer?.shipping?.company,
       ...order.lines.flatMap((line) => [line.name, line.sku]),
     ])) return false;
     if (value.status && medusaOrderStatus(order) !== value.status) return false;
