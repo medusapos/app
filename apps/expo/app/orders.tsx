@@ -214,12 +214,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     else if (restoring.current && restoreMissed && !store.loading) onClose();
   }, [openStore, restoreMissed, store.loading]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
-  const storeRefundStamps = useStoreRefundStamps(session, openStore);
   const [storeSyncs, setStoreSyncs] = useState(0);
   const currentStoreId = useRef(openStoreId);
   useEffect(() => { currentStoreId.current = openStoreId; }, [openStoreId]);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
   const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount + storeSyncs);
+  // The stamps follow the fresher copy, so a refund made elsewhere shows its date and who made it.
+  const storeRefundStamps = useStoreRefundStamps(session, storeSheetRefund);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
