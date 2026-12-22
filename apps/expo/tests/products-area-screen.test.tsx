@@ -989,6 +989,7 @@ describe('ProductsAreaScreen', () => {
       mountTags();
       press('products-tags');
       const search = () => screen.getByTestId('products-tags-search') as HTMLInputElement;
+      expect(document.activeElement).toBe(search());
       expect(search().getAttribute('placeholder')).toBe(PRODUCTS_TAGS_SEARCH);
       fireEvent.change(search(), { target: { value: ' SEA ' } });
       expect(menuIds()).toEqual(['products-tag-tag_seasonal']);
@@ -998,6 +999,7 @@ describe('ProductsAreaScreen', () => {
       press('products-tags');
       expect(screen.queryByTestId('products-tags-menu')).toBeNull();
       press('products-tags');
+      expect(document.activeElement).toBe(search());
       expect(search().value).toBe('');
       expect(menuIds()).toHaveLength(2);
     });
@@ -1215,6 +1217,7 @@ describe('ProductsAreaScreen', () => {
       expect(new URL(String(input)).searchParams.getAll('id[]')).toEqual(['pcol_featured', 'pcol_summer', 'pcol_untitled']);
       expect(new Headers(init?.headers).get('x-publishable-api-key')).toBe('pk_1');
       press('products-collections');
+      expect(document.activeElement).toBe(screen.getByTestId('products-collections-search'));
       expect(menuIds()).toEqual(['products-collection-pcol_featured', 'products-collection-pcol_summer']);
       press('products-collection-pcol_featured');
       expect(screen.queryByTestId('products-collections-menu')).toBeNull();
