@@ -15,6 +15,16 @@ const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', pla
   discountTaxMinor: 0, taxMinor: 0, totalMinor: 0, payments: [], refunds: [] };
 afterEach(cleanup);
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+function classes(node: Element): string[] {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 function table(order?: OrderedColumn[], columns = DEFAULT_ORDER_COLUMNS, onOpenStore = vi.fn()) {
   return <OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: sale }]} formatDate={String} onOpen={vi.fn()}
     {...(order && { order })} columns={columns} onOpenStore={onOpenStore} />;
@@ -206,6 +216,10 @@ it('draws one grip per ordered column and keeps the Customer billing switch with
   fireEvent.click(screen.getByTestId('orders-settings-button'));
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
   expect(sheet.getByRole('heading', { name: 'Columns' })).toBeTruthy();
+  const track = classes(sheet.getByTestId('orders-settings-column-customer'));
+  expect(track).toEqual(expect.arrayContaining(['h-5', 'w-9']));
+  expect(track).not.toContain('w-11');
+  expect(classes(sheet.getByTestId('orders-settings-column-customerBilling').parentElement!)).toContain('pl-[46px]');
   expect(sheet.getAllByTestId(/^orders-settings-drag-/).map((grip) => grip.dataset.testid)).toEqual(order.map((id) => `orders-settings-drag-${id}`));
   expect(sheet.getAllByTestId(/^orders-settings-column-/).map((node) => node.dataset.testid))
     .toEqual([...order.slice(0, -1), 'customerBilling', 'customerShipping', 'total', 'totalPayment'].map((id) => `orders-settings-column-${id}`));

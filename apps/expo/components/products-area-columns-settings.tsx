@@ -12,7 +12,7 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
   return <View className={`flex-row items-center gap-3${className ? ` ${className}` : ''}`}>
     {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
         items-center would center the thumb and the "on" translate would push it past the track. */}
-    <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={checked} onCheckedChange={onCheckedChange} />
+    <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={checked} onCheckedChange={onCheckedChange} />
     <Label nativeID={`${testID}-label`}>{label}</Label>
   </View>;
 }
@@ -69,7 +69,8 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
                 <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
                   onCheckedChange={(on) => save({ ...settings, [id]: on })} />
               </View>
-              {id === 'name' && settings.name ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="ml-7 p-2" label={line.label}
+              {/* 16px grip + 12px gap + v2’s 18px indent, less the row’s own 8px. */}
+              {id === 'name' && settings.name ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="ml-[38px] p-2" label={line.label}
                 testID={`products-settings-product-${line.id.slice('product'.length).toLowerCase()}`} checked={settings[line.id]}
                 onCheckedChange={(on) => save({ ...settings, [line.id]: on })} />) : null}
             </View>;

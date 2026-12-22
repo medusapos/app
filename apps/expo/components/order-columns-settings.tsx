@@ -33,13 +33,14 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
               onLayout={({ nativeEvent }) => { boxes.current[unit] = nativeEvent.layout; }}>
               {ORDER_COLUMNS.filter(({ id, parent }) => id === unit || (parent === unit && settings[unit])).map(({ id, label, parent }) => {
                 const testID = `orders-settings-column-${id}`;
-                return <View key={id} className={`flex-row items-center gap-3${parent ? ' pl-9' : ''}`}>
+                // 16px grip + 12px gap + v2’s 18px indent.
+                return <View key={id} className={`flex-row items-center gap-3${parent ? ' pl-[46px]' : ''}`}>
                   {!parent && <View testID={`orders-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                     className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
                     onPointerDown={(event) => { event.preventDefault(); startDrag(unit, event.nativeEvent.clientY); }}>
                     <GripVerticalIcon size={16} />
                   </View>}
-                  <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]}
+                  <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]}
                     onCheckedChange={(on) => save({ ...settings, [id]: on })} />
                   <Label nativeID={`${testID}-label`}>{label}</Label>
                 </View>;

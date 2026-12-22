@@ -143,17 +143,17 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <View className="flex-row items-center gap-2">
           {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
               items-center would center the thumb and the "on" translate would push it past the track. */}
-          <Switch testID="cart-settings-complete-on-paid" className="flex-row" aria-labelledby="cart-settings-complete-on-paid-label"
+          <Switch size="sm" testID="cart-settings-complete-on-paid" className="flex-row" aria-labelledby="cart-settings-complete-on-paid-label"
             checked={settings.completeOnPaid} onCheckedChange={(on) => save({ ...settings, completeOnPaid: on })} />
           <Label nativeID="cart-settings-complete-on-paid-label">Complete sale when paid</Label>
         </View>
         <View className="flex-row items-center gap-2">
-          <Switch testID="cart-settings-auto-show-receipt" className="flex-row" aria-labelledby="cart-settings-auto-show-receipt-label"
+          <Switch size="sm" testID="cart-settings-auto-show-receipt" className="flex-row" aria-labelledby="cart-settings-auto-show-receipt-label"
             checked={settings.autoShowReceipt} onCheckedChange={(on) => save({ ...settings, autoShowReceipt: on })} />
           <Label nativeID="cart-settings-auto-show-receipt-label">Automatically show receipt after checkout</Label>
         </View>
         <View className="flex-row items-center gap-2">
-          <Switch testID="cart-settings-auto-print-receipt" className="flex-row" aria-labelledby="cart-settings-auto-print-receipt-label"
+          <Switch size="sm" testID="cart-settings-auto-print-receipt" className="flex-row" aria-labelledby="cart-settings-auto-print-receipt-label"
             checked={printing.settings.autoPrintReceipt} onCheckedChange={(on) => printing.save({ ...printing.settings, autoPrintReceipt: on })} />
           <Label nativeID="cart-settings-auto-print-receipt-label">Automatically print receipt after checkout</Label>
         </View>
@@ -171,13 +171,13 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
               const id = `cart-settings-column-${column}${flag === 'show' ? '' : `-${flag}`}`;
               const value = (settings.columns[column] as Record<string, boolean | undefined> | undefined)?.[flag];
               const checked = flag === 'show' ? shown : value ?? (flag === 'onSale');
-              return <View key={id} className={`flex-row items-center gap-2${flag === 'show' ? '' : ' pl-12'}`}>
+              return <View key={id} className={`flex-row items-center gap-2${flag === 'show' ? '' : ' pl-[42px]'}`}>
                 {flag === 'show' && <View testID={`cart-settings-drag-${column}`} accessibilityLabel={`Drag to move ${label}`}
                   className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
                   onPointerDown={(event) => { event.preventDefault(); startDrag(column, event.nativeEvent.clientY); }}>
                   <GripVerticalIcon size={16} />
                 </View>}
-                <Switch testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
+                <Switch size="sm" testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
                   columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })} />
                 <Label className="flex-1" nativeID={`${id}-label`}>{label}</Label>
               </View>;
