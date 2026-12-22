@@ -3890,6 +3890,23 @@ describe('ProductsScreen sold-out scans', () => {
     expect(toast.getByText('ZEB-1')).toBeTruthy();
   });
 
+  it('names the sold-out variation when another one is in stock', async () => {
+    const prices = [{ amount: 12, currency_code: 'eur' }];
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'keyboard', title: 'Keyboard', status: 'published', options: [{ id: 'colour', title: 'Colour' }], variants: [
+        { id: 'black', title: 'Black', sku: 'KEY-B', options: [{ option_id: 'colour', value: 'Black' }],
+          manage_inventory: true, inventory_quantity: 0, prices },
+        { id: 'white', title: 'White', sku: 'KEY-W', options: [{ option_id: 'colour', value: 'White' }],
+          manage_inventory: true, inventory_quantity: 4, prices }] },
+    ] }));
+    const scan = await mountWithHub();
+    scan('KEY-B');
+    const toast = within(screen.getByTestId('scan-toast'));
+    expect(toast.getByText('Keyboard · Black out of stock')).toBeTruthy();
+    expect(toast.getByText('KEY-B')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Edit quantity of / })).toBeNull();
+  });
+
   it('A1d preserves the typed search when a device scan is out of stock', async () => {
     const scan = await mountWithHub();
     const search = screen.getByRole('searchbox') as HTMLInputElement;
