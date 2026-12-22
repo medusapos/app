@@ -69,6 +69,52 @@ it('syncs the catalogue from the read-only sheet without clearing it or closing 
   expect(screen.getByTestId(sheetId)).toBeTruthy();
 });
 
+it.each(['offline', 'error'] as const)('warns inside the sheet on %s only after Sync, until a successful pull', (pullState) => {
+  const sync = vi.fn();
+  const synced = sale({ sync, pullState: 'synced', lastSyncedAt: new Date(1000) });
+  const failed = { ...synced, pullState };
+  mount(synced);
+  press('product-open-v1');
+  act(() => publishCatalogue(failed));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  act(() => publishCatalogue(synced));
+  press('product-sheet-sync');
+  act(() => publishCatalogue(failed));
+  const footer = within(screen.getByTestId(`${sheetId}-footer`));
+  const toast = footer.getByTestId('product-sheet-sync-failed');
+  expect(toast.getAttribute('role')).toBe('alert');
+  expect(toast.textContent).toContain("Couldn't refresh.");
+  expect(toast.textContent).toContain('The copy on this device is unchanged. Check your connection and try again.');
+  fireEvent.click(footer.getByTestId('product-sheet-sync'));
+  expect(sync).toHaveBeenCalledTimes(2);
+  act(() => publishCatalogue({ ...synced, lastSyncedAt: new Date(2000) }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  act(() => publishCatalogue({ ...failed, lastSyncedAt: new Date(2000) }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+  expect(screen.getByTestId(sheetId)).toBeTruthy();
+});
+
+it('forgets a sheet Sync when the pull finishes without leaving synced', () => {
+  const sync = vi.fn();
+  mount(sale({ sync, pullState: 'synced', lastSyncedAt: new Date(1000) }));
+  press('product-open-v1');
+  press('product-sheet-sync');
+  const completed = sale({ sync, pullState: 'synced', lastSyncedAt: new Date(2000) });
+  act(() => publishCatalogue(completed));
+  act(() => publishCatalogue({ ...completed, pullState: 'offline' }));
+  expect(screen.queryByTestId('product-sheet-sync-failed')).toBeNull();
+});
+
+it('leaves a failed Sync behind when closing the sheet and opening another product', () => {
+  mount(sale({ sync: vi.fn(), pullState: 'offline' }));
+  press('product-open-v1');
+  press('product-sheet-sync');
+  expect(screen.getByTestId('product-sheet-sync-failed')).toBeTruthy();
+  press(`${sheetId}-close`);
+  press('product-open-p4');
+  expect(within(screen.getByTestId(sheetId)).queryByTestId('product-sheet-sync-failed')).toBeNull();
+});
+
 it('shows the new product name in the open sheet when the catalogue is published again', () => {
   const sync = vi.fn();
   mount(sale({ sync }));

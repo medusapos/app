@@ -979,6 +979,7 @@ describe('Sync a saved store order (AUDIT 18)', () => {
       expect(screen.getByTestId('order-detail-status').textContent).toBe('Completed');
       expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
       const toast = within(screen.getByTestId('store-order-detail-sheet')).getByTestId('store-order-sync-failed');
+      expect(toast.getAttribute('role')).toBe('alert');
       expect(toast.textContent).toContain("Couldn't refresh this order.");
       expect(toast.textContent).toContain('The copy on this device is unchanged.');
       await act(async () => { await vi.advanceTimersByTimeAsync(5999); });

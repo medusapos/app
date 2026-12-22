@@ -19,6 +19,7 @@ import { OfflineMark, useStoreOffline } from '../components/offline-mark';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
@@ -416,14 +417,23 @@ export default function ProductsAreaScreen() {
   const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
   const [openVariantId, setOpenVariantId] = useState(() => typeof variantId === 'string' && variantId ? variantId : undefined);
   const [restoring, setRestoring] = useState(openProductId !== null);
+  const [sheetSyncPressed, setSheetSyncPressed] = useState(false);
+  // syncNow can leave the pull synced throughout. Only a state or completion time change clears the press.
+  const lastSyncedAt = ready?.lastSyncedAt?.getTime();
+  useEffect(() => {
+    if (ready?.pullState === 'synced') setSheetSyncPressed(false);
+  }, [ready?.pullState, lastSyncedAt]);
+  const sheetSyncFailed = sheetSyncPressed && (ready?.pullState === 'offline' || ready?.pullState === 'error');
   const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
+    setSheetSyncPressed(false);
     setRestoring(false);
     setOpenProductId(id);
     setOpenVariantId(variationId);
     router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
   }, [openVariantId]);
   const closeProduct = useCallback(() => {
+    setSheetSyncPressed(false);
     setRestoring(false);
     setOpenProductId(null);
     setOpenVariantId(undefined);
@@ -677,10 +687,14 @@ export default function ProductsAreaScreen() {
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
-      footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
-        disabled={ready.syncing} onPress={ready.sync}>
-        <Text>Sync</Text>
-      </Button> : undefined}
+      footer={ready.sync ? <View className="gap-2 sm:items-start">
+        {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
+          description="The copy on this device is unchanged. Check your connection and try again." />}
+        <Button testID="product-sheet-sync" variant="outline" className="h-11"
+          disabled={ready.syncing} onPress={() => { setSheetSyncPressed(true); ready.sync?.(); }}>
+          <Text>Sync</Text>
+        </Button>
+      </View> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.

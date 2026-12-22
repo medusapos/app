@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle, XIcon } from '@tallyui/components';
+import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -12,13 +12,13 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
-import { WarningIcon } from './offline-toast';
 import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { RefreshFailedToast } from './refresh-failed-toast';
 import { SummaryPaymentRow } from './summary-payments';
 
 type StoreOrderEdit = {
@@ -131,14 +131,10 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
-      {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2"><Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
-        <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
-        <View className="text-warning"><WarningIcon size={24} /></View>
-        <View className="flex-1">
-          <ToastTitle className="text-foreground">Couldn't refresh this order.</ToastTitle>
-          <ToastDescription className="text-foreground">The copy on this device is unchanged.</ToastDescription>
-        </View>
-      </Toast></View>}
+      {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2">
+        <RefreshFailedToast testID="store-order-sync-failed" title="Couldn't refresh this order."
+          description="The copy on this device is unchanged." />
+      </View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="flex-row items-center justify-between px-4 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
