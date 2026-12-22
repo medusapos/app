@@ -51,6 +51,10 @@ test('the paid footer is one bar along the bottom of the left pane, and the ✕ 
   expect(Math.abs(centreY(print) - centreY(next))).toBeLessThanOrEqual(4);
   expect(email.x + email.width).toBeLessThanOrEqual(print.x);
   expect(print.x + print.width).toBeLessThanOrEqual(next.x);
+  // v2 leaves 12 px between the Printer select and the receipt preview (the preview's frame adds its 1 px border).
+  const select = await box(page, 'receipt-printer-select');
+  const preview = await box(page, 'paid-scroll');
+  expect(Math.abs(preview.y - (select.y + select.height) - 13)).toBeLessThanOrEqual(2);
   // The ✕ is a 44 px target at the left pane's top right; the avatar sits in the summary column's header.
   const close = await box(page, 'paid-close');
   const pane = await box(page, 'paid-pane');
