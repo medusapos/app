@@ -635,7 +635,9 @@ it('holds hand-over and sign-out while a payment is in progress', () => {
     onOpenChange={vi.fn()} onRegister={vi.fn()} onChooseRegister={vi.fn()} signOut={signOut} signOutLocked={false} lockMessage="" /><PortalHost /></>);
   expect(screen.getByTestId('cashier-sheet-hold').textContent).toBe('Finish the payment first');
   expect(screen.queryByTestId('user-sheet-locked')).toBeNull();
-  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-another-account', 'cashier-sheet-sign-out']) {
+  // v2 drops Another account during a payment instead of holding it.
+  expect(screen.queryByTestId('cashier-sheet-another-account')).toBeNull();
+  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-sign-out']) {
     const button = screen.getByTestId(id);
     expect(button.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(button);
