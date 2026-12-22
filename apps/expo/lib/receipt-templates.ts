@@ -158,7 +158,8 @@ export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing:
 export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
   return {
     storeName: header.storeName, addressLines: (header.storeAddress ?? '').split('\n').map(line => line.trim()).filter(Boolean),
-    orderNumber: header.orderNumber, date: formatReceiptDate(header.date), cashier: header.cashier,
+    // The template writes the #; a store order's number already has one.
+    orderNumber: header.orderNumber.replace(/^#/, ''), date: formatReceiptDate(header.date), cashier: header.cashier,
     cashierLabel: header.cashierKind === 'till' ? 'Till' : 'Cashier', customer: header.customer,
     lines: lineItems.map(({ name, sku, quantity, attributes }) => ({ name, sku, qty: quantity,
       options: Object.entries(attributes ?? {}).map(([key, value]) => ({ text: `${key}: ${value}` })) })),
