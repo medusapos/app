@@ -47,8 +47,8 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
           </Text>
         </Pressable>
       </PopoverTrigger>
-      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 240 }}>
-        <SearchInput value={search} onChangeText={setSearch} placeholder={copy.search}
+      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }}>
+        <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
           {shown.length ? shown.map((tag) => <Pressable key={tag.id} testID={`${copy.item}-${tag.id}`} role="radio"
