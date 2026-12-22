@@ -105,6 +105,20 @@ describe('Gift Receipt', () => {
     expect(page).not.toContain('##');
   });
 
+  it('ends with the order number and the local day of the sale, or the number alone for an unreadable date', () => {
+    const foot = (header: Partial<typeof receipt.header>) => {
+      const line = parse(giftReceiptPage({ ...receipt, header: { ...receipt.header, ...header } })).body.firstElementChild?.lastElementChild?.lastElementChild;
+      expect(line?.getAttribute('style')).toMatch(/white-space:\s*nowrap/);
+      return line?.textContent;
+    };
+    // Local parts: one end of the day is another day in UTC, whichever side of UTC the test runs on.
+    for (const at of [new Date(2026, 11, 23, 12), new Date(2026, 11, 23, 0, 5), new Date(2026, 11, 23, 23, 55)]) {
+      expect(foot({ date: at.toISOString() })).toBe('#G123 · 2026-12-23');
+    }
+    expect(foot({ orderNumber: '#1042', date: new Date(2026, 0, 5, 12).toISOString() })).toBe('#1042 · 2026-01-05');
+    for (const date of ['', 'not a date']) expect(foot({ date })).toBe('#G123');
+  });
+
   it('omits an absent gift message and labels a till session Till', () => {
     const page = giftReceiptPage({ ...receipt, footer: {}, header: { ...receipt.header, cashierKind: 'till' } });
     expect(page).not.toContain('A message for you');
