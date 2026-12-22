@@ -219,6 +219,61 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     expect(within(footer).queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('keeps the store count through searches and replaces it when the search clears', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page([], { total: 0 }))
+      .mockResolvedValueOnce(page([storeOrder(1)], { total: 1 }))
+      .mockResolvedValueOnce(page(orders.slice(0, 25), { hasMore: true, total: 39 }));
+    await mount();
+    const search = screen.getByTestId('orders-search');
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 40');
+    fireEvent.change(search, { target: { value: '1001' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 40');
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 39');
+    expect(listOrders).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the store count for a status filter and uses the match count when opened already filtered', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page([], { total: 0 }))
+      .mockResolvedValue(page([storeOrder(1, { status: 'pending' })], { total: 1 }));
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 40');
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 40');
+    expect(listOrders).toHaveBeenCalledTimes(3);
+
+    view.unmount();
+    await mount();
+    expect(listOrders).toHaveBeenCalledTimes(4);
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'pending' });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 1');
+  });
+
+  it('respects a larger or missing search total and forgets the store count on a new token', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(0, 25), { hasMore: true, total: 41 }))
+      .mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([], { total: 0 }));
+    const view = await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 41');
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.queryByTestId('orders-footer')).toBeNull();
+    sessionState.session = { ...sessionState.session!, token: 'u' };
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 0');
+    expect(listOrders).toHaveBeenCalledTimes(4);
+  });
+
   it('⟳ reads page 1 again', async () => {
     listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(25), { total: 40 })).mockResolvedValueOnce(firstPage);
     await mount();
