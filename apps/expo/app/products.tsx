@@ -26,7 +26,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useAreaSort } from '../lib/area-sort';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { formatShortDay } from '../lib/format-date';
+import { formatRecordAge } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
@@ -217,6 +217,21 @@ function VariableProductImage({ row }: { row: ProductItem }) {
   </Pressable>;
 }
 
+function RecordAge({ value, testID }: { value: string; testID: string }) {
+  const [now = new Date(), setNow] = useState<Date>();
+  const diff = now.getTime() - Date.parse(value);
+  const recent = diff >= -60_000 && diff < 24 * 3_600_000;
+  useEffect(() => {
+    if (!recent) {
+      setNow(undefined);
+      return;
+    }
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, [recent]);
+  return <Text numberOfLines={1} testID={testID}>{formatRecordAge(value, now)}</Text>;
+}
+
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
   { id: 'image', header: 'Image', hideHeader: true, width: 96, render: (row) =>
@@ -259,9 +274,9 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
       testID={`product-sale-price-${row.id}`}>{missing ? '–' : row.salePrice}</Text>;
   } },
   { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
-    <Text numberOfLines={1} testID={`product-created-${row.id}`}>{formatShortDay(row.createdAt)}</Text> },
+    <RecordAge value={row.createdAt} testID={`product-created-${row.id}`} /> },
   { id: 'dateModified', header: 'Date Modified', flex: 1.5, render: (row) =>
-    <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
+    <RecordAge value={row.updatedAt} testID={`product-modified-${row.id}`} /> },
 ];
 
 // v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
