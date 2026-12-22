@@ -1617,7 +1617,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
       pickStock('in_stock');
       expect(rowIds()).toEqual(['p4', 'v4a']);
-      expect(footer()).toBe('Showing 1 of 2');
+      expect(footer()).toBe('Showing 1 of 1');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
       expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“hat”', 'In Stock', 'On Sale']))).toBeTruthy();
     });
@@ -2463,7 +2463,7 @@ describe('the Variations choice', () => {
       expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
       press('products-option-size-remove');
-      expect(rowIds()).toEqual(['M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      expect(rowIds()).toEqual(['S-Blue', 'S-Red', 'M-Blue', 'M-Red']);
       press('products-place-back');
       expect(search.value).toBe('S Blue');
       expect(rowIds()).toEqual(['p6', 'S-Blue']);

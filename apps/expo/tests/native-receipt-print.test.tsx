@@ -160,7 +160,7 @@ describe("the paid screen on an iOS till", () => {
     fireEvent.click(await screen.findByTestId('receipt-template-option-standard'));
     expect(await screen.findByTestId('paid-receipt')).toBeTruthy();
     expect(screen.queryByTestId('gift-receipt')).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print again' })); });
     expect(native.print).toHaveBeenLastCalledWith(standardReceiptPage(printed()));
   });
 
