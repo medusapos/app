@@ -80,7 +80,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, onReopen, refunds, refundStamps, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
@@ -90,6 +90,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   stuck?: UseOrderOutboxResult['state']['stuck'];
   /** The store's copy of this sale and this till's `pos_refunds`: Refund (ADR 0026, #569) needs both. */
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  onReopen?: (order: StoreOrder) => void;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
   phone?: string;
@@ -214,6 +215,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>}
         footerSlot={<OrderCustomerBlock testID="order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
+        onReopen={order.syncStatus === 'applied' && storeOrder && onReopen ? () => onReopen(storeOrder) : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);
