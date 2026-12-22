@@ -55,6 +55,7 @@ function CouponsList({ session }: { session: Session }) {
   const columns = useCouponColumns(defaultStorage(), session.baseUrl);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
+  const [storeTotal, setStoreTotal] = useState<{ count: number; truncated: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [reads, setReads] = useState(0);
   const [query, setQuery] = useAreaState(session, 'coupons.query', '');
@@ -68,6 +69,8 @@ function CouponsList({ session }: { session: Session }) {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
+
+  useEffect(() => { setStoreTotal(null); }, [session]);
 
   useEffect(() => {
     if (contract !== null) return;
@@ -104,6 +107,7 @@ function CouponsList({ session }: { session: Session }) {
     result.then((answer) => {
       if (current !== request.current) return;
       setRefreshing(false);
+      if (answer && !pageQuery) setStoreTotal({ count: answer.count, truncated: answer.truncated });
       setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
     });
     return () => { ++request.current; };
@@ -119,6 +123,7 @@ function CouponsList({ session }: { session: Session }) {
     const page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset });
     if (current !== request.current) return;
     if (!page) { setMore('error'); return; }
+    if (!needle) setStoreTotal({ count: page.count, truncated: page.truncated });
     const ids = new Set(loaded.map(coupon => coupon.id));
     setList({ state: 'ready', query: list.query, ...page, exhausted: page.nextOffset === page.offset,
       coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
@@ -126,7 +131,8 @@ function CouponsList({ session }: { session: Session }) {
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
-  const searching = paged && list.state === 'ready' && shown.length > 0 && needle !== list.query;
+  const pendingSearch = paged && list.state === 'ready' && needle !== list.query;
+  const searching = pendingSearch && shown.length > 0;
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
 
@@ -138,6 +144,7 @@ function CouponsList({ session }: { session: Session }) {
     <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
     <Button variant="outline" testID="coupons-retry" onPress={() => readAgain()}><ButtonText>Retry</ButtonText></Button>
   </>);
+  else if (pendingSearch && shown.length === 0) body = centred(<Text testID="coupons-searching" className="text-sm text-muted-foreground">Searching…</Text>);
   else if (loaded.length === 0 && !serverQuery) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
@@ -192,7 +199,7 @@ function CouponsList({ session }: { session: Session }) {
         </Pressable>
       </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
-        {`Showing ${shown.length} of ${list.count}${list.truncated ? '+' : ''}`}</Text>
+        {`Showing ${shown.length} of ${Math.max(storeTotal?.count ?? 0, list.count)}${storeTotal?.truncated || list.truncated ? '+' : ''}`}</Text>
       <CatalogueSyncButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" syncing={refreshing}
         menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={() => readAgain()}
         onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(''); }} />
