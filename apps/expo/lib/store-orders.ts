@@ -5,7 +5,7 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKin
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
 import { receiptDetailFigures } from './order-detail';
-import { ordersScreenFilterFields } from './order-filters';
+import { GUEST_CUSTOMER, ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT, REFUND_LINES_PLUGIN_CONTRACT } from './plugin-contract';
 import type { Session } from './session';
@@ -90,7 +90,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   // Register queries and searches containing a non-digit carry capabilities (TallyUI#2805, plugin contract 26
   // matches line items). From contract 29, exactly 8 digits also carry capabilities for receipt references.
-  // Other digit-only searches without a register keep the plain context.
+  // Guest queries also carry capabilities from contract 34.
   const registerContext = useMemo<SyncContext>(() => ({ ...context, capabilities: session.capabilities }),
     [context, session.capabilities]);
   const [debounced, setDebounced] = useState(search.trim());
@@ -198,7 +198,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return;
     }
     const filterQuery = orderFiltersQuery(filters, 'device');
-    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || /\D/.test(debounced) ||
+    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {

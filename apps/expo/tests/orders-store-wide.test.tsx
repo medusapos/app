@@ -1056,6 +1056,31 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   });
 
+  it('filters by Guest with contract 34 and drops the saved filter on reconnect to contract 33', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 34 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })]));
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, customerId: 'guest' });
+    const pill = screen.getByTestId('order-filter-customer');
+    expect(pill.textContent).toBe('Guest');
+    fireEvent.click(pill);
+    const option = screen.getByTestId('order-filter-customer-guest');
+    expect(option.textContent).toBe('Guest');
+    expect(option.getAttribute('aria-selected')).toBe('true');
+    view.unmount();
+
+    sessionState.session = { ...sessionState.session!, capabilities: { ...capabilities, pluginContract: 33 } };
+    listOrders.mockClear();
+    await mount();
+    expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25 });
+    expect(screen.queryByTestId('orders-row-order_1-customer-chip')).toBeNull();
+    expect(cell('order_1', 'customer')).toBe('Guest');
+    expect(screen.queryByTestId('order-filter-customer-remove')).toBeNull();
+  });
+
   it('a connector without the customer filter draws no customer chip', async () => {
     connector.orderFilters = ['status'];
     listOrders.mockResolvedValue(page([storeOrder(1)]));

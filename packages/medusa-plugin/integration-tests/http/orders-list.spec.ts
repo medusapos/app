@@ -228,6 +228,20 @@ medusaIntegrationTestRunner({
       expect(short.data.orders.map(order => order.id)).not.toContain(orderId)
     })
 
+    it('counts and pages only orders without a customer for customerId=guest', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ email: 'buyer@example.com' })
+      const named = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id,
+      })
+      expect((await list()).data.orders.map(order => order.id)).toContain(named.id)
+      const first = await list('?customerId=guest&perPage=1')
+      expect(first.data).toMatchObject({ hasMore: true, total: 2 })
+      expect(first.data.orders.map(order => order.id)).toEqual([sales[1].orderId])
+      const second = await list('?customerId=guest&perPage=1&page=2')
+      expect(second.data).toMatchObject({ hasMore: false, total: 2 })
+      expect(second.data.orders.map(order => order.id)).toEqual([sales[0].orderId])
+    })
+
     it('finds exactly the display id after #', async () => {
       const { displayId, orderId } = sales[0]
       await container.resolve(Modules.ORDER).createOrders({
