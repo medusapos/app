@@ -174,6 +174,49 @@ describe('Orders Customer pill search', () => {
     expect(screen.getByTestId('order-filter-customer').textContent).toContain('Grace Hopper');
   });
 
+  it('keeps the last matches through the debounce and search until the next answer replaces them', async () => {
+    let finish!: () => void;
+    const other = { id: 'cus_murray', name: 'Grace Murray' };
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ customers: [other] }); }));
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    typeQuery('grace');
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await act(async () => finish());
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+    expect(screen.getByTestId('order-filter-customer-cus_murray').textContent).toContain('Grace Murray');
+  });
+
+  it.each(['returns no matches', 'fails'])('drops the last matches when the next search %s', async (outcome) => {
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] });
+    if (outcome === 'fails') searchCustomersPage.mockRejectedValueOnce(new Error('Search failed'));
+    else searchCustomersPage.mockResolvedValueOnce({ customers: [] });
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    typeQuery('grace');
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await debounce();
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+  });
+
+  it('drops the last matches when the search text is cleared', async () => {
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] });
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    typeQuery('');
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+    typeQuery('grace');
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+  });
+
   it('keeps the current answer when an older search finishes last', async () => {
     let finish!: () => void;
     searchCustomersPage.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ customers: [] }); }))

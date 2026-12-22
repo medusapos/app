@@ -26,16 +26,18 @@ export function useOrderCustomerSearch(connector: TallyConnector, context: SyncC
   onSearch: ((text: string) => void) | undefined; query: string; found: CustomerOption[] | undefined; labelOf: (id: string) => string | undefined;
 } {
   const [query, setQuery] = useState('');
-  const [answer, setAnswer] = useState<{ query: string; options: CustomerOption[] }>();
+  const [answer, setAnswer] = useState<{ connector: TallyConnector; context: SyncContext; options: CustomerOption[] }>();
   const request = useRef(0);
   const labels = useRef(new Map<string, string>());
   const labelOf = useCallback((id: string) => labels.current.get(id), []);
   const onSearch = enabled && connector.searchCustomers ? setQuery : undefined;
+  // Like v2's customer select, keep the last matches while the next search answers.
+  const found = onSearch && query.trim() && answer?.connector === connector && answer.context === context ? answer.options : undefined;
+  if (answer && !found) setAnswer(undefined);
 
   useEffect(() => {
     const current = ++request.current;
     const text = query.trim();
-    setAnswer(undefined);
     const searchCustomers = connector.searchCustomers;
     if (!enabled || !text || !searchCustomers) return;
     const timer = setTimeout(async () => {
@@ -46,13 +48,15 @@ export function useOrderCustomerSearch(connector: TallyConnector, context: SyncC
         if (current !== request.current) return;
         const options = customers.map(customer => ({ value: customer.id, label: customer.name || customer.email || customer.id }));
         for (const { value, label } of options) labels.current.set(value, label);
-        setAnswer({ query, options });
+        setAnswer({ connector, context, options });
       } catch (error) {
-        if (current === request.current && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+        if (current !== request.current) return;
+        setAnswer(undefined);
+        if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; };
   }, [connector, context, enabled, query, onUnauthorized]);
 
-  return { onSearch, query: onSearch ? query : '', found: onSearch && answer?.query === query ? answer.options : undefined, labelOf };
+  return { onSearch, query: onSearch ? query : '', found, labelOf };
 }
