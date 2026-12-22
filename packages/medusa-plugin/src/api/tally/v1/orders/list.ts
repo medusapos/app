@@ -117,35 +117,47 @@ export function parseOrderSearch(search: string) {
 
 export async function wordSearchOrderIds(db: Knex, words: string[], scope: { salesChannelId: string } | 'all', cap = ORDERS_SEARCH_MAX_ORDER_IDS): Promise<string[]> {
   if (!words.length) return []
+  function matchesFolded(column: string) {
+    return `(${column} ilike :folded or (octet_length(${column}) <> length(${column})
+      and regexp_replace(normalize(${column}, NFD), '[\u0300-\u036f]', '', 'g') ilike :folded))`
+  }
   const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false)
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
   for (const word of words) {
     const escaped = word.replace(/[\\%_]/g, '\\$&')
     const phoneDigits = /^\d+$/.test(word) ? "or regexp_replace(a.phone, '[^0-9]', '', 'g') like :pattern" : ''
     const displayId = wholeNumber(word.replace(/^#/, ''))
+    const folded = word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\\%_]/g, '\\$&')
     candidates.whereRaw(`(ord.email ilike :pattern or ord.metadata->>'tally_client_id' ilike :suffix
       or ord.display_id = :displayId
-      or ord.metadata->'tally_customer_shipping'->>'firstName' ilike :pattern
-      or ord.metadata->'tally_customer_shipping'->>'lastName' ilike :pattern
-      or ord.metadata->'tally_customer_shipping'->>'company' ilike :pattern
+      or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'firstName'`)}
+      or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'lastName'`)}
+      or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'company'`)}
       or ord.metadata->'tally_customer_shipping'->>'phone' ilike :pattern
-      or ord.metadata->'tally_customer_billing'->>'firstName' ilike :pattern
-      or ord.metadata->'tally_customer_billing'->>'lastName' ilike :pattern
-      or ord.metadata->'tally_customer_billing'->>'company' ilike :pattern
+      or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'firstName'`)}
+      or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'lastName'`)}
+      or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'company'`)}
       or ord.metadata->'tally_customer_billing'->>'phone' ilike :pattern
       or exists (
         select 1 from customer as c where c.id = ord.customer_id and c.deleted_at is null
-          and (c.first_name ilike :pattern or c.last_name ilike :pattern or c.company_name ilike :pattern or c.email ilike :pattern)
+          and (${matchesFolded('c.first_name')} or ${matchesFolded('c.last_name')}
+            or ${matchesFolded('c.company_name')} or c.email ilike :pattern)
       ) or exists (
         select 1 from order_address as a where a.id in (ord.billing_address_id, ord.shipping_address_id) and a.deleted_at is null
-          and (a.first_name ilike :pattern or a.last_name ilike :pattern or a.company ilike :pattern or a.phone ilike :pattern ${phoneDigits})
+          and (${matchesFolded('a.first_name')} or ${matchesFolded('a.last_name')}
+            or ${matchesFolded('a.company')} or a.phone ilike :pattern ${phoneDigits})
       ) or exists (
         select 1 from order_item as item
         join order_line_item as line on line.id = item.item_id and line.deleted_at is null
         where item.order_id = ord.id and item.version = ord.version and item.deleted_at is null
-          and (line.title ilike :pattern or line.product_title ilike :pattern or line.variant_sku ilike :pattern)
+          and line.metadata->'tally_fee_uuid' is null
+          and (${matchesFolded('line.title')} or ${matchesFolded('line.product_title')}
+            or line.variant_sku ilike :pattern or exists (
+              select 1 from product_variant as v
+              where v.id = line.variant_id and v.deleted_at is null and v.sku ilike :pattern
+            ))
       ))`, {
-      pattern: `%${escaped}%`, suffix: [...word].length >= 8 ? `%${escaped}` : null,
+      pattern: `%${escaped}%`, folded: `%${folded}%`, suffix: [...word].length >= 8 ? `%${escaped}` : null,
       displayId: displayId !== undefined && displayId <= MAX_DISPLAY_ID ? displayId : null,
     })
   }

@@ -21,6 +21,7 @@ medusaIntegrationTestRunner({
     const hidden: string[] = []
     const digits = '64332447'
     let channelId: string
+    let variantB: string
     let webOrderId: string
 
     async function loginWithRoles(roleIds: string[]) {
@@ -46,6 +47,7 @@ medusaIntegrationTestRunner({
       container = getContainer()
       const data = await seed(container)
       channelId = data.channelId
+      variantB = data.variantB
       headers = await loginWithRoles(['role_super_admin'])
       // Give the draft #1 as both sales have the store's postal code 10178, which matches Medusa q=1.
       // CreateOrderDTO has no is_draft_order, though the order model stores it, as Medusa's own draft-order workflow does.
@@ -158,6 +160,61 @@ medusaIntegrationTestRunner({
       // The search matches _ literally, not as a wildcard.
       const underscore = await list('?search=pos_test')
       expect(underscore.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('folds accents across customer names and item titles while requiring every word', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ first_name: 'José' })
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id }
+      const dessert = await orders.createOrders({
+        ...sale, items: [{ title: 'Crème brûlée', quantity: 1, unit_price: 5 }],
+      })
+      const other = await orders.createOrders({
+        ...sale, items: [{ title: 'Coffee', quantity: 1, unit_price: 3 }],
+      })
+
+      for (const [term, expected] of [
+        ['jose creme', [dessert.id]],
+        ['JOSÉ', [dessert.id, other.id]],
+        ['cre\u0300me', [dessert.id]],
+      ] as const) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id).sort()).toEqual([...expected].sort())
+      }
+    })
+
+    it('finds both the recorded SKU and the current SKU of a non-deleted variant', async () => {
+      const products = container.resolve(Modules.PRODUCT)
+      await products.updateProductVariants(variantB, { sku: 'CUP-OLD' })
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId,
+        items: [{ title: 'Cup', variant_id: variantB, variant_sku: 'CUP-OLD', quantity: 1, unit_price: 5 }],
+      })
+      await products.updateProductVariants(variantB, { sku: 'CUP-NEW' })
+
+      for (const sku of ['CUP-NEW', 'CUP-OLD']) {
+        const response = await list(`?search=${sku}`)
+        expect(response.data.orders).toMatchObject([{ id: sale.id, lines: [{ sku: 'CUP-OLD' }] }])
+      }
+      await products.softDeleteProductVariants([variantB])
+      const deleted = await list('?search=CUP-NEW')
+      expect(deleted.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('skips fee items but still finds custom items and the customer on a fee order', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ last_name: 'Lovelace' })
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId }
+      const ribbon = { title: 'Ribbon', quantity: 1, unit_price: 2 }
+      const fee = await orders.createOrders({
+        ...sale, customer_id: customer.id, items: [{ ...ribbon, metadata: { tally_fee_uuid: randomUUID() } }],
+      })
+      const custom = await orders.createOrders({ ...sale, items: [ribbon] })
+
+      const byItem = await list('?search=ribbon')
+      expect(byItem.data.orders.map(order => order.id)).toEqual([custom.id])
+      const byCustomer = await list('?search=lovelace')
+      expect(byCustomer.data.orders.map(order => order.id)).toEqual([fee.id])
     })
 
     it('finds the receipt reference case-insensitively from eight characters up to the whole client id', async () => {
