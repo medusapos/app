@@ -8,7 +8,8 @@ import { exactRefundMinor } from './order-refund-flow';
 
 type Money = (minor: number) => string;
 // A refund figure, shown negative as v2 does: U+2212 before the formatted absolute amount, never a formatted negative.
-export const minus = (money: Money, minor: number) => `−${money(Math.abs(minor))}`;
+// Zero has no sign, as in v2 (an untaxed line's tax).
+export const minus = (money: Money, minor: number) => (minor === 0 ? money(0) : `−${money(Math.abs(minor))}`);
 const signed = (money: Money, minor: number) => (minor < 0 ? minus(money, minor) : money(minor));
 
 /**

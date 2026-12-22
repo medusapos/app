@@ -488,7 +488,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
     expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(1200));
     expect(screen.getByTestId('order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
-    expect(screen.getByTestId('order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
+    expect(screen.getByTestId('order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1${money(0)}−${money(1200)}`);
   });
 
   it('C8: a local applied refund not yet on the store copy withholds Refund and counts in Refunded until the copy carries its lines', async () => {
