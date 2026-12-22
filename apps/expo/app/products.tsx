@@ -3,11 +3,11 @@ import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'reac
 import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
-  Tooltip, TooltipContent, TooltipTrigger,
+  Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
   Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
-import type { Cashier, ProductEdit, StockLevel } from '@tallyui/core';
+import type { Cashier, ProductEdit, ProductTraits, StockLevel } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
@@ -15,7 +15,7 @@ import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
-import { OfflineMark } from '../components/offline-mark';
+import { OfflineMark, useStoreOffline } from '../components/offline-mark';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
@@ -30,11 +30,11 @@ import { formatRecordAge } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
-  PRODUCTS_ADMIN_NOTE_EDIT_STOCK, PRODUCTS_EDIT_DENIED,
+  PRODUCTS_EDIT_DENIED,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
-  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
+  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
@@ -43,7 +43,7 @@ import {
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
-import { useEditProducts } from '../lib/product-edit-permission';
+import { useProductPermissions } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -90,6 +90,7 @@ const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; 
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
+const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
 // The sheet is read-only by design: price and stock edits stay in the table cells.
 const sheetEdit: ProductEditController = {
   targetOf: () => null, stateOf: () => ({ phase: 'idle', snapshot: null, notice: null }),
@@ -114,6 +115,17 @@ function TagsCell({ row }: { row: ProductAreaItem }) {
   return ids.length ? <Text numberOfLines={1} className="text-sm"><Text className="text-sm text-muted-foreground">Tags </Text>
     {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
       testID={`product-tag-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
+}
+
+// v2's cells/barcode.tsx, through TallyUI's Barcode column. Each variant row represents one variant.
+const barcodeTraits: Pick<ProductTraits<ProductAreaItem>, 'getBarcode' | 'getVariantCount'> = {
+  getBarcode: row => row.barcode || undefined,
+  getVariantCount: () => 1,
+};
+
+function BarcodeCell({ row }: { row: ProductAreaItem }) {
+  const render = useContext(BarcodeEditing);
+  return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : render(row);
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
@@ -257,7 +269,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'type', header: 'Type', flex: 1.5, sortValue: (row) => row.type,
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
-  { id: 'barcode', header: 'Barcode', flex: 1.5, sortValue: (row) => row.barcode, render: (row) => <Text>{row.barcode}</Text> },
+  { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
   { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
   { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
@@ -334,6 +346,18 @@ function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: bo
 // A column's sort value for an item, as the table reads it.
 const valueOf = (item: ProductAreaItem, field: string) => COLUMNS.find((column) => column.id === field)?.sortValue?.(item);
 
+// A saved edit syncs the catalogue so the rows show it. Return the result unchanged and let errors propagate.
+function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => void) | undefined) {
+  return useMemo<ProductEdit | undefined>(() => baseEdit && {
+    read: (context, target) => baseEdit.read(context, target),
+    update: async (context, target, change) => {
+      const result = await baseEdit.update(context, target, change);
+      if (result.status === 'saved') syncCatalogue?.();
+      return result;
+    },
+  }, [baseEdit, syncCatalogue]);
+}
+
 // v2's Products area, read-only: the Sale's catalogue when the Sale holds one, else its own read of the same cache;
 // editing happens in Medusa Admin.
 export default function ProductsAreaScreen() {
@@ -378,9 +402,12 @@ export default function ProductsAreaScreen() {
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). editProducts is opt-in
   // in TallyUI, so the cashier carries it only on the store's yes; any other answer is an empty permission list.
-  const editProducts = useEditProducts(session);
+  const { editProducts, editVariants } = useProductPermissions(session);
   const cashier = useMemo<Cashier>(() => ({ id: session?.email ?? '', name: session?.name ?? session?.email ?? '',
     permissions: editProducts === 'allowed' ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
+  // TallyUI's useProductEdit checks only editProducts, so map editVariants to it for barcodes alone.
+  const barcodeCashier = useMemo<Cashier>(() => ({ ...cashier,
+    permissions: editVariants === 'allowed' ? ['editProducts'] : [] }), [cashier, editVariants]);
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
@@ -439,21 +466,17 @@ export default function ProductsAreaScreen() {
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
     return productId ? { productId, variantId: item.id } : null;
   }, [owners]);
-  // A saved price syncs the catalogue so the rows show it; the result goes back unchanged and errors are not caught.
   const stockEdit = (session?.capabilities?.pluginContract ?? 0) >= STOCK_EDIT_PLUGIN_CONTRACT;
   const [stockSetup, setStockSetup] = useState<string>();
   const baseEdit = useMemo(() => stockEdit && session && ready?.productEdit ? withStockEdit(ready.productEdit, session, undefined, setStockSetup) : ready?.productEdit,
     [stockEdit, session, ready?.productEdit]);
-  const syncCatalogue = ready?.sync;
-  const productEdit = useMemo<ProductEdit | undefined>(() => baseEdit && {
-    read: (context, target) => baseEdit.read(context, target),
-    update: async (context, target, change) => {
-      const result = await baseEdit.update(context, target, change);
-      if (result.status === 'saved') syncCatalogue?.();
-      return result;
-    },
-  }, [baseEdit, syncCatalogue]);
+  const productEdit = useSyncOnSave(baseEdit, ready?.sync);
   const edit = useProductEdit({ productEdit, context: ready?.syncContext ?? null, cashier, targetOf });
+  const barcodeEdit = useSyncOnSave(ready?.productEdit, ready?.sync);
+  const barcodeController = useProductEdit({ productEdit: barcodeEdit, context: ready?.syncContext ?? null, cashier: barcodeCashier, targetOf });
+  const offline = useStoreOffline();
+  const renderBarcode = useMemo(() => barcodeController && productsScreenColumns(barcodeTraits as ProductTraits, undefined,
+    { edit: barcodeController, barcode: {} }).find(column => column.id === 'barcode')!.render, [barcodeController]);
   // A chosen category no longer in the catalogue counts as All, as the Sale's chips do.
   const activeId = categoryId !== null && categories.some((category) => category.id === categoryId) ? categoryId : null;
   const tags = useMemo(() => ready ? listProductTags(ready.products) : [], [ready]);
@@ -581,6 +604,7 @@ export default function ProductsAreaScreen() {
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
   <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
   <ProductEditing.Provider value={{ edit, denied: editProducts === 'denied' }}>
+  <BarcodeEditing.Provider value={offline ? null : renderBarcode}>
   <StockEditing.Provider value={stockEdit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
@@ -621,7 +645,9 @@ export default function ProductsAreaScreen() {
       </Button>}
     </ScrollView> : null}
     <View className="px-4 pb-2">
-      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit && !phone ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
+      <Text className="text-sm text-muted-foreground" testID="products-admin-note">
+        {phone ? PRODUCTS_ADMIN_NOTE : productsAdminNote({ prices: !!edit, stock: stockEdit, barcodes: !!barcodeController && !offline })}
+      </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
@@ -686,6 +712,6 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
+  </View></StockEditing.Provider></BarcodeEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
   </ExpandedOptions.Provider>;
 }

@@ -124,9 +124,19 @@ export function listProductCollections(products: readonly unknown[], titles: Rea
 
 export const PRODUCTS_ADMIN_NOTE = 'Products are read-only here. Edit names, prices and stock in Medusa Admin.';
 export const PRODUCTS_EDIT_DENIED = "You don't have permission to edit products. An administrator can grant it in Medusa Admin.";
-// The note for a user the store lets edit prices (row 78): only the regular price is edited here.
-export const PRODUCTS_ADMIN_NOTE_EDIT = 'Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.';
-export const PRODUCTS_ADMIN_NOTE_EDIT_STOCK = 'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.';
+
+export function productsAdminNote({ prices, stock, barcodes }: { prices: boolean; stock: boolean; barcodes: boolean }): string {
+  if (!prices) return barcodes
+    ? 'Barcodes can be edited here. Edit names, prices and stock in Medusa Admin.'
+    : PRODUCTS_ADMIN_NOTE;
+  if (stock) return barcodes
+    ? 'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.'
+    : 'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.';
+  return barcodes
+    ? 'Regular prices and barcodes can be edited here. Edit names, sale prices and stock in Medusa Admin.'
+    : 'Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.';
+}
+
 export const PRODUCTS_LOADING = 'Loading the catalogue…';
 // Shown when the catalogue read failed without a message of its own.
 export const PRODUCTS_LOAD_FAILED = 'The catalogue could not load.';
