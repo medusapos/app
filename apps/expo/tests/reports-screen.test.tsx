@@ -12,6 +12,7 @@ import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
+import { rememberCashierName } from '../lib/cashiers';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
 import { PRINT_FAILED, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
@@ -239,6 +240,37 @@ describe('register strip', () => {
     expect(screen.getByTestId('register-strip-expected').textContent).toContain(ctx.formatMoney('40.00'));
     expect(screen.queryByTestId('register-strip-cash-refunds')).toBeNull();
     expect(within(screen.getByTestId('register-strip')).getByTestId('reports-x-print')).toBeTruthy();
+  });
+
+  it('keeps the bound register and remembered opener names when switching to yesterday', async () => {
+    openRegister();
+    const { register } = useRegister();
+    const email = 'ana@store.test';
+    rememberCashierName(localStorage, baseUrl, email, 'Ana Diaz');
+    vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: 'Front counter',
+      registers: [{ id: 'register-1', name: 'Front counter' }],
+      register: { ...register, session: { ...register.session!, opened_by: email } } });
+    mount();
+    expect(screen.getByTestId('register-strip-name').textContent).toBe('Front counter');
+    const line = screen.getByTestId('register-strip-since').textContent;
+    expect(line).toMatch(/ · Ana Diaz$/);
+    expect(line).not.toContain(email);
+
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-yesterday'));
+    expect(screen.getByTestId('sales-filter-period-preset').textContent).toBe('Yesterday');
+    expect(screen.getByTestId('register-strip-name').textContent).toBe('Front counter');
+    expect(screen.getByTestId('register-strip-since').textContent).toBe(line);
+  });
+
+  it('falls back to Register and the opener email when names are missing', () => {
+    openRegister();
+    const { register } = useRegister();
+    vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null,
+      register: { ...register, session: { ...register.session!, opened_by: 'ana@store.test' } } });
+    mount();
+    expect(screen.getByTestId('register-strip-name').textContent).toBe('Register');
+    expect(screen.getByTestId('register-strip-since').textContent).toMatch(/ · ana@store\.test$/);
   });
 
   it.each([390, 1024])('keeps drawer signs inside terms only on phones at %i px', (width) => {
