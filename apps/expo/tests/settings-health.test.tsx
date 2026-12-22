@@ -361,8 +361,9 @@ describe('Store health pages', () => {
     expect(!!screen.queryByTestId('settings-health-logs-header')).toBe(width === 768);
     const statuses = screen.getAllByTestId('settings-health-log-status');
     expect(statuses.map(status => status.textContent)).toEqual(['out_of_stock', 'http_401', '✓ ok']);
-    expect(statuses[0]!.dataset.class?.split(' ')).toContain('border');
-    expect(statuses[1]!.dataset.class?.split(' ')).toContain('border');
+    for (const code of statuses.slice(0, 2)) expect(code.dataset.class?.split(' ')).toEqual(expect.arrayContaining(
+      ['rounded-md', 'bg-destructive/15', 'font-mono', 'font-semibold', 'text-destructive-text']));
+    expect(statuses[2]!.dataset.class?.split(' ')).not.toContain('bg-destructive/15');
     expect(statuses[2]!.dataset.class?.split(' ')).toContain('text-success');
 
     for (const clear of ['Show every level', 'Remove error filter']) {
