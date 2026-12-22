@@ -177,7 +177,7 @@ for (const phone of [false, true]) it.each([
 
 it("with Receipt on, a till sale's row has a printer button and a store order's cell is empty", () => {
   render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
-  expect(screen.getByRole('columnheader', { name: 'Receipt' })).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: 'Receipt' }).textContent).toBe('');
   const button = within(screen.getByTestId('orders-row-local-receipt')).getByTestId('orders-row-local-receipt-button');
   expect(button.getAttribute('aria-label')).toBe('Print receipt for order local');
   expect(screen.getByTestId('orders-row-one-receipt').childNodes).toHaveLength(0);
@@ -308,7 +308,7 @@ it.each([
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
     'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
-    'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-20', 'w-10',
+    'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-[46px]', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
   expect(cells).toHaveLength(widths.length);
@@ -316,6 +316,7 @@ it.each([
     for (const node of [heads[index]!, cells[index]!]) {
       const tokens = classes(node);
       expect(tokens).toContain(width);
+      if (index === 1) expect(tokens).toContain('items-center');
       if (width.startsWith('w-')) expect(tokens).toContain('flex-none');
       expect(tokens).toContain('px-2');
       expect(tokens).not.toContain('px-4');
