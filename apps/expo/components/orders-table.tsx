@@ -312,7 +312,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
               className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : field === 'number' ? ' justify-center' : ''}`}
               onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
-              onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
+              onPress={() => onSortChange?.({ field, dir: dir === 'asc' ? 'desc' : 'asc' })}>
               <TableText numberOfLines={1} className={`min-w-0 shrink${field === 'total' ? ' text-right' : ''}`}>{label}</TableText>
               {(dir || hoveredField === field) && <View testID={`orders-sort-${field}-${dir ?? 'hover'}`} className="ml-1 shrink-0">
                 {dir === 'desc'

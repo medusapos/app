@@ -75,14 +75,14 @@ it('sorts days and rows newest first, then oldest first when Date Created is tap
   expect(displayed()).toEqual(['day-2026-11-23', 'till', '8', 'day-2026-11-24', '10', '9']);
 });
 
-it('sorts Total by minor units after unsent rows, without day headings; switching back to Date starts descending', () => {
+it('sorts Total by minor units after unsent rows, without day headings; switching back to Date starts ascending, as in v2', () => {
   const view = render(table(DEFAULT_ORDER_SORT));
   fireEvent.click(screen.getByTestId('orders-sort-total'));
   expect(onSortChange).toHaveBeenCalledWith({ field: 'total', dir: 'asc' });
   view.rerender(table({ field: 'total', dir: 'asc' }));
   expect(displayed()).toEqual(['till', '9', '8', '10']);
   fireEvent.click(screen.getByTestId('orders-sort-date'));
-  expect(onSortChange).toHaveBeenLastCalledWith(DEFAULT_ORDER_SORT);
+  expect(onSortChange).toHaveBeenLastCalledWith({ field: 'date', dir: 'asc' });
 });
 
 it('sorts a fully refunded store sale by the total it shows, not the live total of zero', () => {
