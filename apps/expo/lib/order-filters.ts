@@ -15,10 +15,12 @@ export function ordersScreenFilterFields(supported: readonly OrderFilterField[] 
 }
 
 export type MedusaOrderStatus = 'completed' | 'pending' | 'canceled';
+type MedusaOrderFilterStatus = MedusaOrderStatus | 'requires_action';
 
-export const MEDUSA_ORDER_STATUS_OPTIONS: (OrderFilterOption & { value: MedusaOrderStatus })[] = [
+export const MEDUSA_ORDER_STATUS_OPTIONS: (OrderFilterOption & { value: MedusaOrderFilterStatus })[] = [
   { value: 'completed', label: 'Completed' },
   { value: 'pending', label: 'Pending' },
+  { value: 'requires_action', label: 'On hold' },
   // Label is British spelling to match TallyUI's badge; the value stays Medusa's `canceled`.
   { value: 'canceled', label: 'Cancelled' },
 ];
@@ -33,9 +35,9 @@ export function medusaOrderStatus(order: PosOrder): MedusaOrderStatus {
   }
 }
 
-export function orderRowFilterStatus(row: OrdersRow): MedusaOrderStatus | undefined {
+export function orderRowFilterStatus(row: OrdersRow): MedusaOrderFilterStatus | undefined {
   if (row.kind === 'local') return medusaOrderStatus(row.order);
-  // Other store statuses stay plain because the Status pill offers only these three.
+  // Store statuses absent from the Status pill keep plain badges.
   return MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === row.order.status)?.value;
 }
 

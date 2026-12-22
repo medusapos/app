@@ -244,6 +244,17 @@ it('pressing the row opens the order without filtering by status', () => {
   expect(onFilterStatus).not.toHaveBeenCalled();
 });
 
+it('pressing the On hold badge filters by requires_action without opening the order', () => {
+  const onFilterStatus = vi.fn(), onOpenStore = vi.fn();
+  render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: { ...sale, status: 'requires_action' } }]}
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterStatus={onFilterStatus} />);
+  const chip = screen.getByTestId('orders-row-one-status-chip');
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by On hold');
+  fireEvent.click(chip);
+  expect(onFilterStatus).toHaveBeenCalledWith('requires_action');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
+
 it('an archived order keeps its plain Completed badge', () => {
   render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: { ...sale, status: 'archived' } }]}
     formatDate={String} onOpen={vi.fn()} onFilterStatus={vi.fn()} />);
