@@ -697,7 +697,10 @@ export default function ProductsAreaScreen() {
         columns.reset();
         setSort(NAME_SORT);
       }} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+        if (variations === productSettings.variations) return;
         openPlace(null);
+        setOpenChoices({});
+        setExpandedOptions({});
         saveProductSettings({ ...productSettings, variations });
       }} />
       {!openMenu && <AreaAccountButton />}
