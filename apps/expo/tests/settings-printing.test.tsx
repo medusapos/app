@@ -179,8 +179,8 @@ describe('Settings › Printing › Receipt templates', () => {
     expect(screen.getByTestId('settings-receipt-template-thermal-58mm-preview').textContent).toBe('Preview');
   });
 
-  it("on a phone keeps each tag beside its name with the printer and Preview below", async () => {
-    setWindowWidth(390, 844);
+  it.each([390, 1023])('at %i px keeps each tag beside its name with the printer and Preview below', async (width) => {
+    setWindowWidth(width, 844);
     params.section = 'printing';
     await mount();
     const expected = [

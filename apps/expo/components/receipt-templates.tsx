@@ -17,16 +17,16 @@ import { FittedReceiptFrame, printerLabel, receiptPrintersFor } from './receipt-
 type Template = (typeof RECEIPT_TEMPLATES)[number];
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 
-// A phone stacks the actions under the template name and format.
-const PHONE_BREAKPOINT = 600;
+// Name, format, printer and Preview need about 630 px on one line. In a narrower window the actions go under the name.
+const STACK_BREAKPOINT = 1024;
 
-function TemplatePrinterSelect({ session, template, printers, phone }: { session: Session; template: Template; printers: PrinterProfile[]; phone: boolean }) {
+function TemplatePrinterSelect({ session, template, printers, stacked }: { session: Session; template: Template; printers: PrinterProfile[]; stacked: boolean }) {
   const { printerId, save } = useReceiptPrinter(defaultStorage(), session.baseUrl, template.id);
   const listed = receiptPrintersFor(template.id, printers);
   const printer = listed.find((profile) => profile.id === printerId) ?? listed.find((profile) => profile.connectionType === 'system');
   if (!printer) return null;
   const testID = `settings-receipt-template-${template.id}-printer`;
-  return <View className={phone ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
+  return <View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
     <Select value={{ value: printer.id, label: printerLabel(printer) }} onValueChange={(option) => { if (option) save(option.value); }}>
       <SelectTrigger testID={testID} accessibilityLabel={`Printer for ${template.name}`}><SelectValue placeholder="Printer" /></SelectTrigger>
       <SelectContent>
@@ -45,7 +45,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   // A native till prints through the OS print dialog, but has no preview frame: Test print sits on the row there.
   const printable = web || nativePrintHtml !== undefined;
   const [rowStatus, setRowStatus] = useState<Record<string, PrintStatus>>({});
-  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const stacked = useWindowDimensions().width < STACK_BREAKPOINT;
   const flat = useContext(SettingsFlatContext);
   const [preview, setPreview] = useState<{ template: Template; page: string } | null>(null);
   const [status, setStatus] = useState<PrintStatus>('idle');
@@ -91,8 +91,8 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     {RECEIPT_TEMPLATES.map((template, index) => {
       const badge = <Badge testID={`settings-receipt-template-${template.id}-format`} className="max-w-full" variant="secondary" label={template.tag} />;
       const actions = <>
-        {phone ? null : badge}
-        {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} phone={phone} /> :
+        {stacked ? null : badge}
+        {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} stacked={stacked} /> :
           <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
             Not available on this device
           </Text>}
@@ -109,13 +109,13 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
       return <Fragment key={template.id}>
         <View testID={`settings-receipt-template-${template.id}`}
           className={`flex-row items-center gap-3 px-4 py-3 ${!flat && index > 0 ? 'border-t border-border' : ''}`}>
-          <View className={phone ? 'min-w-0 flex-1 flex-row flex-wrap items-center gap-2' : 'min-w-40 flex-1'}>
-            <Text numberOfLines={phone ? undefined : 1} className="max-w-full text-base font-medium text-foreground">{template.name}</Text>
-            {phone ? badge : null}
+          <View className={stacked ? 'min-w-0 flex-1 flex-row flex-wrap items-center gap-2' : 'min-w-40 flex-1'}>
+            <Text numberOfLines={stacked ? undefined : 1} className="max-w-full text-base font-medium text-foreground">{template.name}</Text>
+            {stacked ? badge : null}
           </View>
-          {phone ? null : <View className="flex-row flex-wrap items-center justify-end gap-3 shrink">{actions}</View>}
+          {stacked ? null : <View className="flex-row flex-wrap items-center justify-end gap-3 shrink">{actions}</View>}
         </View>
-        {phone ? <View testID={`settings-receipt-template-${template.id}-actions`}
+        {stacked ? <View testID={`settings-receipt-template-${template.id}-actions`}
           className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{actions}</View> : null}
         {printed === 'sent' || printed === 'failed' ? <Text testID={`settings-receipt-template-${template.id}-print-status`}
           className={`px-4 pb-3 text-sm ${printed === 'sent' ? 'text-muted-foreground' : 'text-destructive'}`}>
