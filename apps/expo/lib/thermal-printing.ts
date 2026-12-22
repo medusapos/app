@@ -8,6 +8,7 @@ import {
 import { lanPrinterFetch } from './lan-printer-fetch';
 import { nativePrintHtml } from './native-print';
 import { NetworkPrintError } from './print-failure';
+import { printerTestPageBytes } from './printer-test-page';
 import { printerProfilesOf } from './printers';
 import { sampleReceipt } from './receipt-templates';
 
@@ -76,6 +77,11 @@ export async function openDrawerOn(profile: PrinterProfile): Promise<void> {
  */
 export function printTestReceipt(profile: PrinterProfile, store: { name: string; address?: string; currency: string }): Promise<void> {
   return printToNetwork({ ...profile, autoOpenDrawer: false }, { id: `test-${++jobCount}`, kind: 'test', receipt: sampleReceipt(store) });
+}
+
+export async function printDiagnosticPage(profile: PrinterProfile, date: string): Promise<void> {
+  const bytes = printerTestPageBytes(profile, date);
+  return printToNetwork({ ...profile, autoOpenDrawer: false }, { id: `test-${++jobCount}`, kind: 'test', bytes });
 }
 
 /** The receipt Template and Printer pickers: in a browser, on a till with the OS print dialog, and on an iOS till with a network printer. */
