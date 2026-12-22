@@ -619,11 +619,9 @@ export default function ProductsAreaScreen() {
     resetFilters();
   };
   const query = place && placeSearchRemoved ? '' : search.trim();
-  const showPlaceSearch = useMemo(() => {
-    if (!place || !query) return false;
-    const matches = new Set(items);
-    return chipRows.some((row) => owners.get(row.id) === place.id && !matches.has(row));
-  }, [place, query, items, chipRows, owners]);
+  // Not a hook: this is below the sign-in redirect.
+  const matches = place && query ? new Set(items) : null;
+  const showPlaceSearch = !!matches && chipRows.some((row) => owners.get(row.id) === place!.id && !matches.has(row));
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">

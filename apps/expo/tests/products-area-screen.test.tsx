@@ -1813,6 +1813,16 @@ describe('a barcode scan', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
+  it('goes to sign-in when the session ends while Products is open', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    const view = mount();
+    expect(screen.queryByText('redirect:/login')).toBeNull();
+    sessionState.session = null;
+    view.rerender(<><ProductsAreaScreen /><PortalHost /></>);
+    expect(screen.getByText('redirect:/login')).toBeTruthy();
+  });
+
   it('ignores a wedge scan until the product sheet closes', () => {
     mountWith(scanner, () => {
       publishCatalogue(sale({ products: medusaProducts, traits: medusaProductTraits }));

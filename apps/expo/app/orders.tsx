@@ -199,7 +199,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
-  const scansActive = pathname === '/orders' && !openSale && !openStore;
+  const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
+  const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
   useDeviceScans(scansActive, onScan);
   // Only the id from mount starts a read. The list can supply the order first.
@@ -213,7 +214,6 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       else setRestoreMiss('missing');
     }, () => { if (restoring.current) setRestoreMiss('failed'); });
   }, []);
-  const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
   useEffect(() => {
     if (openStore) restoring.current = false;
     else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
