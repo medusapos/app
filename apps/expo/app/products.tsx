@@ -271,16 +271,16 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
   { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
-  { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
+  { id: 'stockStatus', header: 'Stock Status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
-  { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
+  { id: 'category', header: 'Categories', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
-  { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) => {
+  { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
+  { id: 'salePrice', header: 'Sale Price', align: 'right', flex: 1, render: (row) => {
     const missing = row.kind === 'variant' && !row.salePrice;
     return <Text className={missing ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
       testID={`product-sale-price-${row.id}`}>{missing ? '–' : row.salePrice}</Text>;

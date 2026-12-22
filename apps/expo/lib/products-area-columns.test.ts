@@ -62,7 +62,7 @@ describe('products-area-columns', () => {
 
   it('lists Price, Regular price and Sale price before the dates, both new price switches on unless saved otherwise', () => {
     expect(PRODUCTS_AREA_COLUMNS.slice(-6).map((column) => column.label))
-      .toEqual(['Price', 'Regular price', 'Sale price', 'Date Created', 'Date Modified', 'Actions']);
+      .toEqual(['Price', 'Regular Price', 'Sale Price', 'Date Created', 'Date Modified', 'Actions']);
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS.regularPrice).toBe(true);
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS.salePrice).toBe(true);
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify({ price: false }) }), 'https://a.test'))
