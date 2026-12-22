@@ -1056,7 +1056,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
       printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
-    <View className="min-h-0 flex-1 px-3 pb-3">
+    <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
