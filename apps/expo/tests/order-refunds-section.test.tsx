@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
@@ -48,6 +48,32 @@ const refunded = (store: StoreOrder, pending: PosRefund[]) =>
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('OrderRefundsSection', () => {
+  it('shows two loading bars after the refund card', () => {
+    const store = order([{ id: 'a', amountMinor: 600 }]);
+    render(<OrderRefundsSection storeOrder={store} pending={[]} money={money} testID="refunds" details="loading" />);
+    const bars = screen.getByTestId('refunds-loading');
+    expect(bars.children).toHaveLength(2);
+    expect(screen.getByTestId('refunds-card-0').nextElementSibling).toBe(bars);
+  });
+
+  it('shows a failed read above the refund card and retries once on press', () => {
+    const store = order([{ id: 'a', amountMinor: 600 }]);
+    const onRetry = vi.fn();
+    render(<OrderRefundsSection storeOrder={store} pending={[]} money={money} testID="refunds" details="failed" onRetry={onRetry} />);
+    const notice = screen.getByTestId('refunds-failed');
+    expect(notice.textContent).toContain('Could not load refund details.');
+    expect(notice.nextElementSibling).toBe(screen.getByTestId('refunds-card-0'));
+    expect(text('refunds-retry')).toBe('Retry');
+    fireEvent.click(screen.getByTestId('refunds-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['loading', 'failed'] as const)('renders nothing when %s without refunds', details => {
+    render(<OrderRefundsSection storeOrder={order([])} pending={[]} money={money} testID="refunds" details={details} />);
+    expect(screen.queryByTestId('refunds')).toBeNull();
+    expect(screen.queryByTestId(`refunds-${details}`)).toBeNull();
+  });
+
   it('moves each store card with its amount, reason and line when stamps arrive newest first', () => {
     const refunds = [watch('a', 1, 'Small'), watch('b', 2, 'Damaged'), watch('c', 3, 'Wrong item')];
     const props = { storeOrder: order(refunds), pending: [], money, testID: 'refunds' };

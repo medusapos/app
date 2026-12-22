@@ -77,7 +77,8 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+  refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -200,7 +201,8 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
             ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
-          <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" stamps={refundStamps} formatDate={formatDate} />
+          <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" stamps={refundStamps} formatDate={formatDate}
+            details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}
         footerSlot={<OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={taxIds} note={note} />}

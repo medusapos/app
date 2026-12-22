@@ -99,7 +99,7 @@ const sheet = ({ open = true, store = storeOrder, local = order }: { open?: bool
   <OrderDetailSheet order={open ? local : null} onClose={vi.fn()} formatDate={(iso) => iso.slice(0, 10)}
     onRetry={vi.fn()} onFlush={vi.fn()} storeOrder={store} refunds={refunds} /><PortalHost /></>;
 function RereadSheet({ listed, appliedCount = 0 }: { listed: StoreOrder; appliedCount?: number }) {
-  const store = useStoreOrderWithRefundLines(sessionState.session!, listed, appliedCount);
+  const store = useStoreOrderWithRefundLines(sessionState.session!, listed, appliedCount).order;
   return store && sheet({ store });
 }
 const money = (amount: number) => formatMoney({ amount, currency: 'EUR' });

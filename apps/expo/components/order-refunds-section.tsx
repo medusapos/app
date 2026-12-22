@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { Text } from '@tallyui/components';
+import { Notice, Text } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { capturedMinor, countsTowardPaid, type PaymentLegStatus, type PosOrder, type PosRefund } from '@tallyui/pos';
 import { formatRefundAge } from '../lib/format-date';
@@ -54,7 +54,8 @@ type Card = {
  * v2's Refunds section: pending refunds first, then dated store refunds, then undated ones in store order.
  * A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
  */
-export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate }: {
+export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate, details, onRetry }: {
+  details?: 'loading' | 'failed'; onRetry?: () => void;
   stamps?: ReadonlyMap<string, { createdAt: string; by?: string }>; formatDate?: (iso: string) => string;
   storeOrder: StoreOrder | null | undefined; pending: readonly PosRefund[]; money: Money; testID: string;
 }) {
@@ -95,6 +96,8 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
       <Text testID={`${testID}-summary`} className="text-xs text-muted-foreground">
         {`${cards.length} ${cards.length === 1 ? 'refund' : 'refunds'} · ${minus(money, sum)}`}</Text>
     </View>
+    {details === 'failed' ? <Notice tone="bad" testID={`${testID}-failed`} title="Could not load refund details."
+      actions={[{ label: 'Retry', testID: `${testID}-retry`, onPress: () => onRetry?.() }]} /> : null}
     {cards.map((card, i) => {
       const id = `${testID}-card-${i}`;
       const reason = card.reason?.trim();
@@ -138,5 +141,9 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
         </View> : null}
       </View>;
     })}
+    {details === 'loading' ? <View testID={`${testID}-loading`} className="gap-2">
+      <View className="h-4 w-1/3 rounded bg-muted" />
+      <View className="h-4 w-2/3 rounded bg-muted" />
+    </View> : null}
   </View>;
 }

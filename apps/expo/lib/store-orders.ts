@@ -257,7 +257,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 // Reread the open order with capabilities for refund lines at contract 6, and for sold figures and returned quantities
 // at 7 even without a till refund. Until the first read arrives or if it fails, the form refuses any missing figures on the
 // list copy. A failed reread keeps the last good read, so an open refund form keeps the cashier's entries (#647).
-export function useStoreOrderWithRefundLines(session: Session, storeOrder: StoreOrder | null, appliedCount: number): StoreOrder | null {
+export function useStoreOrderWithRefundLines(session: Session, storeOrder: StoreOrder | null, appliedCount: number) {
   const connector = useMemo(() => createPosConnector(), []);
   const id = storeOrder?.id;
   const refundCount = storeOrder?.refunds.length ?? 0;
@@ -265,19 +265,26 @@ export function useStoreOrderWithRefundLines(session: Session, storeOrder: Store
   const wanted = !!id && (contract >= PARTIAL_REFUND_PLUGIN_CONTRACT || (refundCount > 0 && contract >= REFUND_LINES_PLUGIN_CONTRACT));
   const key = `${id}\n${refundCount}\n${appliedCount}`;
   const [read, setRead] = useState<StoreOrder | null>(null);
+  const [status, setStatus] = useState<{ id: string; details: 'loading' | 'failed' }>();
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     const getOrders = connector.getOrders;
     if (!wanted || !id || !getOrders) return;
     const controller = new AbortController();
+    setStatus({ id, details: 'loading' });
     getOrders({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token),
       capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {
-      if (!controller.signal.aborted) setRead(orders.find((order) => order.id === id) ?? null);
+      if (controller.signal.aborted) return;
+      setRead(orders.find((order) => order.id === id) ?? null);
+      setStatus(undefined);
     }, () => {
       // The last good read stays; the store refuses an offer it has since outdated (amount_mismatch / quantity_exceeds).
+      if (!controller.signal.aborted) setStatus({ id, details: 'failed' });
     });
     // A newer read aborts this one, and its late answer is dropped.
     return () => controller.abort();
-  }, [connector, wanted, id, key, session.baseUrl, session.token, session.capabilities]);
-  if (!wanted || !storeOrder) return storeOrder;
-  return read?.id === storeOrder.id ? read : storeOrder;
+  }, [connector, wanted, id, key, session.baseUrl, session.token, session.capabilities, retries]);
+  const order = wanted && storeOrder && read?.id === storeOrder.id ? read : storeOrder;
+  const details = wanted && status?.id === id && order?.refunds.some(refund => !refund.lines) ? status.details : undefined;
+  return { order, details, retry: () => setRetries(n => n + 1) };
 }

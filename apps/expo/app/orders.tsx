@@ -213,7 +213,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     if (openStore) restoring.current = false;
     else if (restoring.current && restoreMissed && !store.loading) onClose();
   }, [openStore, restoreMissed, store.loading]);
-  const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
+  const tillRefundStamps = useStoreRefundStamps(session, sheetStore.order);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
   const [storeSyncs, setStoreSyncs] = useState(0);
   const currentStoreId = useRef(openStoreId);
@@ -314,7 +314,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
       receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
-      storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
+      storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
+      refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry}
       refundStamps={tillRefundStamps}
       {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
@@ -334,7 +335,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
         onSaved: () => setOrderEdits(n => n + 1),
       } : undefined}
-      refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
+      refundOrder={storeSheetRefund.order} refunds={refundsCollection(localOrders)}
+      refundDetails={storeSheetRefund.details} onRetryRefundDetails={storeSheetRefund.retry}
       refundStamps={storeRefundStamps}
       {...(openStore && orderViewAddresses({ kind: 'store', key: openStore.id, order: openStore }, store.addresses))}
       phone={openStore ? orderPhone({ kind: 'store', key: openStore.id, order: openStore }, store.phones) : undefined}
