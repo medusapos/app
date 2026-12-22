@@ -324,6 +324,7 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(deduction).toBe(`−${money(1200)}`);
     expect(deduction).toBe(sheet.getByTestId('store-order-detail-refunded').textContent);
     expect(sheet.getByTestId('store-order-detail-net-payment').textContent).toBe(money(1200));
+    expect(sheet.getByTestId('order-detail-status').textContent).toBe('Partially refunded');
     expect(sheet.getByTestId('store-order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
     expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(1200)}`);
     expect(sheet.getByTestId('store-order-refunds-card-0-reason').textContent).toBe('“Damaged”');
@@ -338,6 +339,7 @@ describe('Refund a sale another till took (row 84)', () => {
     const sheet = await openStoreSheet(rounded);
     expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`−${money(248)}`);
     expect(sheet.getByTestId('store-order-detail-net-payment').textContent).toBe(money(0));
+    expect(sheet.getByTestId('order-detail-status').textContent).not.toBe('Partially refunded');
     expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(248)}`);
   });
 

@@ -23,6 +23,11 @@ export function exactPaidMinor(order: { payments: readonly (PosOrder['payments']
     - (order.cashRoundings ?? []).reduce((total, rounding) => total + (counted.has(rounding.paymentId) ? rounding.minor : 0), 0);
 }
 
+// v2 compares with the order total, but Medusa's total shrinks after a return, so compare with what was paid.
+export function isPartiallyRefunded(paidMinor: number, refundedMinor: number | null): boolean {
+  return refundedMinor !== null && refundedMinor > 0 && refundedMinor < paidMinor;
+}
+
 /** v2's Net Payment: paid less refunded, never clamped. */
 export function NetPaymentRow({ testID, money, paidMinor, refundedMinor }: { testID: string; money: Money; paidMinor: number; refundedMinor: number }) {
   const hasRefund = refundedMinor > 0;

@@ -24,7 +24,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
-import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
@@ -122,6 +122,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   useEffect(() => { setReprint(initialView === 'receipt'); setTab('view'); setSent(null); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
+  const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
@@ -170,7 +171,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
         onBack={() => setReprint(false)} emailReceipt={emailReceipt} notice={notice} />
         : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
-      <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
+      <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}
+        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order)}
         showOrderNumber={false}
         {...receiptDetailFigures(detailReceipt, receiptTaxLabel)}
         meta={[formatDate(order.createdAt), { text: settings?.storeName ?? '', emphasis: true }, cashier === '—' ? '' : cashier]}
@@ -186,7 +188,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
-            paidMinor={exactPaidMinor(order)} /> : null}
+            paidMinor={paidMinor} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
             key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment"

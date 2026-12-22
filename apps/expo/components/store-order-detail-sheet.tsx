@@ -15,7 +15,7 @@ import { loadCachedSettings } from '../lib/store-settings';
 import { WarningIcon } from './offline-toast';
 import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
-import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
@@ -125,6 +125,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
     tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
+  const paidMinor = order ? order.payments.reduce((total, payment) => total + payment.amountMinor, 0) : 0;
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? 'Refund it in Medusa Admin.'
     : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
@@ -156,7 +157,8 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => setReprint(false)} />
         : <><TabsContent value="view" className="mt-0 flex-1">
-      <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
+      <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`}
+        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : storeOrderStatus(order.status)}
         showOrderNumber={false}
         {...storeOrderDetailFigures(order, thumbnails)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
@@ -168,7 +170,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         customerSlot={<View testID="store-order-detail-top" />}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
-            paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
+            paidMinor={paidMinor} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
             currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
@@ -181,7 +183,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
             className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {order.clientOrderId && order.needsPayment !== true && refundedMinor === null
             && !order.lines.some(line => (line.returnedQuantity ?? 0) > 0)
-            && order.payments.reduce((total, payment) => total + payment.amountMinor, 0) >= order.totalMinor
+            && paidMinor >= order.totalMinor
             ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
