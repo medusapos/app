@@ -81,6 +81,16 @@ it('holds a pending email while the store is offline and sends it once when the 
   expect(screen.queryByTestId('db-queued-emails')).toBeNull();
 });
 
+it('sends a pending email while another store is offline', async () => {
+  online.mockReturnValue(true);
+  publishCatalogue({ owner: 'health', baseUrl: 'https://other.test', pullState: 'offline',
+    status: 'ready', products: [], traits: medusaProductTraits, currency: 'EUR' });
+  findOne.mockReturnValue({ exec: async () => ({ id: pending.saleId, serverRefs: { orderId: 'server-17' } }) });
+  mount(pending);
+  await act(async () => {});
+  expect(emailReceipt).toHaveBeenCalledTimes(1);
+});
+
 it('sends a failed row again using its server order id', async () => {
   online.mockReturnValue(true);
   findOne.mockReturnValue({ exec: async () => ({ id: failed.saleId, serverRefs: { orderId: 'server-17' } }) });
