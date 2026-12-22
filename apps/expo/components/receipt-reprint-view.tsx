@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Receipt } from '@tallyui/components';
 import type { PosOrder, ReceiptData } from '@tallyui/pos';
 import { receiptTaxLabel } from '../lib/order-detail';
@@ -26,6 +26,10 @@ const RECEIPT_PRINT_CSS = `@media print {
   body:has(${RECEIPT}) *:not(:has(${RECEIPT})):not(${RECEIPT}):not(${RECEIPT} *) { display: none !important }
   :has(${RECEIPT}) { visibility: hidden; position: static !important; overflow: visible !important; transform: none !important }
   ${RECEIPT} { visibility: visible; position: absolute !important; top: 0; left: 0; width: 100%; height: auto !important; overflow: visible !important }
+  ${RECEIPT} { padding: 0 !important }
+  ${RECEIPT} [data-print="scroll"] { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important;
+    border: 0 !important; background: none !important; padding: 0 !important; margin: 0 !important }
+  ${RECEIPT} [data-print="scroll"] > * { padding: 0 !important }
   ${RECEIPT_ZOOM_PRINT_RULES}
 }`;
 export function injectReceiptPrintStyle() {
@@ -61,14 +65,14 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
       : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
   return <View testID={testID} className="flex-1 min-h-0">
-    <ScrollView testID={`${testID}-scroll`} dataSet={{ print: 'receipt' }} className="flex-1 min-h-0">
-      {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
-      {paper && !networkPrinter && <ReceiptMismatchNote />}
-      {page ? <ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
-        : <ReceiptZoom><View ref={receiptRef}>
+    {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
+    {paper && !networkPrinter && <ReceiptMismatchNote />}
+    <View dataSet={{ print: 'receipt' }} className={`min-h-0 flex-1 px-3 pb-3${pickers ? '' : ' pt-3'}`}>
+      <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }}>{page ? <ThermalPaidReceipt page={page} />
+        : <View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
-        </View></ReceiptZoom>}
-    </ScrollView>
+        </View>}</ReceiptZoom>
+    </View>
     {page ?
       <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary
         print={printNetwork ?? (() => printSalePage(page))}

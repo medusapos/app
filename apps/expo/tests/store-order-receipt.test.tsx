@@ -85,8 +85,12 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     const receipt = await openReceipt();
     const scroll = within(receipt.getByTestId('store-order-receipt-view-scroll'));
     expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-zoom-control')).toBeTruthy();
+    expect(receipt.getByTestId('receipt-template-select')).toBeTruthy();
     expect(receipt.getByTestId('paid-footer')).toBeTruthy();
     expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('receipt-zoom-control')).toBeNull();
+    expect(scroll.queryByTestId('receipt-template-select')).toBeNull();
     expect(scroll.queryByTestId('paid-footer')).toBeNull();
     expect(scroll.queryByTestId('paid-print')).toBeNull();
   });
