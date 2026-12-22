@@ -442,6 +442,17 @@ describe('Orders lists the whole store (row 10)', () => {
     expect([cell(mine.id, 'date'), cell(other.id, 'date'), cell(web.id, 'date')]).toStrictEqual([formatOrderDate(mine.createdAt), formatOrderDate(other.placedAt), formatOrderDate(web.placedAt)]);
   });
 
+  it('pressing the POS badge shows POS Store without opening the order', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    const badge = screen.getByTestId('orders-row-order_2-pos');
+    expect(badge.tabIndex).toBe(-1);
+    fireEvent.click(badge);
+    await settle();
+    expect(cell('order_2', 'pos-text')).toBe('POS Store');
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+
   it('keeps the POS badge when Date Created is hidden', async () => {
     const mine = sale('Red hat', 'pending');
     withSales(mine);
