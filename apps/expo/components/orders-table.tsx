@@ -61,10 +61,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
-  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
+  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, fill, stickyHeader, sort, onSortChange,
   billing = NO_BILLING, notes = NO_NOTES, modified, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   loadingLabel?: string;
+  fill?: boolean;
   stickyHeader?: boolean;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
@@ -281,7 +282,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   </Fragment>)}</View>;
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
-  return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
+  return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : fill ? ' grow' : ''}`}
     {...(loading && { accessibilityRole: 'progressbar', accessibilityLabel: loadingLabel, 'aria-busy': true })}
     style={sticky ? { overflow: 'clip' as ViewStyle['overflow'] } : undefined}>
     <Table testID={testID} className="w-full">

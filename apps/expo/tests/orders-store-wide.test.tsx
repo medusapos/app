@@ -1103,12 +1103,14 @@ describe('Orders states', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
     expect(screen.getByTestId('orders-searching-line')).toBeTruthy();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('opacity-60');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('opacity-60');
     expect(openButtons()).toEqual(['Open order #1001']);
     await act(async () => { finish(page([storeOrder(2)])); });
     expect(openButtons()).toEqual(['Open order #1002']);
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).not.toContain('opacity-60');
   });
 
   it('keeps the table undimmed without a searching line while loading page 2', async () => {
@@ -1119,7 +1121,8 @@ describe('Orders states', () => {
     await settle();
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
     expect(screen.queryByTestId('orders-searching-line')).toBeNull();
-    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toContain('grow');
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).not.toContain('opacity-60');
   });
 
   it('shows no searching line on the first load with no rows', async () => {

@@ -271,10 +271,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
-      <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
+      <View testID="orders-table-frame" className={`${width >= PHONE_BREAKPOINT ? 'grow' : ''}${searching ? ' opacity-60' : ''}`}>
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt}
         loadingLabel={firstLoad ? ORDERS_LOADING_TEXT : undefined}
-        stickyHeader sort={sort} onSortChange={setSort}
+        fill stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
         onFilterRegister={onFilterRegister}

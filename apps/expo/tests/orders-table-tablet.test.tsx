@@ -454,6 +454,17 @@ it('stretches the tablet card only when it has no rows', () => {
   expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('flex-1');
 });
 
+it('grows a tablet card with one row only when fill is set', () => {
+  const props = { testID: 'orders-table', formatDate: String, onOpen: vi.fn(), rows: [{ kind: 'store' as const, key: sale.id, order: sale }] };
+  const table = render(<OrdersTable {...props} fill />);
+  expect(classes(screen.getByTestId('orders-table-card'))).toContain('grow');
+  expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('flex-1');
+  table.unmount();
+  render(<OrdersTable {...props} />);
+  expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('grow');
+  expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('flex-1');
+});
+
 it('with no rows on a phone it shows only the bare empty state', () => {
   setWindowWidth(390, 844);
   render(<OrdersTable rows={[]} testID="orders-table" emptyState={<Text>Nothing here</Text>} formatDate={String} onOpen={vi.fn()} />);
