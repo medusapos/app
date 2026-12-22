@@ -64,3 +64,9 @@ export function formatShortDay(value: string | null | undefined, now: Date = new
   const day = parseRelativeDay(value, now);
   return typeof day === 'string' ? day : new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(day);
 }
+
+export function formatDayYear(value: string | null | undefined): string {
+  const date = parse(value);
+  if (typeof date === 'string') return date;
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+}

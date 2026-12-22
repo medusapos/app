@@ -4,7 +4,7 @@ import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, 
 import { formatMoney } from '@tallyui/core';
 import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, DEFAULT_COUPON_COLUMN_ORDER, type CouponColumn, type CouponColumnSettings } from '../lib/coupon-columns';
 import { couponStatus } from '../lib/coupon-status';
-import { formatShortDay } from '../lib/format-date';
+import { formatDayYear, formatShortDay } from '../lib/format-date';
 import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 import { AppText as Text } from './app-text';
 import { PHONE_BREAKPOINT } from './orders-table';
@@ -108,7 +108,7 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
               <Text className="text-right tabular-nums text-foreground">{couponUsage(coupon)}</Text>
             </TableCell>;
             case 'expires': return <TableCell key={id} testID={`${cell}-expires`} className={sizes.expires}>
-              <Text className="text-foreground">{coupon.endsAt === null ? '' : formatShortDay(coupon.endsAt)}</Text>
+              <Text numberOfLines={1} className="text-foreground">{formatDayYear(coupon.endsAt)}</Text>
             </TableCell>;
           } })}
           {link && <TableCell className={`${sizes.open} items-center`}>{link}</TableCell>}
