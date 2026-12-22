@@ -205,6 +205,7 @@ it('draws one grip per ordered column and keeps the Customer billing switch with
   render(<><OrderColumnsButton settings={DEFAULT_ORDER_COLUMNS} order={order} save={vi.fn()} saveOrder={vi.fn()} reset={vi.fn()} /><PortalHost /></>);
   fireEvent.click(screen.getByTestId('orders-settings-button'));
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
+  expect(sheet.getByRole('heading', { name: 'Columns' })).toBeTruthy();
   expect(sheet.getAllByTestId(/^orders-settings-drag-/).map((grip) => grip.dataset.testid)).toEqual(order.map((id) => `orders-settings-drag-${id}`));
   expect(sheet.getAllByTestId(/^orders-settings-column-/).map((node) => node.dataset.testid))
     .toEqual([...order.slice(0, -1), 'customerBilling', 'customerShipping', 'total', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
