@@ -219,6 +219,14 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     expect(within(footer).queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('groups a large order total using the device locale', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)], { hasMore: true, total: 106813 }));
+    await mount();
+    const expected = (106813).toLocaleString();
+    expect(expected).not.toBe('106813');
+    expect(screen.getByTestId('orders-count').textContent).toBe(`Showing 1 of ${expected}`);
+  });
+
   it('⟳ reads page 1 again', async () => {
     listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(25), { total: 40 })).mockResolvedValueOnce(firstPage);
     await mount();

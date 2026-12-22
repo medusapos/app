@@ -36,6 +36,16 @@ async function medusaBillingText(orderId: string): Promise<string> {
     address.country_code?.toUpperCase()].map((part) => part?.trim() ?? '').filter((part) => part !== '').join(', ');
 }
 
+test('the Orders search stops at 640 px with room before settings on a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const search = (await page.getByTestId('orders-search').locator('..').boundingBox())!;
+  const settings = (await page.getByTestId('orders-settings-button').boundingBox())!;
+  expect(search.width).toBeLessThanOrEqual(640);
+  expect(settings.x - (search.x + search.width)).toBeGreaterThan(24);
+});
+
 test("the count stays in Orders' footer with ⟳, and the Offline mark shows before the search when the network drops", async ({ page }) => {
   await signIn(page);
   await sellBySku(page, ['E2E-3'], 'exact');
@@ -44,7 +54,7 @@ test("the count stays in Orders' footer with ⟳, and the Offline mark shows bef
   const footer = page.getByTestId('orders-footer');
   const count = footer.getByTestId('orders-count');
   await expect(footer).toBeVisible();
-  await expect(count).toHaveText(/^Showing \d+ of \d+$/);
+  await expect(count).toHaveText(/^Showing \d[\d.,\s’]* of \d[\d.,\s’]*$/);
   await footer.getByTestId('orders-refresh').click();
   await expect(count).toBeVisible();
   const offline = page.getByTestId('orders-offline');
@@ -132,12 +142,12 @@ test('scrolling to the end of Orders loads the next page without a press', async
   await page.setViewportSize({ width: 1280, height: 360 });
   await openArea(page, 'Orders');
   const count = page.getByTestId('orders-count');
-  await expect(count).toHaveText(/^Showing 3 of \d+$/);
+  await expect(count).toHaveText(/^Showing 3 of \d[\d.,\s’]*$/);
   await page.getByTestId('orders-scroll').hover();
   await page.mouse.wheel(0, 40);
   await expect(count).toHaveText(/^Showing 3 of /);
   await page.mouse.wheel(0, 2000);
-  await expect(count).toHaveText(/^Showing 6 of \d+$/);
+  await expect(count).toHaveText(/^Showing 6 of \d[\d.,\s’]*$/);
   await expect(page.getByTestId('orders-table').getByRole('button', { name: /^Open order / })).toHaveCount(6);
 });
 
