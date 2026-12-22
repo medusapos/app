@@ -338,6 +338,18 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.queryByTestId('order-detail-receipt')).toBeNull();
   });
 
+  it('keeps the footer and Print outside the scrolling receipt', async () => {
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const receipt = within(await screen.findByTestId('order-detail-receipt-view'));
+    const scroll = within(receipt.getByTestId('order-detail-receipt-view-scroll'));
+    expect(scroll.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByTestId('paid-footer')).toBeTruthy();
+    expect(receipt.getByTestId('paid-print')).toBeTruthy();
+    expect(scroll.queryByTestId('paid-footer')).toBeNull();
+    expect(scroll.queryByTestId('paid-print')).toBeNull();
+  });
+
   it('Print receipt on the reprint calls window.print once', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     render(sheet(sale()));

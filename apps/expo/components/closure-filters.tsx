@@ -9,26 +9,37 @@ import type { ClosureFilters } from '../lib/reports';
 type Option = { value: string; label: string };
 
 function CashierChip({ id, value, options, onChange }: { id: string; value: string; options: Option[]; onChange: (value: string) => void }) {
+  return <FilterMenuChip value={value} defaultValue="all" options={options} onChange={onChange} icon={UserStarIcon}
+    ids={{ trigger: id, menu: `${id}-menu`, row: (value) => `${id}-option-${value}`, clear: `${id}-remove` }} />;
+}
+
+// Shared filter chip following v2's menu-chip.tsx.
+export function FilterMenuChip({ value, defaultValue, options, onChange, icon: Icon, ids, triggerLabel }: {
+  value: string; defaultValue: string; options: Option[]; onChange: (value: string) => void;
+  icon: typeof UserStarIcon; triggerLabel?: string;
+  ids: { trigger: string; menu: string; row: (value: string) => string; clear: string };
+}) {
   const [open, setOpen] = useState(false);
   const chosen = options.find((option) => option.value === value);
-  const active = value !== 'all';
+  const active = value !== defaultValue;
   const color = active ? 'text-primary' : 'text-foreground';
   return <Popover open={open} onOpenChange={setOpen}>
     <View className={`min-h-11 flex-row items-center rounded-full border ${active ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
-      <PopoverTrigger testID={id} className={`min-h-11 flex-row items-center gap-1.5 pl-3 ${active ? 'pr-[3px]' : 'pr-3'}`}>
-        <TextClassContext.Provider value={color}><UserStarIcon size={16} /></TextClassContext.Provider>
+      <PopoverTrigger testID={ids.trigger} accessibilityLabel={triggerLabel}
+        className={`min-h-11 flex-row items-center gap-1.5 pl-3 ${active ? 'pr-[3px]' : 'pr-3'}`}>
+        <TextClassContext.Provider value={color}><Icon size={16} /></TextClassContext.Provider>
         <Text className={`text-sm ${color}`}>{chosen?.label ?? value}</Text>
       </PopoverTrigger>
-      {active && <Pressable testID={`${id}-remove`} role="button" accessibilityLabel="Remove" hitSlop={8}
-        className="min-h-11 items-center justify-center pl-[3px] pr-3 text-primary" onPress={() => onChange('all')}>
+      {active && <Pressable testID={ids.clear} role="button" accessibilityLabel="Remove" hitSlop={8}
+        className="min-h-11 items-center justify-center pl-[3px] pr-3 text-primary" onPress={() => onChange(defaultValue)}>
         <XIcon size={14} />
       </Pressable>}
     </View>
-    <PopoverContent testID={`${id}-menu`} align="start" className="p-1">
+    <PopoverContent testID={ids.menu} align="start" className="p-1">
       <ScrollView className="max-h-96">
         {options.map((option) => {
           const checked = option.value === value;
-          return <Pressable key={option.value} testID={`${id}-option-${option.value}`} role="radio" aria-checked={checked}
+          return <Pressable key={option.value} testID={ids.row(option.value)} role="radio" aria-checked={checked}
             className={`min-h-11 flex-row items-center gap-2 rounded-md px-3 py-2 ${checked ? 'bg-muted' : ''}`}
             onPress={() => { setOpen(false); if (!checked) onChange(option.value); }}>
             <Text className="flex-1 text-sm text-popover-foreground">{option.label}</Text>

@@ -241,6 +241,36 @@ describe('register strip', () => {
     expect(within(screen.getByTestId('register-strip')).getByTestId('reports-x-print')).toBeTruthy();
   });
 
+  it.each([390, 1024])('keeps drawer signs inside terms only on phones at %i px', (width) => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(width);
+    onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+    openRegister();
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    const terms = { floatMinor: 1000, cashSales: { amountMinor: 3000, count: 2 },
+      cashRefunds: { amountMinor: 500, count: 1 }, lateCashRefunds: { amountMinor: 0, count: 0 },
+      paidIn: { amountMinor: 200, count: 1 }, paidOut: { amountMinor: 100, count: 1 },
+      noSales: 0, otherTenders: {}, sessionSalesMinor: 3000, expected: { cash: 3600 } };
+    render(<RegisterStrip register={{ ...useRegister().register, terms }} ctx={ctx} />);
+    const equation = screen.getByTestId('register-strip-equation');
+    const rows = [
+      ['float', '', 'Opening float', '10.00'],
+      ['cash-sales', '+', 'Cash sales · 2', '30.00'],
+      ['cash-refunds', '−', 'Cash refunds · 1', '5.00'],
+      ['paid-in', '+', 'Paid in · 1', '2.00'],
+      ['paid-out', '−', 'Paid out · 1', '1.00'],
+      ['expected', '=', 'Expected', '36.00'],
+    ] as const;
+    for (const [key, sign, label, amount] of rows) {
+      const term = within(equation).getByTestId(`register-strip-${key}`);
+      expect(term.textContent).toBe((width === 390 ? sign : '') + label + ctx.formatMoney(amount));
+    }
+    expect(equation.textContent).toBe(rows.map(([, sign, label, amount]) => sign + label + ctx.formatMoney(amount)).join(''));
+    if (width === 390) {
+      expect(within(equation).getByTestId('register-strip-expected').getAttribute('data-class')?.split(' ')).toContain('bg-primary');
+    }
+  });
+
   it('shows Closed without an equation when there is no session', () => {
     mount();
     expect(screen.getByTestId('register-strip-status').textContent).toBe('Closed');
@@ -1071,6 +1101,26 @@ describe('ReportsScreen', () => {
     expect(screen.getAllByTestId('report-sheet-row')).toHaveLength(2);
   });
 
+  it('highlights the chosen Top products category, checks its row and clears it in one press', async () => {
+    wideWindow();
+    publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'shirt', categories: [{ id: 'clothing', name: 'Clothing' }] }] });
+    const sheet = within(await openProductsReport());
+    const trigger = sheet.getByTestId('report-sheet-category');
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByTestId('report-sheet-category-clothing'));
+    expect(trigger.parentElement!.getAttribute('data-class')?.split(' ')).toContain('bg-primary/10');
+    expect(sheet.getByTestId('report-sheet-category-clear')).toBeTruthy();
+    fireEvent.click(trigger);
+    const chosen = await screen.findByTestId('report-sheet-category-clothing');
+    expect(chosen.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('report-sheet-category-all').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(chosen);
+    fireEvent.click(sheet.getByTestId('report-sheet-category-clear'));
+    expect(trigger.getAttribute('aria-label')).toBe('Category: All categories');
+    expect(sheet.queryByTestId('report-sheet-category-clear')).toBeNull();
+  });
+
   it('exports only ticked orders and keeps the ticks when the sheet closes', async () => {
     wideWindow();
     await store.orders.insert(order(1200, 'cash'));
@@ -1520,6 +1570,16 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe('Refunds are still being read from the store.');
+  });
+
+  it('the Refunds sheet disables Print report while the store read is pending', async () => {
+    listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
+    await mountRefundable();
+    await waitFor(() => expect(listOrders).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.getByTestId('report-sheet-print').getAttribute('aria-disabled')).toBe('true');
+    expect(sheet.getByTestId('report-sheet-print-waiting').textContent).toBe('Still loading refunds for this range');
   });
 
   async function printedSummaryWarnings() {

@@ -316,6 +316,21 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
   });
 }
 
+// v2's variable-product-row/variations/footer.tsx ends each expanded product with its count.
+export function variationsFooterAt(items: ProductAreaItem[], index: number): { productId: string; shown: number; total: number } | null {
+  const item = items[index];
+  if (item.kind === 'product' ? item.shown !== 0 : !item.sub) return null;
+  const next = items[index + 1];
+  if (next?.kind === 'variant' && next.sub) return null;
+  for (let i = index; i >= 0; i--) {
+    const product = items[i];
+    if (product.kind === 'product') {
+      return product.open ? { productId: product.id, shown: product.shown, total: product.variants.length } : null;
+    }
+  }
+  return null;
+}
+
 /** v2's Open in place: the product's variant rows left in `shown`, as plain rows labelled by the variant title, by `sort`. */
 export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductAreaProduct, sort: ProductSort | null,
   valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
