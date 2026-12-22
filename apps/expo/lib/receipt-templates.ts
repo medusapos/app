@@ -122,6 +122,8 @@ export function standardReceiptPage(receipt: ReceiptData): string {
     + `${renderLogiclessTemplate(DEFAULT_RECEIPT_HTML_TEMPLATE, receiptTemplateData(receipt, { formatDate: formatReceiptDate }))}</body></html>`;
 }
 
+export const GIFT_RECEIPT_RETURN_POLICY = 'Items may be returned or exchanged within 30 days with this receipt.';
+
 export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing: border-box; margin: 0; padding: 20px; font: 14px/1.5 Georgia, serif; color: #111; background: white; overflow-wrap: anywhere;">
   <div style="text-align: center;"><div style="font-size: 20px; font-weight: 600; letter-spacing: 0.01em;">{{storeName}}</div>
     {{#addressLines}}<div style="margin-top: 2px; font: 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">{{.}}</div>{{/addressLines}}</div>
@@ -136,7 +138,7 @@ export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing:
       <td style="padding: 6px 4px; font: 11px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: #6b6b6b;">{{sku}}</td><td style="padding: 6px 0 6px 4px; text-align: right; font-variant-numeric: tabular-nums;">{{qty}}</td></tr>{{/lines}}</tbody></table>
   {{#note}}<div style="margin-top: 16px; padding-left: 10px; border-left: 3px solid #111;"><div style="margin-bottom: 4px; font: 600 10px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.2em; text-transform: uppercase; color: #6b6b6b;">A message for you</div>
     <div style="font-style: italic; white-space: pre-wrap;">{{note}}</div></div>{{/note}}
-  <div style="margin-top: 20px; padding-top: 10px; border-top: 1px solid #111; font: 11px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">Items may be returned or exchanged within 30 days with this receipt.
+  <div style="margin-top: 20px; padding-top: 10px; border-top: 1px solid #111; font: 11px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">${GIFT_RECEIPT_RETURN_POLICY}
     <div style="margin-top: 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.06em;">#{{orderNumber}}</div></div>
 </div>`;
 
