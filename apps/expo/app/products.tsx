@@ -522,6 +522,10 @@ export default function ProductsAreaScreen() {
   const [expandedOptions, setExpandedOptions] = useState<Record<string, OptionChoices>>({});
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
+  // A row can close by toggle or when the search clears. A row option opens it in the same step.
+  if (!inPlace && Object.keys(expandedOptions).some((id) => !isOpen(id))) {
+    setExpandedOptions(Object.fromEntries(Object.entries(expandedOptions).filter(([id]) => isOpen(id))));
+  }
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
     if (option) setSearch('');
     if (inPlace) openPlace(id, option);

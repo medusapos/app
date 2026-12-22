@@ -2123,7 +2123,7 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
     });
 
-    it('keeps expanded choices separate by product across closing and reopening', () => {
+    it('reopens p6 with all four variations while p7 keeps its choice', () => {
       show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
         variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
       press('product-option-p6-Size-M');
@@ -2133,9 +2133,35 @@ describe('the Variations choice', () => {
       press('product-variations-p6');
       expect(screen.queryByTestId('product-option-filters-p6')).toBeNull();
       expect(rowIds()).toEqual(['p6', 'p7', 'j-S-Blue', 'j-S-Red']);
+      expect(screen.getByTestId('product-variations-p6').textContent).toBe('4 variations');
       press('product-image-toggle-p6');
-      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
-      expect(footer()).toBe('Showing 4 of 8');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
+      expect(footer()).toBe('Showing 6 of 8');
+    });
+
+    it('clearing the search closes a search-expanded product and forgets the size picked with its pill', () => {
+      show([hoodie]);
+      const search = screen.getByTestId('products-search');
+      fireEvent.change(search, { target: { value: 'Hoodie' } });
+      press('product-p6-option-size');
+      press('product-p6-option-size-value-M');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      fireEvent.change(search, { target: { value: '' } });
+      expect(rowIds()).toEqual(['p6']);
+      press('product-variations-p6');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red']);
+      expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size');
+    });
+
+    it('pressing a row option during search clears the search and keeps the product expanded with that option', () => {
+      show([hoodie]);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      press('product-option-p6-Size-M');
+      expect(search.value).toBe('');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      expect(screen.getByTestId('product-p6-option-size').textContent).toBe('Size: M');
     });
 
     it('on a phone the expanded product has a pill per option and changing one filters its rows', () => {
