@@ -2606,6 +2606,25 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-stat-sessions-detail')).toHaveText(/^\d+ loaded · more to load$/);
   }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
+  // AUDIT 17: v2's closures-table.tsx day headings carry the full weekday and year; closure-stats.tsx greens an over.
+  { id: '13b.16', title: 'Closure history, earlier day over', state: "Closures view with the store's closures moved three days back and one of them €2.00 over: the full date heads that day, and Discrepancy is green", reach: async (page) => {
+    await closeRegister(page);
+    const counter = await openStoreRegister('Counter till');
+    await closeStoreRegister();
+    const last = (await storeRegister()).counters!.lastClosureNumber;
+    const closureId = await submitStoreClosure(counter, last + 1);
+    const day = new Date(Date.now() - 3 * 86_400_000).toLocaleDateString('sv-SE');
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      const answer = await route.fetch();
+      const body = await answer.json();
+      return route.fulfill({ response: answer, json: { ...body, more: false, closures: body.closures
+        .map((closure: { closureId: string }) => ({ ...closure, businessDay: day, counted: { cash: 10000 }, expected: { cash: 10000 }, variance: { cash: 0 },
+          ...(closure.closureId === closureId ? { counted: { cash: 10200 }, variance: { cash: 200 } } : {}) })) } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId(`earlier-closure-${closureId}-result`)).toHaveText('Over');
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();

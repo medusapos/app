@@ -10,11 +10,12 @@ export function ClosuresStats({ stats, ctx, online, phone, more }: {
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
   const signed = (minor: number) => minor < 0 ? `−${money(-minor)}` : `+${money(minor)}`;
   const of = (known: number) => ` · ${known} of ${stats.sessions} sessions`;
-  // v2's closure-stats.tsx uses dashes for zero discrepancy, no close, and offline figures.
+  // v2's closure-stats.tsx colours only a complete, nonzero discrepancy online.
   const cards: { id: string; label: string; value: string; detail: string; tone?: string }[] = [
     { id: 'discrepancy', label: 'Discrepancy', value: stats.varianceMinor === 0 ? '—' : signed(stats.varianceMinor),
       detail: (['short', 'over', 'exact'] as const).filter(kind => stats[kind] > 0).map(kind => `${stats[kind]} ${kind}`).join(' · '),
-      tone: online && stats.varianceMinor < 0 ? 'text-destructive' : undefined },
+      tone: !online || more || stats.varianceMinor === 0 ? undefined
+        : stats.varianceMinor < 0 ? 'text-destructive' : 'text-success' },
     { id: 'sessions', label: 'Sessions', value: String(stats.sessions),
       detail: more ? `${stats.closed} loaded · more to load` : `${stats.open} open · ${stats.closed} closed` },
     { id: 'cash-open', label: 'Cash at open', value: money(stats.floatsMinor),
