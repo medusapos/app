@@ -1,6 +1,6 @@
 import { useRef, useState, type JSX } from 'react';
 import { View } from 'react-native';
-import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, RefundForm, useT, XIcon, type RefundFormValue } from '@tallyui/components';
+import { Dialog, DialogContent, DialogTitle, RefundForm, useT, type RefundFormValue } from '@tallyui/components';
 import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
   getDeviceId, mintUuid, RefundAnswerPendingError, refundSelectionKey, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
@@ -14,6 +14,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
+import { PanelClose } from './panel-close';
 
 const NOT_READY = 'Open the register to refund';
 export const REFUND_FIGURE_CHANGED = "The store's figure changed. Check the new figure and confirm again.";
@@ -97,12 +98,10 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
 
   return <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
     <DialogContent side="right" testID="refund-modal" className="max-w-[640px] flex-col overflow-hidden">
-      <View className="flex-row items-center justify-between gap-2">
+      <View className="pr-6">
         <DialogTitle>{t('refund_modal.title', { reference: order.reference })}</DialogTitle>
-        <DialogClose asChild>
-          <IconButton variant="ghost" size="sm" testID="refund-modal-dismiss" accessibilityLabel={t('refund_modal.close_panel')}><XIcon size={16} /></IconButton>
-        </DialogClose>
       </View>
+      <PanelClose testID="refund-modal-dismiss" label={t('refund_modal.close_panel')} />
       <RefundForm onCancel={dismiss} layout="dialog"
         // An undefined quote enables local pricing, including before the first selection arrives.
         {...(input.quote ? { quote: quote ?? { status: 'loading' as const, selectionKey: '' }, onSelectionChange, onRetry } : {})}

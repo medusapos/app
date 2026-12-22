@@ -1,7 +1,7 @@
 import { Fragment, useContext, useRef, useState } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import {
-  Badge, Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
+  Badge, Button, Dialog, DialogContent, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text,
 } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
@@ -12,6 +12,7 @@ import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
+import { PanelClose } from './panel-close';
 import { FittedReceiptFrame, printerLabel, receiptPrintersFor } from './receipt-pickers';
 
 type Template = (typeof RECEIPT_TEMPLATES)[number];
@@ -125,14 +126,12 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     })}
     <Dialog open={preview !== null} onOpenChange={(next) => { if (!next) close(); }}>
       {preview ? <DialogContent side="right" testID="receipt-template-preview" className="flex-col p-0">
-        <View className="flex-row items-start justify-between gap-3 p-4">
+        <View className="flex-row items-start justify-between gap-3 py-4 pl-4 pr-12">
           <View className="flex-1 gap-1">
             <DialogTitle className="text-lg font-semibold">{preview.template.name}</DialogTitle>
             <Text className="text-sm text-muted-foreground">Sample sale</Text>
           </View>
-          <DialogClose asChild>
-            <IconButton variant="ghost" size="sm" accessibilityLabel="Close panel"><XIcon size={16} /></IconButton>
-          </DialogClose>
+          <PanelClose label="Close panel" />
         </View>
         <View className="flex-1">
           {web ? <FittedReceiptFrame page={preview.page} title="Receipt preview" testID="receipt-template-preview-frame" /> : null}

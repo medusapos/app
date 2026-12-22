@@ -3,8 +3,8 @@ import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-  Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, XIcon, type PrinterFormDraft,
+  Badge, Button, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -18,6 +18,7 @@ import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
+import { PanelClose } from './panel-close';
 import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
 
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
@@ -262,11 +263,9 @@ export function PrintersGroup({ session }: { session: Session }) {
     </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
       <DialogContent side="right" testID="printer-dialog" className="max-w-[800px] flex-col p-0">
-        <View className="flex-row items-start justify-between gap-3 p-4">
+        <View className="py-4 pl-4 pr-12">
           <DialogTitle className="text-lg font-semibold">{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
-          <DialogClose asChild>
-            <IconButton variant="ghost" size="sm" testID="printer-dialog-close" accessibilityLabel="Close panel"><XIcon size={16} /></IconButton>
-          </DialogClose>
+          <PanelClose testID="printer-dialog-close" label="Close panel" />
         </View>
         {editing.saved ? <ScrollView contentContainerClassName="grow justify-center px-4 pb-4">
           <View testID="printer-saved" className="items-center gap-4">

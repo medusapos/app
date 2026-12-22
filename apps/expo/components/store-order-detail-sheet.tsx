@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
-import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -17,6 +17,7 @@ import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
+import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
@@ -163,13 +164,9 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         </View>
       </Toast></View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
-      <View className="flex-row items-center justify-between px-4 pt-4">
+      <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
-        <DialogClose asChild>
-          <IconButton variant="ghost" size="sm" testID="store-order-dismiss" accessibilityLabel="Close panel">
-            <XIcon size={16} />
-          </IconButton>
-        </DialogClose>
+        <PanelClose testID="store-order-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
           <TabsTrigger value="view" testID="store-order-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
