@@ -114,9 +114,10 @@ describe('reportPanel', () => {
   });
 
   it.each([
-    { name: ' <Hot & Cold>! ', slug: 'hot-cold', count: 1, status: '1 order' },
-    { name: 'Café Crème', slug: 'cafe-creme', count: 1, status: '1 order' },
-    { name: '茶!', slug: 'category', count: 2, status: '2 orders' },
+    // Two listed products whatever the order count: v2 counts products while a category filters.
+    { name: ' <Hot & Cold>! ', slug: 'hot-cold', count: 1, status: '2 products' },
+    { name: 'Café Crème', slug: 'cafe-creme', count: 1, status: '2 products' },
+    { name: '茶!', slug: 'category', count: 2, status: '2 products' },
   ])('uses the listed amount and filtered costs for $name', ({ name, slug, count, status }) => {
     const filtered = figures({ products: [row('A', 'A', 1, 200), row('B', 'B', 2, 400)] });
     filtered.totals = { ...filtered.totals, orderCount: count, items: 3,
