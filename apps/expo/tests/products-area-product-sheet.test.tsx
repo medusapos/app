@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Text } from '@tallyui/components';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductEdit } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
@@ -51,8 +52,30 @@ it('opens and closes the product sheet without edit permission or an edit adapte
   press('product-open-v1');
   const sheet = within(screen.getByTestId(sheetId));
   expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
+  expect(sheet.getByTestId(`${sheetId}-row-basePrice`).textContent).toContain('10');
   fireEvent.click(sheet.getByTestId(`${sheetId}-close`));
   expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+it('shows a dash for the regular price of a product with multiple variants', () => {
+  mount();
+  press('product-open-p4');
+  const price = screen.getByTestId(`${sheetId}-row-basePrice`).textContent;
+  expect(price).toContain('—');
+  expect(price).not.toContain('20');
+  expect(price).not.toContain('25');
+});
+
+it('sets the expanded variation name in semibold in the table', () => {
+  mount();
+  press('product-variations-p4');
+  const name = within(screen.getByTestId('product-row-v4b')).getByText('B');
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(name).find((key) => key.startsWith('__reactFiber$'))!;
+  let fiber = (name as unknown as Record<string, Fiber>)[key].return;
+  while (fiber && typeof fiber.type !== 'string' && fiber.type !== Text) fiber = fiber.return;
+  expect(fiber?.type).toBe(Text);
+  expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain('font-semibold');
 });
 
 it('syncs the catalogue from the read-only sheet without clearing it or closing the sheet', () => {
