@@ -989,6 +989,13 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('store-order-receipt-view')).toBeNull();
   });
 
+  it('offers a status filter for On hold store orders but not archived orders', () => {
+    const held = storeOrder(1, { status: 'requires_action' });
+    const archived = storeOrder(2, { status: 'archived' });
+    expect(orderRowFilterStatus({ kind: 'store', key: held.id, order: held })).toBe('requires_action');
+    expect(orderRowFilterStatus({ kind: 'store', key: archived.id, order: archived })).toBeUndefined();
+  });
+
   it("pressing a till sale's status chip in Needs attention sets the status filter", async () => {
     connector.orderFilters = ['status'];
     const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };

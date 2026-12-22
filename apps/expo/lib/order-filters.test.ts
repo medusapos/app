@@ -18,7 +18,7 @@ describe('orderRowFilterStatus', () => {
     });
 
   it.each([['completed', 'completed'], ['pending', 'pending'], ['canceled', 'canceled'],
-    ['archived', undefined], ['requires_action', undefined]] as const)('maps store status %s to %s', (status, expected) => {
+    ['archived', undefined], ['requires_action', 'requires_action']] as const)('maps store status %s to %s', (status, expected) => {
     expect(orderRowFilterStatus({ kind: 'store', key: 'store', order: { status } as StoreOrder })).toBe(expected);
   });
 });
@@ -30,13 +30,14 @@ describe('order filters', () => {
     expect(medusaOrderStatus(order({ syncStatus: 'rejected' }))).toBe('canceled');
   });
 
-  it('filters completed and canceled orders by their sync status', () => {
+  it('filters till sales by sync status and matches none for On hold', () => {
     const applied = order();
     const pending = order({ id: 'pending', syncStatus: 'pending' });
     const rejected = order({ id: 'rejected', syncStatus: 'rejected' });
     const orders = [pending, applied, rejected];
     expect(filterOrders(orders, '', { status: 'completed' }, 'UTC')).toEqual([applied]);
     expect(filterOrders(orders, '', { status: 'canceled' }, 'UTC')).toEqual([rejected]);
+    expect(filterOrders(orders, '', { status: 'requires_action' }, 'UTC')).toEqual([]);
   });
 
   it('keeps card payments including split cash and card orders', () => {
@@ -170,6 +171,7 @@ describe('order filters', () => {
     const status = [
       { value: 'completed', label: 'Completed' },
       { value: 'pending', label: 'Pending' },
+      { value: 'requires_action', label: 'On hold' },
       { value: 'canceled', label: 'Cancelled' },
     ];
     expect(orderFilterOptions([emailed, named, idOnly, named, noId, order()])).toEqual({
