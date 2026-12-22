@@ -22,6 +22,7 @@ import { EditableStockCount } from '../components/products-edit-stock-cell';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
+import { ProductsTaxChip } from '../components/products-tax-chip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useAreaSort } from '../lib/area-sort';
@@ -47,6 +48,7 @@ import { useProductPermissions } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 import { useAreaState } from '../lib/area-state';
 import { countScanMatches } from '../lib/scan-code';
 import { playScanFeedback } from '../lib/scan-feedback';
@@ -393,6 +395,10 @@ export default function ProductsAreaScreen() {
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
+  const tax = useMemo(() => ready && ({
+    settings: loadCachedSettings(defaultStorage(), ready.baseUrl),
+    pricing: loadCachedPricing(defaultStorage(), ready.baseUrl),
+  }), [ready]);
   // The product types are read from Medusa only while the Type column shows; the hook reads again only when the ids change.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
   const types = useProductTypes(session, typeIds, columns.settings.type);
@@ -686,7 +692,8 @@ export default function ProductsAreaScreen() {
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
-      <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
+      {tax ? <ProductsTaxChip {...tax} /> : null}
+      <Text testID="products-count" numberOfLines={1} className="ml-auto shrink-0 text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
         : PRODUCTS_SHOWING(shown, rows.length)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}

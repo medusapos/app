@@ -24,7 +24,7 @@ test('the Products area lists the catalogue read-only and finds a variant by SKU
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: 'E2E-4B' })).toHaveCount(1);
   await expect(rows.filter({ hasText: 'E2E product 4' })).toHaveCount(1);
-  await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 1 of \d+$/);
+  await expect(page.getByTestId('products-count')).toHaveText(/^Showing 1 of \d+$/);
 });
 
 // v2's Expanded rows: a product with several variants is one row, closed; its "2 variations" toggle shows them under it.
@@ -48,7 +48,7 @@ test('the Products area shows E2E product 4 as one row whose variations toggle o
   await expect(page.getByTestId(`product-row-${defaultId}`)).toContainText('Default');
   await expect(page.getByTestId(`product-row-${bId}`)).toContainText('B');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 2 of 2$/);
+  await expect(page.getByTestId('products-count')).toHaveText(/^Showing 2 of 2$/);
   await page.getByTestId('products-place-back').click();
   await expect(page.getByTestId('products-place')).toHaveCount(0);
   await expect(product).toHaveCount(1);
@@ -85,7 +85,7 @@ test('the Products area narrows E2E product 4 in place by its Variant option chi
   const rows = page.locator('[data-testid^="product-row-"]');
   await expect(rows).toHaveCount(1);
   await expect(page.getByTestId(`product-row-${bId}`)).toBeVisible();
-  await expect(page.getByTestId('products-footer')).toHaveText('Showing 1 of 2');
+  await expect(page.getByTestId('products-count')).toHaveText('Showing 1 of 2');
   await expect(slot.getByRole('button', { name: 'Variant: B', exact: true })).toHaveText('Variant: B');
   await slot.getByRole('button', { name: 'Remove Variant' }).click();
   await expect(rows).toHaveCount(2);
@@ -171,7 +171,7 @@ test('the Products area narrows by the Tags chip, keeps the tag across a page lo
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(1);
   await expect(rows.filter({ hasText: 'E2E product 3' })).toHaveCount(1);
-  await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 2 of \d+$/);
+  await expect(page.getByTestId('products-count')).toHaveText(/^Showing 2 of \d+$/);
   // A fresh page load: the tag is read back from this device's storage.
   await page.goto('/orders');
   await openArea(page, 'Products');
@@ -197,7 +197,7 @@ test('the Products area narrows by the Collections chip, and its cross takes it 
   await expect(collections).toHaveText('Featured');
   await expect(rows).toHaveCount(1);
   await expect(rows.filter({ hasText: 'E2E product 2' })).toHaveCount(1);
-  await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 1 of \d+$/);
+  await expect(page.getByTestId('products-count')).toHaveText(/^Showing 1 of \d+$/);
   await page.getByTestId('products-collections-remove').click();
   await expect(collections).toHaveText('Collections');
   await expect(rows.filter({ hasText: 'E2E product 1' }).first()).toBeVisible();
@@ -454,7 +454,7 @@ test('the Products area\'s On sale chip narrows the rows to a variant on a Medus
     await expect(rows).toContainText('E2E product 3');
     await expect(rows).toContainText('E2E-3');
     await expect(first).toHaveCount(0);
-    await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 1 of \d+$/);
+    await expect(page.getByTestId('products-count')).toHaveText(/^Showing 1 of \d+$/);
     await onSale.click();
     await expect(onSale).toHaveAttribute('aria-pressed', 'false');
     await expect(first).toBeVisible();

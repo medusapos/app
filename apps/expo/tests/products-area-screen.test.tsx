@@ -16,7 +16,7 @@ import {
   PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, loadProductsAreaCategory, saveProductsAreaCategory, saveProductsAreaTag,
 } from '../lib/products-area';
-import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
+import { fetchStoreSettings, loadSettingsChoice, saveCachedPricing, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { playScanTone } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { useProductSettings } from '../lib/product-settings';
@@ -627,6 +627,24 @@ describe('ProductsAreaScreen', () => {
 
   describe('the footer and card', () => {
     const footer = () => screen.getByTestId('products-footer').textContent;
+
+    it('shows just the count until the loaded catalogue changes with stored tax settings', () => {
+      setWindowWidth(390, 844);
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.queryByTestId('products-tax-based-on')).toBeNull();
+      expect(footer()).toBe('Showing 3 of 3');
+
+      saveCachedSettings(localStorage, session.baseUrl, { ...settings, taxRates: [{ name: 'VAT', rate: 25, isDefault: true }] });
+      saveCachedPricing(localStorage, session.baseUrl, pricing);
+      act(() => publishCatalogue(sale()));
+      const bar = within(screen.getByTestId('products-footer'));
+      expect(bar.getByText('Showing 3 of 3')).toBeTruthy();
+      fireEvent.click(bar.getByTestId('products-tax-based-on'));
+      expect(screen.getByText('25% · Default')).toBeTruthy();
+      expect(screen.getByText('Prices exclude tax')).toBeTruthy();
+    });
 
     it('on a tablet the table sits in a card, with Showing n of m under it', () => {
       sessionState.session = session;

@@ -8,9 +8,14 @@ export type StoreSettings = {
   location: { id: string; name: string; addressLine?: string; receiptAddress?: string; countryCode: string };
   salesChannel?: { id: string; name: string };
   regions?: { id: string; name: string; cashRoundingIncrement?: string }[];
-  // Display only (Settings › Tax); the cart never reads it.
+  // Display only (Settings › Tax and Products); the cart never reads it.
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
+
+export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number]): string {
+  return `${rate !== undefined ? `${rate}%` : '—'}${isDefault ? ' · Default' : ''}`;
+}
+
 export class StoreSettingsError extends Error {
   constructor(readonly code: 'unauthorized' | 'forbidden' | 'unreachable' | 'misconfigured', message: string) { super(message); }
 }
