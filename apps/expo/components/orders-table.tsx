@@ -134,10 +134,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     return active.field === 'date' ? groupOrderRowsByDay(ordered, active.dir) : [{ day: null, rows: ordered }];
   }, [active, days, items, cellsFor]);
   const ids = useMemo(() => groups.flatMap((group) => group.rows.map((item) => item.key)), [groups]);
+  const rowNodes = useRef(new Map<string, View & { scrollIntoView?: HTMLElement['scrollIntoView'] }>());
   const keyboard = useRowKeyboard(ids, (id) => {
     const item = items.find((item) => item.key === id);
     if (item) line(item).open();
-  }, () => {}); // The browser scrolls the focused row into view inside the screen's ScrollView.
+  }, (id) => {
+    // v2 centres the chosen order without animation on each arrow key move.
+    rowNodes.current.get(id)?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+  });
   const keys = keyboard.onKeyDown ? keyboard : undefined;
   const visible = order.filter((id) => columns[id]);
   // v2's orders/cells/actions.tsx gives the chevron sole control of opening on a fine pointer.
@@ -179,6 +183,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       {badge}
     </Pressable> : badge;
     return { row, cells, statusBadge, notices: (onRetry || onReopen || onResume) && item.kind === 'local' ? item.order : null,
+      ref: (node: View | null) => {
+        if (node) rowNodes.current.set(item.key, node);
+        else rowNodes.current.delete(item.key);
+        keys?.focusRow(item.key, node);
+      },
       open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order) };
   };
   // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
@@ -241,7 +250,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
     {group.rows.map((item) => {
-      const { row, cells, statusBadge, notices, open } = line(item);
+      const { row, cells, statusBadge, notices, open, ref } = line(item);
       const note = orderNoteCell(item, notes);
       const refunded = orderRefundedCell(item);
       const focused = keys?.focusId === item.key;
@@ -249,7 +258,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         <View testID={row} className={notices ? undefined : 'border-b border-border'}>
           <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
             {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
-              onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+              onFocus: () => keys.focusFrom(item.key), ref })}
             onPress={open} className={`border-b-0 px-4 py-3${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}
             bodyClassName="gap-1" trailing={<View className="flex-row items-center gap-2">
               <View>
@@ -317,7 +326,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             {dayLabel(group)}</Text></TableCell>
         </TableRow> : null}
         {group.rows.map((item) => {
-        const { row, cells, statusBadge, notices, open } = line(item);
+        const { row, cells, statusBadge, notices, open, ref } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
@@ -330,7 +339,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
             <RowPress {...(!chevronOpens && { accessibilityRole: 'button', accessibilityLabel: `Open order ${cells.number}`, onPress: open })}
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
-                onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+                onFocus: () => keys.focusFrom(item.key), ref })}
               className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={columnClass[id]}>{statusBadge}</TableCell>;

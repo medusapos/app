@@ -159,6 +159,22 @@ for (const phone of [false, true]) test(`ArrowDown moves to the second displayed
   await expect(page.getByTestId('store-order-detail-sheet').getByText(`Order ${number}`, { exact: true })).toBeVisible();
 });
 
+test('ArrowDown centres the chosen order in the scrolling list', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const table = page.getByTestId('orders-table');
+  const rows = table.locator('[data-order-row]');
+  // The paging test above leaves six orders, enough to centre the third.
+  await expect(rows.nth(5)).toBeVisible();
+  await table.getByTestId(/^orders-row-day-/).first().click();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toBeFocused();
+  const row = (await rows.nth(2).boundingBox())!;
+  const scroll = (await page.getByTestId('orders-scroll').boundingBox())!;
+  expect(Math.abs(row.y + row.height / 2 - (scroll.y + scroll.height / 2))).toBeLessThanOrEqual(2);
+});
+
 test('pressing a Completed badge filters out the pending web order without opening a sheet', async ({ page }) => {
   await signIn(page);
   await sellBySku(page, ['E2E-3'], 'exact');

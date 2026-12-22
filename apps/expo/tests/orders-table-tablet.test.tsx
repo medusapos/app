@@ -144,6 +144,27 @@ it('shows a red refund sum under Total for partial and multiple refunds, and no 
   expect(screen.queryByTestId(`orders-row-${guest.id}-refunded`)).toBeNull();
 });
 
+it('centres the chosen order on ArrowDown but does not scroll on a row click', () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  try {
+    renderTable();
+    const first = screen.getByRole('button', { name: 'Open order #one' });
+    const second = screen.getByRole('button', { name: 'Open order #two' });
+    fireEvent.focus(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'auto' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(second);
+    scrollIntoView.mockClear();
+    fireEvent.click(first);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+});
+
 for (const phone of [false, true]) it.each([
   { moves: ['ArrowDown'], expected: sale },
   { moves: ['ArrowDown', 'ArrowDown'], expected: guest },
