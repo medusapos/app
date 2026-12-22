@@ -237,6 +237,14 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByTestId('product-table-sort-sku-desc')).toBeTruthy();
   });
 
+  it('opens on Product, A to Z when the stored sort is null', () => {
+    localStorage.setItem('medusapos.products-sort.https://store.test', 'null');
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.getByTestId('product-table-sort-name-asc')).toBeTruthy();
+  });
+
   it('opens on Product, A to Z when the stored sort names a column that cannot sort', () => {
     localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'tags', dir: 'desc' }));
     sessionState.session = session;
@@ -267,6 +275,24 @@ describe('ProductsAreaScreen', () => {
     press('product-table-sort-price');
     press('product-table-sort-price');
     expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+  });
+
+  it('saves Price ascending again on the third press and sorts descending on the fourth', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [
+      { ...products[0], variants: [{ ...products[0].variants[0], prices: eur(100000) }] },
+      { ...products[1], variants: [{ ...products[1].variants[0], prices: eur(20000) }] },
+    ] }));
+    mount();
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    expect(screen.getByTestId('product-table-sort-price-asc')).toBeTruthy();
+    expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+    expect(JSON.parse(localStorage.getItem('medusapos.products-sort.https://store.test')!)).toEqual({ field: 'price', dir: 'asc' });
+    press('product-table-sort-price');
+    expect(screen.getByTestId('product-table-sort-price-desc')).toBeTruthy();
+    expect(order()).toEqual(['product-row-v1', 'product-row-v4a']);
   });
 
   it('N3 sorts a product by its lowest price and keeps its variants directly below it', () => {

@@ -548,7 +548,8 @@ export default function ProductsAreaScreen() {
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
   }, [inPlace, isOpen, openPlace]);
-  const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const sort = savedSort ?? NAME_SORT;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {
@@ -698,7 +699,9 @@ export default function ProductsAreaScreen() {
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns onSelect={onSelect}
-        sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
+        // v2 alternates between ascending and descending on the same heading.
+        sort={sort} onSortChange={(next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
+        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
