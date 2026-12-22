@@ -1013,8 +1013,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
-  const printedLabel = paidPrintedLabel(networkPrinter, Platform.OS);
-  const [printDone, setPrintDone] = useState(false);
+  const [lastPrint, setLastPrint] = useState<{ saleId: string; label: string }>();
+  const printedLabel = lastPrint?.saleId === saleId ? lastPrint?.label : undefined;
+  const onPrintDone = () => {
+    const label = paidPrintedLabel(networkPrinter, Platform.OS);
+    if (saleId && saleId === currentSaleId.current && label) setLastPrint({ saleId, label });
+  };
   // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
   const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
@@ -1034,7 +1038,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
   const { job: autoPrint, pending: autoPrintPending } = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
-    printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : () => {
+    // The picker can change before the scheduled job reaches its footer.
+    cartSettings.settings.autoShowReceipt ? async () => { await printPaidReceipt(); onPrintDone(); } : printPaidReceipt,
+    cartSettings.settings.autoShowReceipt ? undefined : () => {
       if (paid) saleDone.watch(paid.id);
       sale.newSale();
     }, footerKey, cartSettings.settings.autoShowReceipt ? undefined : failedPrint.report);
@@ -1051,7 +1057,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
       {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
         : <PaidChange order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />}
-      {printDone && printedLabel ? <Text testID="paid-print-done" className="mt-2 text-center text-muted-foreground">{printedLabel}</Text> : null}
+      {printedLabel ? <Text testID="paid-print-done" className="mt-2 text-center text-muted-foreground">{printedLabel}</Text> : null}
     </View>}
     {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
       printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
@@ -1069,7 +1075,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}
       notice={notice} primaryFirst={phone} autoPrintPending={autoPrintPending}
       doneLabel={printing.settings.autoPrintReceipt ? PRINT_AND_NEW_SALE_LABEL : 'New sale'}
-      print={printPaidReceipt} printedLabel={printedLabel} onPrintDone={setPrintDone} />
+      print={printPaidReceipt} printAgain={!!printedLabel} onPrintDone={onPrintDone} />
     <View dataSet={{ print: 'hide' }} className="absolute right-2" style={{ top: topInset + 8 }}>
       <IconButton testID="paid-close" accessibilityLabel="Close" className="h-11 w-11" onPress={sale.newSale} disabled={autoPrintPending}>
         <View className="text-foreground"><XIcon size={24} /></View>

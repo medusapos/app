@@ -30,7 +30,7 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
  * button while its file is made and says so when that fails; it never holds Print or New sale.
  * A finished Download PDF says "PDF downloaded" (v2's receipt.pdf_downloaded).
  */
-export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, onPrintDone, newSale, doneLabel = 'New sale', primaryFirst, printPrimary, downloadPdf }: {
+export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, printAgain, onPrintDone, newSale, doneLabel = 'New sale', primaryFirst, printPrimary, downloadPdf }: {
   emailReceipt?: ReactNode;
   notice?: ReactNode;
   print: () => void | Promise<void>;
@@ -39,15 +39,14 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
   primaryFirst?: boolean;
   printPrimary?: boolean;
   printedLabel?: string;
-  onPrintDone?: (done: boolean) => void;
+  printAgain?: boolean;
+  onPrintDone?: () => void;
   newSale: () => void;
   doneLabel?: string;
   downloadPdf?: () => Promise<void>;
 }) {
   const existing = autoPrint ? autoPrintJobs.get(autoPrint) : undefined;
   const [status, setStatus] = useState<PrintStatus>(existing?.status ?? 'idle');
-  const onPrintDoneRef = useRef(onPrintDone);
-  onPrintDoneRef.current = onPrintDone;
   const [printed, setPrinted] = useState(existing?.printed ?? false);
   const ownJob = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
   const job = useRef(existing ?? ownJob.current);
@@ -62,10 +61,12 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     // A throw before make's promise exists fails the same way as a rejection, never leaving the button disabled.
     new Promise<void>((resolve) => resolve(make())).then(() => setPdf('done'), () => setPdf('failed'));
   };
-  const trackPrint = (result: void | Promise<void>) => {
+  const trackPrint = (result: void | Promise<void>, onDone?: () => void) => {
     const current = job.current;
     const sequence = ++current.sequence;
     const report = (next: PrintStatus) => {
+      // The press belongs to its original sale and printer even after the footer unmounts.
+      if (next === 'done') onDone?.();
       if (sequence !== current.sequence) return;
       current.status = next;
       if (next === 'done') current.printed = true;
@@ -82,14 +83,13 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     const notify = () => {
       setStatus(current.status);
       setPrinted(current.printed);
-      onPrintDoneRef.current?.(current.status === 'done');
     };
     current.notify = notify;
     if (autoPrint && !previous) {
       autoPrintJobs.set(autoPrint, current);
       trackPrint(autoPrint);
     } else current.notify();
-    return () => { if (current.notify === notify) current.notify = undefined; onPrintDoneRef.current?.(false); };
+    return () => { if (current.notify === notify) current.notify = undefined; };
   }, [autoPrint]);
   const doneFirst = primaryFirst || printPrimary;
   const doneButton = <Button testID="paid-new-sale" variant={printPrimary ? 'outline' : 'default'} size={printPrimary ? undefined : 'lg'} onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : 'shrink-0'}>
@@ -109,10 +109,10 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
       let result: void | Promise<void>;
       // A throw before print's promise exists fails the same way as a rejection.
       try { result = print(); } catch (error) { result = Promise.reject(error); }
-      trackPrint(result);
+      trackPrint(result, onPrintDone);
     }}>
       {status === 'printing' ? <Loader size="sm" testID="paid-print-loading" /> : null}
-      <Text>{(printPrimary || printedLabel) && printed ? 'Print again' : 'Print receipt'}</Text>
+      <Text>{(printAgain ?? ((printPrimary || printedLabel) && printed)) ? 'Print again' : 'Print receipt'}</Text>
     </Button>
     {doneFirst ? null : doneButton}
     {notice}
