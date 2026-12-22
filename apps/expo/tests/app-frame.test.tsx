@@ -327,6 +327,22 @@ describe('AppFrame on a phone', () => {
     expect(screen.queryByTestId('nav-rail')).toBeNull();
     expect(screen.getByTestId('frame-menu')).toBeTruthy();
   });
+
+  it('keeps the tablet rail when the keyboard shrinks the visual viewport', () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(960, 640);
+    try {
+      mount('/orders');
+      expect(screen.getByTestId('nav-rail')).toBeTruthy();
+      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 300 });
+      fireEvent.resize(window);
+      expect(window.innerHeight).toBe(640);
+      expect(screen.getByTestId('nav-rail')).toBeTruthy();
+      expect(screen.queryByTestId('frame-menu')).toBeNull();
+    } finally {
+      act(() => setWindowWidth(clientWidth, clientHeight));
+    }
+  });
 });
 
 describe('the account channel (row 14a)', () => {

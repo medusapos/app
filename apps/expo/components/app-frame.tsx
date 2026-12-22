@@ -3,7 +3,7 @@
 // only by TallyUI's RegisterBar (an unexported hook), which would add a second menu button to the register bar.
 // Navigation is modelled on the Tally Woo app's rail-routes.ts: the stack stays at most Sale plus one area.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Line } from 'react-native-svg';
 import { ActivityHeartbeatIcon, CashRegisterIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
@@ -11,14 +11,10 @@ import { version as appVersion } from '../package.json';
 import { FrameRailContext } from '../lib/frame-rail';
 import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
+import { useIsPhoneWindow } from '../lib/use-is-phone';
 import { AboutDialog } from './about-dialog';
 import { AccountButton } from './account-button';
 import { ShortcutsSheet } from './shortcuts-sheet';
-
-// TallyUI's one layout boundary (AppShell's WIDE_MIN_WIDTH / WIDE_MIN_HEIGHT, @tallyui/components 3.18.0
-// src/shell/app-shell.tsx l.16-17): at least 768 wide AND 480 tall gets the rail, anything smaller the drawer.
-const WIDE_MIN_WIDTH = 768;
-const WIDE_MIN_HEIGHT = 480;
 
 // TallyUI draws this from the chosen set's `menu` glyph; it does not export a MenuIcon, so this is the fallback render.
 const MenuIcon = createSvgIcon('MenuIcon', () => <><Line x1={4} y1={6} x2={20} y2={6} /><Line x1={4} y1={12} x2={20} y2={12} />
@@ -145,8 +141,7 @@ function VersionLine({ testID, className, onPress, label = 'v' }: { testID: stri
 export function AppFrame({ signedIn, fallbackAccount, store = null, children }: { signedIn: boolean;
   fallbackAccount?: ReturnType<typeof sessionAccount> | null; store?: Pick<Session, 'baseUrl' | 'token'> | null; children: ReactNode }) {
   const pathname = usePathname();
-  const { width, height } = useWindowDimensions();
-  const wide = width >= WIDE_MIN_WIDTH && height >= WIDE_MIN_HEIGHT;
+  const wide = !useIsPhoneWindow();
   const active = signedIn ? frameAreaFor(pathname) : null;
   const [menuOpen, setMenuOpen] = useState(false);
   // Widening past the boundary swaps the drawer for the rail; it must not reopen on the next shrink (as AppShell).
