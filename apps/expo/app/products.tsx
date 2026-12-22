@@ -4,7 +4,7 @@ import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ListRow, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
@@ -312,7 +312,7 @@ const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === fi
 
 // The phone row's right side: the price over the stock line.
 function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | 'stock' | 'stockStatus'> }) {
-  return <View className="items-end">
+  return <View className="items-end gap-1">
     <Text className="tabular-nums">{row.price}</Text>
     <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
       <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
@@ -324,35 +324,31 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
 // As in v2, pressing the phone row opens the product or variation. The › stays the keyboard way in.
 // A variation sub-row is indented under its product row and shows the variant's title.
 function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: boolean; variation: boolean; onOpen: () => void }) {
-  return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
-    <Pressable testID={`product-row-press-${row.id}`} className="min-w-0 flex-1 flex-row gap-3"
-      accessible={false} tabIndex={-1} onPress={onOpen}>
-      {image ? <ProductThumb row={row} phone /> : null}
-      <View className="min-w-0 flex-1">
-        <Text numberOfLines={1}>{row.label}</Text>
-        {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
-      </View>
-      <PhonePriceStock row={row} />
-    </Pressable>
-    <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
-      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
+  return <View testID={`product-list-row-${row.id}`}>
+    <ListRow testID={`product-row-press-${row.id}`} role="none" accessible={false} tabIndex={-1} onPress={onOpen}
+      className={row.sub ? 'border-b-0 pl-8' : 'border-b-0'} leading={image ? <ProductThumb row={row} phone /> : null}
+      trailing={<><PhonePriceStock row={row} />
+        <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
+          onPress={onOpen}><ChevronRightIcon size={16} className="text-muted-foreground" /></IconButton>
+      </>}>
+      <Text numberOfLines={1}>{row.label}</Text>
+      {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
+    </ListRow>
   </View>;
 }
 
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
 function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
-  return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
-    <Pressable testID={`product-row-press-${item.id}`} className="min-w-0 flex-1 flex-row gap-3"
-      accessible={false} tabIndex={-1} onPress={onOpen}>
-      {image ? <ProductThumb row={item} phone /> : null}
-      <View className="min-w-0 flex-1">
-        <Text numberOfLines={1}>{item.name}</Text>
-        <VariationsToggle item={item} />
-      </View>
-      <PhonePriceStock row={item} />
-    </Pressable>
-    <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
-      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
+  return <View testID={`product-list-row-${item.id}`}>
+    <ListRow testID={`product-row-press-${item.id}`} role="none" accessible={false} tabIndex={-1} onPress={onOpen}
+      className="border-b-0" leading={image ? <ProductThumb row={item} phone /> : null}
+      trailing={<><PhonePriceStock row={item} />
+        <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
+          onPress={onOpen}><ChevronRightIcon size={16} className="text-muted-foreground" /></IconButton>
+      </>}>
+      <Text numberOfLines={1}>{item.name}</Text>
+      <VariationsToggle item={item} />
+    </ListRow>
   </View>;
 }
 

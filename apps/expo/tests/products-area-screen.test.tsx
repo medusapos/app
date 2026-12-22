@@ -1682,6 +1682,12 @@ describe('on a phone', () => {
       const row = screen.getByTestId(`product-list-row-${id}`);
       expect(row.closest('button, [role="button"]')).toBeNull();
       expect(within(row).queryAllByRole('button').map((button) => button.getAttribute('data-testid'))).toEqual(buttons);
+      const target = within(row).getByTestId(`product-row-press-${id}`);
+      const key = Object.keys(target).find((name) => name.startsWith('__reactFiber$'))!;
+      type Fiber = { return: Fiber; memoizedProps: { className?: string } };
+      let fiber = (target as unknown as Record<string, Fiber>)[key].return;
+      while (!fiber.memoizedProps.className) fiber = fiber.return;
+      expect(fiber.memoizedProps.className.split(' ')).toEqual(expect.arrayContaining(['items-center', 'border-b-0']));
     }
   });
 

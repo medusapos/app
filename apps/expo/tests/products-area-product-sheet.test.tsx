@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Text } from '@tallyui/components';
+import { router } from 'expo-router';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductEdit } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
@@ -126,7 +127,9 @@ it('opens the owning product sheet from each top-level phone row', () => {
   mount();
   for (const [id, title] of [['v1', 'Edit E2E product 1'], ['p4', 'Edit E2E product 4']]) {
     const row = within(screen.getByTestId(`product-list-row-${id}`));
+    vi.mocked(router.setParams).mockClear();
     fireEvent.click(row.getByTestId(`product-open-${id}`));
+    expect(router.setParams).toHaveBeenCalledTimes(1);
     expect(within(screen.getByTestId(sheetId)).getByText(title)).toBeTruthy();
     press(`${sheetId}-close`);
   }
