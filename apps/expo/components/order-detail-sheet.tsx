@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
-  Avatar, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices,
-  Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon, XIcon,
+  Avatar, Dialog, DialogContent, DialogTitle, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -26,6 +25,7 @@ import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent 
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
+import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { SummaryPaymentRow } from './summary-payments';
@@ -155,13 +155,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
-      <View className="flex-row items-center justify-between px-4 pt-4">
+      <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
-        <DialogClose asChild>
-          <IconButton variant="ghost" size="sm" testID="order-detail-dismiss" accessibilityLabel="Close panel">
-            <XIcon size={16} />
-          </IconButton>
-        </DialogClose>
+        <PanelClose testID="order-detail-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
           <TabsTrigger value="view" testID="order-detail-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>

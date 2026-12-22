@@ -3,10 +3,10 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'reac
 import { Path } from 'react-native-svg';
 import {
   ChevronLeftIcon, createSvgIcon,
-  Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
-  TableRow, Text, XIcon,
+  Button, Checkbox, Dialog, DialogContent, DialogTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text,
 } from '@tallyui/components';
 import { FilterMenuChip } from './closure-filters';
+import { PanelClose } from './panel-close';
 import type { ReportPanel } from '../lib/report-panels';
 
 const PHONE_BREAKPOINT = 600;
@@ -38,7 +38,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
   const content = panel
     ? <>
-      <View className="flex-row items-start justify-between gap-3 p-4">
+      <View className={`flex-row items-start justify-between gap-3 ${phone ? 'p-4' : 'py-4 pl-4 pr-12'}`}>
         <View className="flex-1 gap-1">
           {phone ? <View className="flex-row items-center gap-3">
             <Pressable ref={back} testID="report-sheet-close" role="button" onPress={onClose}
@@ -56,9 +56,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
                 row: (value) => `report-sheet-category-${value}`, clear: 'report-sheet-category-clear' }} />
           </View> : null}
         </View>
-        {!phone && <DialogClose asChild>
-          <IconButton variant="ghost" size="sm" accessibilityLabel="Close"><XIcon size={16} /></IconButton>
-        </DialogClose>}
+        {!phone && <PanelClose label="Close" />}
       </View>
       <ScrollView className="flex-1" contentContainerClassName="px-4">
         {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border">
