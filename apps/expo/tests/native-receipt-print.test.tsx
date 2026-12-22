@@ -232,7 +232,9 @@ describe("the cart note on an iOS till", () => {
     const order = builder.getSnapshot();
     render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone={false} order={order}
       store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1" /><PortalHost /></>);
-    return paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' });
+    const receipt = paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' });
+    // An unpaid cart's receipt is marked as a draft, as TallyUI marks a live order.
+    return { ...receipt, header: { ...receipt.header, orderNumber: `${order.id.slice(-8)} (draft)` } };
   }
 
   it("offers Print, prints the sale's Standard page once, and Back returns to the form", async () => {
@@ -244,6 +246,7 @@ describe("the cart note on an iOS till", () => {
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(page);
     expect(page).toContain('Shirt');
+    expect(page).toContain('(draft)');
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
