@@ -1042,6 +1042,13 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
+  // AUDIT 13: v2 (receipt-actions.tsx onCloseAutoFocus) puts focus back on Email receipt when its dialog closes.
+  { id: '07e.12', title: 'Paid, Email receipt dialog closed', state: 'Paid screen after Email receipt opened and its X closed it: focus is back on Email receipt', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-x').click();
+    await expect(page.getByTestId('receipt-email-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('receipt-email-open')).toBeFocused();
+  } },
   { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
       headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } }));
