@@ -2323,6 +2323,13 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
+  // AUDIT 30: v2 explains a price the login may not edit. The store's own answer is replaced by a clear no.
+  { id: '12.41', title: 'Products, editing not allowed', state: 'A login that may not edit products rests on a Regular price: the figure is greyed and the tooltip says who can grant it', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await page.route('**/tally/v1/permissions', (route) => route.fulfill({ json: { permissions: { editProducts: false } } }));
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId(/^product-regular-price-/).first().hover();
+    await expect(page.getByRole('tooltip')).toContainText('permission to edit products');
+  }, after: (page) => page.unroute('**/tally/v1/permissions') },
   // AUDIT 30: v2 counts the variants with exactly the scanned code, not the rows that contain it.
   { id: '12.40', title: 'Products, code scanned', state: 'Products area after a wedge scan of E2E-4: the table lists that product with E2E-4B too, and the toast says 1 product matches', only: ['tablet', 'phone'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -2368,6 +2375,14 @@ export const rows: CaptureRow[] = [
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
     await expect(page.getByTestId('sales-filters')).toBeVisible();
+  } },
+  { id: '13.7', title: 'Reports: Print summary sheet', state: 'Print summary pressed after a sale: the Sales summary sheet with its scope line, the document preview and Print summary, as v2', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('reports-print-summary').click();
+    const sheet = page.getByTestId('receipt-dialog');
+    await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
+    await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
   } },
   { id: '13b', title: 'Closure history', state: 'Closures view after a close', reach: async (page) => {
     await closeRegister(page);
