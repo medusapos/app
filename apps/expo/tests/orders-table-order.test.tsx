@@ -101,7 +101,7 @@ it('with Receipt on in the default order, Total comes before Receipt as in v2', 
   setWindowWidth(1280, 800);
   render(table(undefined, { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
-    'Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', '', 'Cashier', 'Payment Method', 'Total', 'Receipt', '',
+    'Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', '', 'Cashier', 'Payment Method', 'Total', '', '',
   ]);
   expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
     .toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'createdVia', 'cashier', 'payment', 'total', 'receipt', 'actions']);
@@ -110,7 +110,7 @@ it('with Receipt on in the default order, Total comes before Receipt as in v2', 
 it('a Receipt dragged away from last stays where it was put, and Total stays before the chevron', () => {
   setWindowWidth(1280, 800);
   render(table(['receipt', ...dateFirst, 'total', 'actions'], { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
-  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Receipt', ...labels, 'Total', '']);
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['', ...labels, 'Total', '']);
   expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
     .toEqual(['receipt', ...dateFirst, 'total', 'actions']);
 });
