@@ -71,7 +71,7 @@ describe('CustomersTable', () => {
     const cells = within(screen.getByTestId('customer-row-ada')).getAllByRole('cell');
     expect(cells.map((cell) => cell.dataset.testid?.replace('customer-cell-ada-', '')))
       .toEqual(['email', 'avatar', 'id', 'first', 'last', 'billing', 'shipping', 'created', undefined]);
-    expect(cells.at(-1)?.textContent).toBe('›');
+    expect(cells.at(-1)?.querySelector('svg[width="20"]')).toBeTruthy();
   });
 
   it('omits the Actions head and chevron when switched off but still opens the row', () => {
@@ -79,7 +79,7 @@ describe('CustomersTable', () => {
     render(<CustomersTable customers={[ada]} onOpen={onOpen} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
       .toEqual(['', 'First name', 'Last name', 'Email', 'Billing address', 'Date created']);
-    expect(screen.queryByText('›')).toBeNull();
+    expect(screen.getByTestId('customer-row-ada').querySelector('svg')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ada Lovelace, ada@example.com, +44 1' }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
   });
@@ -89,7 +89,7 @@ describe('CustomersTable', () => {
       order={['actions', 'email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
       .toEqual(['', 'Email', '', 'First name', 'Last name', 'Billing address', 'Date created']);
-    expect(within(screen.getByTestId('customer-row-ada')).getAllByRole('cell')[0].textContent).toBe('›');
+    expect(within(screen.getByTestId('customer-row-ada')).getAllByRole('cell')[0].querySelector('svg[width="20"]')).toBeTruthy();
   });
 
   it('cuts every nonempty column header to one line with an ellipsis', () => {
@@ -150,14 +150,57 @@ describe('CustomersTable', () => {
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 1')).toBe(row);
   });
 
-  it('opens the customer from the row, which ends in a chevron', () => {
+  it('opens the customer from the row with a decorative chevron on a coarse pointer', () => {
     const onOpen = vi.fn();
     render(<CustomersTable customers={[ada]} onOpen={onOpen} />);
     const row = screen.getByTestId('customer-row-ada');
-    expect(within(row).getByText('›')).toBeTruthy();
+    expect(within(row).getAllByRole('cell').at(-1)?.querySelector('svg[width="20"][aria-hidden="true"]')).toBeTruthy();
+    expect(screen.queryByTestId('customer-row-ada-open')).toBeNull();
+    expect(within(row).queryByRole('button')).toBeNull();
     expect(row.getAttribute('role')).toBe('button');
     fireEvent.click(row);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
+  });
+
+  describe('with a fine pointer', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(pointer: fine)' || query === '(hover: hover)',
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      }));
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('opens only from the chevron when Actions is shown', () => {
+      const onOpen = vi.fn();
+      render(<CustomersTable customers={[ada]} onOpen={onOpen} />);
+      const row = screen.getByTestId('customer-row-ada');
+      expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 1')).toBe(row);
+      expect(row.getAttribute('role')).not.toBe('button');
+      expect(classes(row)).not.toContain('active:bg-accent');
+      expect(classes(row)).not.toContain('web:hover:bg-accent');
+      fireEvent.click(row);
+      fireEvent.click(within(row).getByTestId('customer-cell-ada-email'));
+      expect(onOpen).not.toHaveBeenCalled();
+      const open = within(row).getByRole('button', { name: 'Open customer Ada Lovelace' });
+      expect(open).toBe(screen.getByTestId('customer-row-ada-open'));
+      expect(open.querySelector('svg[width="20"]')).toBeTruthy();
+      fireEvent.click(open);
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
+    });
+
+    it('opens from the row when Actions is hidden', () => {
+      const onOpen = vi.fn();
+      render(<CustomersTable customers={[ada]} onOpen={onOpen} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
+      expect(screen.queryByTestId('customer-row-ada-open')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Ada Lovelace, ada@example.com, +44 1' }));
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
+    });
+
+    it('labels the chevron with the email for a customer with only an email', () => {
+      render(<CustomersTable customers={[{ id: 'nn', name: '', email: 'solo@example.com' }]} onOpen={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Open customer solo@example.com' })).toBe(screen.getByTestId('customer-row-nn-open'));
+    });
   });
 
   it('shows billing address lines separately and removes both header and cell when hidden', () => {
@@ -175,7 +218,7 @@ describe('CustomersTable', () => {
 
   it('without onOpen, rows have no chevron and are not buttons', () => {
     render(<CustomersTable customers={[ada]} />);
-    expect(screen.queryByText('›')).toBeNull();
+    expect(screen.getByTestId('customer-row-ada').querySelector('svg')).toBeNull();
     expect(screen.getByTestId('customer-row-ada').getAttribute('role')).not.toBe('button');
     expect(within(screen.getByTestId('customer-row-ada')).queryByRole('button')).toBeNull();
   });
