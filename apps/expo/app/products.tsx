@@ -296,16 +296,19 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
   </View>;
 }
 
-// v2's phone row: the thumbnail while Image is on, name over SKU, price over the stock line. Only the › opens the product, as in the table;
-// a variation sub-row is indented under its product row and shows the variant's title.
+// As in v2, pressing the phone row opens the product or variation. The › stays the keyboard way in.
+// A variation sub-row is indented under its product row and shows the variant's title.
 function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: boolean; variation: boolean; onOpen: () => void }) {
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
-    {image ? <ProductThumb row={row} phone /> : null}
-    <View className="min-w-0 flex-1">
-      <Text numberOfLines={1}>{row.label}</Text>
-      {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
-    </View>
-    <PhonePriceStock row={row} />
+    <Pressable testID={`product-row-press-${row.id}`} className="min-w-0 flex-1 flex-row gap-3"
+      accessible={false} tabIndex={-1} onPress={onOpen}>
+      {image ? <ProductThumb row={row} phone /> : null}
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1}>{row.label}</Text>
+        {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
+      </View>
+      <PhonePriceStock row={row} />
+    </Pressable>
     <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
       onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;
@@ -314,12 +317,15 @@ function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: 
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
 function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
   return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
-    {image ? <ProductThumb row={item} phone /> : null}
-    <View className="min-w-0 flex-1">
-      <Text numberOfLines={1}>{item.name}</Text>
-      <VariationsToggle item={item} />
-    </View>
-    <PhonePriceStock row={item} />
+    <Pressable testID={`product-row-press-${item.id}`} className="min-w-0 flex-1 flex-row gap-3"
+      accessible={false} tabIndex={-1} onPress={onOpen}>
+      {image ? <ProductThumb row={item} phone /> : null}
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1}>{item.name}</Text>
+        <VariationsToggle item={item} />
+      </View>
+      <PhonePriceStock row={item} />
+    </Pressable>
     <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
       onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;

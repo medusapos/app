@@ -1018,6 +1018,12 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-open-orders-bottom').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2's Template and Printer selects and their options are 48 px tall (min-h-12).
+  { id: '07.10', title: 'Paid, Template menu open', state: 'Paid screen after a cash sale with the Template menu open: 48 px trigger and options (v2 j2-6)', only: ['phone', 'tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await expect(page.getByTestId('receipt-template-option-thermal-80mm')).toBeVisible();
+  } },
   // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
   { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
@@ -1035,6 +1041,13 @@ export const rows: CaptureRow[] = [
     await completeSale(page);
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
+  } },
+  // AUDIT 13: v2 (receipt-actions.tsx onCloseAutoFocus) puts focus back on Email receipt when its dialog closes.
+  { id: '07e.12', title: 'Paid, Email receipt dialog closed', state: 'Paid screen after Email receipt opened and its X closed it: focus is back on Email receipt', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-x').click();
+    await expect(page.getByTestId('receipt-email-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('receipt-email-open')).toBeFocused();
   } },
   { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
@@ -2173,6 +2186,12 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-list')).toBeVisible();
     await expect(page.getByTestId('products-settings-button')).toBeVisible();
+  } },
+  // AUDIT 30: v2's phone row opens the product from a press anywhere on it, not only the chevron.
+  { id: '12.42', title: 'Products, phone row press', state: 'Products area on a phone: E2E product 1 pressed on its name, its product sheet open (v2 p1-2)', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-list').getByText('E2E product 1', { exact: true }).click();
+    await expect(page.getByTestId('product-edit-sheet').getByText('Edit E2E product 1', { exact: true })).toBeVisible();
   } },
   { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
