@@ -113,12 +113,21 @@ it('waits for the saved sale to reach recent before showing its details', async 
 });
 
 it('reads an unlisted order once and opens its details without waiting for the list', async () => {
-  listOrders.mockReturnValue(new Promise(() => {}));
+  let finish!: (page: StoreOrderPage) => void;
+  listOrders.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   getOrders.mockResolvedValue([order]);
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ orders: [
+    { id: order.id, metadata: { tally_note: 'Wrap separately' } }, { id: other.id },
+  ] }));
   await mount({ orderId: order.id });
   expect(getOrders).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ capabilities: session.capabilities }), [order.id]);
   expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1001');
   expect(screen.getByTestId('store-order-tab-view')).toBeTruthy();
+  expect(screen.getByTestId('store-order-detail-note-text').textContent).toBe('Wrap separately');
+  await act(async () => finish({ orders: [other], hasMore: false }));
+  expect(screen.getByTestId('orders-row-order_2')).toBeTruthy();
+  expect(screen.getByTestId('store-order-detail-note-text').textContent).toBe('Wrap separately');
+  expect(getOrders).toHaveBeenCalledOnce();
 });
 
 it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Load more later lists it ($#)', async ({ answer }) => {

@@ -282,7 +282,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useLayoutEffect(() => {
     currentList.current = { result, status: filters.status, retry };
   }, [result, filters.status, retry]);
-  const refresh = useCallback(async (id: string): Promise<StoreOrder | null> => {
+  // null: could not read; undefined: the store answered that it has no such order.
+  const refresh = useCallback(async (id: string): Promise<StoreOrder | null | undefined> => {
     if (!connector.getOrders) return null;
     const reads = billingReads.current;
     let orders: StoreOrder[];
@@ -293,7 +294,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return null;
     }
     const order = orders.find(item => item.id === id);
-    if (!reads.live || !order) return null;
+    if (!reads.live) return null;
+    if (!order) return undefined;
     setResult(before => before?.orders.some(item => item.id === id)
       ? { ...before, orders: before.orders.map(item => item.id === id ? order : item) } : before);
     const list = currentList.current;
