@@ -140,23 +140,24 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         </View>
       </Toast></View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
-      <View className="flex-row items-center justify-end px-4 pt-4">
-        <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
-        {!reprint && <TabsList className="flex-1 flex-row">
-          <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
-          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className="flex-1"><Text>Edit</Text></TabsTrigger>}
-          <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
-        </TabsList>}
+      <View className="flex-row items-center justify-between px-4 pt-4">
+        <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
         <DialogClose asChild>
           <IconButton variant="ghost" size="sm" testID="store-order-dismiss" accessibilityLabel="Close panel">
             <XIcon size={16} />
           </IconButton>
         </DialogClose>
       </View>
+      {!reprint && <View className="px-4 pt-2"><TabsList className="w-full flex-row">
+          <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
+          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className="flex-1"><Text>Edit</Text></TabsTrigger>}
+          <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+        </TabsList></View>}
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => setReprint(false)} />
         : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
+        showOrderNumber={false}
         {...storeOrderDetailFigures(order, thumbnails)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
@@ -198,7 +199,6 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
-          <Text className="text-lg font-bold text-foreground">{`Order #${order.reference}`}</Text>
           <RecordJsonView record={order} testID="store-order-json" />
         </ScrollView>
       </TabsContent></>}

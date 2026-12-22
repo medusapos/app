@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { orderReference } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -50,6 +51,17 @@ function renderTill(order: PosOrder, cashierNames?: Readonly<Record<string, stri
   render(<SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
     onFlush={vi.fn()} cashierNames={cashierNames} /><PortalHost /></SessionProvider>);
 }
+
+it.each(['view', 'json'])('shows the till order number once as the dialog title above %s', async tab => {
+  const order = paidSale(), name = `Order ${orderReference(order)}`;
+  renderTill(order);
+  fireEvent.click(await screen.findByTestId(`order-detail-tab-${tab}`));
+  const title = within(screen.getByRole('dialog', { name })).getByText(name, { ignore: '[data-testid="order-detail-json"] *' });
+  expect(title.closest('[role="tabpanel"]')).toBeNull();
+  let fiber = Reflect.get(title, Object.keys(title).find(key => key.startsWith('__reactFiber$'))!).return;
+  while (!fiber.memoizedProps?.className) fiber = fiber.return;
+  expect(fiber.memoizedProps.className).not.toContain('sr-only');
+});
 
 it('shows the till date, store and cashier together without a separate cashier line', async () => {
   const order = { ...paidSale(), cashierRef: 'ann@store.test' };
