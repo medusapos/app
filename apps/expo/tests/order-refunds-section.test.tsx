@@ -278,7 +278,7 @@ describe('OrderRefundsSection', () => {
     show(store, { paidMinor: exactPaidMinor(roundedSale()), refundedMinor: refunded(store, pending) });
     expect(text('net')).toBe(money(0));
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(248)}`);
-    expect(text('order-refunds-card-0-line-0')).toBe(`Plain strap−2−${money(0)}−${money(248)}`);
+    expect(text('order-refunds-card-0-line-0')).toBe(`Plain strap−2${money(0)}−${money(248)}`);
   });
 
   it('row 14: a store refund whose lines were dropped lands a record with lines and R on its exact amount', () => {
@@ -323,7 +323,7 @@ describe('OrderRefundsSection', () => {
     expect(pending).toEqual([]);
     render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
       <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
-    expect(text('refunded')).toBe(`−${money(0)}`);
+    expect(text('refunded')).toBe(money(0));
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 

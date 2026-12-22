@@ -327,7 +327,7 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(sheet.getByTestId('store-order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
     expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(1200)}`);
     expect(sheet.getByTestId('store-order-refunds-card-0-reason').textContent).toBe('“Damaged”');
-    expect(sheet.getByTestId('store-order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
+    expect(sheet.getByTestId('store-order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1${money(0)}−${money(1200)}`);
   });
 
   it('row 11: the exact capture 2.48 with an emptying refund of 2.50 (R 2) awaiting the store: Net 0.00, Refund −2.48', async () => {
