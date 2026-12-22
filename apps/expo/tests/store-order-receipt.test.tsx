@@ -136,6 +136,7 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     render(sheet(storeOrder()));
     const receipt = await openReceipt();
     const page = receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    expect(receipt.getByTestId('receipt-printer-mismatch')).toBeTruthy();
     expect(page).toContain('#1001');
     expect(page).toContain('Blue shirt');
   });

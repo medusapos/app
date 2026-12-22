@@ -91,6 +91,7 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${orderReference(order)}`);
     expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     expect(screen.queryByTestId('receipt-email-open')).toBeNull();
   });
@@ -270,6 +271,8 @@ describe('order detail Receipt (row 10.3)', () => {
     render(sheet(order));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     const page = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    expect(screen.getByTestId('receipt-printer-mismatch').dataset.print).toBe('hide');
+    expect(document.getElementById(PRINT_STYLE_ID)?.textContent).toContain('[data-print="hide"] { display: none !important }');
     expect(page).toContain('width: 48ch');
     expect(page).toContain(orderReference(order));
     expect(page).not.toContain(order.id);
@@ -456,6 +459,7 @@ describe('order detail Receipt (row 10.3)', () => {
       render(sheet(order));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
       await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter'));
+      expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
       fireEvent.click(screen.getByTestId('paid-print'));
       const epos = await waitFor(() => {
         const calls = requests.mock.calls.filter(([url]) => String(url).includes('/epos/'));
