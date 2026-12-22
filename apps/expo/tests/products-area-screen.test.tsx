@@ -264,7 +264,7 @@ describe('ProductsAreaScreen', () => {
     mount();
     press('product-variations-p4');
     press('product-table-sort-price');
-    expect(order()).toEqual(['product-row-p4', 'product-row-v4a', 'product-row-v4b', 'product-row-v1']);
+    expect(order()).toEqual(['product-row-p4', 'product-row-v4b', 'product-row-v4a', 'product-row-v1']);
   });
 
   it('shows the Offline mark before the search while offline', () => {
@@ -1975,11 +1975,11 @@ describe('variation sub-rows', () => {
   });
 
   // The header cycles asc, desc, none; the table starts ascending, so one press sorts descending.
-  it('sorting the Product column descending puts p4 first, its sub-rows B then A right under it', () => {
+  it('sorting the Product column descending puts p4 first, its sub-rows A then B right under it', () => {
     show();
     fireEvent.click(toggle());
     fireEvent.click(screen.getByTestId('product-table-sort-name'));
-    expect(rowIds()).toEqual(['p4', 'v4b', 'v4a', 'v1']);
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v1']);
   });
 
   it('on a phone p4 is one list row with the toggle, which shows its sub-rows after it', () => {

@@ -597,9 +597,20 @@ describe('productAreaItems', () => {
       .toMatchObject({ kind: 'product', stockStatus: 'in_stock', stock: '3' });
   });
 
-  it("sorts name descending with each product's sub-rows directly under it, descending among themselves", () => {
+  it('sorts by name descending and keeps sub-rows in catalogue order', () => {
     expect(ids(productAreaItems(rows, products, { field: 'name', dir: 'desc' }, open, valueOf)))
-      .toEqual(['shirt-one', 'mug', 'mug-b', 'mug-a']);
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
+  });
+
+  it('keeps sub-rows in catalogue order when shown lists them in reverse', () => {
+    const shown = [rows[2], rows[0], rows[1]];
+    expect(ids(productAreaItems(shown, products, null, open, valueOf))).toEqual(['mug', 'mug-a', 'mug-b', 'shirt-one']);
+  });
+
+  it('sorts by price descending and keeps sub-rows in catalogue order', () => {
+    const shown = [rows[1], rows[2], rows[0]];
+    expect(ids(productAreaItems(shown, products, { field: 'price', dir: 'desc' }, open, (item) => item.priceValue)))
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });
 
   it('keeps catalogue order with no sort', () => {
