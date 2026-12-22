@@ -1041,6 +1041,48 @@ describe('ProductsAreaScreen', () => {
       expect(menuIds()).toHaveLength(2);
     });
 
+    it('moves focus from the search box through the tags and back without picking one', () => {
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      press('products-tags');
+      const search = screen.getByTestId('products-tags-search');
+      const first = screen.getByTestId('products-tag-tag_organic');
+      const last = screen.getByTestId('products-tag-tag_seasonal');
+      act(() => { search.focus(); });
+      expect(fireEvent.keyDown(search, { key: 'ArrowDown' })).toBe(false);
+      expect(document.activeElement).toBe(first);
+      expect(fireEvent.keyDown(first, { key: 'ArrowDown' })).toBe(false);
+      expect(document.activeElement).toBe(last);
+      expect(fireEvent.keyDown(last, { key: 'ArrowDown' })).toBe(false);
+      expect(document.activeElement).toBe(last);
+      expect(fireEvent.keyDown(last, { key: 'ArrowUp' })).toBe(false);
+      expect(document.activeElement).toBe(first);
+      expect(fireEvent.keyDown(first, { key: 'ArrowUp' })).toBe(false);
+      expect(document.activeElement).toBe(search);
+      expect(chip().textContent).toBe('Tags');
+      expect(screen.getByTestId('products-tags-menu')).toBeTruthy();
+    });
+
+    it('skips the clear button, leaves Shift+Down alone and keeps focus in the box with no matches', () => {
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      press('products-tags');
+      const search = screen.getByTestId('products-tags-search');
+      act(() => { search.focus(); });
+      fireEvent.change(search, { target: { value: 'sea' } });
+      expect(screen.getByTestId('products-tags-search-clear')).toBeTruthy();
+      expect(fireEvent.keyDown(search, { key: 'ArrowDown', shiftKey: true })).toBe(true);
+      expect(document.activeElement).toBe(search);
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByTestId('products-tag-tag_seasonal'));
+      act(() => { search.focus(); });
+      fireEvent.change(search, { target: { value: 'hat' } });
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(search);
+    });
+
     it('narrows together with the category, In stock and the search', () => {
       stubStorage();
       sessionState.session = session;
