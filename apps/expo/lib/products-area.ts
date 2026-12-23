@@ -386,24 +386,16 @@ export function filterProductAreaRowsByCollection(rows: ProductAreaRow[], collec
   return rows.filter((row) => row.collectionId === collectionId);
 }
 
-// The search text's words without the punctuation around each, joined by a space; '' when no word is left.
-const searchTerms = (query: string): string => query.split(/[\p{Z}\p{C}]+/u)
-  .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
-  .filter(Boolean)
-  .join(' ');
-
 /** Whether a search opens the product's row: only when its own name lacks one of the words, so a variation supplied it. */
 export function searchOpensProduct(name: string, query: string): boolean {
-  return !matchesWords(searchTerms(query), [name]);
+  return !matchesWords(query, [name]);
 }
 
 /** Rows whose name, SKU or barcode holds every term of the query, ignoring case (v2: "finds products by name, SKU or
  * barcode"); an empty query keeps them all. */
 export function filterProductAreaRows(rows: ProductAreaRow[], query: string): ProductAreaRow[] {
   if (!query.trim()) return rows;
-  const terms = searchTerms(query);
-  if (!terms) return [];
-  return rows.filter((row) => matchesWords(terms, [row.name, row.sku, row.barcode]));
+  return rows.filter((row) => matchesWords(query, [row.name, row.sku, row.barcode]));
 }
 
 /** Only rows with the picked stock status; off returns the same array. */

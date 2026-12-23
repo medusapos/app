@@ -21,9 +21,33 @@ describe('matchesWords', () => {
     expect(matchesWords('k-2', ['k 2'])).toBe(false);
   });
 
+  it('ignores punctuation around a word', () => {
+    for (const query of ['(shirt)', '"blue shirt"', 'shirt,', 'shirt!']) {
+      expect(matchesWords(query, ['Blue shirt']), query).toBe(true);
+    }
+    expect(matchesWords('(0.4)', ['0.4 mm nib'])).toBe(true);
+    expect(matchesWords('0.4', ['0.4 mm nib'])).toBe(true);
+    expect(matchesWords('0.4', ['04 mm'])).toBe(false);
+  });
+
+  it('keeps punctuation in the fields', () => {
+    expect(matchesWords('bc', ['(b)c'])).toBe(false);
+  });
+
+  it('splits words at a no-break space and at control characters', () => {
+    expect(matchesWords('shirt\u00a0blue', ['Blue shirt'])).toBe(true);
+    expect(matchesWords('shirt\u0000blue', ['Blue shirt'])).toBe(true);
+  });
+
+  it('finds nothing for punctuation alone', () => {
+    expect(matchesWords('!!', ['Mug'])).toBe(false);
+    expect(matchesWords('- !', ['Mug - blue!'])).toBe(false);
+  });
+
   it('matches blank queries even without fields', () => {
     expect(matchesWords('', [])).toBe(true);
     expect(matchesWords('  \t\n', [])).toBe(true);
+    expect(matchesWords('\u0000 \u00a0', [])).toBe(true);
   });
 
   it('ignores missing fields', () => {
