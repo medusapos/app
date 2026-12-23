@@ -15,14 +15,13 @@ import { customerInitials } from '../lib/guest-initials';
 import { registerCollections } from '../lib/order-store';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
 import { useRegisterList } from '../lib/register-context';
 import type { RefundFormInput } from '../lib/refund';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings, storeTaxLabels } from '../lib/store-settings';
-import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
+import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -131,7 +130,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   initialView?: 'detail' | 'receipt';
   /** The receipt was opened (true) or left (false) inside the sheet. */
   onReceiptChange?: (showing: boolean) => void;
-  receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
+  receiptEmail?: SheetReceiptEmail;
   cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   onRetry: (orderIds: string[]) => Promise<number>; onFlush: () => Promise<void>;
@@ -165,14 +164,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [syncing, setSyncing] = useState(false);
   const sync = useSheetSync(order?.id, order?.syncStatus === 'applied' && order.serverRefs?.orderId && onRefresh ? () => onRefresh(order) : undefined);
-  const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
-  const baseUrl = session?.baseUrl ?? '';
-  const emailQueue = useReceiptEmailQueue(defaultStorage(), baseUrl);
-  useReceiptEmailSent(baseUrl, row => {
-    if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
-  });
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); setSent(null); }, [order?.id, initialView]);
+  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   const adminNotice = refusal && !refundDetails && !refundsUnread ? REFUND_ADMIN_TEXT[refusal] : undefined;
@@ -201,22 +194,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
-  const outcome = receiptEmail ? paidEmailNotice(emailQueue, order?.id, sent) : undefined;
-  const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
-    : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
-    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
-  const emailReceipt = receiptEmail && order && session ? <EmailReceipt orderId={order.serverRefs?.orderId} defaultEmail={order.customer?.email}
-    online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
-    queue={(email, attempted) => {
-      const storage = defaultStorage();
-      enqueueReceiptEmail(storage, session.baseUrl, order.id, email, Date.now(), attempted);
-      const queued = receiptEmailQueued(storage, session.baseUrl, order.id, email);
-      if (queued) receiptEmail.drain();
-      return queued;
-    }} onSentChange={result => {
-      if (result === null) setSent(null);
-      else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
-    }} /> : undefined;
+  const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.id, orderId: order?.serverRefs?.orderId,
+    defaultEmail: order?.customer?.email, initialView });
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);

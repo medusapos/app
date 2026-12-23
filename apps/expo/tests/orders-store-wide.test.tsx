@@ -1065,6 +1065,35 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
+  it.each(['synced', 'offline'] as const)("another till's order dates its payment and emails its receipt (%s)", async (pullState) => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl: context.baseUrl, pullState, status: 'ready',
+      products: [], traits: medusaProductTraits, currency: 'EUR' };
+    publishCatalogue(snapshot);
+    const captured_at = '2026-11-26T14:15:00Z';
+    billingFetch.mockImplementation(async () => billingAnswer([{ id: 'order_1', payment_collections: [{ payments: [{ captured_at }] }] }]));
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(screen.getByTestId('store-order-detail-payment-pay_1-time').textContent).toBe(`Captured ${formatOrderDate(captured_at)}`);
+    fireEvent.click(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-receipt'));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    await settle();
+    if (pullState === 'offline') {
+      expect(emailReceipt).not.toHaveBeenCalled();
+      expect(screen.getByTestId('receipt-email-queued')).toBeTruthy();
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+      await settle();
+    }
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, 'order_1', 'buyer@example.com');
+    expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
+    expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
+  });
+
   it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
     listOrders.mockResolvedValue(page([storeOrder(1)]));
@@ -1527,7 +1556,8 @@ describe('The store copy of an open till sale', () => {
     expect(refunded()).toBe(minus(500));
   });
 
-  it.each([['no answer', () => Promise.reject(new Error('offline'))], ['no order', async () => []]])('Sync with %s fails and keeps the copy', async (_name, answer) => {
+  it.each([['no answer', () => Promise.reject(new Error('offline'))], ['no order', async () => []],
+    ["another sale's order", async () => [{ ...since, clientOrderId: 'another-sale' }]]])('Sync with %s fails and keeps the copy', async (_name, answer) => {
     await mount();
     vi.mocked(connector.getOrders!).mockImplementation(answer);
     await sync();
@@ -1540,6 +1570,26 @@ describe('The store copy of an open till sale', () => {
     await mount().then(sync);
     await act(async () => late([order]));
     expect(refunded()).toBe(minus(500));
+  });
+
+  it('a late Sync answer leaves the sale the browser has moved on to its own read', async () => {
+    const next: PosOrder = { ...sale('Blue hat', 'applied'), serverRefs: { orderId: 'order_8', totalMinor: 1200 } };
+    const nextOrder = storeOrder(8, { clientOrderId: next.id, totalMinor: 1200, refunds: [{ id: 'refund_8', amountMinor: 100 }] });
+    withSales(mine, next);
+    const answers: Record<string, (orders: StoreOrder[]) => void> = {};
+    window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`);
+    try {
+      await mount();
+      vi.mocked(connector.getOrders!).mockImplementation((_context, ids) => new Promise(resolve => { answers[ids[0]] ??= resolve; }));
+      await sync();
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+      expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+      await act(async () => answers.order_9([since]));
+      await act(async () => answers.order_8([nextOrder]));
+      expect(refunded()).toBe(minus(100));
+    } finally { window.history.pushState(null, '', '/'); }
   });
 
   it.each(['applied', 'pending'] as const)('pictures follow the till line id, not the place in the store copy (%s)', async (syncStatus) => {

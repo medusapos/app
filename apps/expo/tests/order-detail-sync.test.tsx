@@ -186,6 +186,12 @@ describe('order detail Sync (row 10.3)', () => {
       await act(async () => { fireEvent.click(await screen.findByTestId('order-detail-sync')); });
       expect([onFlush, onRefresh].map(fn => fn.mock.calls.length)).toEqual([1, 0]);
     });
+
+    it('a refused sale, which the store never saved, still shows no Sync', async () => {
+      render(sheet(sale('rejected', 'tender_mismatch'), undefined, undefined, onRefresh));
+      expect(await screen.findByTestId('order-detail-actions')).toBeTruthy();
+      expect(screen.queryByTestId('order-detail-sync')).toBeNull();
+    });
   });
 
   it('Sync is disabled while the send is in flight, and enabled again after it', async () => {
