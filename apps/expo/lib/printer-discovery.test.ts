@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { findPrinters, localNetworkPermission, type LocalNetworkState, type PrinterSearch } from './printer-discovery';
+import { findPrinters, localNetworkPermission, type LocalNetworkState, type PrinterSearch, type PrinterSearchProgress } from './printer-discovery';
 
 const EPSON = '/cgi-bin/epos/service.cgi';
 const STAR = '/StarWebPRNT/SendMessage';
@@ -13,6 +13,7 @@ let requests: { url: string; init: RequestInit & { targetAddressSpace?: string }
 let running: Set<string>;
 let peakHosts: number;
 let controller: AbortController;
+let progress: PrinterSearchProgress[];
 
 // As a browser: an answer or a refusal comes after 1 ms, and an abort rejects with an AbortError.
 const fakeFetch = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => new Promise<Response>((resolve, reject) => {
@@ -37,13 +38,13 @@ const plainRequests = () => requests.filter(({ url }) => url.startsWith('http:')
 
 beforeEach(() => {
   vi.useFakeTimers();
-  answers = {}; otherwise = () => 'silent'; requests = []; running = new Set(); peakHosts = 0; controller = new AbortController();
+  answers = {}; otherwise = () => 'silent'; requests = []; running = new Set(); peakHosts = 0; controller = new AbortController(); progress = [];
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function start(secure = false, permission = vi.fn<() => Promise<LocalNetworkState>>().mockResolvedValue('granted')) {
   const state: { result?: PrinterSearch } = {};
-  void findPrinters({ secure, fetch: fakeFetch, permission, signal: controller.signal }).then((result) => { state.result = result; });
+  void findPrinters({ secure, fetch: fakeFetch, permission, signal: controller.signal, onProgress: (now) => progress.push(now) }).then((result) => { state.result = result; });
   return { state, permission };
 }
 async function find(...args: Parameters<typeof start>) {
@@ -77,6 +78,19 @@ describe('findPrinters', () => {
     const { printers, reason } = await find();
     expect(printers.map(({ address, vendor }) => [address, vendor])).toEqual([['star.local', 'star'], ['192.168.1.100', 'epson'], ['10.0.0.1', 'star']]);
     expect(reason).toBeUndefined();
+  });
+
+  it("keeps a host an Epson when its Star answer comes in the same moment, after the Epson's", async () => {
+    const settle: Record<string, (response: Response) => void> = {};
+    const send = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      return new URL(url).hostname === '192.168.1.50' ? new Promise<Response>((resolve) => { settle[url] = resolve; }) : Promise.reject(new TypeError('Failed to fetch'));
+    });
+    const search = findPrinters({ secure: false, fetch: send, permission: async () => 'granted', signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(100);
+    for (const url of [`http://192.168.1.50:8008${EPSON}`, `https://192.168.1.50${STAR}`]) settle[url]!({ status: 200 } as Response);
+    await vi.runAllTimersAsync();
+    expect((await search).printers).toMatchObject([{ address: '192.168.1.50', vendor: 'epson' }]);
   });
 
   it.each([
@@ -113,6 +127,13 @@ describe('findPrinters', () => {
       expect(init).toEqual({ redirect: 'error', signal: expect.any(AbortSignal), ...(url.startsWith('http:') ? { targetAddressSpace: 'local' } : {}) });
     }
     expect(requests.filter(({ url }) => isGateway(url))).toHaveLength(14);
+  });
+
+  it('reports the hosts tried, from none to all, and lists them all', async () => {
+    await find();
+    expect(progress.map(({ tested, total }) => [tested, total])).toEqual(Array.from({ length: COMMON + 1 }, (_, tested) => [tested, COMMON]));
+    expect(progress[0]!.addresses).toEqual(probedHosts());
+    expect(progress.at(-1)!.addresses).toEqual(probedHosts());
   });
 
   it.each([['http', 0], ['https', 1]] as const)('searches at once on an %s page, reading a granted permission %i times', async (page, reads) => {
@@ -169,21 +190,25 @@ describe('findPrinters on an https page', () => {
   });
 
   it.each([
-    ['in the middle of the search', 'granted'], ['while the browser waits for an answer', 'prompt'],
-  ] as const)('stops every request when aborted %s, and settles with nothing', async (_, access) => {
-    answers = { [`https://printer.local${STAR}`]: 200 };
+    ['once one printer answered', 'granted', { [`https://printer.local${STAR}`]: 200 }, ['printer.local']],
+    ['once two answered, the later host first', 'granted',
+      { [`https://epson.local${STAR}`]: 'refuse', [`http://epson.local:80${STAR}`]: 200, [`https://star.local${STAR}`]: 200 }, ['epson.local', 'star.local']],
+    ['while it looks for live networks', 'granted', {}, []], ['while the browser waits for an answer', 'prompt', {}, []],
+  ] as const)('stops every request when aborted %s, and settles at once with what it found', async (_, access, given, found) => {
+    answers = given;
     const permission = asked(access);
     const { state } = start(true, permission);
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(found.length > 0 ? 2000 : 1000);
     expect(running.size).toBeGreaterThan(0);
     const sent = requests.length;
     controller.abort();
     await vi.advanceTimersByTimeAsync(0);
-    expect(state.result).toEqual({ printers: [] });
+    expect(state.result).toEqual({ printers: found.map((address) => expect.objectContaining({ address, vendor: 'star' })) });
     expect(running.size).toBe(0);
     permission.mockResolvedValue('granted');
     await vi.runAllTimersAsync();
     expect(requests).toHaveLength(sent);
+    expect(progress).toHaveLength(found.length > 0 ? 1 : 0);
   });
 });
 

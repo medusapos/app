@@ -21,6 +21,7 @@ import { ProductNotFoundSheet } from '../components/product-not-found-sheet';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
+import { useJsonCopy } from '../components/record-json-view';
 import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { filterChipIcon } from '../components/filter-chip-icons';
@@ -412,6 +413,13 @@ function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => 
   }, [baseEdit, syncCatalogue]);
 }
 
+// The copy error sits in the footer, inside the dialog, and goes when the sheet closes.
+function ProductSheet({ footer, ...props }: React.ComponentProps<typeof ProductEditSheet>) {
+  const { copyText, toast } = useJsonCopy('product-edit-sheet-json-copy-error');
+  return <ProductEditSheet {...props} copyText={copyText}
+    footer={toast || footer ? <View className="gap-2 sm:items-start">{toast}{footer}</View> : undefined} />;
+}
+
 // v2's Products area: the Sale's catalogue when the Sale holds one, else its own read of the same cache. Prices, stock
 // and barcodes are edited here by a user the store allows; everything else in Medusa Admin.
 export default function ProductsAreaScreen() {
@@ -516,16 +524,18 @@ export default function ProductsAreaScreen() {
   const openSheet = useMemo(() => {
     if (!productDoc || !traits) return;
     let doc = productDoc;
+    let json: unknown = productDoc;
     const sheetTraits = { ...traits };
     const variants = (productDoc as MedusaProductDocument).variants;
     if (openVariantId) {
       const variant = variants?.find(({ id }) => id === openVariantId);
       if (!variant || variationName === undefined) return;
       doc = { ...productDoc, variants: [variant] };
+      json = variant;
       sheetTraits.getName = () => variationName;
     } else if (variants && variants.length > 1) sheetTraits.getPrices = () => [];
     if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
-    return { doc, traits: sheetTraits };
+    return { doc, json, traits: sheetTraits };
   }, [productDoc, traits, currency, openVariantId, variationName]);
   const scansActive = pathname === '/products' && !(ready && openSheet);
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
@@ -865,15 +875,15 @@ export default function ProductsAreaScreen() {
     </View> : null}
     </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
-    {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
-      footer={ready.sync ? <View className="gap-2 sm:items-start">
+    {ready && openSheet ? <ProductSheet doc={openSheet.doc} json={openSheet.json} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+      footer={ready.sync ? <>
         {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
           description="The copy on this device is unchanged. Check your connection and try again." />}
         <Button testID="product-sheet-sync" variant="outline" className="h-11"
           disabled={ready.syncing} onPress={() => { setSheetSyncPressed(true); ready.sync?.(); }}>
           <Text>Sync</Text>
         </Button>
-      </View> : undefined}
+      </> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
     {/* v2's "Showing n of m" counts top-level products after search and chips out of all sellable products.
       An open product in place counts its remaining variants out of all its variants. */}

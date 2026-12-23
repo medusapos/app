@@ -21,9 +21,9 @@ const RECEIPT_REFERENCE_PLUGIN_CONTRACT = 29;
 // Receipts print the last 8 characters of the client order id.
 const EIGHT_DIGIT_RECEIPT_REFERENCE = /^\d{8}$/;
 
-// One row of the Orders table: a sale this till holds (`storeId` when it stands for that store order), or an order only
-// the store has.
-export type OrdersRow = { kind: 'local'; key: string; order: PosOrder; storeId?: string; refunds?: StoreOrderRefund[] }
+// One row of the Orders table: a sale this till holds (`storeId` when it stands for that store order, `storeStatus` that
+// order's Medusa status), or an order only the store has.
+export type OrdersRow = { kind: 'local'; key: string; order: PosOrder; storeId?: string; storeStatus?: string; refunds?: StoreOrderRefund[] }
   | { kind: 'store'; key: string; order: StoreOrder };
 
 // The badge for Medusa's own order status word; a word the app doesn't know reads as pending.
@@ -45,7 +45,8 @@ export function mergeOrderRows(unsent: PosOrder[], recent: PosOrder[], store: St
   const local = new Map(recent.map((order) => [order.id, order]));
   for (const order of store) {
     const mine = order.clientOrderId ? local.get(order.clientOrderId) : undefined;
-    const row: OrdersRow = mine ? { kind: 'local', key: mine.id, order: mine, storeId: order.id, refunds: order.refunds } : { kind: 'store', key: order.id, order };
+    const row: OrdersRow = mine ? { kind: 'local', key: mine.id, order: mine, storeId: order.id, storeStatus: order.status, refunds: order.refunds }
+      : { kind: 'store', key: order.id, order };
     if (seen.has(row.key)) continue;
     seen.add(row.key);
     rows.push(row);

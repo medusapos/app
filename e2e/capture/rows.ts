@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
+import { captureCommands, chipsSeed, chooseRefundQuantity, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, startTender, submitStoreClosure, tenderCash, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -1838,7 +1838,7 @@ export const rows: CaptureRow[] = [
     await expect(refund).toBeVisible({ timeout: 15_000 });
     await refund.click();
     const panel = page.getByTestId('refund-modal');
-    await panel.getByTestId(/^refund-qty-/).first().getByText('+').click();
+    await chooseRefundQuantity(panel.getByTestId(/^refund-qty-/).first(), 1);
     await expect(panel.getByTestId('refund-submit')).toBeInViewport({ ratio: 1 });
     const box = (await panel.boundingBox())!;
     const { width, height } = page.viewportSize()!;
@@ -2731,6 +2731,25 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
+  { id: '12.49', title: 'Variation sheet, JSON', state: "Variation B's sheet on its JSON tab after a copy the browser refused: the variation's own record, a copy button on each node, Could not copy under it (v2 p1-5)",
+    reach: async (page) => {
+    const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
+    await openArea(page, 'Products');
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await page.getByTestId(`product-open-${variantId}`).click();
+    await page.getByTestId('product-edit-sheet-tabs-tab-json').click();
+    const json = page.getByTestId('product-edit-sheet-tabs-json');
+    await expect(json.getByText('"E2E-4B"')).toBeVisible();
+    await expect(json.getByText('"E2E-4"')).toHaveCount(0);
+    const copy = page.getByTestId('product-edit-sheet-tabs-json-copy-root');
+    // Headless Chromium has no clipboard permission: a stand-in keeps the first copy and refuses the second.
+    await page.evaluate(() => { const copied: string[] = []; Object.assign(window, { copied });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { if (copied.push(text) > 1) throw new Error('refused'); } } }); });
+    await copy.click();
+    expect(JSON.parse(await page.evaluate(() => (window as unknown as { copied: string[] }).copied[0]!)).id).toBe(variantId);
+    await copy.click();
+    await expect(page.getByTestId('product-edit-sheet-json-copy-error')).toBeInViewport();
+  } },
   { id: '12.38', title: 'Products, Product Settings tooltip', state: 'The Product Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').hover();
@@ -3363,7 +3382,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-name').fill('Counter');
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
-    await form.getByTestId('printer-form-default').click();
+    await expect(form.getByTestId('printer-form-default')).toBeChecked(); // The first printer.
     await form.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-saved')).toBeVisible();
   } },
@@ -3381,6 +3400,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('settings-add-printer').click();
     await page.getByTestId('printer-form-discover').click();
     await expect(page.getByTestId('printer-form-found-empty')).toBeVisible({ timeout: 30_000 });
+  }, after: clearPrinterSearch },
+  // Nothing answers or refuses, so each address waits out its own limit.
+  { id: '15c.15', title: 'Settings, printing: a search running', state: 'Find printers pressed and still looking: how many addresses were tried, and Stop (v2 j1-2)', only: ['desktop', 'phone'], reach: async (page, size) => {
+    // Gateways refuse, so their networks are searched whole; the rest never answer: a search long enough for the shot.
+    await page.route(onShopNetwork, (route) => (new URL(route.request().url()).hostname.endsWith('.1') ? route.abort() : undefined));
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    await page.waitForLoadState('networkidle'); // The shot waits for it too, and by then the search has ended.
+    await page.getByTestId('printer-form-discover').click();
+    await expect(page.getByTestId('printer-form-progress')).toContainText(/[1-9]\d* (of|\/) \d+/, { timeout: 30_000 });
+    await expect(page.getByTestId('printer-form-discover-stop')).toBeVisible();
   }, after: clearPrinterSearch },
   { id: '15t', title: 'Settings, tax', state: 'Settings › Tax: Calculation and Tax Rates (v2 settings/tax)', reach: (page, size) => settings(page, size, 'tax') },
   { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
