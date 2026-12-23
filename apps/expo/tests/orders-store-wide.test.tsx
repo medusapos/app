@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
+import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
+import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { BehaviorSubject, map } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
@@ -8,7 +11,7 @@ import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
   type OrderEdit, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
-import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
+import { addPosOrderCollection, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -1438,6 +1441,59 @@ describe('Orders lists the whole store (row 10)', () => {
     await settle();
     expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+});
+
+describe("This till's sale past its latest 50", () => {
+  const recent = Array.from({ length: 50 }, (_, n) => sale(`Hat ${n}`, 'applied'));
+  const plain = sale('Red hat', 'applied', '2026-10-01T11:00:00.000Z');
+  const old: PosOrder = { ...plain, taxMinor: 300, totalMinor: 1500, payments: [{ ...plain.payments[0], amountMinor: 1500 }],
+    taxByRate: [{ ratePpm: 250_000, label: 'Danish VAT 25%', netMinor: 1200, amountMinor: 300, grossMinor: 1500 }],
+    serverRefs: { orderId: 'order_1', totalMinor: 1500 } };
+  const copy = storeOrder(1, { clientOrderId: old.id, taxLines: [{ label: 'Momsen', ratePpm: 250_000, amountMinor: 300 }], taxMinor: 300 });
+  let db: RxDatabase;
+  beforeEach(async () => {
+    vi.useRealTimers();
+    db = await createRxDatabase({ name: `past50${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+    const orders = await addPosOrderCollection(db);
+    await orders.bulkInsert([...recent, old]);
+    vi.useFakeTimers();
+    withSales(...recent);
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders });
+    listOrders.mockResolvedValue(page([copy, storeOrder(2, { clientOrderId: 'other-till-sale' })]));
+  });
+  afterEach(async () => { cleanup(); vi.useRealTimers(); await db.remove(); });
+
+  it("is a row of its own that opens and prints the till's copy, and the list is read once", async () => {
+    await mount();
+    await settle();
+    expect(screen.queryByTestId('orders-row-order_1')).toBeNull();
+    fireEvent.click(within(screen.getByTestId(`orders-row-${old.id}`)).getByRole('button', { name: /^Open order / }));
+    await settle();
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+    fireEvent.click(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt'));
+    await settle();
+    const receipt = screen.getByTestId('order-detail-receipt-view').textContent;
+    expect(receipt).toContain('Danish VAT 25%');
+    expect(receipt).not.toContain('Momsen');
+    expect(listOrders).toHaveBeenCalledOnce();
+  });
+
+  it("leaves another till's sale the store's order", async () => {
+    await mount();
+    await settle();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: /^Open order / }));
+    await settle();
+    expect(screen.getByTestId('store-order-detail-sheet')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+  });
+
+  it('opens from its address when the list does not hold it', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(3)]));
+    vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: old.id });
+    await mount();
+    await settle();
+    expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(old));
   });
 });
 
