@@ -13,6 +13,7 @@ import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { EdgeSwipeBack } from '../components/edge-swipe-back';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark, useStoreOffline } from '../components/offline-mark';
@@ -756,6 +757,8 @@ export default function ProductsAreaScreen() {
       </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
+    {/* Always here, so opening or leaving a product keeps the list mounted. */}
+    <EdgeSwipeBack testID="products-place-swipe" enabled={pathname === '/products' && place !== null} onBack={() => openPlace(null)}>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
     {ready && place ? <View className="min-h-11 flex-row flex-wrap items-center gap-1 px-4 pb-2" testID="products-place">
       <Pressable ref={placeBack} role="button" testID="products-place-back" onPress={() => openPlace(null)}
@@ -794,6 +797,11 @@ export default function ProductsAreaScreen() {
         sort={place ? null : sort} onSortChange={place ? undefined : (next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
         sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
+    {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
+      <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
+      {loaded.retry ? <Button variant="outline" testID="products-retry" onPress={loaded.retry}><Text>Retry</Text></Button> : null}
+    </View> : null}
+    </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <View className="gap-2 sm:items-start">
@@ -812,10 +820,6 @@ export default function ProductsAreaScreen() {
         : PRODUCTS_SHOWING(shown, total)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
-    </View> : null}
-    {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
-      <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
-      {loaded.retry ? <Button variant="outline" testID="products-retry" onPress={loaded.retry}><Text>Retry</Text></Button> : null}
     </View> : null}
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}

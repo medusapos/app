@@ -2112,6 +2112,29 @@ describe('Products table row presses', () => {
     if (id === 'v4b') expect(screen.getByTestId(`${sheet}-readonly-sku`).textContent).toContain('E2E-4B');
   });
 
+  it('in place a press on a row opens its sheet, and a swipe from the left edge goes back with the search, filter and sort', async () => {
+    localStorage.removeItem(EXPANDED_ROWS[0]);
+    publishCatalogue(catalogue);
+    mount();
+    press('product-table-sort-price');
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E' } });
+    pickCategory('cat_food');
+    const table = screen.getByTestId('products-table');
+    press('product-variations-p4');
+    const row = within(screen.getByTestId('products-place-swipe')).getByTestId('product-row-v4a');
+    fireEvent.click(row);
+    press(`${sheet}-close`);
+    const touch = (pageX: number) => [{ identifier: 0, pageX, pageY: 300 }];
+    fireEvent.touchStart(row, { touches: touch(10), changedTouches: touch(10) });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); // the edge is measured
+    fireEvent.touchEnd(row, { touches: [], changedTouches: touch(90) });
+    expect(screen.queryByTestId('products-place')).toBeNull();
+    expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E');
+    expect(screen.queryByTestId('product-row-v1')).toBeNull();
+    expect(screen.getByTestId('product-table-sort-price-asc')).toBeTruthy();
+    expect(screen.getByTestId('products-table')).toBe(table);
+  });
+
   it('with Actions hidden, editors, the variations toggle and a category link leave the sheet closed', async () => {
     sessionState.session = { ...session, capabilities: { pluginContract: 32 } as Session['capabilities'] };
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ permissions: { editProducts: true, editVariants: true } })));
