@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, closeOrderDetail, fulfilWebOrder, inventoryLevel, openArea, placeWebOrder, refundInModal, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, backend, chooseRefundQuantity, closeOrderDetail, fulfilWebOrder, inventoryLevel, openArea, placeWebOrder, refundInModal, setInventoryLevel, signIn, test } from './helpers';
 
 // ae13 (AUDIT row 19): a web order on the till's own sales channel refunds from the store order's sheet to its own
 // payment only (TallyUI 6.20.0's RefundForm `originalMethod.only`, plugin contract 20). E2E-1's stock (50) is shared
@@ -90,7 +90,7 @@ test("an uncaptured web order's refund shows the store's sentence and moves no m
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();
     const modal = page.getByTestId('refund-modal');
-    await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
+    await chooseRefundQuantity(modal.locator('[data-testid^="refund-qty-"]').first(), 1);
     await modal.getByTestId('refund-reason').fill('e2e uncaptured web order');
     await expect(modal.getByTestId('refund-quote-refused')).toHaveText("This order's payment has no captured money to refund.", { timeout: 15_000 });
     await expect(modal.getByTestId('refund-submit')).toHaveAttribute('aria-disabled', 'true');
@@ -119,7 +119,7 @@ test("a captured web order not yet handed over is refused with the store's sente
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();
     const modal = page.getByTestId('refund-modal');
-    await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
+    await chooseRefundQuantity(modal.locator('[data-testid^="refund-qty-"]').first(), 1);
     await modal.getByTestId('refund-reason').fill('e2e unfulfilled web order');
     await expect(modal.getByTestId('refund-quote-refused')).toHaveText(
       "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin.", { timeout: 15_000 });

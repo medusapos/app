@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { adminToken, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, productSearchPlaceholder, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, chooseRefundQuantity, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, productSearchPlaceholder, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 // As in WCPOS v2, an order opened from the list has its own step in the browser's history. The sale's command is
@@ -58,8 +58,7 @@ test("the browser's Back closes an unsent refund and shows the same order", asyn
     const quantity = modal.locator('[data-testid^="refund-qty-"]').first();
     await expect(refund).toBeVisible({ timeout: 15_000 });
     await refund.click();
-    await quantity.getByText('+', { exact: true }).click();
-    await expect(quantity.getByText('1', { exact: true })).toBeVisible();
+    await chooseRefundQuantity(quantity, 1);
     await page.goBack();
     await expect(modal).toHaveCount(0);
     await expect(sheet).toBeVisible();

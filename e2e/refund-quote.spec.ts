@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
-  adminToken, backend, captureCommands, confirmRefund, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, test,
+  adminToken, backend, captureCommands, chooseRefundQuantity, confirmRefund, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, test,
 } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -39,7 +39,7 @@ test("the till shows and sends the store's figure, never the estimate", async ({
       if (response.request().method() === 'POST' && response.url().endsWith('/refund-quote')) quotes.push(response.json());
     });
 
-    await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
+    await chooseRefundQuantity(modal.locator('[data-testid^="refund-qty-"]').first(), 1);
     await modal.getByTestId('refund-reason').fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-estimate-label')).toBeVisible();
     await expect(modal.getByTestId('refund-submit')).toHaveAttribute('aria-disabled', 'true');
@@ -89,7 +89,7 @@ test('a stale figure is requoted and confirmed again', async ({ page }) => {
       await route.fulfill({ response });
     });
 
-    await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
+    await chooseRefundQuantity(modal.locator('[data-testid^="refund-qty-"]').first(), 1);
     await modal.getByTestId('refund-reason').fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-estimate-label')).toHaveCount(0);
     await modal.getByTestId('refund-submit').click();
@@ -125,14 +125,14 @@ test('quote refusal, failure with Retry, and stock-only render', async ({ page }
     const sheet = await openNewestSale(page);
     const openRefund = sheet.getByTestId('order-detail-refund');
     const modal = page.getByTestId('refund-modal');
-    const plus = modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true });
+    const quantity = modal.locator('[data-testid^="refund-qty-"]').first();
     const reason = modal.getByTestId('refund-reason');
 
     // Each opening gets a new clientRefundId and an empty selection cache.
     await openRefund.click();
     const message = 'Only 1 unit is left to refund.';
     await page.route(quoteRoute, route => route.fulfill({ status: 200, json: { ok: false, code: 'quantity_exceeds', message } }));
-    await plus.click();
+    await chooseRefundQuantity(quantity, 1);
     await reason.fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-quote-refused')).toContainText(message);
     await expect(modal.getByTestId('refund-submit')).toHaveAttribute('aria-disabled', 'true');
@@ -143,7 +143,7 @@ test('quote refusal, failure with Retry, and stock-only render', async ({ page }
 
     await openRefund.click();
     await page.route(quoteRoute, route => route.fulfill({ status: 500 }));
-    await plus.click();
+    await chooseRefundQuantity(quantity, 1);
     await reason.fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-quote-failed')).toBeVisible();
     await expect(modal.getByTestId('refund-quote-retry')).toBeVisible();
@@ -162,7 +162,7 @@ test('quote refusal, failure with Retry, and stock-only render', async ({ page }
       const lines = quote.lines.map((line: object) => ({ ...line, stockOnly: true, netMinor: 0, taxMinor: 0 }));
       await route.fulfill({ response, json: { ...quote, lines, totalMinor: 0 } });
     });
-    await plus.click();
+    await chooseRefundQuantity(quantity, 1);
     await reason.fill('e2e refund one unit');
     await expect(modal.getByTestId('refund-stock-only')).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('quote-stock-only.png') });

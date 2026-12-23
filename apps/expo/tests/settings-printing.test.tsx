@@ -1396,8 +1396,8 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('offers only the connection a till can save: Network', async () => {
     const dialog = await addPrinterForm();
-    expect(dialog.getAllByTestId(/^printer-form-connection-/).map((item) => item.textContent)).toEqual(['Network']);
-    expect(dialog.queryByTestId('printer-form-connection-system')).toBeNull();
+    expect(dialog.queryAllByTestId(/^printer-form-connection-/)).toEqual([]);
+    expect(dialog.getByTestId('printer-form-address')).toBeTruthy();
   });
 
   // The #597 review: a draft no browser can print to says why, not "is it on?"; any other failure keeps that text.
