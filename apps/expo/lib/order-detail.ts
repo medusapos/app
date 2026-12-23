@@ -6,8 +6,8 @@ import {
 import { medusaOrderStatus } from './order-filters';
 
 // The sheet's badge uses the Orders filter's Medusa words; TallyUI's key for "canceled" is 'cancelled'.
-export function orderStatusBadge(order: PosOrder): OrderStatus {
-  switch (medusaOrderStatus(order)) {
+export function orderStatusBadge(order: PosOrder, storeStatus?: string): OrderStatus {
+  switch (medusaOrderStatus(order, storeStatus)) {
     case 'completed': return 'completed';
     case 'pending': return 'pending';
     case 'canceled': return 'cancelled';

@@ -21,6 +21,13 @@ describe('orderRowFilterStatus', () => {
     ['archived', undefined], ['requires_action', 'requires_action']] as const)('maps store status %s to %s', (status, expected) => {
     expect(orderRowFilterStatus({ kind: 'store', key: 'store', order: { status } as StoreOrder })).toBe(expected);
   });
+
+  it.each([['applied', 'canceled', 'canceled'], ['applied', 'completed', 'completed'], ['applied', 'pending', 'completed'],
+    ['applied', 'archived', 'completed'], ['applied', undefined, 'completed'], ['pending', 'canceled', 'pending'],
+    ['rejected', 'completed', 'canceled']] as const)('maps a local %s sale the store holds as %s to %s', (syncStatus, storeStatus, expected) => {
+    expect(medusaOrderStatus(order({ syncStatus }), storeStatus)).toBe(expected);
+    expect(orderRowFilterStatus({ kind: 'local', key: 'local', order: order({ syncStatus }), storeStatus })).toBe(expected);
+  });
 });
 
 describe('order filters', () => {

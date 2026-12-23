@@ -20,6 +20,14 @@ describe('orderStatusBadge', () => {
     expect(orderStatusBadge({ ...order, syncStatus: 'pending' })).toBe('pending');
     expect(orderStatusBadge({ ...order, syncStatus: 'rejected' })).toBe('cancelled');
   });
+
+  it('reads cancelled once the store cancelled the applied sale, and only then', () => {
+    const order = sale();
+    expect(orderStatusBadge(order, 'canceled')).toBe('cancelled');
+    for (const status of ['completed', 'pending', 'archived', undefined]) expect(orderStatusBadge(order, status)).toBe('completed');
+    expect(orderStatusBadge({ ...order, syncStatus: 'pending' }, 'canceled')).toBe('pending');
+    expect(orderStatusBadge({ ...order, syncStatus: 'rejected' }, 'completed')).toBe('cancelled');
+  });
 });
 
 it('taxLabelFor gives the map\'s label, or Tax n% for a rate it lacks', () => {
