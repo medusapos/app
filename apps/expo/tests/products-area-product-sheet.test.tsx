@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import { Text } from '@tallyui/components';
 import { router } from 'expo-router';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductEdit } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import ProductsAreaScreen from '../app/products';
+import { RECORD_JSON_COPY_TOAST_MS } from '../components/record-json-view';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { useProductPermissions } from '../lib/product-edit-permission';
 import { setWindowWidth } from './window-width';
@@ -34,6 +36,7 @@ const mount = (snapshot = sale()) => {
 };
 const press = (id: string) => fireEvent.click(screen.getByTestId(id));
 const sheetId = 'product-edit-sheet';
+const platform = Platform.OS;
 
 beforeEach(() => {
   setWindowWidth(1024, 768);
@@ -45,7 +48,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   withdrawCatalogue('sale');
+  Platform.OS = platform;
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it('opens and closes the product sheet without edit permission or an edit adapter', () => {
@@ -348,16 +353,56 @@ it.each([
   expect(price).not.toContain('20');
   press(`${sheetId}-tabs-tab-json`);
   const json = within(sheet.getByTestId(`${sheetId}-tabs-json`));
-  fireEvent.click(json.getByRole('button', { name: 'variants, 1 item' }));
-  press(`${sheetId}-tabs-json-toggle-root.variants.0`);
   expect(json.getByText('"v4b"')).toBeTruthy();
-  expect(json.queryByText('"v4a"')).toBeNull();
+  expect(json.queryByText('"p4"')).toBeNull();
+  expect(json.queryByRole('button', { name: /^variants/ })).toBeNull();
   press(`${sheetId}-close`);
   if (variations === 'list') press('products-place-back');
   press('product-open-p4');
   const parent = within(screen.getByTestId(sheetId));
   expect(parent.getByText('Edit E2E product 4')).toBeTruthy();
   expect(within(parent.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4')).toBeTruthy();
+  press(`${sheetId}-tabs-tab-json`);
+  const whole = within(parent.getByTestId(`${sheetId}-tabs-json`));
+  expect(whole.getByText('"p4"')).toBeTruthy();
+  expect(whole.getByRole('button', { name: 'variants, 2 items' })).toBeTruthy();
+});
+
+const openVariationJson = () => {
+  mount();
+  press('product-variations-p4');
+  press('product-open-v4b');
+  press(`${sheetId}-tabs-tab-json`);
+};
+const copyError = `${sheetId}-json-copy-error`;
+
+it('web: copies the open variation, not its product', async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  openVariationJson();
+  await act(async () => press(`${sheetId}-tabs-json-copy-root`));
+  expect(writeText).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual(products[1].variants[1]);
+  expect(screen.queryByTestId(copyError)).toBeNull();
+});
+
+it('web: a refused copy says so inside the sheet for a moment', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Permission denied')) } });
+  openVariationJson();
+  await act(async () => press(`${sheetId}-tabs-json-copy-root`));
+  expect(within(screen.getByTestId(sheetId)).getByTestId(copyError).textContent).toBe('Could not copy');
+  act(() => { vi.advanceTimersByTime(RECORD_JSON_COPY_TOAST_MS - 1); });
+  expect(screen.getByTestId(copyError)).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(screen.queryByTestId(copyError)).toBeNull();
+});
+
+it('native: the JSON tab has no copy button', () => {
+  Platform.OS = 'ios';
+  openVariationJson();
+  expect(screen.getByTestId(`${sheetId}-tabs-json-toggle-root`)).toBeTruthy();
+  expect(screen.queryAllByTestId(new RegExp(`^${sheetId}-tabs-json-copy-`))).toHaveLength(0);
 });
 
 it('closes the sheet when only the open variation leaves and stays closed when it returns', () => {
