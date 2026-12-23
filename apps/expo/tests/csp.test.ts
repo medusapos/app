@@ -22,6 +22,13 @@ const directives = header('Content-Security-Policy').join(';').split(';').map(di
   });
 const csp = new Map(directives);
 
+// Receipt printers on the shop's network: the two paths Epson ePOS and Star WebPRNT print on, on ports 8008 and 80.
+// A policy cannot name an address range, so the path is the narrowest form; API calls only.
+const PRINTERS = [
+  'http://*:80/StarWebPRNT/SendMessage', 'http://*:80/cgi-bin/epos/service.cgi',
+  'http://*:8008/StarWebPRNT/SendMessage', 'http://*:8008/cgi-bin/epos/service.cgi',
+];
+
 // The whole policy: every directive with its sources, sorted. Any directive or source added, removed or changed
 // fails here, including ones the named checks below don't look at (script-src-elem, worker-src https:, ...).
 const POLICY = {
@@ -29,7 +36,7 @@ const POLICY = {
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
   'style-src': ["'self'", "'unsafe-inline'"],
   'img-src': ["'self'", 'blob:', 'data:', 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
-  'connect-src': ["'self'", 'http://*:80', 'http://*:8008', 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
+  'connect-src': ["'self'", ...PRINTERS, 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
   'font-src': ["'self'", 'data:'],
   'worker-src': ["'self'", 'blob:'],
   'object-src': ["'none'"],
@@ -42,9 +49,6 @@ const POLICY = {
 // plain-http sources, and only for images and API calls.
 const DEV_HOSTS = ['http://localhost:*', 'http://127.0.0.1:*'];
 const DEV_HOST_DIRECTIVES = ['img-src', 'connect-src'];
-// Receipt printers on the shop's network: Epson ePOS (8008) and Star WebPRNT (80). A policy cannot name an address
-// range, so the port is the narrowest form; API calls only.
-const PRINTER_PORTS = ['http://*:8008', 'http://*:80'];
 
 describe('web Content-Security-Policy (apps/expo/vercel.json)', () => {
   it('is set once, on every path, and on no other path', () => {
@@ -86,7 +90,7 @@ describe('web Content-Security-Policy (apps/expo/vercel.json)', () => {
       const plainHttp = sources.filter(source => source.startsWith('http://'));
       expect(plainHttp, name).toEqual([
         ...(DEV_HOST_DIRECTIVES.includes(name) ? DEV_HOSTS : []),
-        ...(name === 'connect-src' ? PRINTER_PORTS : []),
+        ...(name === 'connect-src' ? PRINTERS : []),
       ]);
     }
     expect(csp.get('script-src')).not.toContain('data:');

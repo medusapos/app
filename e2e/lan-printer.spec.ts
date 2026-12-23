@@ -60,7 +60,7 @@ for (const allowed of [true, false]) {
       const page = await context.newPage();
       await page.goto(origin);
       // The request TallyUI's Epson sink sends (@tallyui/pos network-sinks.ts).
-      const answer = await page.evaluate(async url => {
+      const ask = async (url: string) => {
         let refusedByPolicy = false;
         addEventListener('securitypolicyviolation', () => { refusedByPolicy = true; });
         const asked = (await navigator.permissions.query({ name: 'local-network-access' as PermissionName })).state;
@@ -71,8 +71,12 @@ for (const allowed of [true, false]) {
         // The violation event comes after the fetch has failed.
         await new Promise(resolve => setTimeout(resolve, 200));
         return { secure: isSecureContext, asked, status, refusedByPolicy };
-      }, `http://${lan}:${EPSON_PORT}/cgi-bin/epos/service.cgi?devid=local_printer`);
+      };
+      const answer = await page.evaluate(ask, `http://${lan}:${EPSON_PORT}/cgi-bin/epos/service.cgi?devid=local_printer`);
       expect(answer).toEqual({ secure: true, asked: allowed ? 'granted' : 'prompt', status: allowed ? 200 : 'failed', refusedByPolicy: false });
+      expect(prints).toHaveLength(allowed ? 1 : 0);
+      // Nothing else at that address: not a store's sign-in, not the device's own pages.
+      expect(await page.evaluate(ask, `http://${lan}:${EPSON_PORT}/auth/user/emailpass`)).toMatchObject({ status: 'failed', refusedByPolicy: true });
       expect(prints).toHaveLength(allowed ? 1 : 0);
     } finally {
       await browser.close();
