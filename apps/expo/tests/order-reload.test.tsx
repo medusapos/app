@@ -147,6 +147,23 @@ describe("the browser's Back and Forward", () => {
     expect(screen.getByTestId('store-order-receipt-view')).toBeTruthy();
   });
 
+  it('leaves the second order alone when the first read finds no order late', async () => {
+    const third = { ...order, id: 'order_3', reference: '1003' };
+    const reads: ((orders: StoreOrder[]) => void)[] = [];
+    getOrders.mockImplementation(() => new Promise(resolve => { reads.push(resolve); }));
+    listOrders.mockResolvedValue({ orders: [other], hasMore: false });
+    for (const { id } of [order, third]) window.history.pushState({ id: 'orders' }, '', `/orders?orderId=${id}`);
+    await travel(() => window.history.go(-2));
+    await mount();
+    await travel(() => window.history.forward());
+    await travel(() => window.history.forward());
+    expect(reads).toHaveLength(2);
+    await act(async () => reads[0]([]));
+    expect(screen.queryByTestId('orders-not-found')).toBeNull();
+    await act(async () => reads[1]([third]));
+    expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1003');
+  });
+
   it('adds no second step for a second order opened over the first', async () => {
     listOrders.mockResolvedValue({ orders: [order, other], hasMore: false });
     await mount();

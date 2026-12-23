@@ -45,6 +45,32 @@ describe('orderDetailFigures', () => {
     expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' });
   });
 
+  it('strikes nothing on a line without a discount that rounding puts one cent lower', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    const add = (name: string, quantity: number, amount: number) =>
+      builder.addLine({ productId: name, name, quantity, unitPrice: { amount, currency: 'EUR', taxInclusive: true } });
+    const id = add('Shirt', 4, 1623);
+    add('Hat', 3, 393);
+    add('Bag', 4, 1588);
+    builder.applyLineDiscount(id, { type: 'percentage', value: 10 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const bag = buildReceiptDataFromPosOrder(order, { storeName: '' }).lineItems[2];
+    expect([bag.lineTotalMinor, bag.displayAmountMinor]).toEqual([5293, 5294]);
+    const { lineItems } = orderDetailFigures(order);
+    expect(lineItems.map((line) => 'originalUnitPrice' in line)).toEqual([true, false, false]);
+    expect(lineItems[2]).toMatchObject({ unitPrice: '€13.24', total: '€52.94' });
+  });
+
+  it('strikes the price of a line whose own discount is one cent', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+    const id = builder.addLine({ productId: 'pin', name: 'Pin', unitPrice: { amount: 10, currency: 'EUR' } });
+    builder.applyLineDiscount(id, { type: 'percentage', value: 10 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    expect(orderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice: '€0.09', originalUnitPrice: '€0.10' });
+  });
+
   it('keeps the price before the discount on a tax-exempt sale', () => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
     builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1000, currency: 'EUR' } });
