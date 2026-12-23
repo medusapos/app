@@ -1,14 +1,14 @@
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Button, DialogClose, DialogFooter, OrderEditForm, Text } from '@tallyui/components';
-import type { PaymentMethodKind, StoreOrder, SyncContext, TallyConnector } from '@tallyui/core';
-import { useOrderEdit, type OrderEditFormRows, type PosOrder } from '@tallyui/pos';
+import type { OrderEditField, PaymentMethodKind, StoreOrder, SyncContext, TallyConnector } from '@tallyui/core';
+import { useOrderEdit, type PosOrder } from '@tallyui/pos';
 import { storeOrderTableCells } from '../lib/orders-table';
 
 export type StoreOrderEdit = {
   connector: Pick<TallyConnector, 'orderEdit' | 'getOrders'>; context: SyncContext;
   lock: { online: boolean; storageDegraded: boolean; rows: readonly PosOrder[] };
   editable: { billing: boolean; shipping: boolean };
-  onSaved: () => void;
+  onSaved: (field: OrderEditField) => void;
 };
 
 // The Edit tab of a store order, on another till's panel and on this till's own sale.
@@ -30,16 +30,15 @@ export function EditView({ testIDPrefix, order, edit, cashier, tillKinds }: {
     {view.kind === 'reading' ? 'Reading the order…' : view.kind === 'read_failed'
       ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
   </Text>{footer}</>;
-  const { billingAddress, shippingAddress, locked } = view.form;
+  const { note, billingAddress, shippingAddress, locked } = view.form;
   const payment = storeOrderTableCells(order, tillKinds).payment;
   const paymentDetails = <>
     <Text className="min-w-0 flex-1 text-sm text-foreground">{payment}</Text>
     <Text className="shrink-0 text-xs text-muted-foreground">Set at checkout</Text>
   </>;
-  type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
-  const wrap = (save: Save): Save => save && (async change => {
+  const wrap = <Change, Result extends { kind: string }>(field: OrderEditField, save?: (change: Change) => Promise<Result>) => save && (async (change: Change) => {
     const result = await save(change);
-    if (result.kind === 'saved') edit.onSaved();
+    if (result.kind === 'saved') edit.onSaved(field);
     return result;
   });
   return <><ScrollView className="flex-1">
@@ -52,12 +51,13 @@ export function EditView({ testIDPrefix, order, edit, cashier, tillKinds }: {
       </View>
     </View> : null}
     <OrderEditForm testID={`${testIDPrefix}-form`} locked={locked}
+      note={note && { ...note, onSave: wrap('customerNote', note.onSave) }}
       billingAddress={billingAddress && (editable.billing
-        ? { ...billingAddress, showEmail: false, onSave: wrap(billingAddress.onSave) }
+        ? { ...billingAddress, showEmail: false, onSave: wrap('billingAddress', billingAddress.onSave) }
         : { value: billingAddress.value, showEmail: false,
           reason: "This sale keeps the customer's billing address in the order's metadata. Change it in Medusa Admin." })}
       shippingAddress={shippingAddress && (editable.shipping
-        ? { ...shippingAddress, onSave: wrap(shippingAddress.onSave) }
+        ? { ...shippingAddress, onSave: wrap('shippingAddress', shippingAddress.onSave) }
         : { value: shippingAddress.value, reason: order.clientOrderId
           ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
           : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />

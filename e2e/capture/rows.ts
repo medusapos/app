@@ -1876,6 +1876,18 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('order-detail-edit-form')).toBeVisible();
     await expect(page.getByTestId('order-detail-edit-close')).toBeInViewport();
   } },
+  { id: '10.3.20', title: 'Order sheet, Edit tab, the note', state: "This till's own synced sale, Edit tab after its note was saved: the Note row with the saved text (v2 orders/edit/form.tsx Customer Note)", reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.19')!.reach(page, size);
+    const note = page.getByTestId('order-detail-edit-form-note-input');
+    await note.fill('Ring the side bell');
+    await page.getByTestId('order-detail-edit-form-note-save').click();
+    await expect(page.getByTestId('order-detail-edit-form-note-save')).toBeDisabled();
+    await page.getByTestId('order-detail-tab-view').click();
+    await expect(page.getByTestId('order-detail-note-text')).toHaveText('Ring the side bell');
+    await page.getByTestId('order-detail-tab-edit').click();
+    await expect(note).toHaveValue('Ring the side bell');
+    await note.scrollIntoViewIfNeeded();
+  } },
   { id: '10.3.10.1', title: "Store order sheet, Edit tab of another till's sale", state: "Another till's cash sale, Edit tab: the Cashier row with Set at the sale above the form and Close in the ruled footer (v2 orders/edit/form.tsx)", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3.10')!.reach(page, size);
     await page.getByTestId('store-order-tab-edit').click();

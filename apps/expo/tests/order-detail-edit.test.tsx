@@ -22,8 +22,8 @@ function options(answer: Awaited<ReturnType<OrderEdit['update']>> = { status: 's
   return { connector: { orderEdit, getOrders: vi.fn(async () => [copy]) }, context: { connectorId: 'medusa', baseUrl: 'https://store.test', headers: {} },
     lock: { online, storageDegraded: false, rows: [] }, editable: { billing: true, shipping: false }, onSaved: vi.fn(), onClose: vi.fn() };
 }
-const sheet = (edit?: ReturnType<typeof options>, order = {}, storeOrder: StoreOrder | null = copy) => <><OrderDetailSheet order={{ ...sale, ...order }}
-  storeOrder={storeOrder} edit={edit} onClose={edit?.onClose ?? vi.fn()} formatDate={iso => iso} onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></>;
+const sheet = (edit?: ReturnType<typeof options>, order = {}, storeOrder: StoreOrder | null = copy, props = {}) => <><OrderDetailSheet order={{ ...sale, ...order }}
+  storeOrder={storeOrder} edit={edit} onClose={edit?.onClose ?? vi.fn()} formatDate={iso => iso} onRetry={vi.fn()} onFlush={vi.fn()} {...props} /><PortalHost /></>;
 async function openEdit(edit = options()) {
   const view = render(sheet(edit));
   fireEvent.click(await screen.findByTestId(tab));
@@ -49,6 +49,26 @@ it('reads and saves by the store id, keeps shipping read-only and reports the sa
   expect(id('shipping-reason').textContent).toContain("A till sale keeps the store's address");
   fireEvent.click(screen.getByTestId('order-detail-edit-close'));
   expect(edit.onClose).toHaveBeenCalledTimes(1);
+});
+it('saves the note by the store id and reports the save once', async () => {
+  const edit = options({ status: 'saved', snapshot: { ...snapshot, customerNote: 'Knock' } as never }), { orderEdit } = edit.connector;
+  Object.assign(orderEdit, { fields: [...orderEdit.fields, 'customerNote'], read: vi.fn(async () => ({ ...snapshot, customerNote: 'Ring' })) });
+  render(sheet(edit));
+  fireEvent.click(await screen.findByTestId(tab));
+  fireEvent.change(await screen.findByTestId(`${form}-note-input`), { target: { value: 'Knock' } });
+  fireEvent.click(id('note-save'));
+  await waitFor(() => expect(edit.onSaved).toHaveBeenCalledTimes(1));
+  expect(orderEdit.update).toHaveBeenCalledExactlyOnceWith(edit.context, 'order_1', { field: 'customerNote', from: 'Ring', to: 'Knock' });
+});
+it.each([['the own note until the store answers', {}, 'Own note'], ["the store's note over the own one", { note: 'Knock' }, 'Knock'],
+  ['none when the store has none', { note: null }, null]] as const)('View and the reprint show %s', async (_name, props, shown) => {
+  render(sheet(undefined, { note: 'Own note' }, copy, props));
+  await screen.findByTestId('order-detail-receipt');
+  expect(screen.queryByTestId('order-detail-note-text')?.textContent ?? null).toBe(shown);
+  cleanup();
+  render(sheet(undefined, { note: 'Own note' }, copy, { ...props, initialView: 'receipt' }));
+  const text = (await screen.findByTestId('order-detail-receipt-view')).textContent;
+  for (const note of ['Own note', 'Knock']) expect(text!.includes(note)).toBe(note === shown);
 });
 it('does not report a refused change', async () => {
   const edit = options({ status: 'refused', code: 'order_state', message: 'Order canceled' });

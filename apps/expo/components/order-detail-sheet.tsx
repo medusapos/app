@@ -124,7 +124,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
   /** The store's order edit, for a sent sale whose store copy is known; `tillKinds` names its payment as on the store order's sheet. */
   edit?: StoreOrderEdit; tillKinds?: readonly PaymentMethodKind[] | null;
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
@@ -147,6 +147,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   billing?: string;
   phone?: string;
   shipping?: string;
+  /** The store's note, null for none; absent until the store has answered, which shows the sale's own. */
+  note?: string | null;
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(initialView === 'receipt' ? 'direct' : false);
@@ -197,7 +199,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     // WCPOS v2 receipt/use-receipt-document.ts uses useAwaitsStore(order.uuid) until the store applies the sale.
     ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),
   }) : null;
-  const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
+  const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) },
+    ...(note !== undefined ? { footer: { ...receipt.footer, note: note ?? undefined, noteNotSent: undefined } } : {}) } : null;
   const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.id, orderId: order?.serverRefs?.orderId,
     defaultEmail: order?.customer?.email, initialView });
   return <><Dialog open={order !== null} onOpenChange={(open) => {
@@ -266,7 +269,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}
         footerSlot={<OrderCustomerBlock testID="order-detail"
-          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={note === undefined ? order.note : note ?? undefined} />}
         onReopen={order.syncStatus === 'applied' && storeOrder && onReopen ? () => onReopen(storeOrder) : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {

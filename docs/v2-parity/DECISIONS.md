@@ -78,3 +78,7 @@ overrule any of them.
   Once the store has answered, Orders shows the billing address the store
   holds, not the one the till sent, because the address can now be changed
   after the sale. While the store has not answered, the sent address shows.
+- **2026-12-23, a sent sale shows the store's note (AUDIT 18).** The note can
+  now be changed after the sale, so once the store has answered, Orders and
+  the reprint show the note the store holds. A sale sent by a till too old to
+  send its note keeps its own, and the receipt still says it was not sent.
