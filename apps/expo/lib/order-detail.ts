@@ -1,7 +1,7 @@
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import {
-  buildReceiptDataFromPosOrder, isRequeueableOrder, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
+  buildReceiptDataFromPosOrder, isRequeueableOrder, lineGrossMinor, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
 } from '@tallyui/pos';
 import { medusaOrderStatus } from './order-filters';
 
@@ -15,20 +15,22 @@ export function orderStatusBadge(order: PosOrder): OrderStatus {
 }
 
 // Every figure comes from TallyUI's receipt builder; only shipping and fees are summed for their single rows.
-export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string, pricesIncludeTax?: boolean): {
+export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string, order?: PosOrder): {
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string;
   discount?: string; shipping?: string; fees?: string; taxLines: OrderDetailTaxLine[];
 } {
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
   // Till line totals use the order's tax mode, while display amounts use the receipt's.
   const canShowDiscount = receipt.totals.discountMinor > 0 && !receipt.totals.taxExempt
-    && (pricesIncludeTax === undefined || pricesIncludeTax === receipt.totals.taxInclusive);
+    && (!order || order.pricesIncludeTax === receipt.totals.taxInclusive);
   const feesMinor = receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0);
   return {
-    lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor, discountMinor = 0, displayDiscounts }) => {
-      // In a sale that mixes tax modes, rounding alone can put a line without a discount one minor unit below its display amount.
-      const gap = Math.abs(displayAmountMinor) - Math.abs(lineTotalMinor);
-      const discounted = canShowDiscount && quantity !== 0 && gap > (discountMinor > 0 || displayDiscounts.length > 0 ? 0 : 1)
+    lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor }, index) => {
+      // In a till sale that mixes tax modes, rounding alone can put a line below its display amount, so the
+      // stored line decides: its net is below price times quantity only after a discount or a coupon.
+      const line = order?.lines[index];
+      const reduced = !line || Math.abs(line.netMinor) < Math.abs(lineGrossMinor(line.unitPriceMinor, line.quantity));
+      const discounted = canShowDiscount && reduced && quantity !== 0 && Math.abs(lineTotalMinor) < Math.abs(displayAmountMinor)
         && (lineTotalMinor === 0 || Math.sign(lineTotalMinor) === Math.sign(displayAmountMinor));
       const amount = discounted ? lineTotalMinor : displayAmountMinor;
       return {
@@ -56,7 +58,7 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
 }
 
 export function orderDetailFigures(order: PosOrder, methods?: readonly PaymentMethodDescriptor[]) {
-  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel, order.pricesIncludeTax);
+  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel, order);
 }
 
 // The receipts' tax row; the rate arrives in parts per million (10 000 ppm = 1%).
