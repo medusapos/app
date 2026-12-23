@@ -38,7 +38,8 @@ test('a split card-and-cash sale reaches Medusa once at the till\'s total, with 
   await expect(page.getByTestId('paid-change-figure')).toHaveText('Change €2.00');
   await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
   await expect(page.getByLabel(/^Card terminal: \D*2\.00$/)).toBeVisible();
-  await expect(page.getByLabel(/^Cash tendered: \D*5\.00$/)).toBeVisible();
+  await expect(page.getByLabel(/^Cash: \D*3\.00$/)).toBeVisible();
+  await expect(page.getByLabel(/^Tendered: \D*5\.00$/)).toBeVisible();
   await expect(page.getByLabel(/^Change: \D*2\.00$/)).toBeVisible();
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();

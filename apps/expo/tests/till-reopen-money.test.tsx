@@ -100,7 +100,7 @@ async function addCustom() {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Add Miscellaneous Product' }));
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Custom' } });
-  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '5.00' } });
+  fireEvent.change(form.getByLabelText('Price'), { target: { value: '5.00' } });
   fireEvent.click(button('Add to Cart'));
 }
 async function sell(legs: Leg[], names = ['A', 'B'], rounded = false) {

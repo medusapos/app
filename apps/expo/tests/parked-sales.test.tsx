@@ -185,8 +185,8 @@ it('the Price action on a line changes its unit price, and the line and total fo
   fireEvent.change(screen.getByLabelText('Discount value'), { target: { value: '10' } });
   fireEvent.click(button('Apply'));
   price();
-  // Price strikes through the regular price; Total includes the line's 10% discount.
-  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00€10.00', '€18.00']);
+  // Price strikes through the regular price; Total strikes through the total before the line's 10% discount.
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00€10.00', '€20.00€18.00']);
   expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00')).toBeTruthy();
   expect([row('Subtotal'), row('Discount'), taxRow()])
     .toEqual(['Subtotal€20.00', 'Discount−€2.00', 'VAT 25%Excluding tax€4.50']);
