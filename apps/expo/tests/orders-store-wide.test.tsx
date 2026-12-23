@@ -1351,6 +1351,20 @@ describe('The store copy of an open till sale', () => {
     expect(screen.getByTestId('order-refunds')).toBeTruthy();
   });
 
+  it('reads again after a failure once the network has been away and is back', async () => {
+    connector.getOrders = vi.fn().mockRejectedValueOnce(new Error('Read failed')).mockResolvedValue([order]);
+    const view = await mount();
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+    for (const online of [false, true]) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    }
+    expect(connector.getOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('order-refunds')).toBeTruthy();
+  });
+
   it('stays closed when a late read answers', async () => {
     let finish!: (orders: StoreOrder[]) => void;
     connector.getOrders = vi.fn(() => new Promise<StoreOrder[]>(resolve => { finish = resolve; }));
