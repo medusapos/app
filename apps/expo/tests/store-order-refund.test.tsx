@@ -114,7 +114,9 @@ const openModal = async () => {
   return modal();
 };
 const plus = (form: Awaited<ReturnType<typeof modal>>, lineId: string, times = 1) => {
-  for (let press = 0; press < times; press++) fireEvent.click(within(form.getByTestId(`refund-qty-${lineId}`)).getByText('+'));
+  fireEvent.click(within(form.getByTestId(`refund-qty-${lineId}`)).getByRole('button'));
+  for (let press = 0; press < times; press++) fireEvent.click(screen.getByTestId('count-popover-step-up'));
+  fireEvent.click(screen.getByTestId('count-popover-done'));
 };
 const submit = async (form: Awaited<ReturnType<typeof modal>>) => {
   fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });

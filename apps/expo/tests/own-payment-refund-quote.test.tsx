@@ -76,7 +76,9 @@ for (const [reference, units] of Object.entries(cases)) {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       fireEvent.click(open);
       const form = within(screen.getByTestId('refund-modal'));
-      fireEvent.click(within(form.getByTestId(`refund-qty-${line.id}`)).getByText('+'));
+      fireEvent.click(within(form.getByTestId(`refund-qty-${line.id}`)).getByRole('button'));
+      fireEvent.click(screen.getByTestId('count-popover-step-up'));
+      fireEvent.click(screen.getByTestId('count-popover-done'));
       fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
       await act(async () => { await vi.advanceTimersByTimeAsync(REFUND_QUOTE_DEBOUNCE_MS); });
       vi.useRealTimers();

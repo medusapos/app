@@ -715,8 +715,18 @@ export async function confirmRefund(modal: Locator) {
   await confirm.click();
 }
 
+/** Types a line's quantity in the refund form: `box` is its `refund-qty-…` element, which opens a keypad. */
+export async function chooseRefundQuantity(box: Locator, units: number): Promise<void> {
+  const page = box.page();
+  await box.getByRole('button').click();
+  for (const digit of String(units)) await page.getByTestId(`count-popover-keypad-key-${digit}`).click();
+  await page.getByTestId('count-popover-done').click();
+  await expect(page.getByTestId('count-popover-overlay')).toHaveCount(0);
+  await expect(box).toHaveText(String(units));
+}
+
 /**
- * Refunds in the Orders sheet's refund form (#569): the first line's `units`, or every line's whole remaining quantity,
+ * Refunds in the Orders sheet's refund form (#569): the first line's `units` (0 leaves the quantities as chosen), or every line's whole remaining quantity,
  * then the reason, Process Refund and its confirmation. Polled as text, so a refusal fails with the form's own message.
  * Returns the form's Refund Total in minor units (the e2e store's currency has two decimals), read before submitting.
  */
@@ -724,12 +734,12 @@ export async function refundInModal(page: Page, { units, reason, adjustment }: {
   const modal = page.getByTestId('refund-modal');
   await expect(modal).toBeVisible();
   const steppers = modal.locator('[data-testid^="refund-qty-"]');
-  const lines = units === undefined ? await steppers.count() : 1;
+  const lines = units === undefined ? await steppers.count() : units === 0 ? 0 : 1;
   for (let index = 0; index < lines; index++) {
     const stepper = steppers.nth(index);
     const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
     const target = units ?? Number(await modal.getByTestId(`refund-remaining-${lineId}`).textContent());
-    for (let press = 0; press < target; press++) await stepper.getByText('+', { exact: true }).click();
+    await chooseRefundQuantity(stepper, target);
   }
   if (adjustment !== undefined) await modal.getByTestId('refund-adjustment').fill(adjustment);
   await modal.getByTestId('refund-reason').fill(reason);
