@@ -45,7 +45,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
-import { resolveReader, useCardReaderChoice, useStoreTerminal, type StoreTerminalRead } from '../lib/card-reader';
+import { rereadStoreTerminal, resolveReader, useCardReaderChoice, useStoreTerminal, type StoreTerminalRead } from '../lib/card-reader';
 import { fetchPaymentProviders, type PaymentProvider } from '../lib/payment-providers';
 import { CARD_READERS_PLUGIN_CONTRACT, readPluginContractVersion } from '../lib/plugin-contract';
 
@@ -423,8 +423,9 @@ function DisplayPageAddress({ url }: { url: string }) {
 
 // ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
 // the reader the shared read resolves for this till.
-function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => boolean; methodName?: string }) {
+function StoreReadersGroup({ store, choice, onChoose, onRetry, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => boolean; onRetry: () => Promise<void>; methodName?: string }) {
   const [saveFailed, setSaveFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
   const empty = hardware?.readers.length === 0;
@@ -461,8 +462,12 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
             </Button>
             : null}
       </View>;
-    }) : <View className="px-4 pb-4">
+    }) : <View className="items-start gap-2 px-4 pb-4">
       <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
+      <Button variant="ghost" className="min-h-11" testID="settings-card-readers-retry" disabled={retrying}
+        onPress={() => { setRetrying(true); void onRetry().finally(() => setRetrying(false)); }}>
+        <TallyText>Retry</TallyText>
+      </Button>
     </View>}
     {saveFailed ? <View className="px-4 pb-4">
       <Text testID="settings-card-readers-save-failed" role="alert" className="text-sm text-destructive">Couldn't save the card reader on this device. Nothing changed.</Text>
@@ -473,6 +478,8 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
 function CardReadersSection({ session }: { session: Session }) {
   const { choice, save } = useCardReaderChoice(defaultStorage(), session.baseUrl);
   const store = useStoreTerminal(session, loadCachedPricing(defaultStorage(), session.baseUrl)?.currency ?? null, choice);
+  // The till may have read the readers long ago, so opening reads them again. After the hook above, so its own first read is joined.
+  useEffect(() => { void rereadStoreTerminal(session.baseUrl); }, [session.baseUrl]);
   const mode = cardPaymentMode(TILL_PAYMENT_METHODS);
   const [read, setRead] = useState<{ providers: PaymentProvider[] | null; contract: number | null }>({ providers: null, contract: null });
   useEffect(() => {
@@ -485,7 +492,7 @@ function CardReadersSection({ session }: { session: Session }) {
   // Only a plugin on contract 6 marks its terminal providers and answers for the till's region.
   const current = read.contract !== null && read.contract >= CARD_READERS_PLUGIN_CONTRACT;
   const readers = current ? (read.providers ?? []).filter((provider) => provider.terminal) : [];
-  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} methodName={mode?.method} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
+  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} onRetry={() => rereadStoreTerminal(session.baseUrl)} methodName={mode?.method} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
   return <><SettingsGroup title="Card readers" testID="settings-card-readers" description="Readers this till can take card payments with.">
     {readers.map((reader, index) => <SettingsRow key={reader.id} label={reader.name} testID={`settings-card-reader-${reader.id}`} divider={index > 0} action={
       <Text testID={`settings-card-reader-${reader.id}-state`} className="max-w-40 text-right text-sm text-muted-foreground">Not paired</Text>

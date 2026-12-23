@@ -1,27 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
   Avatar, Dialog, DialogContent, DialogTitle, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
 } from '@tallyui/components';
-import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import {
-  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
+  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { customerInitials } from '../lib/guest-initials';
 import { registerCollections } from '../lib/order-store';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
 import { useRegisterList } from '../lib/register-context';
+import type { RefundFormInput } from '../lib/refund';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
-import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
+import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
+import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -29,10 +30,48 @@ import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
+import { RefreshFailedToast } from './refresh-failed-toast';
 import { SummaryPaymentRow } from './summary-payments';
 
 // cart-note.tsx takes the reprint's print stylesheet from here.
 export { injectReceiptPrintStyle } from './receipt-reprint-view';
+
+// Why a sheet offers no Refund and where to make it. A reason without a text needs none.
+export const REFUND_ADMIN_TEXT: Partial<Record<Extract<RefundFormInput, { offered: false }>['reason'], string>> = {
+  money_drift: 'Refund it in Medusa Admin.', lines_unknown: 'Refund it in Medusa Admin.', sold_unknown: 'Refund it in Medusa Admin.',
+  own_payment_remainder: 'Refund the rest in Medusa Admin.',
+  rounding_unknown: "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin.",
+};
+
+// A sheet's Sync: it reads the open order from the store again. An answer for an order no longer open is dropped.
+export function useSheetSync(orderId: string | undefined, read: (() => Promise<boolean>) | undefined) {
+  const { session } = useSession();
+  const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const pending = useRef<Promise<boolean> | null>(null);
+  useEffect(() => {
+    setState('idle');
+    return () => { pending.current = null; };
+  }, [orderId, session?.baseUrl, session?.token]);
+  useEffect(() => {
+    if (state !== 'failed') return;
+    const timer = setTimeout(() => setState('idle'), 6_000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const refresh = read && (async () => {
+    setState('pending');
+    const request = pending.current = read();
+    const refreshed = await request;
+    if (pending.current === request) setState(refreshed ? 'idle' : 'failed');
+  });
+  return { state, refresh };
+}
+
+export function SheetSyncFailed({ testID }: { testID: string }) {
+  return <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2">
+    <RefreshFailedToast testID={testID} title="Couldn't refresh this order."
+      description="The copy on this device is unchanged. Check your connection and try again." />
+  </View>;
+}
 
 // One stored sale, read-only, in a right-hand sheet as WCPOS v2 opens an order.
 // A labelled muted line in a sheet's customer block; nothing for an empty value or the table's '—'.
@@ -85,24 +124,31 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
+  /** The store's order edit, for a sent sale whose store copy is known; `tillKinds` names its payment as on the store order's sheet. */
+  edit?: StoreOrderEdit; tillKinds?: readonly PaymentMethodKind[] | null;
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
+  refundsUnread?: boolean; // `storeOrder` is still the list's copy, without the figures a refund needs: too early to say why there is none.
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   /** The receipt was opened (true) or left (false) inside the sheet. */
   onReceiptChange?: (showing: boolean) => void;
-  receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
+  receiptEmail?: SheetReceiptEmail;
   cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   onRetry: (orderIds: string[]) => Promise<number>; onFlush: () => Promise<void>;
+  onRefresh?: (order: PosOrder) => Promise<boolean>; // Reads a sale the store has again; false when that failed.
   stuck?: UseOrderOutboxResult['state']['stuck'];
   /** The store's copy of this sale and this till's `pos_refunds`: Refund (ADR 0026, #569) needs both. */
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  thumbnails?: ReadonlyMap<string, string>; // By Medusa line id, matched to the till's lines through `storeOrder`.
   onReopen?: (order: StoreOrder) => void;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
   phone?: string;
   shipping?: string;
+  /** The store's note, null for none; absent until the store has answered, which shows the sale's own. */
+  note?: string | null;
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(initialView === 'receipt' ? 'direct' : false);
@@ -120,23 +166,27 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     });
     return () => { active = false; };
   }, [reprint, orderId, sessionId, sessions, registers]);
-  const [tab, setTab] = useState<'view' | 'json'>('view');
+  const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
+  const editOrder = edit && order?.syncStatus === 'applied' && storeOrder ? storeOrder : null;
+  if (tab === 'edit' && !editOrder) setTab('view');
   const [syncing, setSyncing] = useState(false);
-  const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
-  const baseUrl = session?.baseUrl ?? '';
-  const emailQueue = useReceiptEmailQueue(defaultStorage(), baseUrl);
-  useReceiptEmailSent(baseUrl, row => {
-    if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
-  });
+  const sync = useSheetSync(order?.id, order?.syncStatus === 'applied' && order.serverRefs?.orderId && onRefresh ? () => onRefresh(order) : undefined);
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); setSent(null); }, [order?.id, initialView]);
-  const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
+  useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); }, [order?.id, initialView]);
+  const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
+  const adminNotice = refusal && !refundDetails && !refundsUnread ? REFUND_ADMIN_TEXT[refusal] : undefined;
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
+  const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, order) : null;
+  // The receipt builder and formatter keep one item per order line, in order; the store may return its lines in another.
+  if (thumbnails) figures?.lineItems.forEach((item, index) => {
+    const storeLine = storeOrder?.lines.find(line => line.clientLineId === order?.lines[index].id);
+    if (storeLine) item.imageUrl = thumbnails.get(storeLine.id);
+  });
   // TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero.
   const visiblePayments = order && detailReceipt
     ? order.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0)) : [];
@@ -149,45 +199,34 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     // WCPOS v2 receipt/use-receipt-document.ts uses useAwaitsStore(order.uuid) until the store applies the sale.
     ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),
   }) : null;
-  const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
-  const outcome = receiptEmail ? paidEmailNotice(emailQueue, order?.id, sent) : undefined;
-  const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
-    : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
-    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
-  const emailReceipt = receiptEmail && order && session ? <EmailReceipt orderId={order.serverRefs?.orderId} defaultEmail={order.customer?.email}
-    online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
-    queue={(email, attempted) => {
-      const storage = defaultStorage();
-      enqueueReceiptEmail(storage, session.baseUrl, order.id, email, Date.now(), attempted);
-      const queued = receiptEmailQueued(storage, session.baseUrl, order.id, email);
-      if (queued) receiptEmail.drain();
-      return queued;
-    }} onSentChange={result => {
-      if (result === null) setSent(null);
-      else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
-    }} /> : undefined;
+  const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) },
+    ...(note !== undefined ? { footer: { ...receipt.footer, note: note ?? undefined, noteNotSent: undefined } } : {}) } : null;
+  const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.id, orderId: order?.serverRefs?.orderId,
+    defaultEmail: order?.customer?.email, initialView });
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
     else onClose();
   }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
+      {sync.state === 'failed' && <SheetSyncFailed testID="order-sync-failed" />}
+      <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
         <PanelClose testID="order-detail-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
           <TabsTrigger value="view" testID="order-detail-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          {editOrder && <TabsTrigger value="edit" testID="order-detail-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
           <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
         onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
-        : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
+        : detailReceipt && figures && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}
         status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order)}
         showOrderNumber={false}
-        {...receiptDetailFigures(detailReceipt, receiptTaxLabel, order)}
+        {...figures}
         meta={[formatDate(order.createdAt), { text: settings?.storeName ?? '', emphasis: true }, cashier === '—' ? '' : cashier]}
         metaAccessory={<PosSourceBadge testID="order-detail-pos" />}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
@@ -225,22 +264,26 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             <Text className="text-sm text-foreground">{money(refund)}</Text>
           </View> : null}
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
+          {adminNotice ? <Text testID="order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate}
             details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}
         footerSlot={<OrderCustomerBlock testID="order-detail"
-          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={note === undefined ? order.note : note ?? undefined} />}
         onReopen={order.syncStatus === 'applied' && storeOrder && onReopen ? () => onReopen(storeOrder) : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);
           // A failed send shows in the outbox's own state, so the sheet ignores the rejection.
           syncOrder({ flush: onFlush, requeue: onRetry }, order).catch(() => {}).finally(() => setSyncing(false));
-        } : undefined}
-        syncDisabled={syncing}
+        } : sync.refresh}
+        syncDisabled={canSyncOrder(order) ? syncing : sync.state === 'pending'}
         onClose={onClose}
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
+      {edit && editOrder && <TabsContent value="edit" className="mt-0 flex-1">
+        <EditView testIDPrefix="order-detail-edit" order={editOrder} edit={edit} cashier={cashier} tillKinds={tillKinds} />
+      </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <RecordJsonView record={order} testID="order-detail-json" />

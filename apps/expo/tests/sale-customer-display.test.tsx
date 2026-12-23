@@ -116,6 +116,14 @@ it('SD-6: a split of cash and card terminal names both legs', async () => {
   expect(service.showPayment.mock.lastCall?.[1]).toMatchObject({ legs: [{ method: 'Cash' }, { method: 'Card terminal' }] });
 });
 
+it("SD-8: the tax row on the display reads the store's name for the rate", async () => {
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1', tax_country: 'dk' },
+    allTaxRates: [{ id: 'txr_std', name: 'Danish VAT', rate: '25', location: { country: 'dk' } }] });
+  await addShirt();
+  expect(service.showCart.mock.lastCall?.[0]).toMatchObject({ totals: { taxLines: [{ label: 'Danish VAT 25%' }] } });
+});
+
 it('SD-7: a payment that does not go through asks the customer for another method, in v2\'s words', async () => {
   await addShirt();
   act(() => { observed.sale!.startTender('cash'); });

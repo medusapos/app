@@ -41,6 +41,13 @@ describe('withStockEdit', () => {
     expect(await edit.read(context, target)).toEqual(price);
   });
 
+  it('a count below zero is refused in words and never sent', async () => {
+    const { fetchMock, edit } = setUp();
+    expect(await edit.update(context, target, { ...change, to: -1 }))
+      .toEqual({ status: 'refused', code: 'invalid', message: 'Enter a whole number of 0 or more.' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('K3: a stock change posts the count the cashier saw and the new count', async () => {
     const { base, fetchMock, edit } = setUp();
     fetchMock.mockResolvedValueOnce(Response.json(level(9)));

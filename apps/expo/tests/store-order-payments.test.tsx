@@ -16,9 +16,9 @@ const sale: StoreOrder = {
   payments: [cash], clientOrderId: 'pos_sale_1',
 };
 
-async function openSheet(overrides: Partial<StoreOrder> = {}, tendered?: StoreOrderTenderedChange) {
+async function openSheet(overrides: Partial<StoreOrder> = {}, tendered?: StoreOrderTenderedChange, capturedAt?: string) {
   const order = { ...sale, ...overrides };
-  render(<SessionProvider><StoreOrderDetailSheet order={order} refundOrder={order} tendered={tendered} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
+  render(<SessionProvider><StoreOrderDetailSheet order={order} refundOrder={order} tendered={tendered} capturedAt={capturedAt} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
     <PortalHost /></SessionProvider>);
   return within(await screen.findByTestId('store-order-detail-sheet'));
 }
@@ -111,6 +111,19 @@ describe('store order detail payments', () => {
     expect(row.textContent).toBe(`Cash${formatMoney({ amount: cash.amountMinor, currency: sale.currency })}`);
     expect(sheet.queryByTestId('store-order-detail-payment-pay_cash')).toBeNull();
     expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+  });
+
+  it.each([['till', sale.clientOrderId], ['web', undefined]])('dates the one captured payment of a %s order, and none of two', async (_, clientOrderId) => {
+    const at = '2026-12-01T10:00:00.000Z';
+    const sheet = await openSheet({ clientOrderId }, { tenderedMinor: 2000, changeMinor: 800 }, at);
+    const row = within(sheet.getByTestId('store-order-detail-payment-pay_cash'));
+    expect(row.getByTestId('store-order-detail-payment-pay_cash-time').textContent).toBe('Captured 2026-12-01');
+    expect(row.getByText('Paid')).toBeTruthy();
+    expect(row.queryAllByTestId('store-order-detail-payment-tendered')).toHaveLength(clientOrderId ? 1 : 0);
+    cleanup();
+    const split = await openSheet({ clientOrderId, payments: [{ ...cash, amountMinor: 500 }, { ...cash, id: 'pay_2', amountMinor: 700 }] }, undefined, at);
+    expect(split.queryByText(/^Captured/)).toBeNull();
+    expect(split.queryAllByText('Paid')).toHaveLength(clientOrderId ? 2 : 0);
   });
 
   it('does not mark a refunded till order paid in full', async () => {

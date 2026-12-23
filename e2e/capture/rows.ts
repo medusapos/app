@@ -249,7 +249,7 @@ async function undoHandOpenCarts(page: Page) {
 
 // Row 15d.1: /info advertises the terminal (contract 22) and the store has two readers, so Settings lists them.
 // The till reads /info once at load, so the stubs only count after a reload.
-async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] = [
+async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] | null = [
   { id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
   { id: 'tmr_back', label: 'Back counter', status: 'online', default: false },
   { id: 'tmr_patio', label: 'Patio', status: 'offline', default: false }]): Promise<() => Promise<void>> {
@@ -265,7 +265,7 @@ async function storeReaders(page: Page, list: { id: string; label: string; statu
     }
   });
   await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
-    ? { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
+    ? !list ? { status: 500 } : { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
     : { json: { ok: false, code: 'reader_offline' } }));
   await page.reload();
   return async () => { await page.unroute(info); await page.unroute(terminal); };
@@ -1754,6 +1754,18 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail-sync').click();
     await expect(sheet.getByTestId('store-order-sync-failed')).toBeVisible();
   } },
+  { id: '10.3.15s', title: 'Order sheet Sync on this till\'s own sale, store out of reach', state: "A synced till sale keeps v2's Sync beside Refund; pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText(/ · #\d+/).first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForLoadState('networkidle');
+    await page.route(/\/admin\/orders\/order_/, (route) => route.abort());
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('order-sync-failed')).toBeVisible();
+    await page.unroute(/\/admin\/orders\/order_/); // The rows after this one read orders too.
+  } },
   { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
     await openArea(page, 'Orders');
@@ -1862,6 +1874,28 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: /^Open order / }).first().click();
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('store-order-detail-paid-in-full')).toHaveText('Paid in full');
+    await expect(sheet.getByText(/^Captured /)).toBeVisible();
+  } },
+  { id: '10.3.19', title: "Order sheet, Edit tab of this till's sale", state: "This till's own synced sale, Edit tab: the billing address with Edit, the store's address locked, Close in the ruled footer (v2 orders/edit/form.tsx)", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await page.getByTestId('order-detail-tab-edit').click();
+    await expect(page.getByTestId('order-detail-edit-form')).toBeVisible();
+    await expect(page.getByTestId('order-detail-edit-close')).toBeInViewport();
+  } },
+  { id: '10.3.20', title: 'Order sheet, Edit tab, the note', state: "This till's own synced sale, Edit tab after its note was saved: the Note row with the saved text (v2 orders/edit/form.tsx Customer Note)", reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.19')!.reach(page, size);
+    const note = page.getByTestId('order-detail-edit-form-note-input');
+    await note.fill('Ring the side bell');
+    await page.getByTestId('order-detail-edit-form-note-save').click();
+    await expect(page.getByTestId('order-detail-edit-form-note-save')).toBeDisabled();
+    await page.getByTestId('order-detail-tab-view').click();
+    await expect(page.getByTestId('order-detail-note-text')).toHaveText('Ring the side bell');
+    await page.getByTestId('order-detail-tab-edit').click();
+    await expect(note).toHaveValue('Ring the side bell');
+    await note.scrollIntoViewIfNeeded();
   } },
   { id: '10.3.10.1', title: "Store order sheet, Edit tab of another till's sale", state: "Another till's cash sale, Edit tab: the Cashier row with Set at the sale above the form and Close in the ruled footer (v2 orders/edit/form.tsx)", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3.10')!.reach(page, size);
@@ -1875,6 +1909,14 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('store-order-tab-edit').click();
     await page.getByTestId('store-order-edit-payment').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('store-order-edit-payment')).toContainText('Set at checkout');
+  } },
+  { id: '10.3.10.3', title: 'Store order reprint, Email Receipt', state: "The reprint of another till's cash sale offers Email Receipt beside Print, and its dialog opens (v2 orders/edit/order-actions.tsx)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.10')!.reach(page, size);
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('store-order-receipt-view')).toBeVisible();
+    await sheet.getByTestId('receipt-email-open').click();
+    await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
@@ -2609,6 +2651,15 @@ export const rows: CaptureRow[] = [
     await sync.click();
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
+  } },
+  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with its Regular price and its Stock quantity open for edit, the store's count read (v2 p1-2)", reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
+    const sheet = page.getByTestId('product-edit-sheet'), count = sheet.getByTestId('product-edit-stockOnHand');
+    await count.click();
+    await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await expect(count).toHaveValue(/^\d+$/);
   } },
   { id: '12.28', title: 'Products, date columns', state: 'Products area with Date Created and Date Modified turned on (Regular price, Sale price and Stock status off to make room)', only: ['desktop'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -3408,6 +3459,18 @@ export const rows: CaptureRow[] = [
     try {
       await settings(page, size, 'card-readers');
       await expect(page.getByTestId('settings-card-readers-empty')).toBeVisible();
+    } finally {
+      await undo();
+    }
+  } },
+  { id: '15d.3', title: 'Settings, card readers (could not load)', state: "Settings › Card readers, the readers request refused: Couldn't load the store's card readers, with Retry", reach: async (page, size) => {
+    const undo = await storeReaders(page, null);
+    try {
+      await settings(page, size, 'card-readers');
+      await expect(page.getByTestId('settings-card-readers-retry')).toBeEnabled();
+      await page.getByTestId('settings-card-readers-retry').click();
+      await expect(page.getByTestId('settings-card-readers-retry')).toBeEnabled();
+      await expect(page.getByTestId('settings-card-readers-failed')).toBeVisible();
     } finally {
       await undo();
     }

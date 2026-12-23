@@ -522,6 +522,20 @@ describe('toStoreOrder', () => {
     expect(exclusive.pricesIncludeTax).toBe(false)
   })
 
+  it.each([['the code', 'VAT', 'VAT'], ['the percent', null, '19%']])('two tax names at one rate are summed under %s', (_, code, unnamed) => {
+    const [coffee, , mug] = inclusiveOrder.items!.map(item => item!)
+    const taxLines = (first: Array<string | null>, second: Array<string | null>) => toStoreOrder({ ...inclusiveOrder, items: [
+      { ...coffee, tax_lines: first.map(description => ({ rate: 19, code, description })) },
+      { ...mug, tax_lines: second.map(description => ({ rate: 19, code, description })) },
+    ] }).taxLines
+    const row = { ...(code ? { code } : {}), ratePpm: 190000, amountMinor: 331 }
+    expect(taxLines(['Danish VAT'], ['Danish VAT'])).toEqual([{ ...row, label: 'Danish VAT' }])
+    expect(taxLines(['Danish VAT'], ['Books'])).toEqual([{ ...row, label: unnamed }])
+    // A third line with the first name does not bring that name back.
+    expect(taxLines(['Danish VAT'], ['Books', 'Danish VAT'])).toEqual([{ ...row, label: unnamed }])
+    for (const missing of [null, '']) expect(taxLines([missing], [missing])).toEqual([{ ...row, label: unnamed }])
+  })
+
   it('maps a tax-inclusive order', () => {
     const mapped = toStoreOrder(inclusiveOrder)
     expect(mapped).toMatchObject({

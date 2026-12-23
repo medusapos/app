@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { Receipt } from '@tallyui/components';
 import type { PosOrder, ReceiptData } from '@tallyui/pos';
-import { receiptTaxLabel } from '../lib/order-detail';
+import { taxLabelFor } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
@@ -13,6 +13,7 @@ import { nativePrintHtml } from '../lib/native-print';
 import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, useReceiptPrinterPick, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { taxLabelsByRate } from '../lib/store-settings';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
 import { GiftReceiptPreview } from './gift-receipt-preview';
 import { NativeThermalReceipt } from './native-thermal-receipt';
@@ -62,6 +63,8 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   const printNative = nativePrintHtml ? () => printSalePage(receiptPrintPage(templateId, receipt)) : undefined;
   // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
   const receiptRef = useRef<View>(null);
+  // TallyUI's Receipt asks for a label by rate alone, so two names at one rate read Tax n%.
+  const taxLabels = taxLabelsByRate(receipt.totals.taxLines);
   const downloadPdf = Platform.OS === 'web' ? (() => {
     const fileName = receiptPdfFileName(receipt.header.orderNumber);
     return () => downloadReceiptPdf(page ? { html: page }
@@ -76,7 +79,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
         : Platform.OS !== 'web' && templateId === 'gift' ? <GiftReceiptPreview receipt={receipt} />
         : Platform.OS !== 'web' && paper ? <NativeThermalReceipt receipt={receipt} paper={paper} />
         : <View ref={receiptRef}>
-          <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
+          <Receipt receipt={receipt} posOrder={posOrder} taxLabel={(ppm) => taxLabelFor(taxLabels, ppm)} formatDate={formatReceiptDate} actions={false} />
         </View>}</ReceiptZoom>
     </View>
     {page ?

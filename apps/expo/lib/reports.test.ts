@@ -315,6 +315,21 @@ describe('salesRoomFigures', () => {
     expect(plain.categories).toMatchObject([{ key: '', netMinor: 2000 }]);
     expect(joined.totals).toEqual(plain.totals);
   });
+  it('counts a sale the same with and without its tax\'s name, in one row per percentage', () => {
+    const sold = (id: string) => {
+      const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250_000 } });
+      builder.addLine({ productId: 'tea', name: 'Tea', unitPrice: { amount: 400, currency: 'EUR' } });
+      builder.addPayment({ method: 'cash', amountMinor: 500 });
+      const finalized = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 6 } });
+      return order({ ...finalized, id, createdAt: order().createdAt });
+    };
+    const [first, second] = [sold('a'), sold('b')];
+    const named = { ...first, taxByRate: first.taxByRate!.map((row) => ({ ...row, label: 'Danish VAT 25%' })) };
+    const { periodOrders: _named, ...mixed } = salesRoomFigures([named, second], filters, 'EUR');
+    const { periodOrders: _plain, ...plain } = salesRoomFigures([first, second], filters, 'EUR');
+    expect(mixed).toEqual(plain);
+    expect(mixed.figures.taxes).toEqual([expect.objectContaining({ ratePpm: 250_000, taxMinor: 200 })]);
+  });
   it('labels cash and external payments Cash and Card', () => {
     const { figures } = salesRoomFigures([
       order(), order({ id: 'card', payments: [{ id: 'card', method: 'external', amountMinor: 1200 }] }),

@@ -7,7 +7,7 @@ import { orderReference } from '@tallyui/components';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
-  type StoreOrder, type StoreOrderPage } from '@tallyui/core';
+  type OrderEdit, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
@@ -33,7 +33,7 @@ const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt }
   listOrders: vi.fn(),
   searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
-  connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null },
+  connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null, orderEdit: null as OrderEdit | null },
 }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
@@ -45,7 +45,7 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
     createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage, emailReceipt,
-      ...(connector.getOrders && { getOrders: connector.getOrders }) }),
+      ...(connector.getOrders && { getOrders: connector.getOrders }), ...(connector.orderEdit && { orderEdit: connector.orderEdit }) }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
     storeOrderFilters: (capabilities?: ServerCapabilities) => connector.orderFilters ?? actual.storeOrderFilters(capabilities),
@@ -137,6 +137,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', billingFetch);
   connector.orderFilters = null;
   connector.getOrders = null;
+  connector.orderEdit = null;
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
   withSales();
   // This till's device id, the one its sales carry (getDeviceId reads it from here); no till name saved.
@@ -1065,6 +1066,35 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
+  it.each(['synced', 'offline'] as const)("another till's order dates its payment and emails its receipt (%s)", async (pullState) => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl: context.baseUrl, pullState, status: 'ready',
+      products: [], traits: medusaProductTraits, currency: 'EUR' };
+    publishCatalogue(snapshot);
+    const captured_at = '2026-11-26T14:15:00Z';
+    billingFetch.mockImplementation(async () => billingAnswer([{ id: 'order_1', payment_collections: [{ payments: [{ captured_at }] }] }]));
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(screen.getByTestId('store-order-detail-payment-pay_1-time').textContent).toBe(`Captured ${formatOrderDate(captured_at)}`);
+    fireEvent.click(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-receipt'));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    await settle();
+    if (pullState === 'offline') {
+      expect(emailReceipt).not.toHaveBeenCalled();
+      expect(screen.getByTestId('receipt-email-queued')).toBeTruthy();
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+      await settle();
+    }
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, 'order_1', 'buyer@example.com');
+    expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
+    expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
+  });
+
   it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
     listOrders.mockResolvedValue(page([storeOrder(1)]));
@@ -1509,6 +1539,82 @@ describe('The store copy of an open till sale', () => {
     expect(screen.queryByTestId('order-refunds')).toBeNull();
     expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
   });
+
+  const since: StoreOrder = { ...order, refunds: [...order.refunds, { id: 'refund_2', amountMinor: 200 }] };
+  const sync = async () => { fireEvent.click(screen.getByTestId('order-detail-sync')); await settle(); };
+  const refunded = () => screen.getByTestId('order-detail-refunded').textContent;
+  const minus = (amount: number) => `−${formatMoney({ amount, currency: 'EUR' })}`;
+
+  it.each([['on the listed page', order], ['outside it', storeOrder(1)]])('Sync shows a refund made since on a sale %s', async (_where, listed) => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+    listOrders.mockResolvedValue(page([listed]));
+    await mount();
+    expect(refunded()).toBe(minus(300));
+    const reads = vi.mocked(connector.getOrders!).mockClear().mockResolvedValue([since]).mock.calls;
+    await sync();
+    const kinds = reads.map(([context, ids]) => `${ids} ${(context as { signal?: AbortSignal }).signal ? 'refunds' : 'order'}`);
+    expect(new Set(kinds)).toEqual(new Set([`${order.id} order`, `${order.id} refunds`]));
+    expect(refunded()).toBe(minus(500));
+  });
+
+  it.each([['no answer', () => Promise.reject(new Error('offline'))], ['no order', async () => []],
+    ["another sale's order", async () => [{ ...since, clientOrderId: 'another-sale' }]]])('Sync with %s fails and keeps the copy', async (_name, answer) => {
+    await mount();
+    vi.mocked(connector.getOrders!).mockImplementation(answer);
+    await sync();
+    expect([!!screen.queryByTestId('order-sync-failed'), refunded()]).toEqual([true, minus(300)]);
+  });
+
+  it('the late answer of the opening read does not replace the copy Sync got', async () => {
+    let late!: (orders: StoreOrder[]) => void;
+    connector.getOrders = vi.fn().mockReturnValueOnce(new Promise(resolve => { late = resolve; })).mockResolvedValue([since]);
+    await mount().then(sync);
+    await act(async () => late([order]));
+    expect(refunded()).toBe(minus(500));
+  });
+
+  it('a late Sync answer leaves the sale the browser has moved on to its own read', async () => {
+    const next: PosOrder = { ...sale('Blue hat', 'applied'), serverRefs: { orderId: 'order_8', totalMinor: 1200 } };
+    const nextOrder = storeOrder(8, { clientOrderId: next.id, totalMinor: 1200, refunds: [{ id: 'refund_8', amountMinor: 100 }] });
+    withSales(mine, next);
+    const answers: Record<string, (orders: StoreOrder[]) => void> = {};
+    window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`);
+    try {
+      await mount();
+      vi.mocked(connector.getOrders!).mockImplementation((_context, ids) => new Promise(resolve => { answers[ids[0]] ??= resolve; }));
+      await sync();
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+      expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+      await act(async () => answers.order_9([since]));
+      await act(async () => answers.order_8([nextOrder]));
+      expect(refunded()).toBe(minus(100));
+    } finally { window.history.pushState(null, '', '/'); }
+  });
+
+  it.each(['applied', 'pending'] as const)('pictures follow the till line id, not the place in the store copy (%s)', async (syncStatus) => {
+    withSales({ ...mine, syncStatus, lines: [mine.lines[0], { ...mine.lines[0], id: 'cap' }] });
+    const lines = ['cap', mine.lines[0].id].map(clientLineId => ({ ...order.lines[0], id: `line_${clientLineId}`, clientLineId }));
+    listOrders.mockResolvedValue(page(syncStatus === 'applied' ? [{ ...order, lines }] : []));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: order.id, items: [{ id: 'line_cap', thumbnail: 'https://store.test/cap.jpg' }] }]));
+    await mount();
+    expect([0, 1].map(index => !!screen.queryByTestId(`order-detail-line-image-${index}`))).toEqual([false, syncStatus === 'applied']);
+  });
+
+  it('names Medusa Admin only once the copy with the sold figures is read', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, orderRefund: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT } as ServerCapabilities;
+    const pos_refunds = { find: () => ({ $: new BehaviorSubject([]) }), count: () => ({ $: new BehaviorSubject(0) }) };
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: { database: { collections: { pos_refunds } } } as never });
+    const plain = { ...order, refunds: [], lines: [{ ...order.lines[0], clientLineId: mine.lines[0].id }] };
+    listOrders.mockResolvedValue(page([plain]));
+    connector.getOrders = vi.fn().mockRejectedValue(new Error('offline'));
+    await mount();
+    expect(screen.queryByTestId('order-refund-admin')).toBeNull();
+    vi.mocked(connector.getOrders!).mockImplementation(async () => [{ ...plain }]);
+    await sync();
+    expect(screen.getByTestId('order-refund-admin').textContent).toBe('Refund it in Medusa Admin.');
+  });
 });
 
 describe('Sync a saved store order (AUDIT 18)', () => {
@@ -1732,6 +1838,111 @@ describe('Reopen a store order (row 10.3)', () => {
     await settle();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
     expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
+  });
+
+  it.each([['listed', true], ['not on the loaded page', true], ['listed', false]] as const)(
+    "this till's own sale, %s, has Edit on editOrders=%s and View follows a saved address", async (where, editOrders) => {
+      const [mine, next] = [9, 8].map((n): PosOrder => ({ ...sale(`Hat ${n}`, 'applied'), serverRefs: { orderId: `order_${n}`, totalMinor: 1200 },
+        customer: { id: 'ada', name: 'Ada', billing: { address1: 'Old St 1' } } }));
+      const copies = [storeOrder(9, { clientOrderId: mine.id }), storeOrder(8, { clientOrderId: next.id })];
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 31 } };
+      let street = 'Old St 1', gate = Promise.resolve(), open = () => {};
+      billingFetch.mockImplementation(async url => url.endsWith('/permissions') ? Response.json({ permissions: { editProducts: true, editOrders } })
+        : billingAnswer([address('order_9', street), address('order_8', 'Next St 8')]));
+      withSales(mine, next);
+      listOrders.mockResolvedValue(page(where === 'listed' ? copies : []));
+      const getOrders = connector.getOrders = vi.fn(async (_context: unknown, ids: readonly string[]) =>
+        (ids[0] === 'order_9' ? gate : Promise.resolve()).then(() => copies.filter(({ id }) => ids.includes(id))));
+      const snapshot = () => ({ billingAddress: { address1: street }, readOnly: {} });
+      connector.orderEdit = { fields: ['billingAddress'], read: async () => snapshot(), update: async () => ({ status: 'saved', snapshot: snapshot() }) };
+      const save = async (value: string) => {
+        fireEvent.click(screen.getByTestId('order-detail-tab-edit'));
+        await settle();
+        street = value;
+        fireEvent.change(screen.getByTestId('order-detail-edit-form-billing-fields-address1'), { target: { value } });
+        fireEvent.click(screen.getByTestId('order-detail-edit-form-billing-save'));
+        await settle();
+      };
+      vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`);
+      try {
+        await mount();
+        expect([!!screen.queryByTestId('order-detail-sheet'), !!screen.queryByTestId('order-detail-tab-edit')]).toEqual([true, editOrders]);
+        if (!editOrders) return;
+        getOrders.mockClear();
+        await save('New St 2');
+        expect(new Set(getOrders.mock.calls.map(([, ids]) => ids.join()))).toEqual(new Set(['order_9']));
+        fireEvent.click(screen.getByTestId('order-detail-tab-view'));
+        expect(screen.getByTestId('order-detail-billing').textContent).toContain('New St 2');
+        if (where === 'listed') expect(cell(mine.id, 'billing')).toContain('New St 2');
+        // JSON keeps the sale as it was sent.
+        fireEvent.click(screen.getByTestId('order-detail-tab-json'));
+        fireEvent.click(screen.getByTestId('order-detail-json-mode'));
+        expect(JSON.parse(screen.getByTestId('order-detail-json-raw').textContent!).customer.billing).toEqual({ address1: 'Old St 1' });
+        gate = new Promise(resolve => { open = resolve; });
+        await save('Late St 3');
+        window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
+        await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+        await act(async () => open());
+        await settle();
+        expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+        expect(screen.getByTestId('order-detail-billing').textContent).toContain('Next St 8');
+      } finally { window.history.pushState(null, '', '/'); }
+    });
+
+  it.each([['own', 35], ['own', 34], ['store', 35], ['store', 34]] as const)(
+    'the note of an %s order at contract %i: saved from the Edit tab, or left alone', async (kind, contract) => {
+      const mine: PosOrder = { ...sale('Hat', 'applied'), note: 'Ring', serverRefs: { orderId: 'order_9', totalMinor: 1200 } };
+      const placed = storeOrder(9, kind === 'own' ? { clientOrderId: mine.id } : {});
+      const [key, view, prefix] = kind === 'own' ? [mine.id, 'order-detail', 'order-detail'] : ['order_9', 'store-order-detail', 'store-order'];
+      const form = `${prefix}-edit-form`;
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: contract } };
+      let note = 'Ring';
+      billingFetch.mockImplementation(async (url, init) => {
+        if (url.endsWith('/permissions')) return Response.json({ permissions: { editProducts: true, editOrders: true } });
+        if (!url.endsWith('/note')) return billingAnswer([{ ...address('order_9', 'Old St 1'), metadata: { tally_note: note } }]);
+        if (init?.method === 'POST') note = JSON.parse(String(init.body)).note;
+        return Response.json({ orderId: 'order_9', note });
+      });
+      if (kind === 'own') withSales(mine);
+      listOrders.mockResolvedValue(page([placed]));
+      connector.getOrders = vi.fn(async () => [placed]);
+      connector.orderEdit = { fields: ['billingAddress'], read: async () => ({ billingAddress: { address1: 'Old St 1' } }), update: vi.fn() };
+      await mount();
+      fireEvent.click(within(screen.getByTestId(`orders-row-${key}`)).getByRole('button', { name: /^Open order / }));
+      await settle();
+      fireEvent.click(screen.getByTestId(`${prefix}-tab-edit`));
+      await settle();
+      expect(screen.getByTestId(`${form}-billing`)).toBeTruthy();
+      const asked = () => billingFetch.mock.calls.filter(([url]) => url.endsWith('/note')).map(([url, init]) => [url, init?.method]);
+      expect(!!screen.queryByTestId(`${form}-note`)).toBe(contract === 35);
+      if (contract === 34) return expect(asked()).toEqual([]);
+      fireEvent.change(screen.getByTestId(`${form}-note-input`), { target: { value: 'Knock' } });
+      // The list answers without the order, as for one from a later page: the save must read the order itself.
+      if (kind === 'store') listOrders.mockResolvedValue(page([]));
+      fireEvent.click(screen.getByTestId(`${form}-note-save`));
+      await settle();
+      expect(asked()).toEqual(['GET', 'POST'].map(method => ['https://store.test/tally/v1/orders/order_9/note', method]));
+      fireEvent.click(screen.getByTestId(`${prefix}-tab-view`));
+      expect(screen.getByTestId(`${view}-note-text`).textContent).toBe('Knock');
+      fireEvent.click(screen.getByTestId(`orders-row-${key}-note-icon`));
+      expect(cell(key, 'note-text')).toBe('Knock');
+    });
+
+  it('a note the store never got stays on the sale and its receipt, marked as not sent', async () => {
+    const mine: PosOrder = { ...sale('Hat', 'applied'), note: 'Ring', sentVersion: 6, serverRefs: { orderId: 'order_9', totalMinor: 1200 } };
+    billingFetch.mockImplementation(async () => billingAnswer([address('order_9', 'Old St 1')]));
+    withSales(mine);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: mine.id })]));
+    await mount();
+    await settle();
+    fireEvent.click(within(screen.getByTestId(`orders-row-${mine.id}`)).getByRole('button', { name: /^Open order / }));
+    await settle();
+    expect(screen.getByTestId('order-detail-note-text').textContent).toBe('Ring');
+    fireEvent.click(screen.getByTestId('order-detail-receipt'));
+    await settle();
+    expect(screen.getByTestId('receipt-note').textContent).toContain('Ring');
+    expect(screen.getByTestId('receipt-note-not-sent')).toBeTruthy();
   });
 
   it("takes the order's own step back before Reopen leaves for the Sale screen", async () => {
@@ -2073,7 +2284,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     });
   });
 
-  it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {
+  it('a sent sale shows its store order\'s billing address, also over the address it was sent with', async () => {
     const own = { ...sale('Red hat', 'applied'), customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
     const plain = sale('Blue shirt', 'applied');
     withSales(own, plain);
@@ -2081,8 +2292,38 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     billingFetch.mockImplementation(async () => billingAnswer([address('order_9', 'Shop St 1'), address('order_8', 'Shop St 1')]));
     await mount();
     await settle();
-    expect(cell(own.id, 'billing')).toBe('Main St 5, Berlin, DE');
+    expect(cell(own.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
     expect(cell(plain.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
+  });
+
+  it.each([[11, '—'], [10, 'Main St 5, Berlin, DE']] as const)(
+    "a sale sent at order.create %i whose store order has the shop's address shows %s", async (sentVersion, shown) => {
+      const own = { ...sale('Red hat', 'applied'), sentVersion, customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
+      const shop = { address_1: 'Shop St 1', city: 'Copenhagen', country_code: 'dk' };
+      withSales(own);
+      listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: own.id })]));
+      billingFetch.mockImplementation(async () => billingAnswer([{ ...address('order_9', '', shop), shipping_address: shop, metadata: { tally_client_id: own.id } }]));
+      await mount();
+      await settle();
+      expect(cell(own.id, 'billing')).toBe(shown);
+      fireEvent.click(within(screen.getByTestId(`orders-row-${own.id}`)).getByRole('button', { name: /^Open order / }));
+      await settle();
+      expect(!!screen.queryByTestId('order-detail-billing')?.textContent?.includes('Main St 5')).toBe(shown !== '—');
+    });
+
+  it.each([
+    ['no answer yet', () => new Promise<Response>(() => {})],
+    ['a failed read', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', async () => billingAnswer([], 500)],
+    ['an answer without the order', async () => billingAnswer([])],
+  ])('%s keeps the address a sale was sent with', async (_, outcome) => {
+    const own: PosOrder = { ...sale('Red hat', 'applied'), sentVersion: 11, customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
+    withSales(own);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: own.id })]));
+    billingFetch.mockImplementation(outcome);
+    await mount();
+    await settle();
+    expect(cell(own.id, 'billing')).toBe('Main St 5, Berlin, DE');
   });
 
   it.each([

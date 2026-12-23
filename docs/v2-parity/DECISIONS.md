@@ -74,6 +74,14 @@ overrule any of them.
 - **2026-12-22, the Customer column in Orders sorts by the name (AUDIT 18).**
   Different. v2 sorts it by the account number. A Medusa account ID means
   nothing to a cashier, so a list in that order would look unsorted.
+- **2026-12-23, a till sale shows the store's billing address (AUDIT 18).**
+  Once the store has answered, Orders shows the billing address the store
+  holds, not the one the till sent, because the address can now be changed
+  after the sale. While the store has not answered, the sent address shows.
+- **2026-12-23, a sent sale shows the store's note (AUDIT 18).** The note can
+  now be changed after the sale, so once the store has answered, Orders and
+  the reprint show the note the store holds. A sale sent by a till too old to
+  send its note keeps its own, and the receipt still says it was not sent.
 - **2026-12-23, Find printers looks at the usual shop networks (AUDIT 22).**
   As v2. A browser does not tell a page its own network address, so the
   search tries seven common networks and sweeps at most two of them: the

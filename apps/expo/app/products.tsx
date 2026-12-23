@@ -8,7 +8,7 @@ import {
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
-import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
+import { catalogueEntries, listCategories, useProductEdit, type ProductEditCell, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -38,7 +38,7 @@ import {
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts,
-  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
+  productAreaRows, productAreaStockLine, productTypeIds, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, searchOpensProduct, variationsFooterAt,
@@ -98,11 +98,27 @@ const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'pro
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
-// The sheet is read-only by design: price and stock edits stay in the table cells.
-const sheetEdit: ProductEditController = {
-  targetOf: () => null, stateOf: () => ({ phase: 'idle', snapshot: null, notice: null }),
-  open: () => {}, commit: () => {}, dismiss: () => {},
-};
+// A counted variant shows its number, any other its stock status in words.
+const isCounted = (row: Pick<ProductAreaRow, 'stock' | 'stockStatus'>) => row.stock !== STOCK_STATUS_LABELS[row.stockStatus];
+const IDLE_CELL: ProductEditCell = { phase: 'idle', snapshot: null, notice: null };
+
+// The sheet edits its one variant through the table's controller, so both show one state; without a variant it is read-only.
+// TallyUI takes a target with a variantId for a variation, so a whole product's target leaves it out and it is added here.
+function useSheetEdit(edit: ProductEditController | null, productId: string | undefined, variantId: string | undefined,
+  { variation, stock }: { variation: boolean; stock: boolean }): ProductEditController {
+  const target = edit && productId && variantId ? { productId, variantId } : null;
+  const cell = edit && target ? edit.stateOf(target) : IDLE_CELL;
+  // Only what the till may edit; TallyUI shows every other field as text. A new object would clear what is being typed.
+  const snapshot = useMemo(() => cell.snapshot && { basePrice: cell.snapshot.basePrice,
+    ...(stock ? { stockOnHand: cell.snapshot.stockOnHand } : {}) }, [cell.snapshot, stock]);
+  return {
+    targetOf: () => target && (variation ? target : { productId: target.productId }),
+    stateOf: () => ({ ...cell, snapshot }),
+    open: (_, field) => { if (target) edit?.open(target, field); },
+    commit: (_, field, to) => { if (target) edit?.commit(target, field, to); },
+    dismiss: () => { if (target) edit?.dismiss(target); },
+  };
+}
 const StockEditing = createContext(false);
 const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
@@ -154,7 +170,7 @@ function BarcodeCell({ row }: { row: ProductAreaItem }) {
 
 function StockCell({ row }: { row: ProductAreaItem }) {
   const { edit, denied } = useContext(ProductEditing), stockEdit = useContext(StockEditing);
-  const counted = row.kind === 'variant' && row.stock !== STOCK_STATUS_LABELS[row.stockStatus];
+  const counted = row.kind === 'variant' && isCounted(row);
   const text = <Text className={denied && counted ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
     testID={`product-stock-${row.id}`}>{row.stock}</Text>;
   if (denied && counted) return <Tooltip>
@@ -396,8 +412,8 @@ function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => 
   }, [baseEdit, syncCatalogue]);
 }
 
-// v2's Products area, read-only: the Sale's catalogue when the Sale holds one, else its own read of the same cache;
-// editing happens in Medusa Admin.
+// v2's Products area: the Sale's catalogue when the Sale holds one, else its own read of the same cache. Prices, stock
+// and barcodes are edited here by a user the store allows; everything else in Medusa Admin.
 export default function ProductsAreaScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
   const snapshot = useCatalogueSnapshot();
@@ -564,6 +580,11 @@ export default function ProductsAreaScreen() {
   const barcodeEdit = useSyncOnSave(ready?.productEdit, ready?.sync);
   const barcodeController = useProductEdit({ productEdit: barcodeEdit, context: ready?.syncContext ?? null, cashier: barcodeCashier, targetOf });
   const offline = useStoreOffline();
+  const sheetVariants = (productDoc as MedusaProductDocument | undefined)?.variants;
+  const sheetVariantId = openVariantId ?? (sheetVariants?.length === 1 ? sheetVariants[0].id : undefined);
+  const sheetRow = sheetVariantId ? rows.find(({ id }) => id === sheetVariantId) : undefined;
+  const sheetEdit = useSheetEdit(offline ? null : edit, openProductId ?? undefined, sheetRow?.id,
+    { variation: !!openVariantId, stock: stockEdit && !!sheetRow && isCounted(sheetRow) });
   const renderBarcode = useMemo(() => barcodeController && productsScreenColumns(barcodeTraits as ProductTraits, undefined,
     { edit: barcodeController, barcode: {} }).find(column => column.id === 'barcode')!.render, [barcodeController]);
   // A chosen category no longer in the catalogue counts as not chosen; with none chosen every product is listed.
@@ -786,7 +807,7 @@ export default function ProductsAreaScreen() {
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">
-        {phone ? PRODUCTS_ADMIN_NOTE : productsAdminNote({ prices: !!edit, stock: stockEdit, barcodes: !!barcodeController && !offline })}
+        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline })}
       </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>

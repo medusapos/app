@@ -23,7 +23,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The session keeps the parsed advertisement (item 8a); the plugin advertises it at /info with its default STUN servers (PR #538).
   expect((await (await info).json()).customerDisplay).toEqual({ v: 1,
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
-  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 5, pluginContract: 34, orderRefund: 2,
+  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 5, pluginContract: 35, orderRefund: 2,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
     coupons: true, cashRounding: true, chargeTaxMode: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },
@@ -51,7 +51,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   const row = (label: string) => amountOf(page.getByText(label, { exact: true }).last().locator('..'));
   // v2's cart has no Total row: the total is on the Checkout button.
   const total = Number((await page.getByTestId('cart-checkout').textContent())!.match(/(\d+\.\d{2})\D*$/)![1]);
-  await expect(cartTaxRow(page)).toHaveText(/^VAT 25%Excluding tax/);
+  await expect(cartTaxRow(page)).toHaveText(/^Danish VAT 25%Excluding tax/);
   expect([await row('Subtotal'), await row('Discount'), await amountOf(cartTaxRow(page)), total]).toEqual([4, 0.4, 0.78, 3.88]);
   const applied = appliedResponse(page);
   // Exact cash, as sellBySku pays it, stopping on the receipt to read its rows.
@@ -59,7 +59,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   await tenderCash(page, 'exact');
   await completeSale(page);
   for (const label of [/^2 × \D*2\.00: \D*4\.00$/, /^10% off: −\D*0\.40$/, /^Subtotal: \D*4\.00$/,
-    /^Line discounts: −\D*0\.40$/, /^Order discount: −\D*0\.50$/, /^VAT 25%: \D*0\.78$/, /^Total: \D*3\.88$/]) {
+    /^Line discounts: −\D*0\.40$/, /^Order discount: −\D*0\.50$/, /^Danish VAT 25%: \D*0\.78$/, /^Total: \D*3\.88$/]) {
     await expect(page.getByLabel(label)).toBeVisible();
   }
   await expect(page.getByLabel(/^Discount:/)).toHaveCount(0);

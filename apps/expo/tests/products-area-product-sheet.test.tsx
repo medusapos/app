@@ -230,29 +230,86 @@ it('shows the override label rather than its key in the Tax row', () => {
   expect(sheet.queryByText('override:txr_red')).toBeNull();
 });
 
-it('shows the owning product and its JSON without editing, even when the table can edit', () => {
+const price = (amount: number) => ({ basePrice: { amount, currency: 'EUR', taxInclusive: false } });
+// The catalogue with the right to edit; the store answers a read with `amount`.
+const editable = (amount = 1000, over: Partial<CatalogueSnapshot> = {}) => {
   vi.mocked(useProductPermissions).mockReturnValue({ editProducts: 'allowed', editVariants: 'unknown' });
-  const productEdit = { read: vi.fn<ProductEdit['read']>(), update: vi.fn<ProductEdit['update']>() };
-  mount(sale({ productEdit, syncContext: { connectorId: 'medusa', baseUrl: session.baseUrl, headers: {} } }));
-  expect(screen.getByTestId('product-edit-basePrice-v1')).toBeTruthy();
-  const row = within(screen.getByTestId('product-row-v1'));
-  fireEvent.click(row.getByRole('button', { name: 'Open product' }));
-  const sheet = within(screen.getByTestId(sheetId));
+  const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue(price(amount)), update: vi.fn<ProductEdit['update']>() };
+  const syncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: {} };
+  return { productEdit, syncContext, catalogue: sale({ productEdit, syncContext, ...over }) };
+};
+const openSheet = async (id: string) => {
+  await act(async () => { press(id); });
+  return within(screen.getByTestId(sheetId));
+};
+const savePrice = async (sheet: Awaited<ReturnType<typeof openSheet>>, text: string) => {
+  const input = sheet.getByTestId('product-edit-basePrice');
+  fireEvent.change(input, { target: { value: text } });
+  await act(async () => { fireEvent.blur(input); });
+};
+
+it('edits the regular price of a product with one variant, and shows its other rows and its JSON', async () => {
+  const { productEdit, syncContext, catalogue } = editable();
+  productEdit.update.mockResolvedValue({ status: 'saved', snapshot: price(1250) });
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  const target = { productId: 'p1', variantId: 'v1' };
   expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
-  expect(sheet.getByTestId(`${sheetId}-row-basePrice`)).toBeTruthy();
+  for (const field of ['name', 'sku', 'categories']) {
+    expect(sheet.getByTestId(`${sheetId}-readonly-${field}`).textContent).toContain('Not editable from the till.');
+  }
   expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
-  expect(sheet.getByTestId(`${sheetId}-row-sku`)).toBeTruthy();
-  const sku = within(sheet.getByTestId(`${sheetId}-readonly-sku`));
-  expect(sku.getByText('E2E-1')).toBeTruthy();
-  expect(sku.getByText('Not editable from the till.')).toBeTruthy();
-  expect(sheet.queryByRole('textbox')).toBeNull();
-  expect(sheet.queryByRole('button', { name: 'Save' })).toBeNull();
-  const json = sheet.getByTestId(`${sheetId}-tabs-tab-json`);
-  fireEvent.click(json);
-  expect(json.getAttribute('aria-selected')).toBe('true');
+  // The price is the one text field: below the contract that edits stock, the count is text.
+  const input = sheet.getByTestId('product-edit-basePrice') as HTMLInputElement;
+  expect(sheet.getAllByRole('textbox')).toEqual([input]);
+  // A sync redraws the screen while the cashier types.
+  fireEvent.change(input, { target: { value: '12.50' } });
+  act(() => publishCatalogue({ ...catalogue, products: [...products] }));
+  expect(input.value).toBe('12.50');
+  expect(productEdit.read.mock.calls).toEqual([[syncContext, target]]);
+  await act(async () => { fireEvent.blur(input); });
+  expect(productEdit.update.mock.calls).toEqual([[syncContext, target,
+    { field: 'basePrice', from: 1000, to: 1250, basis: { currency: 'EUR', taxInclusive: false } }]]);
+  expect(input.value).toBe('12.50');
+  fireEvent.click(sheet.getByTestId(`${sheetId}-tabs-tab-json`));
   expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
+});
+
+it('edits an open variation, without a Name row', async () => {
+  setWindowWidth(390, 844);
+  const { productEdit, syncContext, catalogue } = editable(2500);
+  productEdit.update.mockResolvedValue({ status: 'saved', snapshot: price(2600) });
+  mount(catalogue);
+  press('product-variations-p4');
+  const sheet = await openSheet('product-open-v4b');
+  expect(sheet.queryByTestId(`${sheetId}-row-name`)).toBeNull();
+  await savePrice(sheet, '26');
+  expect(productEdit.read.mock.calls).toEqual([[syncContext, { productId: 'p4', variantId: 'v4b' }]]);
+  expect(productEdit.update).toHaveBeenCalledExactlyOnceWith(syncContext, { productId: 'p4', variantId: 'v4b' },
+    expect.objectContaining({ field: 'basePrice', from: 2500, to: 2600 }));
+});
+
+it('shows why the store refused a price in the sheet', async () => {
+  const { productEdit, catalogue } = editable();
+  productEdit.update.mockResolvedValue({ status: 'refused', code: 'invalid', message: 'Too high for this store.' });
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  await savePrice(sheet, '99');
+  expect(sheet.getByTestId('product-edit-notice').textContent).toContain('Too high for this store.');
+  expect((sheet.getByTestId('product-edit-basePrice') as HTMLInputElement).value).toBe('10.00');
+  fireEvent.click(sheet.getByRole('button', { name: 'Dismiss' }));
+  expect(sheet.queryByTestId('product-edit-notice')).toBeNull();
+});
+
+it.each([['a product with several variants', 'p4', {}, 'allowed'], ['a user without the right', 'v1', {}, 'denied'],
+  ['a store out of reach', 'v1', { pullState: 'offline' }, 'allowed']] as const)('is read-only for %s and reads nothing', async (_, id, over, right) => {
+  const { productEdit, catalogue } = editable(1000, over);
+  vi.mocked(useProductPermissions).mockReturnValue({ editProducts: right, editVariants: 'unknown' });
+  mount(catalogue);
+  const sheet = await openSheet(`product-open-${id}`);
+  expect(sheet.getByTestId(`${sheetId}-row-basePrice`)).toBeTruthy();
+  expect(sheet.queryByRole('textbox')).toBeNull();
   expect(productEdit.read).not.toHaveBeenCalled();
-  expect(productEdit.update).not.toHaveBeenCalled();
 });
 
 it('shows the regular price above the sale price for a product with a calculated sale', () => {

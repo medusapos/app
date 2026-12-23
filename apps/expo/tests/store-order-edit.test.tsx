@@ -126,6 +126,34 @@ it('S3 edits both web addresses without email and reports a saved billing change
   expect(edit.connector.orderEdit.update).toHaveBeenCalledBefore(edit.onSaved);
 });
 
+async function saveNote(status: 'saved' | 'conflict', customerNote: string) {
+  const edit = options();
+  edit.connector.orderEdit = { ...edit.connector.orderEdit, fields: [...edit.connector.orderEdit.fields, 'customerNote'] as never,
+    read: vi.fn<OrderEdit['read']>().mockResolvedValue({ ...snapshot, customerNote: 'Ring' }), update: vi.fn<OrderEdit['update']>().mockResolvedValue({ status, snapshot: { ...snapshot, customerNote } }) };
+  await openEdit(edit);
+  fireEvent.change(screen.getByTestId(`${form}-note-input`), { target: { value: 'Knock' } });
+  fireEvent.click(screen.getByTestId(`${form}-note-save`));
+  await waitFor(() => expect(edit.connector.orderEdit.update).toHaveBeenCalledExactlyOnceWith(context, order.id,
+    { field: 'customerNote', from: 'Ring', to: 'Knock' }));
+  return edit;
+}
+
+it('saves the note and reports the save once', async () => {
+  const edit = await saveNote('saved', 'Knock');
+  await waitFor(() => expect(edit.onSaved).toHaveBeenCalledExactlyOnceWith('customerNote'));
+});
+
+it("shows the store's note on a conflict and reports nothing", async () => {
+  const edit = await saveNote('conflict', 'Side door');
+  expect((await screen.findByTestId(`${form}-note-conflict`)).textContent).toContain('Side door');
+  expect(edit.onSaved).not.toHaveBeenCalled();
+});
+
+it('has no Note row without customerNote on the connector', async () => {
+  await openEdit();
+  expect(screen.queryByTestId(`${form}-note`)).toBeNull();
+});
+
 it('S4 protects the store shipping address on a till sale and leaves billing editable', async () => {
   const till = { ...order, clientOrderId: 'sale_1' };
   await openEdit(options(till, { billing: true, shipping: false }), till);

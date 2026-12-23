@@ -74,7 +74,9 @@ export function restartLookupFor(read: Pick<StoreTerminalRead, 'contract' | 'on'
 }
 
 const reads = new Map<string, StoreTerminalRead>();
-const activeReads = new Map<string, { token: string; currency: string; choice: string | null; users: number }>();
+/** What a store's read was last made for, and its read while one is out. */
+type ActiveRead = { token: string; currency: string; choice: string | null; users: number; reading: Promise<void> | null };
+const activeReads = new Map<string, ActiveRead>();
 const readListeners = new Set<() => void>();
 function subscribeRead(listener: () => void) {
   readListeners.add(listener);
@@ -98,9 +100,31 @@ export function resetCardReaderStoreForTests() {
   reads.clear(); activeReads.clear(); storeDrivers.clear();
 }
 
+// One read at a time per request: asking while it is out joins it.
+function readStore(baseUrl: string, request: ActiveRead): Promise<void> {
+  const session = { baseUrl, token: request.token };
+  return request.reading ??= readPluginTerminal(session).then(async ({ contract, terminal }) => {
+    const on = terminalOn({ contract, terminal, currency: request.currency });
+    const readers = on ? await fetchTerminalReaders(session) : null;
+    const prev = reads.get(baseUrl);
+    if (activeReads.get(baseUrl) !== request || (prev && contract === null) || (prev?.on && !on)) return;
+    reads.set(baseUrl, { contract, terminal, on, readers: on ? readers ?? prev?.readers ?? null : null });
+    readListeners.forEach((listener) => listener());
+  }).finally(() => { request.reading = null; });
+}
+
+/**
+ * Reads the store's terminal again for the session, currency and choice it was last read for. Joins a read that is still
+ * out, and sends nothing when no mounted caller holds one. Resolves once the read has answered, whether it failed or not.
+ */
+export async function rereadStoreTerminal(baseUrl: string): Promise<void> {
+  const request = activeReads.get(baseUrl);
+  if (request) await readStore(baseUrl, request);
+}
+
 /**
  * Reads /info's terminal flag and, only with the flag on, the store's readers: once per store and session, and again when
- * this till's reader choice changes. `null` until the first read answers. The till and Settings › Card readers both read it,
+ * this till's choice changes or it is asked for. `null` until the first read answers. The till and Settings › Card readers both read it,
  * so they never disagree on the flag.
  */
 export function useStoreTerminal(session: Pick<Session, 'baseUrl' | 'token'>, currency: string | null, choice: string | null):
@@ -112,16 +136,9 @@ export function useStoreTerminal(session: Pick<Session, 'baseUrl' | 'token'>, cu
     if (currency === null) return;
     const active = activeReads.get(baseUrl);
     const request = active?.token === token && active.currency === currency && active.choice === choice
-      ? active : { token, currency, choice, users: 0 };
+      ? active : { token, currency, choice, users: 0, reading: null };
     activeReads.set(baseUrl, request);
-    if (++request.users === 1) void readPluginTerminal(session).then(async ({ contract, terminal }) => {
-      const on = terminalOn({ contract, terminal, currency });
-      const readers = on ? await fetchTerminalReaders(session) : null;
-      const prev = reads.get(baseUrl);
-      if (activeReads.get(baseUrl) !== request || (prev && contract === null) || (prev?.on && !on)) return;
-      reads.set(baseUrl, { contract, terminal, on, readers: on ? readers ?? prev?.readers ?? null : null });
-      readListeners.forEach((listener) => listener());
-    });
+    if (++request.users === 1) void readStore(baseUrl, request);
     return () => { if (--request.users === 0 && activeReads.get(baseUrl) === request) activeReads.delete(baseUrl); };
   }, [baseUrl, token, currency, choice]);
   return read;

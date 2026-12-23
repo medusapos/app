@@ -1,6 +1,6 @@
 import type { OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
-import { countsTowardPaid, isRequeueableOrder, type PaymentLegStatus, type PosOrder } from '@tallyui/pos';
+import { countsTowardPaid, isRequeueableOrder, noteDelivery, type PaymentLegStatus, type PosOrder } from '@tallyui/pos';
 import { formatOrderAddress, orderAddressLines, sameOrderAddress, type OrderRowAddresses } from './order-billing';
 import { paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
@@ -91,8 +91,8 @@ export function orderRefundedCell(row: OrdersRow): string {
   return refunded > 0 ? `−${formatMoney({ amount: refunded, currency: row.order.currency })}` : '';
 }
 
-// The Billing Address cell, the same rule in both tables: a till's sale reads its own stored address (as its receipt
-// does), else its store order's as the store answered: "—" when it has none, empty while the answer is out. An unsent
+// The Billing Address cell, the same rule in both tables: a till's sale reads the address on its row (orders.tsx puts
+// the store's there once it has answered), else its store order's as the store answered: "—" when it has none, empty while the answer is out. An unsent
 // sale, or one in the offline list, has no store order to read: "—".
 export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, string | null>): string {
   const own = row.kind === 'local' ? formatOrderAddress(row.order.customer?.billing) : null;
@@ -142,14 +142,19 @@ export function orderRegisterCell(row: OrdersRow, registers: ReadonlyMap<string,
   return id === undefined ? '' : id === null ? '—' : registerLabel(id);
 }
 
-// The Customer Note cell shows the till note first, then the store note: “—” for none, empty while awaiting the store.
+/** The store's note for a till's sale, or undefined to show the sale's own: no answer yet, or a note the store never got. */
+export function storeNoteOf(order: PosOrder, note: string | null | undefined): string | null | undefined {
+  return note === null && noteDelivery(order) === 'not_sent' ? undefined : note;
+}
+
+// The Customer Note cell shows the store's note, “—” for none. Until the store answers: the till's own note, else empty.
 export function orderNoteCell(row: OrdersRow, notes: ReadonlyMap<string, string | null>): string {
-  const own = row.kind === 'local' ? (row.order.note ?? '').trim() : '';
-  if (own) return own;
   const storeId = row.kind === 'store' ? row.order.id : row.storeId;
-  if (storeId === undefined) return '—';
-  const text = notes.get(storeId);
-  return text === undefined ? '' : text ?? '—';
+  const answered = storeId === undefined ? undefined : notes.get(storeId);
+  const text = row.kind === 'local' ? storeNoteOf(row.order, answered) : answered;
+  if (text !== undefined) return text ?? '—';
+  const own = row.kind === 'local' ? (row.order.note ?? '').trim() : '';
+  return own || (storeId === undefined ? '—' : '');
 }
 
 // The date a row shows: the till's sale when it was made, a store order when it was placed.

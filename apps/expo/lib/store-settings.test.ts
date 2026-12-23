@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { NO_POS_ACCESS_MESSAGE, type SessionStorage } from './session';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
+  buildReceiptDataFromPosOrder, createOrderBuilder, createTaxContext, finalizeOrder, sameSale, toOrderCreateEnvelope, type OrderBuilder, type PosOrder,
+} from '@tallyui/pos';
+import {
   clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
-  saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings,
+  saleTaxLabels, saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, withTaxNames,
 } from './store-settings';
 
 const session = { baseUrl: 'http://localhost:9000', email: 'admin@tally.test', token: 'jwt' };
@@ -305,6 +308,121 @@ describe('settings cache', () => {
       expect(loadCachedSettings(unavailable, session.baseUrl)).toBeNull();
       expect(() => saveCachedSettings(unavailable, session.baseUrl, settings)).not.toThrow();
     }
+  });
+});
+
+describe('the names of the taxes on a sale', () => {
+  const rate = (id: string, name: string, percent: number, region?: string) =>
+    ({ id, name, rate: String(percent), location: { country: 'dk', ...(region ? { region } : {}) } });
+  const store = (over: Partial<PricingSettings> = {}): PricingSettings => ({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250_000 },
+    pricingContext: { tax_country: 'dk' }, allTaxRates: [rate('txr_std', 'Danish VAT', 25)], ...over });
+  const province = (over: Record<string, string>, allTaxRates: PricingSettings['allTaxRates'], ppm: number) => store({ taxRatesPpm: { default: ppm }, allTaxRates,
+    pricingContext: { tax_country: 'dk', tax_province: 'ny', tax_province_default: '', tax_country_default: '', tax_combinable: '', ...over } });
+  const books = store({ taxRatesPpm: { default: 250_000, 'override:txr_book': 250_000, 'override:txr_food': 120_000 },
+    allTaxRates: [rate('txr_std', 'Danish VAT', 25), rate('txr_book', 'Book VAT', 25), rate('txr_food', 'Food VAT', 12)] });
+  const line = (taxClass?: string) => (builder: OrderBuilder) => {
+    builder.addLine({ productId: taxClass ?? 'shirt', name: 'Item', unitPrice: { amount: 1200, currency: 'EUR' }, taxClass });
+  };
+  function sell(at: PricingSettings, ...steps: ((builder: OrderBuilder) => void)[]) {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: createTaxContext({ ratesPpm: at.taxRatesPpm, pricesIncludeTax: at.pricesIncludeTax }) });
+    for (const step of steps) step(builder);
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const live = builder.getSnapshot();
+    const plain = finalizeOrder(live, { capabilities: { orderCreate: 6, taxExempt: true } });
+    return { live, plain, named: withTaxNames(plain, saleTaxLabels(live, at)) };
+  }
+  const receiptOf = (order: PosOrder) => buildReceiptDataFromPosOrder(order, { storeName: '' });
+  const words = (order: PosOrder) => receiptOf(order).totals.taxLines.map(({ label }) => label);
+  const exempt = (builder: OrderBuilder) => { builder.setTaxExempt(true); };
+
+  it.each<[string, PricingSettings, ((builder: OrderBuilder) => void)[], string[]]>([
+    ['one rate', store(), [line()], ['Danish VAT 25%']],
+    ['a tax-inclusive store', store({ pricesIncludeTax: true }), [line()], ['Danish VAT 25%']],
+    ['a name with its percent', store({ allTaxRates: [rate('txr_std', 'VAT 25%', 25)] }), [line()], ['VAT 25%']],
+    ['two rates', books, [line('override:txr_book'), line('override:txr_food')], ['Book VAT 25%', 'Food VAT 12%']],
+    ['two names at one percentage', books, [line(), line('override:txr_book')], ['Tax 25%']],
+    ['only the override at the default\'s percentage', books, [line('override:txr_book')], ['Book VAT 25%']],
+    ['a fee beside an override', books, [line('override:txr_book'), (b) => { b.addFee({ name: 'Bag', amountMinor: 100 }); }], ['Tax 25%']],
+    ['a fee on a known default beside a 12% line', { ...province({ tax_country_default: 'txr_std' }, books.allTaxRates, 250_000), taxRatesPpm: books.taxRatesPpm },
+      [line('override:txr_food'), (b) => { b.addFee({ name: 'Bag', amountMinor: 100 }); }], ['Food VAT 12%', 'Danish VAT 25%']],
+    ['shipping on the override', books, [line('override:txr_book'), (b) => { b.addShipping({ name: 'Post', methodId: 'post', amountMinor: 100, taxClass: 'override:txr_book' }); }], ['Book VAT 25%']],
+    ['no tax region', store({ taxRatesPpm: { default: 0 }, allTaxRates: [rate('txr_zero', 'Zero', 0)] }), [line()], ['Tax 0%']],
+    ['a class the store no longer keys', store(), [line('override:gone')], ['Tax 25%']],
+    ['a blank name', store({ allTaxRates: [rate('txr_std', ' ', 25)] }), [line()], ['Tax 25%']],
+    ['the id as the name', store({ allTaxRates: [rate('txr_std', 'txr_std', 25)] }), [line()], ['Tax 25%']],
+    ['a blank override', { ...books, allTaxRates: [rate('txr_std', 'Danish VAT', 25), rate('txr_book', '', 25)] }, [line('override:txr_book')], ['Tax 25%']],
+    ['another country\'s rate and a province\'s', store({ allTaxRates: [{ ...rate('txr_se', 'Moms', 25), location: { country: 'se' } }, rate('txr_ny', 'NY', 25, 'ny')] }), [line()], ['Tax 25%']],
+    ['no rate list', store({ allTaxRates: undefined }), [line()], ['Tax 25%']],
+    ['a province default', province({ tax_province_default: 'p', tax_country_default: 'c' }, [rate('c', 'US', 2), rate('p', 'NY', 8.875, 'ny')], 88_750), [line()], ['NY 8.875%']],
+    ['a province without its own default', province({ tax_country_default: 'c' }, [rate('c', 'US', 2), rate('p', 'NY food', 1, 'ny')], 20_000), [line()], ['US 2%']],
+    ['a province with a combinable country rate', province({ tax_province_default: 'p', tax_country_default: 'c', tax_combinable: 'p' }, [rate('c', 'US', 2), rate('p', 'NY', 4, 'ny')], 60_000), [line()], ['NY + US 6%']],
+    ['a combined override', { ...books, taxRatesPpm: { default: 0, 'override:txr_std+txr_food': 370_000 } }, [line('override:txr_std+txr_food')], ['Danish VAT + Food VAT 37%']],
+  ])('%s', (_, at, steps, expected) => {
+    const { plain, named } = sell(at, ...steps);
+    expect(words(named)).toEqual(expected);
+    expect(plain.taxByRate!.some((row) => 'label' in row)).toBe(false);
+    for (const row of named.taxByRate!) if (expected.includes(`Tax ${row.ratePpm / 10_000}%`)) expect(row).not.toHaveProperty('label');
+  });
+
+  it('an exempt sale never prints the 25% rate\'s name, nor a 0% rate\'s', () => {
+    const zero = store({ taxRatesPpm: { default: 250_000, 'override:zero': 0 }, allTaxRates: [rate('txr_std', 'Danish VAT', 25), rate('zero', 'Zero', 0)] });
+    for (const [at, taxClass] of [[store()], [zero], [zero, 'override:zero']] as [PricingSettings, string?][]) {
+      const { live, plain, named } = sell(at, line(taxClass), exempt);
+      expect(live.taxMinor).toBe(0);
+      expect(saleTaxLabels(live, at)).toEqual({});
+      expect(named).toEqual(plain);
+      for (const label of words(named)) expect(label).toBe('Tax 0%');
+    }
+  });
+
+  it('a rate renamed or changed after the sale leaves its receipt as it was', () => {
+    const { live, named } = sell(store(), line());
+    const renamed = store({ allTaxRates: [rate('txr_std', 'Moms', 25)] });
+    expect(saleTaxLabels(live, renamed)).toEqual({ 250_000: 'Moms 25%' });
+    expect(saleTaxLabels(live, store({ taxRatesPpm: { default: 200_000 }, allTaxRates: [rate('txr_std', 'Danish VAT', 20)] }))).toEqual({});
+    expect(words(named)).toEqual(['Danish VAT 25%']);
+  });
+
+  it('a stored catalogue line without its class is named only when every class at its percentage agrees', () => {
+    expect(saleTaxLabels(sell(store(), line()).plain, store())).toEqual({ 250_000: 'Danish VAT 25%' });
+    const { plain } = sell(books, line('override:txr_book'), line('override:txr_food'));
+    expect(saleTaxLabels(plain, books)).toEqual({ 120_000: 'Food VAT 12%' });
+    const overrides = { ...books, taxRatesPpm: { default: 0, 'override:txr_std': 250_000, 'override:txr_book': 250_000 } };
+    expect(saleTaxLabels(sell(overrides, line('override:txr_book')).plain, overrides)).toEqual({});
+  });
+
+  it('a sale stored without a name reads Tax n%', () => {
+    expect(words(sell(store(), line()).plain)).toEqual(['Tax 25%']);
+  });
+
+  it('an untaxed line never takes the name of a 0% rate', () => {
+    const zero = store({ taxRatesPpm: { default: 250_000, 'override:zero': 0 }, allTaxRates: [rate('zero', 'Zero rated', 0)] });
+    const row = { taxClass: 'override:zero', taxLines: [{ ratePpm: 0 }] };
+    expect(saleTaxLabels({ lines: [row] }, zero)).toEqual({ 0: 'Zero rated 0%' });
+    expect(saleTaxLabels({ lines: [{ ...row, taxStatus: 'none' }] }, zero)).toEqual({});
+  });
+
+  it('never throws, and leaves an order without taxByRate as it is', () => {
+    const { live, plain } = sell(store(), line());
+    expect(saleTaxLabels(live, { ...store(), allTaxRates: [{ id: 'txr_std' }] } as unknown as PricingSettings)).toEqual({});
+    const { taxByRate: _rows, ...old } = plain;
+    expect(withTaxNames(old, { 250_000: 'Danish VAT 25%' })).toBe(old);
+  });
+
+  it.each<[string, PricingSettings, ((builder: OrderBuilder) => void)[]]>([
+    ['two rates', books, [line('override:txr_book'), line('override:txr_food')]],
+    ['tax inclusive', { ...books, pricesIncludeTax: true }, [line('override:txr_book')]],
+    ['tax exclusive', store(), [line()]],
+    ['tax exempt', store(), [line(), exempt]],
+  ])('%s: the names change no amount, no command and no sameness', (_, at, steps) => {
+    const { plain, named } = sell(at, ...steps);
+    const unlabelled = (order: PosOrder) => {
+      const receipt = receiptOf(order);
+      return { ...receipt, totals: { ...receipt.totals, taxLines: receipt.totals.taxLines.map(({ label: _label, ...row }) => row) } };
+    };
+    expect(unlabelled(named)).toEqual(unlabelled(plain));
+    expect(toOrderCreateEnvelope(named, 'till')).toEqual(toOrderCreateEnvelope(plain, 'till'));
+    expect(sameSale(plain, named)).toBe(true);
   });
 });
 
