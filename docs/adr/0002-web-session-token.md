@@ -25,6 +25,14 @@ A11 must ship a strict Content-Security-Policy with the hosted app to
 mitigate script access to localStorage. The product cache is named per
 backend and removed at sign-out to isolate stores' products.
 
+Amended 2026-12-23 (front desk ruling): `connect-src` also allows plain HTTP
+on ports 8008 and 80, for Epson and Star receipt printers on the shop's
+network. A policy cannot name private address ranges. `https:` to any host
+was already allowed, so this gives a script in the page no new way to send
+the token out that it did not have. Mixed-content rules still apply: from
+the hosted HTTPS page only Chromium browsers reach the printer, after the
+cashier allows local network access; Firefox and WebKit block it.
+
 ## Native
 
 The post-MVP native milestone moves the token to SecureStore. Until then,

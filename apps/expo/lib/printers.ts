@@ -18,8 +18,12 @@ export function printerAcknowledgesJob({ connectionType, vendor, port }: Printer
     && port !== undefined && [443, 8043, 80, 8008].includes(port);
 }
 
+// The plain-http printer ports the hosted app's connect-src allows (vercel.json): Epson's and Star's.
+const HOSTED_HTTP_PORTS = [8008, 80];
+
 /** The address a browser prints to and why, for the printer form. The scheme, port and path are those of
- * `@tallyui/pos` network-sinks.ts; the words are v2's (web-network-defaults.ts). */
+ * `@tallyui/pos` network-sinks.ts; the words are v2's (web-network-defaults.ts), except over HTTP from a secure page:
+ * only Chromium can allow that, and only on the ports vercel.json's connect-src names (e2e/lan-printer.spec.ts). */
 export function printerWebEndpoint({ vendor, address, port }: Pick<PrinterProfile, 'vendor' | 'address' | 'port'>, https: boolean): PrinterWebEndpoint | undefined {
   const host = address?.trim();
   if (!host || (vendor !== 'epson' && vendor !== 'star')) return undefined;
@@ -28,11 +32,15 @@ export function printerWebEndpoint({ vendor, address, port }: Pick<PrinterProfil
     : { name: 'Star WebPRNT', path: '/StarWebPRNT/SendMessage', secure: [443], plain: 80 };
   const webPort = port === undefined || port === 9100 ? (https ? secure[0]! : plain) : port;
   const overHttps = secure.includes(webPort);
+  const overHttp = !https ? `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.`
+    : HOSTED_HTTP_PORTS.includes(webPort)
+      ? `Using ${name} over HTTP. Chrome or Edge will ask to access your local network: choose Allow. Other browsers block this on a secure page, so use port ${secure[0]} there.`
+      : `This secure page can't use HTTP on port ${webPort}. Use port ${secure[0]}, or port ${plain} in Chrome or Edge.`;
   return {
     url: `${overHttps ? 'https' : 'http'}://${host}:${webPort}${path}`,
     explanation: overHttps
       ? `Using ${name} over HTTPS because ${https ? 'this page is secure and ' : ''}port ${webPort} is selected. The printer needs an SSL certificate this browser trusts.`
-      : `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.`,
+      : overHttp,
   };
 }
 

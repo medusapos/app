@@ -29,7 +29,7 @@ const POLICY = {
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
   'style-src': ["'self'", "'unsafe-inline'"],
   'img-src': ["'self'", 'blob:', 'data:', 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
-  'connect-src': ["'self'", 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
+  'connect-src': ["'self'", 'http://*:80', 'http://*:8008', 'http://127.0.0.1:*', 'http://localhost:*', 'https:'],
   'font-src': ["'self'", 'data:'],
   'worker-src': ["'self'", 'blob:'],
   'object-src': ["'none'"],
@@ -42,6 +42,9 @@ const POLICY = {
 // plain-http sources, and only for images and API calls.
 const DEV_HOSTS = ['http://localhost:*', 'http://127.0.0.1:*'];
 const DEV_HOST_DIRECTIVES = ['img-src', 'connect-src'];
+// Receipt printers on the shop's network: Epson ePOS (8008) and Star WebPRNT (80). A policy cannot name an address
+// range, so the port is the narrowest form; API calls only.
+const PRINTER_PORTS = ['http://*:8008', 'http://*:80'];
 
 describe('web Content-Security-Policy (apps/expo/vercel.json)', () => {
   it('is set once, on every path, and on no other path', () => {
@@ -76,12 +79,15 @@ describe('web Content-Security-Policy (apps/expo/vercel.json)', () => {
     expect(csp.get('form-action')).toEqual(["'self'"]);
   });
 
-  it('C3: no wildcard, no bare http:, no data: scripts; plain http only for the dev hosts', () => {
+  it('C3: no wildcard, no bare http:, no data: scripts; plain http only for the dev hosts and the printer ports', () => {
     for (const [name, sources] of csp) {
       expect(sources, name).not.toContain('*');
       expect(sources, name).not.toContain('http:');
       const plainHttp = sources.filter(source => source.startsWith('http://'));
-      expect(plainHttp, name).toEqual(DEV_HOST_DIRECTIVES.includes(name) ? DEV_HOSTS : []);
+      expect(plainHttp, name).toEqual([
+        ...(DEV_HOST_DIRECTIVES.includes(name) ? DEV_HOSTS : []),
+        ...(name === 'connect-src' ? PRINTER_PORTS : []),
+      ]);
     }
     expect(csp.get('script-src')).not.toContain('data:');
   });
