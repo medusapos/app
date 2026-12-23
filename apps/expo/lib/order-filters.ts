@@ -28,18 +28,19 @@ export const MEDUSA_ORDER_STATUS_OPTIONS: (OrderFilterOption & { value: MedusaOr
   { value: 'canceled', label: 'Cancelled' },
 ];
 
-export function medusaOrderStatus(order: PosOrder): MedusaOrderStatus {
+export function medusaOrderStatus(order: PosOrder, storeStatus?: string): MedusaOrderStatus {
   // The plugin's tally-order-create workflow completes applied orders via completeOrderWorkflow;
   // rejected sales leave no live order (tally-ledger-resolve cancels them). Unsynced sales are pending.
   switch (order.syncStatus) {
-    case 'applied': return 'completed';
+    // A sale the store took may be cancelled in Medusa Admin later; the till's copy is not told.
+    case 'applied': return storeStatus === 'canceled' ? 'canceled' : 'completed';
     case 'pending': return 'pending';
     case 'rejected': return 'canceled';
   }
 }
 
 export function orderRowFilterStatus(row: OrdersRow): MedusaOrderFilterStatus | undefined {
-  if (row.kind === 'local') return medusaOrderStatus(row.order);
+  if (row.kind === 'local') return medusaOrderStatus(row.order, row.storeStatus);
   // Store statuses absent from the Status pill keep plain badges.
   return MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === row.order.status)?.value;
 }
