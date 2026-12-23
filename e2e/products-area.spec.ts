@@ -799,7 +799,64 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
   }
 });
 
-test('the desktop Open product button shows the read-only product and its JSON', async ({ page }) => {
+// As in v2, a product's sheet edits its price and its stock on a phone too: E2E-2 is its product's one variant.
+test('on a phone the product sheet edits E2E-2\'s price and stock, Medusa stores both, and the list shows them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const token = await adminToken();
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const id = await variantIdBySku(token, 'E2E-2');
+  const listed = await fetch(`${backend}/admin/product-variants?id[]=${id}&fields=id,product_id`, { headers });
+  expect(listed.ok, await listed.clone().text()).toBeTruthy();
+  const productId: string = (await listed.json()).variants[0].product_id;
+  type Price = { id: string; amount: number; currency_code: string; min_quantity: number | null; max_quantity: number | null; rules?: object };
+  const prices = async (): Promise<Price[]> => {
+    const response = await fetch(`${backend}/admin/products/${productId}`, { headers });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return (await response.json()).product.variants.find((variant: { id: string }) => variant.id === id).prices;
+  };
+  const before = await prices();
+  const base = before.find((price) => price.currency_code === 'eur' && !Object.keys(price.rules ?? {}).length)!;
+  const next = Math.round((base.amount + 1.11) * 100) / 100;
+  const level = await inventoryLevel(token, 'E2E-2');
+  const stored = async () => (await inventoryLevel(token, 'E2E-2')).stockedQuantity;
+  try {
+    await signIn(page);
+    await openArea(page, 'Products');
+    await page.getByTestId('products-search').fill('E2E-2');
+    const row = page.getByTestId(`product-list-row-${id}`), stock = row.getByTestId(`product-stock-status-${id}`);
+    // The row counts what is free to sell, which a reservation keeps below the stocked count.
+    const free = Number((await stock.innerText()).replace(/\D/g, ''));
+    await page.getByTestId(`product-open-${id}`).click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    const price = sheet.getByTestId('product-edit-basePrice'), count = sheet.getByTestId('product-edit-stockOnHand');
+    await expect(price).toHaveValue(base.amount.toFixed(2));
+    await price.click();
+    await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await price.fill(next.toFixed(2));
+    await price.press('Enter');
+    await expect.poll(async () => (await prices()).find((each) => each.id === base.id)?.amount).toBe(next);
+    await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await count.click();
+    await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await expect(count).toHaveValue(String(level.stockedQuantity));
+    await count.fill(String(level.stockedQuantity + 3));
+    await count.press('Enter');
+    await expect.poll(stored).toBe(level.stockedQuantity + 3);
+    await sheet.getByTestId('product-edit-sheet-close').click();
+    await expect(row).toContainText(`€${next.toFixed(2)}`, { timeout: 30_000 });
+    await expect(stock).toContainText(String(free + 3), { timeout: 30_000 });
+  } finally {
+    // Other specs sell E2E-2: put its count and its price back, the price as the connector writes it (every default price by id).
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+    const restored = await fetch(`${backend}/admin/products/${productId}/variants/${id}`, { method: 'POST', headers,
+      body: JSON.stringify({ prices: before.map(({ id: priceId, currency_code, min_quantity, max_quantity }) =>
+        ({ id: priceId, currency_code, min_quantity, max_quantity, ...(priceId === base.id ? { amount: base.amount } : {}) })) }) });
+    expect(restored.ok, await restored.clone().text()).toBeTruthy();
+    expect((await prices()).find((each) => each.id === base.id)?.amount).toBe(base.amount);
+  }
+});
+
+test('the desktop Open product button shows the product and its JSON', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const token = await adminToken();
   const listed = await fetch(`${backend}/admin/product-variants?sku[]=E2E-1&fields=id,product_id`, {

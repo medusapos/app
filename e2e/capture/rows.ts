@@ -2601,6 +2601,15 @@ export const rows: CaptureRow[] = [
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
   } },
+  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with its Regular price and its Stock quantity open for edit, the store's count read (v2 p1-2)", reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
+    const sheet = page.getByTestId('product-edit-sheet'), count = sheet.getByTestId('product-edit-stockOnHand');
+    await count.click();
+    await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await expect(count).toHaveValue(/^\d+$/);
+  } },
   { id: '12.28', title: 'Products, date columns', state: 'Products area with Date Created and Date Modified turned on (Regular price, Sale price and Stock status off to make room)', only: ['desktop'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.addInitScript((key) => {

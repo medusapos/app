@@ -3557,6 +3557,14 @@ describe('the Barcode column edit', () => {
     return field;
   };
 
+  it('on a phone, where no barcode is edited, the note does not name barcodes', async () => {
+    setWindowWidth(390, 844);
+    setUp();
+    await mountRead();
+    await screen.findByTestId('products-list');
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+  });
+
   it('B1: editVariants alone enables each variant barcode and leaves product rows and Regular price read-only', async () => {
     const { fetchMock } = setUp();
     await mountRead();
@@ -3690,13 +3698,19 @@ describe('the Regular price edit', () => {
       } finally { Platform.OS = original; }
     });
 
-  it('on a phone, where nothing is edited, the note says so', async () => {
+  it.each([
+    ['prices and stock with the right', {}, true, productsAdminNote({ prices: true, stock: true, barcodes: false })],
+    ['nothing without the right', { editProducts: false }, true, PRODUCTS_ADMIN_NOTE],
+    ['nothing without an edit adapter', { withEdit: false }, true, PRODUCTS_ADMIN_NOTE],
+    ['nothing while offline', {}, false, PRODUCTS_ADMIN_NOTE],
+  ])('on a phone, where the sheet edits, the note names %s', async (_, options, online, note) => {
+    vi.mocked(useNetworkOnline).mockReturnValue(online);
     setWindowWidth(390, 844);
-    setUp();
+    setUp({ contract: 19, ...options });
     await mountRead();
     await screen.findByTestId('products-list');
     expect(inputs()).toHaveLength(0);
-    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(note);
   });
 
   it('explains a denial on variant regular prices and counted stock only', async () => {
@@ -3967,6 +3981,31 @@ describe('the Stock count edit', () => {
     expect(sync).toHaveBeenCalledTimes(1);
     expect(input.value).toBe('7');
   });
+
+  it.each([['counted', 19, 5, true], ['counted, below the contract', 18, 5, false], ['not counted', 19, undefined, false]] as const)(
+    'the phone sheet and the stock of a variant that is %s', async (_, contract, inventory_quantity, edits) => {
+      setWindowWidth(390, 844);
+      const { writes, sync, catalogue } = setUp({ contract });
+      const [product] = medusaProducts;
+      publishCatalogue({ ...catalogue, traits: medusaProductTraits,
+        products: [{ ...product, variants: [{ ...product.variants[0], inventory_quantity }] }] });
+      await mountRead();
+      await act(async () => { press('product-open-v1'); });
+      const row = within(screen.getByTestId('product-edit-sheet-row-stock'));
+      const input = row.queryByTestId('product-edit-stockOnHand') as HTMLInputElement | null;
+      expect(!!input).toBe(edits);
+      expect(screen.getByTestId('product-edit-basePrice')).toBeTruthy();
+      if (!input) {
+        expect(row.getByTestId('product-stock-quantity').textContent).toBe(inventory_quantity === undefined ? '—' : '5');
+        expect(row.getByText('Not editable from the till.')).toBeTruthy();
+        return;
+      }
+      expect(input.value).toBe('6');
+      await typeAndBlur(input, '8');
+      expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 6, stockedQuantity: 8 }]);
+      expect(sync).toHaveBeenCalledTimes(1);
+      expect(input.value).toBe('8');
+    });
 
   it('a refused stock count restores the store count and keeps the notice', async () => {
     const { fetchMock } = setUp();
