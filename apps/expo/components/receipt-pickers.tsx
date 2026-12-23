@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { orderReference, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text } from '@tallyui/components';
 import type { PaymentMethodDescriptor } from '@tallyui/core';
-import { buildReceiptData, networkSinkFor, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
+import { buildReceiptData, networkSinkFor, resolvePrinter, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
 import { RECEIPT_TEMPLATES, receiptTemplatePage, type ReceiptTemplateId } from '../lib/receipt-templates';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
@@ -10,14 +10,14 @@ import { BUILT_IN_PRINTER } from '../lib/printers';
 const PHONE_MAX_WIDTH = 768;
 
 // The built-in's words, as Settings › Printing shows them.
-export const printerLabel = (profile: PrinterProfile) => profile.isBuiltIn ? 'Auto — Print dialog' : profile.name;
+export const printerLabel = (profile: PrinterProfile) => profile.isBuiltIn ? 'Print dialog' : profile.name;
 
 // v2's paid-screen Template and Printer selects, above the receipt; screen only, not printed.
 export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPrinterId, printerPick, onPrinterChange, topInset = 0 }: {
   templateId: ReceiptTemplateId;
   onTemplateChange: (id: ReceiptTemplateId) => void;
   printers: PrinterProfile[];
-  autoPrinterId?: string;
+  autoPrinterId?: string | null;
   printerPick?: string | null;
   onPrinterChange?: (id: string | null) => void;
   /** Space above the block when it leads the paid screen (no headline above it). */
@@ -27,7 +27,7 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPri
   const template = RECEIPT_TEMPLATES.find((t) => t.id === templateId) ?? RECEIPT_TEMPLATES[0]!;
   const { listed, printer } = resolveReceiptPrinter(templateId, printers, printerPick, autoPrinterId);
   const picked = printer.id === printerPick;
-  const name = printer.isBuiltIn ? 'Print dialog' : printer.name;
+  const name = printerLabel(printer);
   const row = (label: string, select: ReactNode) => <View className={phone ? 'flex-col gap-1' : 'flex-row items-center gap-4'}>
     <Text className={phone ? 'text-sm text-muted-foreground' : 'w-32 shrink-0 text-sm text-muted-foreground'}>{label}</Text>
     <View className={phone ? 'w-full' : 'flex-1'}>{select}</View>
@@ -49,7 +49,7 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPri
       <SelectContent>
         <SelectItem testID="receipt-printer-auto" value="" label="Auto" className="min-h-12"><Text>Auto</Text></SelectItem>
         {listed.map((p) => {
-          const label = p.isBuiltIn ? 'Print dialog' : p.name;
+          const label = printerLabel(p);
           return <SelectItem key={p.id} testID={`receipt-printer-option-${p.id}`} value={p.id} label={label} className="min-h-12"><Text>{label}</Text></SelectItem>;
         })}
       </SelectContent>
@@ -75,9 +75,12 @@ export function receiptPrintersFor(templateId: ReceiptTemplateId, printers: Prin
     ? system.concat(printers.filter((profile) => Platform.OS !== 'android' && profile.connectionType === 'network' && networkSinkFor(profile) !== null)) : system;
 }
 
-export function resolveReceiptPrinter(templateId: ReceiptTemplateId, printers: PrinterProfile[], printerId?: string | null, autoId?: string) {
+// The pick, else the template's saved printer, else (v2's Auto) the first whose paper fits, the default printer first.
+export function resolveReceiptPrinter(templateId: ReceiptTemplateId, printers: PrinterProfile[], printerId?: string | null, autoId?: string | null) {
   const listed = receiptPrintersFor(templateId, printers);
-  const printer = listed.find((p) => p.id === printerId) ?? listed.find((p) => p.id === autoId) ?? listed[0]!;
+  const paper = RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper;
+  const printer = listed.find((p) => p.id === printerId) ?? listed.find((p) => p.id === autoId)
+    ?? resolvePrinter({ template: { id: templateId, engine: paper ? 'thermal' : 'html', paper }, profiles: listed }) ?? listed[0]!;
   return { listed, printer };
 }
 

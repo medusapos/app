@@ -2,9 +2,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { orderReference } from '@tallyui/components';
-import { createOrderBuilder, finalizeOrder, type PosOrder, type PrinterProfile } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, SYSTEM_PRINTER_ID, type PosOrder, type PrinterProfile } from '@tallyui/pos';
+import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FittedReceiptFrame, fittedFrameWidth, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { FittedReceiptFrame, fittedFrameWidth, paidReceiptData, ReceiptPickers, resolveReceiptPrinter, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
 const viewport = vi.hoisted((): { width?: number } => ({}));
@@ -20,6 +21,35 @@ vi.mock('react-native', async (importOriginal) => {
 });
 
 afterEach(() => { cleanup(); delete viewport.width; });
+
+describe('resolveReceiptPrinter', () => {
+  const at = (id: string, columns: number, isDefault = false): PrinterProfile =>
+    ({ id, name: id, connectionType: 'network', vendor: 'epson', address: '10.0.0.5', columns, isDefault });
+  const [bar, till, narrow] = [at('bar', 48), at('till', 42, true), at('narrow', 32)];
+  const all = [BUILT_IN_PRINTER, bar, till, narrow];
+  const noDefault = [BUILT_IN_PRINTER, narrow, bar, { ...till, isDefault: false }];
+
+  it.each([
+    ['80mm, nothing saved: the default', 'thermal-80mm', all, null, null, 'till'],
+    ['80mm, no default: the first that fits', 'thermal-80mm', noDefault, null, null, 'bar'],
+    ['58mm: the 58mm one', 'thermal-58mm', all, null, null, 'narrow'],
+    ['58mm, only 80mm printers: the dialog', 'thermal-58mm', [BUILT_IN_PRINTER, bar, till], null, null, SYSTEM_PRINTER_ID],
+    ['the saved dialog', 'thermal-80mm', all, null, SYSTEM_PRINTER_ID, SYSTEM_PRINTER_ID],
+    ['the saved printer', 'thermal-80mm', all, null, 'bar', 'bar'],
+    ['a saved printer that is gone: the default', 'thermal-80mm', all, null, 'gone', 'till'],
+    ['a pick over the saved printer', 'thermal-80mm', all, 'narrow', 'bar', 'narrow'],
+    ['Standard: the dialog', 'standard', all, null, null, SYSTEM_PRINTER_ID],
+    ['Gift: the dialog', 'gift', all, null, null, SYSTEM_PRINTER_ID],
+  ] as const)('%s', (_name, template, printers, pick, saved, id) => {
+    expect(resolveReceiptPrinter(template, [...printers], pick, saved).printer.id).toBe(id);
+  });
+
+  it('Android: the dialog', () => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    try { expect(resolveReceiptPrinter('thermal-80mm', all, null, null).printer.id).toBe(SYSTEM_PRINTER_ID); } finally { Platform.OS = original; }
+  });
+});
 
 describe('ReceiptPickers', () => {
   // react-native-web leaves className off the DOM.
@@ -96,9 +126,9 @@ describe('ReceiptPickers', () => {
     expect(screen.queryByText('Kitchen printer')).toBeNull();
   });
 
-  it('lists Auto then the print dialog before Counter when only an Epson profile is stored', () => {
+  it('names the printer that fits after Auto, and lists Auto then the print dialog before Counter', () => {
     render(<><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()} printers={[epson]} /><PortalHost /></>);
-    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
     expect(screen.getAllByTestId(/^receipt-printer-(auto|option-)/).map((item) => item.textContent)).toEqual(['Auto', 'Print dialog', 'Counter']);
   });
@@ -114,7 +144,7 @@ describe('ReceiptPickers', () => {
     const picker = (autoPrinterId: string, printerPick: string | null = null) => <><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()}
       printers={[epson, network, BUILT_IN_PRINTER]} autoPrinterId={autoPrinterId} printerPick={printerPick} onPrinterChange={onPrinterChange} /><PortalHost /></>;
     const { rerender } = render(picker('deleted'));
-    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
     expect(screen.getAllByTestId(/^receipt-printer-option-/).map((item) => item.textContent)).toEqual(['Print dialog', 'Counter']);
     fireEvent.click(screen.getByTestId('receipt-printer-option-counter'));

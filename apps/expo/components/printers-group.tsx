@@ -12,7 +12,7 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
-import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
+import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printerWebEndpoint, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -302,6 +302,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
             {/* Its fields scroll and its buttons stay, so nothing around it scrolls. */}
             <PrinterForm layout="dialog" printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm}
+              webEndpoint={web ? (draft) => printerWebEndpoint(draft, window.location.protocol === 'https:') : undefined}
               onAutosave={editing.printer && autosaveTo(editing.printer)}
               onTest={formTestPrint} testLoading={formBusy.test} onOpenDrawer={formOpenDrawer} drawerLoading={formBusy.drawer} />
           </I18nProvider>
@@ -316,7 +317,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       <AlertDialogContent testID="printer-delete-dialog">
         <AlertDialogHeader>
           <AlertDialogTitle>{`Delete ${deleting.name}?`}</AlertDialogTitle>
-          <AlertDialogDescription testID="printer-delete-description">Receipts routed to it print with the print dialog instead.</AlertDialogDescription>
+          <AlertDialogDescription testID="printer-delete-description">Receipts routed to it print with Auto instead.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild onPress={() => setDeleting(null)}>
