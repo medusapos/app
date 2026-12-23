@@ -94,12 +94,18 @@ for (const allowed of [true, false]) {
       response.writeHead(request.url === path ? 200 : 404, { 'access-control-allow-origin': '*' });
       response.end();
     }));
+    // A gateway that sends every request on to its own pages, on a port the policy refuses.
+    servers.push(createServer((request, response) => {
+      asked = [...asked, `${request.method} ${request.headers.host}${request.url}`];
+      response.writeHead(302, { 'access-control-allow-origin': '*', location: 'http://192.168.0.1:5000/login' });
+      response.end();
+    }));
     await Promise.all(servers.map(server => new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve); })));
-    const [epson, star] = servers.map(server => (server.address() as AddressInfo).port);
+    const [epson, star, gateway] = servers.map(server => (server.address() as AddressInfo).port);
     const browser = await playwright.chromium.launch({
       // Every other address answers "not found" at once, so the search never leaves this computer.
-      args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1, MAP 192.168.1.77:8008 127.0.0.1:${epson}, MAP 10.0.0.20:80 127.0.0.1:${star}, MAP * ~NOTFOUND`,
-        `--ip-address-space-overrides=127.0.0.1:${port}=public,127.0.0.1:${epson}=local,127.0.0.1:${star}=local`],
+      args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1, MAP 192.168.1.77:8008 127.0.0.1:${epson}, MAP 10.0.0.20:80 127.0.0.1:${star}, MAP 192.168.0.1:80 127.0.0.1:${gateway}, MAP * ~NOTFOUND`,
+        `--ip-address-space-overrides=127.0.0.1:${port}=public,127.0.0.1:${epson}=local,127.0.0.1:${star}=local,127.0.0.1:${gateway}=local`],
     });
     try {
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -126,7 +132,7 @@ for (const allowed of [true, false]) {
         { name: 'Star printer (10.0.0.20)', address: '10.0.0.20', vendor: 'star', port: 80 },
         { name: 'Epson printer (192.168.1.77)', address: '192.168.1.77', vendor: 'epson', port: 8008 },
       ] } : { printers: [], reason: 'denied' } });
-      expect(asked).toEqual(allowed ? expect.arrayContaining(['GET 192.168.1.77:8008/cgi-bin/epos/service.cgi', 'GET 10.0.0.20/StarWebPRNT/SendMessage']) : []);
+      expect(asked).toEqual(allowed ? expect.arrayContaining(['GET 192.168.1.77:8008/cgi-bin/epos/service.cgi', 'GET 10.0.0.20/StarWebPRNT/SendMessage', 'GET 192.168.0.1/StarWebPRNT/SendMessage']) : []);
     } finally {
       await browser.close();
       for (const server of servers) server.close();

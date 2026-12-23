@@ -30,8 +30,9 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => ne
 }));
 const isProbe = (url: string) => url.endsWith(EPSON) || url.endsWith(STAR);
 const hostOf = (url: string) => new URL(url).hostname;
-// Asking for access and looking for live networks use a printer's path too, but in no-cors mode.
-const probedHosts = () => [...new Set(requests.filter(({ init }) => init.mode !== 'no-cors').map(({ url }) => url).filter(isProbe).map(hostOf))];
+// Asking for access and looking for live networks use a printer's path too, but name no port.
+const isGateway = (url: string) => /^http:\/\/[\d.]+\//.test(url);
+const probedHosts = () => [...new Set(requests.map(({ url }) => url).filter((url) => isProbe(url) && !isGateway(url)).map(hostOf))];
 const plainRequests = () => requests.filter(({ url }) => url.startsWith('http:'));
 
 beforeEach(() => {
@@ -107,8 +108,11 @@ describe('findPrinters', () => {
     const urls = requests.map(({ url }) => url);
     expect(new Set(urls).size).toBe(urls.length);
     expect(urls.some((url) => /localhost|127\./.test(url))).toBe(false);
-    for (const { url, init } of requests) expect(init.targetAddressSpace).toBe(url.startsWith('http:') ? 'local' : undefined);
-    expect(requests.filter(({ init }) => init.mode === 'no-cors').map(({ url }) => url)).toHaveLength(14);
+    // No other option: a request with cookies, or one that follows a redirect, would say so here.
+    for (const { url, init } of requests) {
+      expect(init).toEqual({ redirect: 'error', signal: expect.any(AbortSignal), ...(url.startsWith('http:') ? { targetAddressSpace: 'local' } : {}) });
+    }
+    expect(requests.filter(({ url }) => isGateway(url))).toHaveLength(14);
   });
 
   it.each([['http', 0], ['https', 1]] as const)('searches at once on an %s page, reading a granted permission %i times', async (page, reads) => {

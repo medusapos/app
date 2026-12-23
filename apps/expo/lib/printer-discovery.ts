@@ -24,7 +24,7 @@ const ANSWER_MS = 1500;
 const PROMPT_MS = 60_000;
 const PROMPT_POLL_MS = 250;
 
-type Send = (url: string, init: RequestInit, signal: AbortSignal) => Promise<Response>;
+type Send = (url: string, signal: AbortSignal) => Promise<Response>;
 
 /** Reads the `local-network-access` permission. */
 export async function localNetworkPermission(): Promise<LocalNetworkState> {
@@ -50,7 +50,7 @@ async function within<T>(ms: number, outer: AbortSignal, work: (limit: AbortSign
 /** Makes the browser ask for local network access with one request, and waits for the answer. */
 const askForAccess = (send: Send, permission: PrinterSearchOptions['permission'], signal: AbortSignal) =>
   within(PROMPT_MS, signal, async (limit) => {
-    send(`http://${NETWORKS[0]}.1${STAR_PATH}`, { mode: 'no-cors' }, limit).catch(() => undefined);
+    send(`http://${NETWORKS[0]}.1${STAR_PATH}`, limit).catch(() => undefined);
     let state: LocalNetworkState = 'prompt';
     while (state === 'prompt' && !limit.aborted) {
       await new Promise((resolve) => { setTimeout(resolve, PROMPT_POLL_MS); });
@@ -59,11 +59,11 @@ const askForAccess = (send: Send, permission: PrinterSearchOptions['permission']
     return state;
   });
 
-/** The networks whose gateway answers, or refuses before the time limit: a browser tells no more about a refusal. */
+/** The first networks whose gateway answers or refuses before the time limit: a browser does not tell the two apart. */
 async function liveNetworks(send: Send, signal: AbortSignal): Promise<string[]> {
   const live = await Promise.all(NETWORKS.map((network) => within(ANSWER_MS, signal, (limit) =>
     Promise.any([1, 254].map(async (host) => {
-      try { await send(`http://${network}.${host}${STAR_PATH}`, { mode: 'no-cors' }, limit); } catch (error) { if (limit.aborted) throw error; }
+      try { await send(`http://${network}.${host}${STAR_PATH}`, limit); } catch (error) { if (limit.aborted) throw error; }
     })).then(() => true, () => false))));
   return NETWORKS.filter((_, index) => live[index]).slice(0, MAX_LIVE_NETWORKS);
 }
@@ -76,7 +76,7 @@ const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal) =>
         if (limit.aborted) return null;
         const origin = port === 443 ? `https://${host}` : `${port === 8043 ? 'https' : 'http'}://${host}:${port}`;
         try {
-          const { status } = await send(`${origin}${path}`, { method: 'GET' }, limit);
+          const { status } = await send(`${origin}${path}`, limit);
           // A printer that takes only POST refuses a GET; a 404 or a server error is something else.
           if (status !== 404 && status < 500) return port;
         } catch { /* Refused, blocked or out of time: try the next port. */ }
@@ -91,9 +91,10 @@ const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal) =>
   });
 
 async function search({ secure, fetch, permission, signal }: PrinterSearchOptions): Promise<PrinterSearch> {
-  // As TallyUI's network-sinks.ts: a plain-http request says it is for the local network.
-  const send: Send = async (url, init, limit) =>
-    fetch(url, { ...init, signal: limit, ...(url.startsWith('http:') ? { targetAddressSpace: 'local' } : {}) } as RequestInit);
+  // As TallyUI's network-sinks.ts: a plain-http request says it is for the local network. No request follows a
+  // redirect: a gateway may send one to a port or an address the policy refuses.
+  const send: Send = async (url, limit) =>
+    fetch(url, { redirect: 'error', signal: limit, ...(url.startsWith('http:') ? { targetAddressSpace: 'local' } : {}) } as RequestInit);
   let access = secure ? await permission() : 'granted';
   if (access === 'prompt' && !signal.aborted) access = await askForAccess(send, permission, signal);
   if (signal.aborted) return { printers: [] };
