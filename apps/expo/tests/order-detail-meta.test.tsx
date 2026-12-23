@@ -89,6 +89,16 @@ it('shows the till coupon codes upper case on the discount row, as the cart does
   expect((await screen.findByTestId('order-detail-discount')).textContent).toContain('CODE1, CODE2');
 });
 
+it('strikes no price on a line without a discount in a till sale that mixes tax modes', async () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+  const [shirt] = ([['Shirt', 4, 1623], ['Hat', 3, 393], ['Bag', 4, 1588]] as const).map(([name, quantity, amount]) =>
+    builder.addLine({ productId: name, name, quantity, unitPrice: { amount, currency: 'EUR', taxInclusive: true } }));
+  builder.applyLineDiscount(shirt, { type: 'percentage', value: 10 });
+  renderTill(paidSale(builder));
+  expect((await screen.findByTestId('order-detail-line-original-price-0')).textContent).toBe('€13.53');
+  expect(screen.queryByTestId('order-detail-line-original-price-2')).toBeNull();
+});
+
 it('names the shipping method on the till shipping row', async () => {
   const builder = saleBuilder();
   builder.addShipping({ name: 'Standard Shipping', amountMinor: 500 });
