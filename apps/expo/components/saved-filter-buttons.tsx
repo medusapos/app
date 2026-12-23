@@ -33,6 +33,14 @@ export function QuickFilterMatches({ testID, matchNames, filters, search, sort }
   </View>;
 }
 
+// v2's Matching the search row, the same in New and Edit quick filter.
+export function SearchTermRow({ testID, value, onChangeText }: { testID: string; value: string; onChangeText: (text: string) => void }) {
+  return <View className="gap-1.5">
+    <Text className="text-sm text-muted-foreground">Matching the search</Text>
+    <Input><Input.Field testID={testID} accessibilityLabel="Matching the search" placeholder="Enter a search term…" value={value} onChangeText={onChangeText} /></Input>
+  </View>;
+}
+
 function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemove }: {
   button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
 }) {
@@ -67,17 +75,22 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
   </>;
 }
 
-// v2's Edit sheet: each change saves as it is made. The rows are the conditions the button held when the sheet opened.
-function EditQuickFilter({ button, original, originalSearch, labels, matchNames, onUpdate, onClose }: {
-  button: SavedFilterButton; original: SavedFilters; originalSearch?: string; labels: Labels;
+// v2's Edit sheet: each change saves as it is made. The ticked rows are the conditions the button held when the sheet opened.
+function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClose }: {
+  button: SavedFilterButton; original: SavedFilters; labels: Labels;
   matchNames: MatchNames; onUpdate: (patch: Patch) => void; onClose: () => void;
 }) {
   const [name, setName] = useState(button.name);
+  const [term, setTerm] = useState(button.search ?? '');
   const rows = ([
     ['categoryId', `In category: ${labels.category ?? original.categoryId}`], ['onSale', 'On Sale'],
     ['tag', `Tag: ${labels.tag ?? original.tag}`], ['collection', `Collection: ${labels.collection ?? original.collection}`],
   ] as const).filter(([key]) => original[key]);
-  const ticked = rows.filter(([key]) => button.filters[key]).length + (button.search ? 1 : 0);
+  const typed = term.trim();
+  const ticked = rows.filter(([key]) => button.filters[key]).length + (typed ? 1 : 0);
+  // Blanking the button's only condition is held, so that it never shows everything: the saved term stays until
+  // another condition or an Order by takes its place.
+  const update = (patch: Patch) => onUpdate(!typed && button.search ? { ...patch, search: null } : patch);
   const order = QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, button.sort)) ?? QUICK_FILTER_ORDERS[0];
   return <DialogContent side="right" testID="edit-quick-filter-sheet" className="flex-col gap-4">
     <View className="flex-row items-center justify-between">
@@ -93,29 +106,29 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
       }} /></Input>
     </View>
     <View className="gap-1">
-      {ticked > 0 && <Text className="text-sm font-medium">Show products that are…</Text>}
+      <Text className="text-sm font-medium">Show products that are…</Text>
       {rows.map(([key, label]) => {
         const checked = Boolean(button.filters[key]);
         return <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
           <Checkbox testID={`edit-quick-filter-row-${key === 'categoryId' ? 'category' : key}`} accessibilityLabel={label} checked={checked}
             disabled={checked && ticked === 1}
-            onCheckedChange={(next) => onUpdate({ filters: { ...button.filters, [key]: next ? original[key] : NO_SAVED_FILTERS[key] } })} />
+            onCheckedChange={(next) => update({ filters: { ...button.filters, [key]: next ? original[key] : NO_SAVED_FILTERS[key] } })} />
           <Text>{label}</Text>
         </View>;
       })}
-      {originalSearch && <View className="flex-row items-center gap-3 py-3 border-b border-border">
-        <Checkbox testID="edit-quick-filter-row-search" accessibilityLabel={`Search: ${originalSearch}`} checked={Boolean(button.search)}
-          disabled={Boolean(button.search) && ticked === 1} onCheckedChange={(next) => onUpdate({ search: next ? originalSearch : null })} />
-        <Text>{`Search: ${originalSearch}`}</Text>
-      </View>}
     </View>
+    <SearchTermRow testID="edit-quick-filter-search" value={term} onChangeText={(text) => {
+      setTerm(text);
+      const search = text.trim() || null;
+      if (search || anyFilter(button.filters) || button.sort) onUpdate({ search });
+    }} />
     <QuickFilterMatches testID="edit-quick-filter-matches" matchNames={matchNames} filters={button.filters} search={button.search} sort={button.sort} />
     <View className="gap-1.5">
       <Text className="text-sm font-medium">Then</Text>
       <Text className="text-sm text-muted-foreground">Order by</Text>
       <Select value={{ value: order.id, label: order.label }} onValueChange={(option) => {
         const chosen = QUICK_FILTER_ORDERS.find((entry) => entry.id === option?.value);
-        if (chosen) onUpdate({ sort: chosen.sort });
+        if (chosen) update({ sort: chosen.sort });
       }}>
         <SelectTrigger testID="edit-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" /></SelectTrigger>
         <SelectContent>
@@ -218,7 +231,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
       </DialogContent>
     </Dialog>
     <Dialog open={Boolean(edited)} onOpenChange={(next) => { if (!next) setEditing(null); }}>
-      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} originalSearch={editing.search} labels={labelsOf(editing.filters)}
+      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} labels={labelsOf(editing.filters)}
         matchNames={matchNames} onUpdate={(patch) => onUpdate(editing.id, patch)} onClose={() => setEditing(null)} /> : null}
     </Dialog>
   </View>;

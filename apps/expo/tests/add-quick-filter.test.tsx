@@ -130,6 +130,23 @@ it('requires more than a name from scratch and disables Add again after clearing
   expect(disabled()).toBe(true);
 });
 
+it('adds a button on only a search term, trimmed, and starts the next one empty', () => {
+  const field = () => get('add-quick-filter-search') as HTMLInputElement;
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  mount(() => ({ category: [], tag: [], collection: [] })); open(); click('quick-filter-start-scratch'); typeName('Wines');
+  expect([field().placeholder, field().getAttribute('aria-label')]).toEqual(['Enter a search term…', 'Matching the search']);
+  type('  ');
+  expect(disabled()).toBe(true);
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, null);
+  type(' wine ');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, 'wine', null);
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-cancel'); open(); click('quick-filter-start-scratch');
+  expect(field().value).toBe('');
+  typeName('Wines'); type(' wine '); click('add-quick-filter-add');
+  expect(onAdd).toHaveBeenCalledWith('Wines', NO_SAVED_FILTERS, 'wine', undefined);
+});
+
 it('ends the category wait on Any without counting it as a condition', () => {
   mount(); open(); click('quick-filter-starter-category'); typeName('Drinks');
   expect(get('add-quick-filter-category').textContent).toBe('Choose…');

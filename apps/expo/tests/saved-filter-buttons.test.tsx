@@ -308,38 +308,53 @@ it('leaves matching picks unlit during a search and clears the search on tap', (
   expect(onApply).toHaveBeenCalledWith(current, undefined, '');
 });
 
-it('can remove and restore the original search alongside another condition', async () => {
-  const picks = { ...NO_SAVED_FILTERS, categoryId: 'drinks' };
-  const view = await openEditor({ ...button, filters: picks, search: 'wine' });
+const drinks = { ...NO_SAVED_FILTERS, categoryId: 'drinks' };
+const term = () => get('edit-quick-filter-search') as HTMLInputElement;
+const typeTerm = (value: string) => fireEvent.change(term(), { target: { value } });
+const locked = (row: string) => get(`edit-quick-filter-row-${row}`).getAttribute('aria-disabled') === 'true';
+
+it('saves a changed search as it is typed, and none once blank beside another condition', async () => {
+  const view = await openEditor({ ...button, filters: drinks, search: 'wine' });
+  expect([term().value, term().placeholder, term().getAttribute('aria-label')]).toEqual(['wine', 'Enter a search term…', 'Matching the search']);
   expect(get('edit-quick-filter-matches').textContent).toBe('1 product match on this device');
-  expect(get('edit-quick-filter-row-search').getAttribute('aria-checked')).toBe('true');
-  click('edit-quick-filter-row-search');
-  expect(onUpdate).toHaveBeenLastCalledWith('one', { search: null });
-  view.rerender(bar(NO_SAVED_FILTERS, [{ ...button, filters: picks }]));
+  expect(locked('category')).toBe(false);
+  typeTerm(' red wine ');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { search: 'red wine' }]);
+  typeTerm('  ');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { search: null }]);
+  expect(locked('category')).toBe(true);
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...button, filters: drinks }]));
   expect(get('edit-quick-filter-matches').textContent).toBe('6 products match on this device');
-  click('edit-quick-filter-row-search');
-  expect(onUpdate).toHaveBeenLastCalledWith('one', { search: 'wine' });
 });
 
-it('a category and a search: the category row is ticked and enabled, and unticking it keeps the search', async () => {
-  await openEditor({ ...button, filters: { ...NO_SAVED_FILTERS, categoryId: 'drinks' }, search: 'wine' });
-  for (const row of ['edit-quick-filter-row-category', 'edit-quick-filter-row-search']) {
-    expect(get(row).getAttribute('aria-checked')).toBe('true');
-    expect(get(row).getAttribute('aria-disabled')).not.toBe('true');
-  }
+it('holds a blank search while it is the only condition, until a condition or an Order by takes its place', async () => {
+  const wine = { ...button, filters: drinks, search: 'wine' };
+  const view = await openEditor(wine);
   click('edit-quick-filter-row-category');
   expect(onUpdate.mock.lastCall).toStrictEqual(['one', { filters: NO_SAVED_FILTERS }]);
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...wine, filters: NO_SAVED_FILTERS }]));
+  onUpdate.mockClear();
+  typeTerm('');
+  expect(onUpdate).not.toHaveBeenCalled();
+  expect(term().value).toBe('');
+  click('edit-quick-filter-row-category');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { filters: drinks, search: null }]);
+  click('edit-quick-filter-order'); click('edit-quick-filter-order-price-asc');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { sort: { field: 'price', dir: 'asc' }, search: null }]);
 });
 
-it('disables the ticked search when it is the only condition', async () => {
-  await openEditor({ ...button, filters: NO_SAVED_FILTERS, search: 'wine' });
-  expect(get('edit-quick-filter-row-search').getAttribute('aria-checked')).toBe('true');
-  expect(get('edit-quick-filter-row-search').getAttribute('aria-disabled')).toBe('true');
-});
-
-it('hides the conditions heading and usual order only when the sort is all the button holds', async () => {
+it('lets a button with only an Order by gain and lose a search', async () => {
   const view = await openEditor({ ...sorted, filters: NO_SAVED_FILTERS });
-  expect(screen.queryByText('Show products that are…')).toBeNull();
+  typeTerm('wine');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { search: 'wine' }]);
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...sorted, filters: NO_SAVED_FILTERS, search: 'wine' }]));
+  typeTerm('');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { search: null }]);
+});
+
+it('always shows the conditions heading, and hides the usual order only when the sort is all the button holds', async () => {
+  const view = await openEditor({ ...sorted, filters: NO_SAVED_FILTERS });
+  expect(screen.getByText('Show products that are…')).toBeTruthy();
   click('edit-quick-filter-order');
   expect(get('edit-quick-filter-order-stock-asc')).toBeTruthy();
   expect(screen.queryByText("The grid's usual order")).toBeNull();

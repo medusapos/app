@@ -9,7 +9,7 @@ import type { ProductSort } from '@tallyui/pos';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
 import { matchesWords } from '../lib/search-words';
 import { CoinIcon, FolderIcon } from './filter-chip-icons';
-import { chip, QuickFilterMatches, type MatchNames } from './saved-filter-buttons';
+import { chip, QuickFilterMatches, SearchTermRow, type MatchNames } from './saved-filter-buttons';
 
 export type QuickFilterOptions = Record<'category' | 'tag' | 'collection', readonly { id: string; name: string }[]>;
 
@@ -66,6 +66,8 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
   const [step, setStep] = useState<'starters' | 'editor' | null>(null);
   const [name, setName] = useState('');
   const [filters, setFilters] = useState(NO_SAVED_FILTERS);
+  const [text, setText] = useState('');
+  const search = text.trim() || undefined;
   const [waiting, setWaiting] = useState<keyof QuickFilterOptions | null>(null);
   const [order, setOrder] = useState(QUICK_FILTER_ORDERS[0]);
   const lists = step && options();
@@ -73,6 +75,7 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
     setName(id === 'low-stock' ? 'Low stock' : '');
     setOrder(id === 'low-stock' ? QUICK_FILTER_ORDERS.find((entry) => entry.id === 'stock-asc')! : QUICK_FILTER_ORDERS[0]);
     setFilters({ ...NO_SAVED_FILTERS, onSale: id === 'sale-in-category' });
+    setText('');
     setWaiting(pending);
     setStep('editor');
   };
@@ -145,7 +148,8 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
                 </Select>}
               </View>;
             })}
-            <QuickFilterMatches testID="add-quick-filter-matches" matchNames={matchNames} filters={filters} sort={order.sort} />
+            <SearchTermRow testID="add-quick-filter-search" value={text} onChangeText={setText} />
+            <QuickFilterMatches testID="add-quick-filter-matches" matchNames={matchNames} filters={filters} search={search} sort={order.sort} />
             <View className="gap-1.5">
               <Text className="text-sm font-medium">Then</Text>
               <Text className="text-sm text-muted-foreground">Order by</Text>
@@ -164,8 +168,8 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
         </ScrollView>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="add-quick-filter-cancel" onPress={() => setStep(null)}><Text>Cancel</Text></Button>
-          <Button testID="add-quick-filter-add" disabled={step !== 'editor' || !name.trim() || !!waiting || (!anyFilter(filters) && !order.sort)} onPress={() => {
-            onAdd(name.trim(), filters, undefined, order.sort ?? undefined);
+          <Button testID="add-quick-filter-add" disabled={step !== 'editor' || !name.trim() || !!waiting || (!anyFilter(filters) && !search && !order.sort)} onPress={() => {
+            onAdd(name.trim(), filters, search, order.sort ?? undefined);
             setStep(null);
           }}><Text>Add to bar</Text></Button>
         </View>
