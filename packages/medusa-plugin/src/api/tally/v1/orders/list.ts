@@ -125,7 +125,8 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
   for (const word of words) {
     const escaped = word.replace(/[\\%_]/g, '\\$&')
-    const phoneDigits = /^\d+$/.test(word) ? "or regexp_replace(a.phone, '[^0-9]', '', 'g') like :pattern" : ''
+    const matchesPhone = (column: string) => /^\d+$/.test(word)
+      ? `(${column} ilike :pattern or regexp_replace(${column}, '[^0-9]', '', 'g') like :pattern)` : `${column} ilike :pattern`
     const displayId = wholeNumber(word.replace(/^#/, ''))
     const folded = word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\\%_]/g, '\\$&')
     candidates.whereRaw(`(ord.email ilike :pattern or ord.metadata->>'tally_client_id' ilike :suffix
@@ -133,11 +134,11 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
       or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'firstName'`)}
       or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'lastName'`)}
       or ${matchesFolded(`ord.metadata->'tally_customer_shipping'->>'company'`)}
-      or ord.metadata->'tally_customer_shipping'->>'phone' ilike :pattern
+      or ${matchesPhone(`ord.metadata->'tally_customer_shipping'->>'phone'`)}
       or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'firstName'`)}
       or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'lastName'`)}
       or ${matchesFolded(`ord.metadata->'tally_customer_billing'->>'company'`)}
-      or ord.metadata->'tally_customer_billing'->>'phone' ilike :pattern
+      or ${matchesPhone(`ord.metadata->'tally_customer_billing'->>'phone'`)}
       or exists (
         select 1 from customer as c where c.id = ord.customer_id and c.deleted_at is null
           and (${matchesFolded('c.first_name')} or ${matchesFolded('c.last_name')}
@@ -145,7 +146,7 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
       ) or exists (
         select 1 from order_address as a where a.id in (ord.billing_address_id, ord.shipping_address_id) and a.deleted_at is null
           and (${matchesFolded('a.first_name')} or ${matchesFolded('a.last_name')}
-            or ${matchesFolded('a.company')} or a.phone ilike :pattern ${phoneDigits})
+            or ${matchesFolded('a.company')} or ${matchesPhone('a.phone')})
       ) or exists (
         select 1 from order_item as item
         join order_line_item as line on line.id = item.item_id and line.deleted_at is null
