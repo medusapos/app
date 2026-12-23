@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { GiftReceiptPreview } from '../components/gift-receipt-preview';
 import { ReceiptReprintView } from '../components/receipt-reprint-view';
 import { sampleReceipt } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
@@ -41,4 +42,14 @@ it('opens a fresh reprint on Standard after picking Gift', async () => {
   render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /></SessionProvider>);
   expect((await screen.findByTestId('receipt-template-select')).textContent).toBe('Standard Receipt');
   expect(screen.queryByTestId('receipt-thermal-frame')?.getAttribute('srcdoc') ?? '').not.toContain('Gift Receipt');
+});
+
+it('ends the native preview with the order number and the day, or the number alone for an unreadable date', () => {
+  const foot = (date: string) => {
+    cleanup();
+    render(<GiftReceiptPreview receipt={{ ...receipt, header: { ...receipt.header, orderNumber: '#1042', date } }} />);
+    return screen.getByTestId('gift-receipt-foot').textContent;
+  };
+  expect(foot(new Date(2026, 11, 23, 0, 5).toISOString())).toBe('#1042 · 2026-12-23');
+  expect(foot('not a date')).toBe('#1042');
 });

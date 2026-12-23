@@ -279,6 +279,19 @@ medusaIntegrationTestRunner({
       expect(exact.data.orders.map(order => order.id)).not.toContain(shipping.id)
     })
 
+    it.each(['tally_customer_shipping', 'tally_customer_billing'])('matches digits across phone punctuation in %s', async key => {
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, metadata: { [key]: { phone: '(07) 5578-1239' } },
+        items: [{ title: 'Moonstone inkwell', quantity: 1, unit_price: 5 }],
+      })
+      for (const term of ['07557812', '07557812 inkwell']) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id)).toEqual([sale.id])
+      }
+      const exact = await list('?search=%2307557812')
+      expect(exact.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
     it.each([
       { key: 'tally_customer_shipping', firstName: 'Zelquinn', lastName: 'Veylor', company: 'Quill%Forge', phone: '55781231' },
       { key: 'tally_customer_billing', firstName: 'Orvella', lastName: 'Kestwyn', company: 'Quill_Mill', phone: '55781232' },

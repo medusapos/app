@@ -5,8 +5,10 @@ export const RECEIPT_ZOOM_MAX = 200;
 // Distance between manual zoom stops, in percentage points.
 export const RECEIPT_ZOOM_STEP = 10;
 
-export function fittedZoomPercent(available: number, natural: number): number {
-  return available > 0 && natural > 0 ? Math.round(100 * Math.min(1, available / natural)) : 100;
+// `enlarge` also grows a receipt narrower than the pane, as v2's previews do; rounded down so it never overflows.
+export function fittedZoomPercent(available: number, natural: number, enlarge = false): number {
+  if (!(available > 0 && natural > 0)) return 100;
+  return enlarge ? Math.min(RECEIPT_ZOOM_MAX, Math.floor(100 * available / natural)) : Math.round(100 * Math.min(1, available / natural));
 }
 
 export function stepReceiptZoom(shown: number, picked: boolean, direction: 1 | -1): number {

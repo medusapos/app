@@ -19,6 +19,7 @@ import { useRegisterList } from '../lib/register-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
+import { ReceiptZoom } from '../components/receipt-zoom';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { loadReceiptPrinter, loadReceiptTemplate, printSalePage, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 
@@ -27,6 +28,10 @@ vi.mock('@tallyui/components', async (original) => {
   return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
     <actual.Button {...props} dataSet={{ ...props.dataSet, variant: props.variant ?? 'default' }} /> };
 });
+
+vi.mock('../components/receipt-zoom', async (original) => ({
+  ReceiptZoom: vi.fn((await original<typeof import('../components/receipt-zoom')>()).ReceiptZoom),
+}));
 
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
@@ -367,6 +372,18 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
     expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${orderReference(nextOrder)}`);
+  });
+
+  it('asks for enlarging with a thermal template only', async () => {
+    render(sheet(sale(), undefined, undefined, 'receipt'));
+    await screen.findByTestId('order-detail-receipt-view');
+    const enlarge = () => vi.mocked(ReceiptZoom).mock.lastCall![0].enlarge;
+    expect(enlarge()).toBe(false);
+    for (const [template, expected] of [['thermal-80mm', true], ['gift', false], ['thermal-58mm', true], ['standard', false]] as const) {
+      fireEvent.click(screen.getByTestId('receipt-template-select'));
+      fireEvent.click(await screen.findByTestId(`receipt-template-option-${template}`));
+      expect(enlarge()).toBe(expected);
+    }
   });
 
   it('Receipt swaps the detail for TallyUI\'s receipt of the sale, with the cached store name', async () => {

@@ -66,7 +66,7 @@ let seenSaleId: string | undefined;
  */
 export function useAutoPrintReceipt(
   saleId: string | undefined, enabled: boolean, print: () => void | Promise<void> = printWindow, after?: () => void, destination?: string,
-  onFailed?: (error: unknown, print: () => void | Promise<void>) => void,
+  onFailed?: (error: unknown, saleId: string) => void,
 ) {
   // Returns the auto-print job for this sale and destination, or null when there is none.
   const owner = useMemo(() => ({ saleId, destination }), [saleId, destination]);
@@ -91,7 +91,7 @@ export function useAutoPrintReceipt(
         promise = Promise.reject(error);
       }
       promise.catch((error: unknown) => {
-        if (!isPrintCancelled(error)) failedRef.current?.(error, print);
+        if (!isPrintCancelled(error)) failedRef.current?.(error, saleId);
       });
       setJob({ owner, promise });
       afterRef.current?.();

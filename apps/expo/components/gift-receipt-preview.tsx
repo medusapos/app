@@ -38,7 +38,7 @@ export function GiftReceiptPreview({ receipt }: { receipt: ReceiptData }) {
     </View> : null}
     <View style={styles.footer}>
       <Text style={styles.small}>{GIFT_RECEIPT_RETURN_POLICY}</Text>
-      <Text style={styles.small}>#{gift.orderNumber}</Text>
+      <Text testID="gift-receipt-foot" numberOfLines={1} style={styles.small}>{`#${gift.orderNumber}${gift.day ? ` · ${gift.day}` : ''}`}</Text>
     </View>
   </View>;
 }

@@ -2636,7 +2636,7 @@ export const rows: CaptureRow[] = [
     const cell = page.getByTestId(`product-category-${variant.id}-${id('Food')}`);
     await expect(page.getByTestId(`product-row-${variant.id}`)).toContainText('Drinks, Food');
     await cell.click();
-    await expect(page.getByTestId('filter-chip-category')).toHaveText('Food');
+    await expect(page.getByTestId('products-categories')).toHaveText('Food');
     await expect(page.getByTestId(`product-row-${variant.id}`)).toBeVisible();
   }, after: async () => {
     const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;

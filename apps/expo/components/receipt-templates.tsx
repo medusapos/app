@@ -9,7 +9,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled } from '../lib/print-failure';
 import { usePrinterProfiles } from '../lib/printers';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
-import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
+import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, saveReceiptTemplate, useReceiptPrinter, useReceiptTemplate, type ReceiptTemplateId } from '../lib/receipt-templates';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { PanelClose } from './panel-close';
@@ -37,6 +37,33 @@ function TemplatePrinterSelect({ session, template, printers, stacked }: { sessi
       </SelectContent>
     </Select>
   </View>;
+}
+
+// The till's own template. Gift is not offered: it is only ever picked for one sale.
+const DEFAULT_TEMPLATES = RECEIPT_TEMPLATES.filter((template) => template.id !== 'gift');
+
+function DefaultTemplateRow({ session, stacked }: { session: Session; stacked: boolean }) {
+  const { templateId } = useReceiptTemplate(defaultStorage(), session.baseUrl);
+  const testID = 'settings-receipt-default-template';
+  const select = <View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
+    <Select value={{ value: templateId, label: DEFAULT_TEMPLATES.find((template) => template.id === templateId)!.name }}
+      onValueChange={(option) => { if (option) saveReceiptTemplate(defaultStorage(), session.baseUrl, option.value as ReceiptTemplateId); }}>
+      <SelectTrigger testID={testID} accessibilityLabel="Default template"><SelectValue placeholder="Template" /></SelectTrigger>
+      <SelectContent>
+        {DEFAULT_TEMPLATES.map(({ id, name }) => <SelectItem key={id} testID={`${testID}-option-${id}`} value={id} label={name}><Text>{name}</Text></SelectItem>)}
+      </SelectContent>
+    </Select>
+  </View>;
+  return <>
+    <View testID={`${testID}-row`} className="flex-row items-center gap-3 px-4 py-3">
+      <View className="min-w-40 flex-1 gap-0.5">
+        <Text className="max-w-full text-base font-medium text-foreground">Default template</Text>
+        <Text className="text-sm text-muted-foreground">Each sale opens on this one. A template picked on the paid screen lasts for that sale.</Text>
+      </View>
+      {stacked ? null : select}
+    </View>
+    {stacked ? <View testID={`${testID}-actions`} className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{select}</View> : null}
+  </>;
 }
 
 // v2's Settings › Printing "Receipt templates": each template, its format and the printer it goes to.
@@ -89,7 +116,9 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   };
   return <SettingsGroup divider title="Receipt templates" testID="settings-receipt-templates"
     description="Choose which printer each template prints to.">
+    {printable ? <DefaultTemplateRow session={session} stacked={stacked} /> : null}
     {RECEIPT_TEMPLATES.map((template, index) => {
+      const ruled = printable || index > 0;
       const badge = <Badge testID={`settings-receipt-template-${template.id}-format`} className="max-w-full" variant="secondary" label={template.tag} />;
       const actions = <>
         {stacked ? null : badge}
@@ -108,9 +137,9 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
       </>;
       const printed = rowStatus[template.id];
       return <Fragment key={template.id}>
-        {flat && index > 0 ? <View testID={`settings-receipt-template-${template.id}-rule`} aria-hidden className="mx-4 border-t border-border" /> : null}
+        {flat && ruled ? <View testID={`settings-receipt-template-${template.id}-rule`} aria-hidden className="mx-4 border-t border-border" /> : null}
         <View testID={`settings-receipt-template-${template.id}`}
-          className={`flex-row items-center gap-3 px-4 py-3 ${!flat && index > 0 ? 'border-t border-border' : ''}`}>
+          className={`flex-row items-center gap-3 px-4 py-3 ${!flat && ruled ? 'border-t border-border' : ''}`}>
           <View className={stacked ? 'min-w-0 flex-1 flex-row flex-wrap items-center gap-2' : 'min-w-40 flex-1'}>
             <Text numberOfLines={stacked ? undefined : 1} className="max-w-full text-base font-medium text-foreground">{template.name}</Text>
             {stacked ? badge : null}
