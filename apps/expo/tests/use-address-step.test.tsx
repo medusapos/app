@@ -165,7 +165,8 @@ it('gives an overlay that opens while the last step is taken back one step of it
   const back = window.history.back.bind(window.history);
   const { unmount } = overlay();
   vi.spyOn(window.history, 'back').mockImplementationOnce(() => { back(); overlay(); });
-  await arrive(unmount);
+  // Not inside act: it would hold the new overlay's effect until the browser has arrived.
+  await new Promise<void>(resolve => { arrived = resolve; unmount(); });
   expect(heard()).toStrictEqual([0, 0, 0]);
   await arrive(back);
   expect(heard()).toStrictEqual([1, 0, 0]);
