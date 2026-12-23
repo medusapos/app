@@ -3339,6 +3339,23 @@ describe('ProductsScreen search code miss', () => {
     expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
   });
 
+  it('Enter on an unknown code offline keeps the search and offers database status', async () => {
+    cleanup();
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline', products: [{ id: 'shirt', title: 'Shirt',
+      status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NOPE1' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toContain('Scanning unavailable');
+    expect(toast.textContent).toContain('NOPE1 — Not on this device, and the store can’t be searched while offline');
+    expect(search.value).toBe('NOPE1');
+    fireEvent.click(screen.getByTestId('scan-toast-view-status'));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/health', params: { section: 'database' } });
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
   it('Enter on a product name shows no toast and keeps the search', () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     for (const term of ['Shirt', 'shir']) {
@@ -3459,6 +3476,39 @@ describe('ProductsScreen camera scan', () => {
       const toast = screen.getByTestId('scan-toast');
       expect(toast.textContent).toContain('Added to cart');
       expect(toast.textContent).toContain('Shirt');
+    });
+
+    it('shows the device-only scan note when the products pull is offline', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline' }));
+      await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Offline — only products already on this device will scan.');
+    });
+
+    it('says the sync is still starting until the first products are here', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'syncing', products: [] }));
+      const till = await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Sync is still starting — some products may not be found yet.');
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'syncing', products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await till.rerender();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
+    });
+
+    it('with products synced, shows the note only while the open scanner is offline', async () => {
+      permissions.mockReturnValue([{ granted: true, canAskAgain: true }, vi.fn()]);
+      await mountWithHub();
+      fireEvent.click(screen.getByTestId('camera-scan-button'));
+      expect(screen.getByTestId('scanner-viewfinder')).toBeTruthy();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
+      act(() => { window.dispatchEvent(new Event('offline')); });
+      expect(screen.getByTestId('camera-scanner-readiness').textContent).toBe('Offline — only products already on this device will scan.');
+      act(() => { window.dispatchEvent(new Event('online')); });
+      expect(screen.getByTestId('scanner-viewfinder')).toBeTruthy();
+      expect(screen.queryByTestId('camera-scanner-readiness')).toBeNull();
     });
 
     it('on iOS the scanner asks for the camera until permission is granted', async () => {
@@ -3825,7 +3875,7 @@ async function mountWithHub() {
     settings={{ prefix: '', suffix: '', minChars: 3 }}><HubProbe /><ProductsScreen /></ScanHubProvider><PortalHost /></SessionProvider>;
   let view!: ReturnType<typeof render>;
   await act(async () => { view = render(tree()); });
-  const scan = (code: string) => act(() => { hub.current!.emit({ code, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
+  const scan = (code: string, symbology?: string) => act(() => { hub.current!.emit({ code, symbology, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
   return Object.assign(scan, { rerender: () => act(async () => { view.rerender(tree()); }) });
 }
 
@@ -3842,6 +3892,14 @@ describe('ProductsScreen device scans', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('searchbox'));
     scan('AB123');
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
+  it('adds a product saved under its full UPC-A barcode for a labelled UPC-E device scan', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'mug', title: 'Mug', status: 'published',
+      variants: [{ id: 'mug-one', barcode: '012345000065', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    const scan = await mountWithHub();
+    scan('01234565', 'upc_e');
+    expect(cartLineCells('Mug')).toEqual(['1', 'Mug', '€12.00', '€12.00']);
   });
 
   it('leaves the cart and Sale toast untouched while Products is open', async () => {
@@ -4089,6 +4147,32 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     blurSearch();
     wedgeScan(barcode);
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
+  describe('while offline', () => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline', products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      blurSearch();
+    });
+
+    it('keeps an unknown wedge code in search and offers database status', () => {
+      wedgeScan('NOPE1');
+      const toast = screen.getByTestId('scan-toast');
+      expect(toast.textContent).toContain('Scanning unavailable');
+      expect(toast.textContent).toContain('NOPE1 — Not on this device, and the store can’t be searched while offline');
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('NOPE1');
+      fireEvent.click(screen.getByTestId('scan-toast-view-status'));
+      expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/health', params: { section: 'database' } });
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+    });
+
+    it('still adds a known wedge code to the cart', () => {
+      wedgeScan('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    });
   });
 
   it('A1a shows the unknown wedge code in the blurred sale search', async () => {

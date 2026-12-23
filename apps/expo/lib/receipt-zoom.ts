@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from 'react';
-
 // Smallest size a cashier can pick, in percent.
 export const RECEIPT_ZOOM_MIN = 10;
 // Largest size a cashier can pick, in percent.
@@ -19,21 +17,6 @@ export function stepReceiptZoom(shown: number, picked: boolean, direction: 1 | -
 
 export const canZoomIn = (shown: number) => shown < RECEIPT_ZOOM_MAX;
 export const canZoomOut = (shown: number) => shown > RECEIPT_ZOOM_MIN;
-
-let picked: number | null = null;
-const listeners = new Set<() => void>();
-function subscribe(notify: () => void) {
-  listeners.add(notify);
-  return () => { listeners.delete(notify); };
-}
-export const getReceiptZoom = () => picked;
-export function setReceiptZoom(percent: number | null) {
-  picked = percent;
-  listeners.forEach((notify) => notify());
-}
-export function useReceiptZoom(): number | null {
-  return useSyncExternalStore(subscribe, getReceiptZoom, getReceiptZoom);
-}
 
 export const RECEIPT_ZOOM_CONTROL = 'zoom-control';
 export const RECEIPT_ZOOM_BOX = 'zoom-box';

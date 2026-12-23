@@ -7,6 +7,7 @@ import {
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader, formatShortDay } from '../lib/format-date';
+import type { OrderRowAddresses } from '../lib/order-billing';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
@@ -19,6 +20,7 @@ import { ListSkeleton } from './list-skeleton';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
+const NO_ADDRESSES: ReadonlyMap<string, OrderRowAddresses> = new Map();
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const FILTER_CHIP_CLASS = 'max-w-full self-start rounded-full border border-border h-8 flex-row items-center px-2.5';
@@ -41,6 +43,12 @@ export const PHONE_BREAKPOINT = 600;
 
 // Store orders carry metadata.tally_client_id as clientOrderId only when a till created them.
 export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' || !!item.order.clientOrderId;
+
+// Pending sales are the outbox's to settle. A store order left behind stays under attention unless an admin
+// reject cancelled it (TallyUI#2447).
+export function canMarkHandled(order: PosOrder): boolean {
+  return order.syncStatus !== 'pending' && (storeOrderLeft(order) === undefined || adminRejected(order));
+}
 
 // v2's POS source badge marks orders made at a till.
 export function PosSourceBadge({ testID }: { testID: string }) {
@@ -65,6 +73,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onFilterStatus,
   onFilterRegister,
   cashierNames,
+  addresses = NO_ADDRESSES,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, fill, stickyHeader, sort, onSortChange,
@@ -76,6 +85,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
+  addresses?: ReadonlyMap<string, OrderRowAddresses>;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   modified?: ReadonlyMap<string, string | null>;
   shipping?: ReadonlyMap<string, string | null>;
@@ -117,16 +127,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
     setHandlingIds(new Set(handling.current));
   }, [items]);
-  const cellsFor = useCallback((item: OrdersRow) => item.kind === 'local'
-    ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
-    : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
-  [cashierNames, paymentKinds, cashiers]);
+  const cellsFor = useCallback((item: OrdersRow) => {
+    const storeId = item.kind === 'store' ? item.order.id : item.storeId;
+    const stored = storeId === undefined ? undefined : addresses.get(storeId);
+    return item.kind === 'local'
+      ? { ...ordersTableCells(item.order, cashierNames, stored), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
+      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames, stored), retryable: false };
+  }, [cashierNames, paymentKinds, cashiers, addresses]);
   // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
   const active = sort;
   const [hoveredField, setHoveredField] = useState<OrderSort['field'] | null>(null);
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
-    const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
+    // As v2, a sale the store has already taken sorts with the rest; only unsent ones stay on top.
+    const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId && item.order.syncStatus !== 'applied';
     const sorted = sortProducts(items.filter((item) => !pinned(item)), active, (item) => {
       if (active.field === 'total') return item.kind === 'store' ? storeOrderSoldTotalMinor(item.order) ?? item.order.totalMinor : item.order.totalMinor;
       if (active.field === 'date') return Date.parse(orderRowDate(item));
@@ -142,14 +156,22 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     return active.field === 'date' ? groupOrderRowsByDay(ordered, active.dir) : [{ day: null, rows: ordered }];
   }, [active, days, items, cellsFor]);
   const ids = useMemo(() => groups.flatMap((group) => group.rows.map((item) => item.key)), [groups]);
+  const rowNodes = useRef(new Map<string, View & { scrollIntoView?: HTMLElement['scrollIntoView'] }>());
   const keyboard = useRowKeyboard(ids, (id) => {
     const item = items.find((item) => item.key === id);
     if (item) line(item).open();
-  }, () => {}); // The browser scrolls the focused row into view inside the screen's ScrollView.
+  }, (id) => {
+    // v2 centres the chosen order without animation on each arrow key move.
+    rowNodes.current.get(id)?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+  });
   const keys = keyboard.onKeyDown ? keyboard : undefined;
   const visible = order.filter((id) => columns[id]);
   // v2's orders/cells/actions.tsx gives the chevron sole control of opening on a fine pointer.
   const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
+  const chipProps = (className?: string) => chevronOpens && !phone
+    ? { accessibilityRole: 'button' as const, focusable: true,
+        className: `${className ?? ''} web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2` }
+    : { accessibilityRole: Platform.OS === 'web' ? undefined : 'button' as const, focusable: Platform.OS === 'web' ? false : undefined, className };
   // A plain View then: react-native-web's Pressable stops Enter on the row, and v2 still opens the focused row on Enter.
   const RowPress = (chevronOpens ? View : Pressable) as typeof Pressable;
   const loading = items.length === 0 && loadingLabel !== undefined;
@@ -181,18 +203,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const status = onFilterStatus && orderRowFilterStatus(item);
     const badge = <OrderStatusBadge status={cells.status} />;
     const statusBadge = onFilterStatus && status ? <Pressable testID={`${row}-status-chip`}
-      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+      {...chipProps()}
       accessibilityLabel={`Filter orders by ${MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === status)!.label}`}
       onPress={(event) => { event.stopPropagation?.(); onFilterStatus(status); }}>
       {badge}
     </Pressable> : badge;
     return { row, cells, statusBadge, notices: (onRetry || onReopen || onResume) && item.kind === 'local' ? item.order : null,
+      ref: (node: View | null) => {
+        if (node) rowNodes.current.set(item.key, node);
+        else rowNodes.current.delete(item.key);
+        keys?.focusRow(item.key, node);
+      },
       open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order) };
   };
-  // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
-  // the stamp, so neither gets the button.
-  // An admin reject cancels the store order (TallyUI#2447), so that sale gets Handled.
-  const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && (storeOrderLeft(order) === undefined || adminRejected(order));
+  const handleable = (order: PosOrder) => !!onHandled && canMarkHandled(order);
   const syncNotices = (order: PosOrder, row: string, retryable: boolean) => {
     const state = reopens.get(order.id);
     const setState = (next: ReopenState) => setReopens((current) => new Map(current).set(order.id, next));
@@ -249,7 +273,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
     {group.rows.map((item) => {
-      const { row, cells, statusBadge, notices, open } = line(item);
+      const { row, cells, statusBadge, notices, open, ref } = line(item);
       const note = orderNoteCell(item, notes);
       const refunded = orderRefundedCell(item);
       const focused = keys?.focusId === item.key;
@@ -257,7 +281,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         <View testID={row} className={notices ? undefined : 'border-b border-border'}>
           <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
             {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
-              onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+              onFocus: () => keys.focusFrom(item.key), ref })}
             onPress={open} className={`border-b-0${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}
             bodyClassName="gap-1" trailing={<>
               <View>
@@ -308,7 +332,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
               className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : field === 'number' ? ' justify-center' : ''}`}
               onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
-              onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
+              onPress={() => onSortChange?.({ field, dir: dir === 'asc' ? 'desc' : 'asc' })}>
               <TableText numberOfLines={1} className={`min-w-0 shrink${field === 'total' ? ' text-right' : ''}`}>{label}</TableText>
               {(dir || hoveredField === field) && <View testID={`orders-sort-${field}-${dir ?? 'hover'}`} className="ml-1 shrink-0">
                 {dir === 'desc'
@@ -330,7 +354,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             {dayLabel(group)}</Text></TableCell>
         </TableRow> : null}
         {group.rows.map((item) => {
-        const { row, cells, statusBadge, notices, open } = line(item);
+        const { row, cells, statusBadge, notices, open, ref } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
@@ -343,7 +367,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
             <RowPress {...(!chevronOpens && { accessibilityRole: 'button', accessibilityLabel: `Open order ${cells.number}`, onPress: open })}
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
-                onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+                onFocus: () => keys.focusFrom(item.key), ref })}
               className={`min-h-row flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={cellClass(id)}>{statusBadge}</TableCell>;
@@ -351,8 +375,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'number': return <TableCell key={id} testID={`${row}-number`} className={cellClass(id)}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={cellClass(id)}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
-                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                  accessibilityLabel={`Filter orders by ${cells.customer}`} className={FILTER_CHIP_CLASS}
+                  {...chipProps(FILTER_CHIP_CLASS)}
+                  accessibilityLabel={`Filter orders by ${cells.customer}`}
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="shrink text-sm text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
@@ -396,8 +420,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 const registerId = orderRegisterId(item, registers);
                 return <TableCell key={id} testID={`${row}-register`} className={cellClass(id)}>
                   {onFilterRegister && registerId && text && text !== '—' ? <Pressable testID={`${row}-register-chip`}
-                    accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                    accessibilityLabel={`Filter orders by ${text}`} className={FILTER_CHIP_CLASS}
+                    {...chipProps(FILTER_CHIP_CLASS)}
+                    accessibilityLabel={`Filter orders by ${text}`}
                     onPress={(event) => { event.stopPropagation?.(); onFilterRegister(registerId); }}>
                     <Text numberOfLines={1} className="shrink text-sm text-foreground">{text}</Text>
                   </Pressable> : <Text numberOfLines={1} className={muted(text)}>{text}</Text>}

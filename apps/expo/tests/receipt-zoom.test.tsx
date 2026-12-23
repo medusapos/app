@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { PAID_PRINT_CSS } from '../lib/paid-print-style';
-import { fittedZoomPercent, getReceiptZoom, setReceiptZoom, stepReceiptZoom } from '../lib/receipt-zoom';
+import { fittedZoomPercent, stepReceiptZoom } from '../lib/receipt-zoom';
 
-beforeEach(() => setReceiptZoom(null));
 afterEach(cleanup);
 
 it('fits measured receipts without enlarging them and waits at 100% for both widths', () => {
@@ -103,15 +102,12 @@ it('steps down from fit and disables only the button at its limit', () => {
   expect(zoomOut().getAttribute('aria-disabled')).not.toBe('true');
 });
 
-it('shares a pick from either preview and resets both to fitting', () => {
-  render(<>{preview}{preview}</>);
+it('each preview keeps its own pick', () => {
+  const { unmount } = render(<>{preview}{preview}</>);
   const percents = () => screen.getAllByTestId('receipt-zoom-percent').map((label) => label.textContent);
   fireEvent.click(screen.getAllByTestId('receipt-zoom-in')[0]);
-  expect(percents()).toEqual(['110%', '110%']);
-  fireEvent.click(screen.getAllByTestId('receipt-zoom-in')[1]);
-  expect(percents()).toEqual(['120%', '120%']);
-  expect(getReceiptZoom()).toBe(120);
-  act(() => setReceiptZoom(null));
-  expect(percents()).toEqual(['100%', '100%']);
-  expect(getReceiptZoom()).toBeNull();
+  expect(percents()).toEqual(['110%', '100%']);
+  unmount();
+  render(preview);
+  expect(percent()).toBe('100%');
 });

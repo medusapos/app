@@ -14,7 +14,7 @@ import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
-import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
+import { canMarkHandled, OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { RefundChecksBlock } from '../components/refund-checks-block';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -30,7 +30,7 @@ import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
-import { useOrderSort } from '../lib/order-sort';
+import { DEFAULT_ORDER_SORT, useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
@@ -137,7 +137,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
-  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized);
+  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized, pathname === '/orders');
   const onOpenCheck = (check: RefundCheck) => {
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
@@ -156,6 +156,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
+  const [seenRegisters, setSeenRegisters] = useAreaState<string[]>(session, 'orders.registers', []);
+  useEffect(() => {
+    const ids = new Set(seenRegisters);
+    for (const id of store.registers.values()) {
+      if (id !== null) ids.add(id);
+    }
+    if (ids.size > seenRegisters.length) setSeenRegisters([...ids]);
+  }, [store.registers, seenRegisters, setSeenRegisters]);
   // An empty list on return can't supply the selected customer's name.
   const [customer, setCustomer] = useAreaState<CustomerOption | undefined>(session, 'orders.customer', undefined);
   const options = useMemo(() => {
@@ -163,33 +171,40 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     const id = filters.customerId;
     const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
       ?? (customer?.value === id ? customer.label : id) } : undefined;
-    const register = [{ value: registerId, label: registerLabel(registerId) }];
-    if (filters.registerId && filters.registerId !== registerId) {
-      register.push({ value: filters.registerId, label: registerLabel(filters.registerId) });
-    }
+    const ids = new Set([registerId, ...seenRegisters]);
+    if (filters.registerId) ids.add(filters.registerId);
+    const register = [...ids].map(value => ({ value, label: registerLabel(value) }));
     return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked), register };
-  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, registerLabel, filters.registerId]);
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf,
+    registerId, seenRegisters, registerLabel, filters.registerId]);
   const selected = options.customer.find(option => option.value === filters.customerId);
   if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
-  const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
+  const attention = useMemo(() => needsAttention(recent, { stuckCommandIds: state.stuck?.commandIds }), [recent, state.stuck]);
+  const attended = useMemo(() => new Set(attention.map((order) => order.id)), [attention]);
   // Without the store, the table is this till's own sales, as before Orders went store-wide.
   const fallback = store.failure !== null;
   const lastScrollY = useRef(0);
   const requestedFor = useRef<typeof store.orders | null>(null);
-  const attentionRows = useMemo<OrdersRow[]>(() => attention.map((order) => ({
-    kind: 'local', key: order.id, order,
-    storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
-  })), [attention, store.orders, fallback]);
+  const [showAllAttention, setShowAllAttention] = useState(false);
+  const attentionRows = useMemo<OrdersRow[]>(() => {
+    let handleable = 0;
+    const visible = showAllAttention ? attention : attention.filter(order => !canMarkHandled(order) || ++handleable <= 3);
+    return visible.map((order) => ({
+      kind: 'local', key: order.id, order,
+      storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
+    }));
+  }, [attention, store.orders, fallback, showAllAttention]);
+  const hiddenAttention = attention.length - attentionRows.length;
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
-    const attended = new Set(attention.map((order) => order.id));
     return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders);
-  }, [fallback, orders, attention, recent, store.orders]);
+  }, [fallback, orders, attended, recent, store.orders]);
   const firstLoad = !fallback && store.loading && !store.loaded;
   const searching = !fallback && store.searching;
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
+  const hasMatchingAttention = narrowed ? orders.some((order) => attended.has(order.id)) : attention.length > 0;
   // v2's Orders has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -219,12 +234,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
   }, [openStore, restoreMiss, store.loading, showNotFound]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore.order);
-  const storeRefundStamps = useStoreRefundStamps(session, openStore);
   const [storeSyncs, setStoreSyncs] = useState(0);
   const currentStoreId = useRef(openStoreId);
   useEffect(() => { currentStoreId.current = openStoreId; }, [openStoreId]);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
   const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount + storeSyncs);
+  // The stamps follow the fresher copy, so a refund made elsewhere shows its date and who made it.
+  const storeRefundStamps = useStoreRefundStamps(session, storeSheetRefund.order);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -235,7 +251,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           value={search} onChangeText={setSearch} placeholder="Search Orders"
           accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
       </View>
-      {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
+      {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(DEFAULT_ORDER_SORT);
+      }} />}
       {!openMenu && <AreaAccountButton />}
     </View>
     <View className="px-4 pb-2">
@@ -266,6 +286,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onFilterStatus={onFilterStatus}
           onFilterRegister={onFilterRegister}
           columns={columns.settings} order={columns.order}
+          addresses={store.addresses}
           paymentKinds={store.paymentKinds}
           registers={store.registers} registerLabel={registerLabel}
           cashierNames={cashierNames}
@@ -273,6 +294,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onReopen={async (order, options) => { await requestTillReopen(order, options); showSale(); }}
           onResume={async (order) => { await resumeTillSale(order.id); showSale(); }}
           formatDate={formatOrderDate} onOpen={onOpen} onReceipt={onReceipt} days />
+        {hiddenAttention > 0 ? <Button size="sm" variant="link" className="self-start" testID="orders-attention-more"
+          onPress={() => setShowAllAttention(true)}><ButtonText>{`and ${hiddenAttention} more`}</ButtonText></Button> : null}
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
@@ -289,12 +312,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onFilterStatus={onFilterStatus}
         onFilterRegister={onFilterRegister}
         columns={columns.settings} order={columns.order}
+        addresses={store.addresses}
         paymentKinds={store.paymentKinds}
         registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || attention.length > 0 ? undefined
+        emptyState={firstLoad || (store.refused && !store.loaded) || (!narrowed && refundChecks.length > 0) || hasMatchingAttention ? undefined
           : !fallback && store.searchPending ? <Text testID="orders-search-pending"
             className={`text-center text-foreground${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>{ORDERS_SEARCHING_TEXT}</Text>
           : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
@@ -312,8 +336,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
-    {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
-      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length.toLocaleString()} of ${store.total.toLocaleString()}`}</Text>
+    {!fallback && store.loaded ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
+      {store.total !== undefined ? <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">
+        {`Showing ${store.orders.length.toLocaleString()} of ${store.total.toLocaleString()}`}</Text> : null}
       <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />

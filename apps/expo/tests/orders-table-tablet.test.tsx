@@ -102,6 +102,28 @@ describe('wide orders with a fine pointer', () => {
     expect(onOpenStore).toHaveBeenCalledWith(sale);
   });
 
+  it('gives each filter chip a focusable button that filters once without opening the order', () => {
+    const onOpenStore = vi.fn(), onFilterStatus = vi.fn(), onFilterCustomer = vi.fn(), onFilterRegister = vi.fn();
+    render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: sale }]}
+      columns={{ ...DEFAULT_ORDER_COLUMNS, register: true }} registers={new Map([[sale.id, 'dev-1']])} registerLabel={() => 'Till 1'}
+      formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterStatus={onFilterStatus}
+      onFilterCustomer={onFilterCustomer} onFilterRegister={onFilterRegister} />);
+    const row = within(screen.getByTestId('orders-row-one'));
+    for (const [label, filter, value] of [
+      ['Completed', onFilterStatus, 'completed'],
+      ['Ada Lovelace', onFilterCustomer, 'cus_1'],
+      ['Till 1', onFilterRegister, 'dev-1'],
+    ] as const) {
+      const chip = row.getByRole('button', { name: `Filter orders by ${label}` });
+      expect(chip.tabIndex).toBe(0);
+      act(() => chip.focus());
+      expect(document.activeElement).toBe(chip);
+      fireEvent.click(chip);
+      expect(filter).toHaveBeenCalledExactlyOnceWith(value);
+    }
+    expect(onOpenStore).not.toHaveBeenCalled();
+  });
+
   it('still opens the focused row on Enter, as v2 does', () => {
     const onOpenStore = vi.fn();
     renderTable(undefined, onOpenStore);
@@ -146,6 +168,27 @@ it('shows a red refund sum under Total for partial and multiple refunds, and no 
   }
   expect(screen.queryByTestId(`orders-row-${local.id}-refunded`)).toBeNull();
   expect(screen.queryByTestId(`orders-row-${guest.id}-refunded`)).toBeNull();
+});
+
+it('centres the chosen order on ArrowDown but does not scroll on a row click', () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  try {
+    renderTable();
+    const first = screen.getByRole('button', { name: 'Open order #one' });
+    const second = screen.getByRole('button', { name: 'Open order #two' });
+    fireEvent.focus(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'auto' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(second);
+    scrollIntoView.mockClear();
+    fireEvent.click(first);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
 });
 
 for (const phone of [false, true]) it.each([

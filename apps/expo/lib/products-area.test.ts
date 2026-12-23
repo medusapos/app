@@ -1,13 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ProductTraits, VariantSummary } from '@tallyui/core';
 import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
-  filterProductAreaRowsOnSale, listProductCollections, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
-  productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS, saveProductsAreaCategory,
+  filterProductAreaRowsOnSale, listProductCollections, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
+  productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
   filterPlaceRowsByOptions, PRODUCTS_SHOWING, variantAttributes, variationsFooterAt,
-  saveProductsAreaTag, STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
+  STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
-import type { SessionStorage } from './session';
 
 type Doc = { id: string; title: string; variants: VariantSummary[]; categories?: { id: string; name: string }[]; thumbnail?: string;
   tags?: unknown };
@@ -237,66 +236,17 @@ describe('filterProductAreaRowsOnSale', () => {
       stock: { status: 'in_stock' } },
     { id: 'mug-b', title: 'B', prices: eur(600), stock: { status: 'in_stock' } },
   ] };
-  const rows = productAreaRows([mug], traits, 'EUR');
+  const docs = [mug, { id: 'cup', title: 'Cup', variants: [
+    { ...mug.variants[1], id: 'cup-a', title: 'A' }, { ...mug.variants[1], id: 'cup-b' }] }];
+  const rows = productAreaRows(docs, traits, 'EUR');
+  const products = productAreaProducts(docs, traits, 'EUR');
 
   it('returns the same array when off', () => {
-    expect(filterProductAreaRowsOnSale(rows, false)).toBe(rows);
+    expect(filterProductAreaRowsOnSale(rows, products, false)).toBe(rows);
   });
 
-  it('keeps only rows on sale when on', () => {
-    expect(filterProductAreaRowsOnSale(rows, true).map((r) => r.id)).toEqual(['mug-a']);
-  });
-});
-
-describe('loadProductsAreaCategory / saveProductsAreaCategory', () => {
-  const memory = (): SessionStorage & { data: Map<string, string> } => {
-    const data = new Map<string, string>();
-    return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); },
-      removeItem: (key) => { data.delete(key); } };
-  };
-  const store = 'https://store.test';
-
-  it('round-trips a saved category id', () => {
-    const storage = memory();
-    saveProductsAreaCategory(storage, store, 'cat_food');
-    expect(loadProductsAreaCategory(storage, store)).toBe('cat_food');
-  });
-
-  it('loads a saved null (All products) as null', () => {
-    const storage = memory();
-    saveProductsAreaCategory(storage, store, 'cat_food');
-    saveProductsAreaCategory(storage, store, null);
-    expect(loadProductsAreaCategory(storage, store)).toBeNull();
-  });
-
-  it('keeps the choice per store', () => {
-    const storage = memory();
-    saveProductsAreaCategory(storage, store, 'cat_food');
-    expect(loadProductsAreaCategory(storage, 'https://other.test')).toBeNull();
-  });
-
-  it('loads missing, corrupt and wrong-shaped values as null', () => {
-    const storage = memory();
-    expect(loadProductsAreaCategory(storage, store)).toBeNull();
-    for (const value of ['{', '[]', JSON.stringify({ category: 7 }), JSON.stringify({ category: '' })]) {
-      storage.data.set('medusapos.products-area.' + store, value);
-      expect(loadProductsAreaCategory(storage, store)).toBeNull();
-    }
-  });
-
-  it('loads null from a null storage, and saving to it does nothing', () => {
-    expect(loadProductsAreaCategory(null, store)).toBeNull();
-    expect(() => saveProductsAreaCategory(null, store, 'cat_food')).not.toThrow();
-  });
-
-  it('loads null when getItem throws, and swallows a throwing setItem', () => {
-    const fail = () => { throw new Error('denied'); };
-    const broken: SessionStorage = { getItem: fail, setItem: fail, removeItem: fail };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(loadProductsAreaCategory(broken, store)).toBeNull();
-    expect(() => saveProductsAreaCategory(broken, store, 'cat_food')).not.toThrow();
-    expect(warn).toHaveBeenCalledWith('Could not save the Products category:', expect.any(Error));
-    warn.mockRestore();
+  it('keeps both mug variants and drops the cup with no variant on sale', () => {
+    expect(filterProductAreaRowsOnSale(rows, products, true).map((r) => r.id)).toEqual(['mug-a', 'mug-b']);
   });
 });
 
@@ -359,56 +309,6 @@ describe('filterProductAreaRowsByTag', () => {
     expect(filterProductAreaRowsByTag(rows, 'organic').map((r) => r.id)).toEqual(['1', '2']);
     expect(filterProductAreaRowsByTag(rows, 'seasonal').map((r) => r.id)).toEqual(['2', '3']);
     expect(filterProductAreaRowsByTag(rows, 'gone')).toEqual([]);
-  });
-});
-
-describe('loadProductsAreaTag / saveProductsAreaTag', () => {
-  const memory = (): SessionStorage & { data: Map<string, string> } => {
-    const data = new Map<string, string>();
-    return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); },
-      removeItem: (key) => { data.delete(key); } };
-  };
-  const store = 'https://store.test';
-
-  it('round-trips a saved tag per store, and a saved null as null', () => {
-    const storage = memory();
-    saveProductsAreaTag(storage, store, 'ptag_organic');
-    expect(loadProductsAreaTag(storage, store)).toBe('ptag_organic');
-    expect(loadProductsAreaTag(storage, 'https://other.test')).toBeNull();
-    expect(storage.data.get('medusapos.products-area-tag.' + store)).toBe(JSON.stringify({ tag: 'ptag_organic' }));
-    saveProductsAreaTag(storage, store, null);
-    expect(loadProductsAreaTag(storage, store)).toBeNull();
-  });
-
-  it('loads missing, corrupt and wrong-shaped values as null', () => {
-    const storage = memory();
-    expect(loadProductsAreaTag(storage, store)).toBeNull();
-    for (const value of ['{', '[]', 'null', '"ptag"', JSON.stringify({ tag: 7 }), JSON.stringify({ tag: '' })]) {
-      storage.data.set('medusapos.products-area-tag.' + store, value);
-      expect(loadProductsAreaTag(storage, store)).toBeNull();
-    }
-  });
-
-  it('keeps the tag and the category apart', () => {
-    const storage = memory();
-    saveProductsAreaCategory(storage, store, 'cat_food');
-    saveProductsAreaTag(storage, store, 'ptag_organic');
-    expect(loadProductsAreaCategory(storage, store)).toBe('cat_food');
-    expect(storage.data.get('medusapos.products-area.' + store)).toBe(JSON.stringify({ category: 'cat_food' }));
-    saveProductsAreaCategory(storage, store, null);
-    expect(loadProductsAreaTag(storage, store)).toBe('ptag_organic');
-  });
-
-  it('loads null from a null or throwing storage, and swallows a throwing setItem', () => {
-    const fail = () => { throw new Error('denied'); };
-    const broken: SessionStorage = { getItem: fail, setItem: fail, removeItem: fail };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(loadProductsAreaTag(null, store)).toBeNull();
-    expect(() => saveProductsAreaTag(null, store, 'ptag_organic')).not.toThrow();
-    expect(loadProductsAreaTag(broken, store)).toBeNull();
-    expect(() => saveProductsAreaTag(broken, store, 'ptag_organic')).not.toThrow();
-    expect(warn).toHaveBeenCalledWith('Could not save the Products tag:', expect.any(Error));
-    warn.mockRestore();
   });
 });
 
@@ -618,6 +518,40 @@ describe('productAreaItems', () => {
       .toEqual(['shirt-one', 'mug', 'mug-b', 'mug-a']);
   });
 
+  it.each(['sku', 'barcode'] as const)('sorts %s as text with missing codes first ascending and last descending', (field) => {
+    const docs = ['A2', 'A10', 'a1', undefined].map((code, index) => ({
+      id: `product-${index}`, title: 'Shirt', variants: [
+        { id: code ?? 'none', [field]: code, prices: eur(1250), stock: { status: 'in_stock' } }],
+    }));
+    const shown = productAreaRows(docs, traits, 'EUR');
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, [], { field, dir: 'asc' }, open, codeOf))).toEqual(['none', 'a1', 'A10', 'A2']);
+    expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['A2', 'A10', 'a1', 'none']);
+  });
+
+  it.each(['sku', 'barcode'] as const)('keeps equal %s codes in input order ignoring case and accents', (field) => {
+    const shown = ['á1', 'A1', 'A1'].map((code, i) => ({ ...rows[0], id: String(i), [field]: code }));
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, [], { field, dir: 'asc' }, open, codeOf))).toEqual(['0', '1', '2']);
+    expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['0', '1', '2']);
+  });
+
+  it.each(['sku', 'barcode'] as const)('sorts a product as blank with its variants sorted by %s directly below', (field) => {
+    const shown = rows.map((row, i) => ({ ...row, [field]: ['001', 'A2', 'A10'][i] }));
+    const codeOf = (item: ProductAreaItem) => item[field];
+    expect(ids(productAreaItems(shown, products, { field, dir: 'asc' }, open, codeOf)))
+      .toEqual(['mug', 'mug-b', 'mug-a', 'shirt-one']);
+    expect(ids(productAreaItems(shown, products, { field, dir: 'desc' }, open, codeOf)))
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
+  });
+
+  it('sorts stock numerically with missing quantities last in both directions', () => {
+    const shown = [undefined, 10, 2].map((stockValue) => ({ ...rows[0], id: String(stockValue), stockValue }));
+    const stockOf = (item: ProductAreaItem) => item.stockValue;
+    expect(ids(productAreaItems(shown, [], { field: 'stock', dir: 'asc' }, open, stockOf))).toEqual(['2', '10', 'undefined']);
+    expect(ids(productAreaItems(shown, [], { field: 'stock', dir: 'desc' }, open, stockOf))).toEqual(['10', '2', 'undefined']);
+  });
+
   it('keeps catalogue order with no sort', () => {
     expect(ids(productAreaItems(rows, products, null, open, valueOf))).toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });
@@ -632,27 +566,24 @@ describe('productAreaPlaceItems', () => {
     { id: 'mug-b', title: 'B', sku: 'MUG-B', prices: eur(600), stock: { status: 'out_of_stock', quantity: 0 } }] };
   const rows = productAreaRows([shirt, mug], traits, 'EUR');
   const [product] = productAreaProducts([shirt, mug], traits, 'EUR');
-  const valueOf = (item: ProductAreaItem, field: string) =>
-    field === 'name' ? (item.kind === 'product' ? item.name : item.label) : undefined;
   const ids = (items: ProductAreaItem[]) => items.map((item) => item.id);
 
   it("gives only the product's shown variants, as plain rows labelled by title", () => {
-    const items = productAreaPlaceItems(rows, product, { field: 'name', dir: 'asc' }, valueOf);
+    const items = productAreaPlaceItems(rows, product);
     expect(items).toEqual([
       { ...rows[1], kind: 'variant', sub: false, label: 'A' },
       { ...rows[2], kind: 'variant', sub: false, label: 'B' },
     ]);
-    expect(ids(productAreaPlaceItems(rows.filter((row) => row.id !== 'mug-a'), product, null, valueOf))).toEqual(['mug-b']);
+    expect(ids(productAreaPlaceItems(rows.filter((row) => row.id !== 'mug-a'), product))).toEqual(['mug-b']);
   });
 
-  it('sorts them ascending and descending', () => {
+  it('keeps variant order even when the rows arrive reversed', () => {
     const reversed = [rows[2], rows[0], rows[1]];
-    expect(ids(productAreaPlaceItems(reversed, product, { field: 'name', dir: 'asc' }, valueOf))).toEqual(['mug-a', 'mug-b']);
-    expect(ids(productAreaPlaceItems(rows, product, { field: 'name', dir: 'desc' }, valueOf))).toEqual(['mug-b', 'mug-a']);
+    expect(ids(productAreaPlaceItems(reversed, product))).toEqual(['mug-a', 'mug-b']);
   });
 
   it('gives nothing for an empty shown list', () => {
-    expect(productAreaPlaceItems([], product, { field: 'name', dir: 'asc' }, valueOf)).toEqual([]);
+    expect(productAreaPlaceItems([], product)).toEqual([]);
   });
 });
 

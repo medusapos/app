@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react';
-import { Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, usePathname } from 'expo-router';
 import { getCalendars } from 'expo-localization';
@@ -46,7 +46,7 @@ import { countScanMatches, findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
-import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks } from '../lib/refund-checks';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
@@ -58,6 +58,7 @@ import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
 import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
+import { GiftReceiptPreview } from '../components/gift-receipt-preview';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
@@ -111,13 +112,13 @@ import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
-import { useDeviceScans } from '../lib/use-device-scans';
+import { useIsPhoneWindow } from '../lib/use-is-phone';
+import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { usePaidHaptic } from '../lib/use-paid-haptic';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
 import { stepSale, useShortcut } from '../lib/shortcuts';
-import { useWedgeScan } from '../lib/use-wedge-scan';
 
 const STATE_LABEL: Record<SyncState, string> = {
   connecting: 'Connecting',
@@ -136,9 +137,6 @@ const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 
-// ADR 0009: v2's device.ts has no layout in between phone mode and two columns.
-const PHONE_MAX_WIDTH = 768;
-const PHONE_MAX_HEIGHT = 480;
 // Both panes fit beside the rail at 768 px.
 const MIN_PANE_WIDTH = 320;
 
@@ -382,9 +380,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     markBusy('payment', sale.stage.kind === 'tender');
     return () => markBusy('payment', false);
   }, [sale.stage.kind]);
-  const { width, height } = useWindowDimensions();
+  // ADR 0009: v2's device.ts has no layout in between phone mode and two columns.
   // Phone mode (ADR 0009): products or the cart at full height, the tender over both; a new sale starts on products.
-  const phone = width < PHONE_MAX_WIDTH || height < PHONE_MAX_HEIGHT;
+  const phone = useIsPhoneWindow();
   const dimmed = counting && !phone;
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl),
@@ -510,7 +508,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
     scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   };
-  // v2's camera scan (web and native): decodes go to the scan hub, which useDeviceScans already hands to onScan, so no second
+  // v2's camera scan (web and native): decodes go to the scan hub, which useSaleScans already hands to onScan, so no second
   // subscription. Short camera reads warn on every decode.
   const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
@@ -536,12 +534,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tender = useTender(sale, methods);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
-  const onScan = (code: string) => {
+  const onScan = (code: string, symbology?: string) => {
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
-    const hit = findScanTarget(entries, allEntries, code);
+    const hit = findScanTarget(entries, allEntries, code, symbology);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: 'not-found', code }); return; }
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
     if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
@@ -577,9 +575,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useWedgeScan(wedgeActive, scannerSettings, onScan, onTooShort);
-  // A device scanner reaches the Sale only with the cart or paid screen in front (every layout on `/`), never on an area; Products takes its own scans.
-  useDeviceScans(wedgeActive, onScan);
+  useSaleScans(wedgeActive, scannerSettings, onScan, onTooShort);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
@@ -809,7 +805,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (counting) { scanToast.show({ kind: 'counting' }); return; }
         const hit = findScanTarget(entries, allEntries, code)?.entry;
         if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
-        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
+        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
@@ -840,6 +836,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={cameraActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
+        readiness: !online ? 'Offline — only products already on this device will scan.'
+          : catalogueState === 'loading' ? 'Sync is still starting — some products may not be found yet.' : undefined,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
     </View>
     {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
@@ -1008,8 +1006,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now(), display: 'toast' });
     }}
     queue={(email, attempted) => {
-      enqueueReceiptEmail(defaultStorage(), session.baseUrl, saleId, email, Date.now(), attempted);
-      drainEmails();
+      const storage = defaultStorage();
+      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted);
+      const queued = receiptEmailQueued(storage, session.baseUrl, saleId, email);
+      if (queued) drainEmails();
+      return queued;
     }}
     orderId={paidLive?.serverRefs?.orderId}
     online={online} defaultEmail={paid?.customer?.email
@@ -1028,7 +1029,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const label = paidPrintedLabel(networkPrinter, Platform.OS);
     if (saleId && saleId === currentSaleId.current && label) setLastPrint({ saleId, label });
   };
-  // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
+  // A native till sends the chosen template's page to the OS print dialog (at2b).
   const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
     : nativeArgs ? () => printSalePage(receiptPrintPage(receiptTemplateId, paidReceiptData(nativeArgs)))
@@ -1073,6 +1074,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
+        : Platform.OS !== 'web' && receiptTemplateId === 'gift' && paidArgs ? <GiftReceiptPreview receipt={paidReceiptData(paidArgs)} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
@@ -1227,7 +1229,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
-            {scanToastShown && <ScanToast toast={scanToast.toast!} />}
+            {scanToastShown && <ScanToast toast={scanToast.toast!} onViewStatus={() => {
+              clearScanToast();
+              router.push({ pathname: '/health', params: { section: 'database' } });
+            }} />}
             {removedShown && <RemovedToast toast={removedToast.toast!} onUndo={removedToast.undo} onClose={removedToast.close} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}

@@ -22,6 +22,28 @@ describe('ordersTableCells', () => {
     expect(ordersTableCells(sale(['cash'], { customer: {} })).customer).toBe('Guest');
   });
 
+  it('uses the customer name, then the sale’s billing and shipping names before the email', () => {
+    const billing = { firstName: ' Ada ', lastName: ' Lovelace ' };
+    const shipping = { firstName: ' Grace ' };
+    const customer = { name: ' ', email: ' mail@store.test ', billing, shipping };
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, name: ' Ann ' } })).customer).toBe('Ann');
+    expect(ordersTableCells(sale(['cash'], { customer })).customer).toBe('Ada Lovelace');
+    const blank = { firstName: ' ', lastName: ' ' };
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, billing: blank } })).customer).toBe('Grace');
+    expect(ordersTableCells(sale(['cash'], { customer: { ...customer, billing: blank, shipping: blank } })).customer).toBe('mail@store.test');
+    expect(ordersTableCells(sale(['cash'], { customer: { name: ' ', email: ' ' } })).customer).toBe('Guest');
+  });
+
+  it('prefers the sale’s own shipping name to the store billing name and uses the store names before email', () => {
+    const stored = { billing: { firstName: 'Alan', lastName: 'Turing' }, shipping: { lastName: 'Hopper' } };
+    const customer = { email: 'mail@store.test', shipping: { lastName: ' Lovelace ' } };
+    expect(ordersTableCells(sale(['cash'], { customer }), {}, stored).customer).toBe('Lovelace');
+    expect(ordersTableCells(sale(['cash'], { customer: null }), {}, stored).customer).toBe('Alan Turing');
+    const linked = sale(['cash'], { customer: { email: customer.email, billing: { firstName: ' ' } } });
+    expect(ordersTableCells(linked, {}, stored).customer).toBe('Alan Turing');
+    expect(ordersTableCells(linked, {}, { ...stored, billing: null }).customer).toBe('Hopper');
+  });
+
   it('cashier is the known name, else the cashierRef, else a dash', () => {
     const names = { 'ann@store.test': 'Ann Archer', 'ben@store.test': '' };
     expect(ordersTableCells(sale(['cash'], { cashierRef: 'ann@store.test' }), names).cashier).toBe('Ann Archer');
@@ -35,9 +57,23 @@ describe('ordersTableCells', () => {
 
   it('payment lists each payment word once, in first-seen order', () => {
     expect(ordersTableCells(sale(['cash'])).payment).toBe('Cash');
-    expect(ordersTableCells(sale(['cash', 'external'])).payment).toBe('Cash, Card terminal');
+    expect(ordersTableCells(sale(['cash', 'external'])).payment).toBe('Cash + Card terminal');
+    expect(ordersTableCells(sale(['external', 'cash'])).payment).toBe('Card terminal + Cash');
     expect(ordersTableCells(sale(['cash', 'cash'])).payment).toBe('Cash');
     expect(ordersTableCells(sale(['cash'], { payments: [] })).payment).toBe('—');
+  });
+
+  it.each(['voided', 'failed', 'pending'] as const)('omits a %s card attempt before captured cash', (status) => {
+    const card = { id: 'card', method: 'external', amountMinor: 1200, status } as const;
+    const cash = { id: 'cash', method: 'cash', amountMinor: 1200, status: 'captured' } as const;
+    expect(ordersTableCells(sale(['cash'], { payments: [card, cash] })).payment).toBe('Cash');
+  });
+
+  it('shows a dash for a voided payment alone and counts a payment without a status', () => {
+    const card = { id: 'card', method: 'external', amountMinor: 1200 } as const;
+    const voided = { ...card, status: 'voided' } as const;
+    expect(ordersTableCells(sale(['external'], { payments: [voided] })).payment).toBe('—');
+    expect(ordersTableCells(sale(['external'], { payments: [card] })).payment).toBe('Card terminal');
   });
 
   it('total is the stored totalMinor, formatted', () => {
@@ -187,6 +223,25 @@ describe('storeOrderTableCells', () => {
   const webOrder = { ...storeOrder('order_1'), payments: [payment] };
   const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
 
+  it('uses the customer name, then billing, shipping, email and Guest in order', () => {
+    const stored = { billing: { firstName: ' Ada ', lastName: ' Lovelace ' }, shipping: { firstName: ' Grace ' } };
+    const order = { ...webOrder, customer: { name: ' ', email: ' mail@store.test ' } };
+    const named = { ...webOrder, customer: { name: ' Ann ' } };
+    expect(storeOrderTableCells(named, undefined, undefined, {}, stored).customer).toBe('Ann');
+    expect(storeOrderTableCells(order, undefined, undefined, {}, stored).customer).toBe('Ada Lovelace');
+    const blank = { firstName: ' ', lastName: ' ' };
+    expect(storeOrderTableCells(order, undefined, undefined, {}, { ...stored, billing: blank }).customer).toBe('Grace');
+    expect(storeOrderTableCells(order, undefined, undefined, {}, { billing: blank, shipping: blank }).customer).toBe('mail@store.test');
+    expect(storeOrderTableCells({ ...webOrder, customer: { email: ' ' } }).customer).toBe('Guest');
+  });
+
+  it('names a guest from the billing address when available', () => {
+    const stored = { billing: { firstName: 'Ada', lastName: 'Lovelace' }, shipping: null };
+    expect(storeOrderTableCells(webOrder).customer).toBe('Guest');
+    expect(storeOrderTableCells(webOrder, undefined, undefined, {}, stored).customer).toBe('Ada Lovelace');
+    expect(storeOrderTableCells(webOrder, undefined, undefined, {}, { billing: { lastName: ' Hopper ' }, shipping: null }).customer).toBe('Hopper');
+  });
+
   it('storeOrderPaymentLabel uses the row kind only for a till payment without its own kind', () => {
     expect(storeOrderPaymentLabel(tillOrder, payment, ['cash'])).toBe('Cash');
     expect(storeOrderPaymentLabel(tillOrder, payment, ['external'])).toBe('Card terminal');
@@ -205,7 +260,12 @@ describe('storeOrderTableCells', () => {
   it('names a split till payment by its tender kinds', () => {
     const tillKinds = storeOrderTillKinds({ metadata: { tally_payments: [{ method: 'cash' }, { method: 'external' }] },
       payment_collections: [{ payments: [payment] }] });
-    expect(storeOrderTableCells(tillOrder, tillKinds).payment).toBe('Cash, Card terminal');
+    expect(storeOrderPaymentLabel(tillOrder, payment, tillKinds)).toBe('Cash + Card terminal');
+    expect(storeOrderTableCells(tillOrder, tillKinds).payment).toBe('Cash + Card terminal');
+  });
+  it('lists each method once across overlapping payment labels', () => {
+    const payments = [payment, { ...payment, kind: 'cash' as const }];
+    expect(storeOrderTableCells({ ...tillOrder, payments }, ['cash', 'external']).payment).toBe('Cash + Card terminal');
   });
   it('SPL-7: leaves the payment blank while the till kind is unknown', () => {
     expect(storeOrderTableCells(tillOrder).payment).toBe('');
@@ -223,7 +283,7 @@ describe('storeOrderTableCells', () => {
   it('lists distinct labels in first-seen order, or a dash for no payments', () => {
     const order = storeOrder('order_1');
     const payments = ['pp_stripe_stripe', 'pp_stripe_stripe', 'pp_system_default'].map((method) => ({ method, amountMinor: 100 }));
-    expect(storeOrderTableCells({ ...order, payments }).payment).toBe('Stripe, Manual payment');
+    expect(storeOrderTableCells({ ...order, payments }).payment).toBe('Stripe + Manual payment');
     expect(storeOrderTableCells(order).payment).toBe('—');
   });
 

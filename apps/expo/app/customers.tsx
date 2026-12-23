@@ -199,7 +199,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         </TooltipTrigger>
         <TooltipContent><ButtonText>Add new customer</ButtonText></TooltipContent>
       </Tooltip>}
-      <CustomerColumnsButton {...columns} />
+      <CustomerColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(DEFAULT_CUSTOMER_SORT);
+      }} />
       {!openMenu && <AreaAccountButton />}
     </View>);
   const emptyState = message ? (

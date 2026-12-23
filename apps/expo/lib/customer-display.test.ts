@@ -71,7 +71,7 @@ it('D-3: strips only private fields on both orders, without mutating either', ()
 it('D-4: config contains only display identity, store formatting and the app idle delay', () => {
   const display = { displayId: 'screen-1', name: 'Counter' };
   const settings = { storeName: 'Main shop', currency: 'EUR', location: { id: 'loc', name: 'Main', countryCode: 'dk' } };
-  const config = { contract: '1.0', display: { id: 'screen-1', name: 'Counter' }, presentation_hints: {}, i18n: {}, idle: { afterCompleteMs: 10000 } };
+  const config = { contract: '1.0', display: { id: 'screen-1', name: 'Counter' }, presentation_hints: {}, i18n: {}, idle: { afterCompleteMs: 8000 } };
   expect(displayConfigFor(display, settings, 'da')).toEqual({ ...config, store: { id: '', name: 'Main shop', currency: 'EUR', locale: 'da' } });
   expect(displayConfigFor(display, null, 'en')).toEqual({ ...config, store: { id: '', name: '', currency: '', locale: 'en' } });
 });

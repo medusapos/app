@@ -116,6 +116,22 @@ it.each([false, true])('announces the store number only for a skipped receipt (a
   }
 }, 15000);
 
+it('keeps the tablet paid layout when the keyboard shrinks the visual viewport', async () => {
+  const { clientWidth, clientHeight } = document.documentElement;
+  setWindowWidth(960, 640);
+  try {
+    await mount();
+    await sellShirt();
+    await screen.findByTestId('paid-layout');
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 300 });
+    fireEvent.resize(window);
+    expect(window.innerHeight).toBe(640);
+    expect(screen.getByTestId('paid-layout')).toBeTruthy();
+  } finally {
+    act(() => setWindowWidth(clientWidth, clientHeight));
+  }
+}, 15000);
+
 it('explains which lines stay last when sorting cart items', async () => {
   await mount();
   fireEvent.click(screen.getByTestId('cart-settings-button'));

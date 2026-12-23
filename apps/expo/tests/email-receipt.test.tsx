@@ -14,7 +14,7 @@ const queue = vi.fn();
 const onSentChange = vi.fn();
 const onUnauthorized = vi.fn();
 const props = { orderId: 'store-order', online: true, defaultEmail: 'buyer@example.com', send, queue, onUnauthorized };
-beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); queue.mockClear(); onSentChange.mockClear(); });
+beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); queue.mockReset().mockReturnValue(true); onSentChange.mockClear(); });
 afterEach(cleanup);
 // The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
@@ -265,6 +265,25 @@ describe('EmailReceipt', () => {
       expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
       expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     });
+
+  it.each([false, true])('keeps the typed address after a failed queue save and lets Send retry (online: %s)', async (online) => {
+    const email = 'other@example.com';
+    if (online) send.mockRejectedValue(new CustomerServiceError('network', 'Offline'));
+    queue.mockReturnValueOnce(false);
+    render(<Harness {...props} online={online} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(field(), { target: { value: email } });
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(queue).toHaveBeenCalledExactlyOnceWith(email, online);
+    expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
+    expect(field().value).toBe(email);
+    expect(screen.getByRole('alert').textContent).toBe(RECEIPT_EMAIL_FAILED);
+    expect(onSentChange).toHaveBeenCalledExactlyOnceWith(null);
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(queue).toHaveBeenNthCalledWith(2, email, online);
+    expect(onSentChange).toHaveBeenLastCalledWith({ email, queued: true });
+    expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+  });
 
   it('shows the refused address and reason in the failed alert', () => {
     render(<EmailReceiptFailed email={props.defaultEmail} reason="Invalid email address." />);

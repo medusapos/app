@@ -14,6 +14,7 @@ import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, us
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
+import { GiftReceiptPreview } from './gift-receipt-preview';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
@@ -69,6 +70,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View dataSet={{ print: 'receipt' }} className={`min-h-0 flex-1 px-3 pb-3${pickers ? '' : ' pt-3'}`}>
       <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }}>{page ? <ThermalPaidReceipt page={page} />
+        : Platform.OS !== 'web' && templateId === 'gift' ? <GiftReceiptPreview receipt={receipt} />
         : <View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
         </View>}</ReceiptZoom>

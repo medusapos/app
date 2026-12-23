@@ -15,7 +15,7 @@ import { customerInitials } from '../lib/guest-initials';
 import { registerCollections } from '../lib/order-store';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
 import { useRegisterList } from '../lib/register-context';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
@@ -152,8 +152,11 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const emailReceipt = receiptEmail && order && session ? <EmailReceipt orderId={order.serverRefs?.orderId} defaultEmail={order.customer?.email}
     online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
     queue={(email, attempted) => {
-      enqueueReceiptEmail(defaultStorage(), session.baseUrl, order.id, email, Date.now(), attempted);
-      receiptEmail.drain();
+      const storage = defaultStorage();
+      enqueueReceiptEmail(storage, session.baseUrl, order.id, email, Date.now(), attempted);
+      const queued = receiptEmailQueued(storage, session.baseUrl, order.id, email);
+      if (queued) receiptEmail.drain();
+      return queued;
     }} onSentChange={result => {
       if (result === null) setSent(null);
       else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });

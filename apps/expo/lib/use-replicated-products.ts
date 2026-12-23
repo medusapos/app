@@ -81,8 +81,10 @@ export function useReplicatedProducts(
     if (!replication) return;
     if (currentNotice.current?.fixedBy === 'till') resumePull();
     else replication.reSync();
+    // The pull never reports a product deleted in Medusa; only the id check finds it.
+    void reconcileIds();
     void reconcileStock();
-  }, [resumePull, reconcileStock]);
+  }, [resumePull, reconcileIds, reconcileStock]);
   // Clear and Refresh: this mount's cache once open; `requested` makes the effect's cleanup remove the database instead
   // of closing it, and a bumped `refreshes` reopens it empty. Ignored until that fresh cache is open.
   const openCache = useRef<{ requested: boolean }>(undefined);

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from './receipt-email';
-import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, paidEmailNotice, receiptEmailQueueKey,
+import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, paidEmailNotice, receiptEmailQueued, receiptEmailQueueKey,
   RECEIPT_EMAIL_QUEUE_LIMIT, removeQueuedReceiptEmail, retryQueuedReceiptEmail, retryableReceiptEmailError } from './receipt-email-queue';
 
 const baseUrl = 'https://store.test';
@@ -157,6 +157,28 @@ it('Q5: bad JSON, non-arrays and unavailable storage read as empty; malformed ro
   vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
   expect(load()).toEqual([]);
   expect(() => enqueue()).not.toThrow();
+});
+
+it('confirms only a stored pending row for the same sale and trimmed address', () => {
+  const { storage, enqueue } = fixture();
+  enqueue();
+  expect(receiptEmailQueued(storage, baseUrl, 'one', address)).toBe(true);
+  expect(receiptEmailQueued(storage, baseUrl, 'one', ` ${address} `)).toBe(true);
+  expect(receiptEmailQueued(storage, baseUrl, 'two', address)).toBe(false);
+  expect(receiptEmailQueued(storage, baseUrl, 'one', sent.email)).toBe(false);
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([failed]));
+  expect(receiptEmailQueued(storage, baseUrl, 'one', address)).toBe(false);
+});
+
+it('confirms a failed write only when the email was already waiting', () => {
+  const { storage, enqueue } = fixture();
+  enqueue();
+  vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
+  enqueue('two');
+  expect(receiptEmailQueued(storage, baseUrl, 'two', address)).toBe(false);
+  enqueue();
+  expect(receiptEmailQueued(storage, baseUrl, 'one', address)).toBe(true);
+  expect(receiptEmailQueued(null, baseUrl, 'one', address)).toBe(false);
 });
 
 it('Q6: evicts the oldest failed rows over the limit and never drops a pending row', () => {

@@ -84,8 +84,11 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   const countryCode = address.country_code.toLowerCase();
   const addressLine = [address.address_1, address.city].filter((part) => typeof part === 'string' && part).join(', ') || undefined;
   const postalCity = [address.postal_code, address.city].filter((part) => typeof part === 'string' && part).join(' ');
-  const receiptAddress = [address.address_1, address.address_2, postalCity, address.province, address.phone]
-    .filter((part) => typeof part === 'string' && part).join('\n') || undefined;
+  const receiptLines = [address.address_1, address.address_2, postalCity, address.province]
+    .filter((part) => typeof part === 'string' && part);
+  if (receiptLines.length) receiptLines.push(countryCode.toUpperCase());
+  if (typeof address.phone === 'string' && address.phone) receiptLines.push(address.phone);
+  const receiptAddress = receiptLines.join('\n') || undefined;
   const salesChannel = channel.sales_channel;
   let regions: StoreSettings['regions'];
   // A failed regions read never blocks the till; an unknown region has no cash rounding.

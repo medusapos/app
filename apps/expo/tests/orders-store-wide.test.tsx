@@ -174,6 +174,49 @@ describe('Orders Customer pill search', () => {
     expect(screen.getByTestId('order-filter-customer').textContent).toContain('Grace Hopper');
   });
 
+  it('keeps the last matches through the debounce and search until the next answer replaces them', async () => {
+    let finish!: () => void;
+    const other = { id: 'cus_murray', name: 'Grace Murray' };
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ customers: [other] }); }));
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    typeQuery('grace');
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await act(async () => finish());
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+    expect(screen.getByTestId('order-filter-customer-cus_murray').textContent).toContain('Grace Murray');
+  });
+
+  it.each(['returns no matches', 'fails'])('drops the last matches when the next search %s', async (outcome) => {
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] });
+    if (outcome === 'fails') searchCustomersPage.mockRejectedValueOnce(new Error('Search failed'));
+    else searchCustomersPage.mockResolvedValueOnce({ customers: [] });
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    typeQuery('grace');
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    await debounce();
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+  });
+
+  it('drops the last matches when the search text is cleared', async () => {
+    searchCustomersPage.mockResolvedValueOnce({ customers: [grace] });
+    await openPill();
+    typeQuery('gra');
+    await debounce();
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+    typeQuery('');
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+    typeQuery('grace');
+    expect(screen.queryByTestId('order-filter-customer-cus_grace')).toBeNull();
+  });
+
   it('keeps the current answer when an older search finishes last', async () => {
     let finish!: () => void;
     searchCustomersPage.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ customers: [] }); }))
@@ -239,6 +282,81 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     const expected = (106813).toLocaleString();
     expect(expected).not.toBe('106813');
     expect(screen.getByTestId('orders-count').textContent).toBe(`Showing 1 of ${expected}`);
+  });
+
+  it('a page without a total keeps Sync in the footer without a count', async () => {
+    listOrders.mockResolvedValue(page([]));
+    await mount();
+    const footer = screen.getByTestId('orders-footer');
+    const refresh = within(footer).getByTestId('orders-refresh');
+    expect(screen.queryByTestId('orders-count')).toBeNull();
+    listOrders.mockClear();
+    fireEvent.contextMenu(refresh);
+    fireEvent.click(screen.getByTestId('orders-sync-now'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+  });
+
+  it('shows no footer while the first store read is pending', async () => {
+    listOrders.mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    expect(screen.getByTestId('orders-loading')).toBeTruthy();
+    expect(screen.queryByTestId('orders-footer')).toBeNull();
+  });
+
+  it('keeps the store count through searches and replaces it when the search clears', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page([], { total: 0 }))
+      .mockResolvedValueOnce(page([storeOrder(1)], { total: 1 }))
+      .mockResolvedValueOnce(page(orders.slice(0, 25), { hasMore: true, total: 39 }));
+    await mount();
+    const search = screen.getByTestId('orders-search');
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 40');
+    fireEvent.change(search, { target: { value: '1001' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 40');
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 39');
+    expect(listOrders).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the store count for a status filter and uses the match count when opened already filtered', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page([], { total: 0 }))
+      .mockResolvedValue(page([storeOrder(1, { status: 'pending' })], { total: 1 }));
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 40');
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 40');
+    expect(listOrders).toHaveBeenCalledTimes(3);
+
+    view.unmount();
+    await mount();
+    expect(listOrders).toHaveBeenCalledTimes(4);
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'pending' });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 1');
+  });
+
+  it('respects a larger or missing search total and forgets the store count on a new token', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(0, 25), { hasMore: true, total: 41 }))
+      .mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([], { total: 0 }));
+    const view = await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 41');
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.queryByTestId('orders-count')).toBeNull();
+    sessionState.session = { ...sessionState.session!, token: 'u' };
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 0');
+    expect(listOrders).toHaveBeenCalledTimes(4);
   });
 
   it('⟳ reads page 1 again', async () => {
@@ -343,7 +461,7 @@ describe('Orders Register chips', () => {
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   });
 
-  it("R2: this till's unsent sale selects its name and leaves just one option", async () => {
+  it("R2: this till's unsent sale selects its name and keeps the store order's till in the menu", async () => {
     saveTillName(localStorage, context.baseUrl, 'Front counter');
     const mine = { ...sale('Red hat', 'pending'), registerId: 'till-a' };
     withSales(mine);
@@ -355,10 +473,31 @@ describe('Orders Register chips', () => {
     expect(screen.getByTestId('order-filter-register').textContent).toBe('Front counter');
     fireEvent.click(screen.getByTestId('order-filter-register'));
     expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
-      .map(item => item.textContent)).toEqual(['Front counter']);
+      .map(item => item.textContent)).toEqual(['Front counter', 'Till 123456']);
   });
 
-  it('R3: lists this till first, restores the other till on return and drops it on clear', async () => {
+  it('lists both other tills with the Register column off and keeps them after filtering', async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, register: false });
+    const second = { id: 'order_2', metadata: { tally_register_id: 'device-098765' } };
+    listOrders.mockResolvedValue(page([storeOrder(1), storeOrder(2)]));
+    billingFetch.mockResolvedValue(billingAnswer([other, second]));
+    await mount();
+    expect(screen.queryByTestId('orders-row-order_1-register-chip')).toBeNull();
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456', 'Till 098765']);
+    listOrders.mockResolvedValue(page([storeOrder(2)]));
+    billingFetch.mockResolvedValue(billingAnswer([second]));
+    fireEvent.click(screen.getByTestId('order-filter-register-device-098765'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, registerId: 'device-098765' });
+    expect(openButtons()).toEqual(['Open order #1002']);
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456', 'Till 098765']);
+  });
+
+  it('R3: lists this till first, restores the other till on return and keeps it on clear', async () => {
     const view = await mount();
     fireEvent.click(screen.getByTestId('orders-row-order_1-register-chip'));
     await settle();
@@ -374,7 +513,7 @@ describe('Orders Register chips', () => {
     await settle();
     fireEvent.click(screen.getByTestId('order-filter-register'));
     expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
-      .map(item => item.textContent)).toEqual(['This till']);
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456']);
   });
 
   it('R4: shows plain text while details load and when the order has no register', async () => {
@@ -437,6 +576,32 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_2', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
     expect(cell('order_1', 'customer')).toBe('Guest');
     expect(cell('order_1', 'status')).toBe('Completed');
+  });
+
+  it('shows Guest until the row read supplies the billing name', async () => {
+    const reads = holdBilling();
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })]));
+    await mount();
+    expect(cell('order_1', 'customer')).toBe('Guest');
+    await act(async () => {
+      reads[0]!(billingAnswer([{ id: 'order_1', billing_address: { first_name: 'Grace', last_name: 'Hopper' } }]));
+    });
+    await settle();
+    expect(cell('order_1', 'customer')).toBe('Grace Hopper');
+  });
+
+  it('sorts guest orders by the billing names shown in Customer', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2, { customer: null }), storeOrder(1, { customer: null })]));
+    billingFetch.mockResolvedValue(billingAnswer([
+      { id: 'order_2', billing_address: { first_name: 'Grace', last_name: 'Hopper' } },
+      { id: 'order_1', billing_address: { first_name: 'Ada', last_name: 'Lovelace' } },
+    ]));
+    await mount();
+    expect(cell('order_2', 'customer')).toBe('Grace Hopper');
+    expect(cell('order_1', 'customer')).toBe('Ada Lovelace');
+    expect(openButtons()).toEqual(['Open order #1002', 'Open order #1001']);
+    fireEvent.click(screen.getByTestId('orders-sort-customer'));
+    expect(openButtons()).toEqual(['Open order #1001', 'Open order #1002']);
   });
 
   it('a store order this till rang up is one row, the till\'s own', async () => {
@@ -1093,6 +1258,51 @@ describe('Sync a saved store order (AUDIT 18)', () => {
     expect(JSON.parse(sheet.getByTestId('store-order-json-raw').textContent!)).toMatchObject({ totalMinor: 4200, status: 'requires_action' });
   });
 
+  it('rereads page 1 when Sync completes a Pending order and keeps its sheet open', async () => {
+    const pending = storeOrder(1, { status: 'pending' });
+    const other = storeOrder(2, { status: 'pending' });
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1)]);
+    listOrders.mockResolvedValue(page([other], { total: 2, hasMore: true }));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_2-status-chip'));
+    await settle();
+    listOrders.mockResolvedValueOnce(page([pending], { total: 2 }));
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25, status: 'pending' });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockClear().mockImplementationOnce(() => new Promise<StoreOrderPage>(resolve => { finish = resolve; }));
+    fireEvent.click(sync());
+    await settle();
+    expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25, status: 'pending' });
+    expect(cell('order_1', 'status')).toBe('Completed');
+    expect(sync().getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => finish(page([other], { total: 1 })));
+    expect(screen.queryByTestId('orders-row-order_1')).toBeNull();
+    expect(screen.getByTestId('orders-count').textContent).toMatch(/^Showing 1 of \d$/);
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-status').textContent).toBe('Completed');
+  });
+
+  it('updates the row without rereading the list when Sync still matches Status', async () => {
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1, { totalMinor: 4200 })]);
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-status-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'completed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    listOrders.mockClear();
+    fireEvent.click(sync());
+    await settle();
+    expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 4200, currency: 'EUR' }));
+    expect(listOrders).not.toHaveBeenCalled();
+  });
+
   it('Y2 reads the note again for the open order', async () => {
     billingFetch.mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'Old note' } }]))
       .mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'New note' } }]));
@@ -1162,6 +1372,22 @@ describe('Sync a saved store order (AUDIT 18)', () => {
     fireEvent.click(sync());
     await settle();
     expect(refundReads()).toBe(2);
+  });
+
+  it('Y10 dates a refund that only the sheet\'s fresh copy knows', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+    billingFetch.mockImplementation(async url => url.includes('payment_collections.payments.refunds.created_at')
+      ? Response.json({ order: { payment_collections: [{ payments: [{ refunds: [{ id: 'ref_new', created_at: '2026-11-20T10:00:00.000Z' }] }] }] } })
+      : billingAnswer([]));
+    // The list was read before the refund was made on another till.
+    connector.getOrders = vi.fn().mockResolvedValue([storeOrder(1, { clientOrderId: 'sale-1', refunds: [{ id: 'ref_new', amountMinor: 500 }] })]);
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'sale-1' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    await settle();
+    expect(screen.getByTestId('store-order-refunds-card-0-title').textContent).toBe('Refund #ref_new');
+    expect(screen.getByTestId('store-order-refunds-card-0-date')).toBeTruthy();
   });
 
   it('Y7 hides Sync without getOrders', async () => {
@@ -1697,6 +1923,51 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
   });
 
+  it('a search with no matches keeps refused sales in Needs attention above Clear filters', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    await mount();
+    const search = screen.getByTestId<HTMLInputElement>('orders-search');
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(within(screen.getByTestId('orders-attention')).getByTestId(`orders-attention-row-${refused.id}`)).toBeTruthy();
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(search.value).toBe('');
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+  });
+
+  it('the Pending filter keeps a refused sale in Needs attention until Handled', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    const { rerender } = await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    await settle();
+    const attention = within(screen.getByTestId('orders-attention'));
+    await act(async () => { fireEvent.click(attention.getByTestId(`orders-attention-row-${refused.id}-handled`)); });
+    expect(useOutboxContext().markAttentionHandled).toHaveBeenCalledExactlyOnceWith(refused.id);
+    withSales({ ...refused, attentionHandledFor: refused.commandId });
+    rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(screen.getByTestId('order-filter-status').textContent).toContain('Pending');
+    expect(screen.queryByTestId('orders-attention')).toBeNull();
+  });
+
+  it('offline, a search hides a refused sale from the table but keeps it in Needs attention', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    listOrders.mockRejectedValue(new CustomerServiceError('network', 'offline'));
+    await mount();
+    expect(screen.getByTestId(`orders-row-${refused.id}`)).toBeTruthy();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(within(screen.getByTestId('orders-attention')).getByTestId(`orders-attention-row-${refused.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`orders-row-${refused.id}`)).toBeNull();
+  });
+
   it('an applied sale with a store warning shows its store order\'s billing address in Needs attention', async () => {
     const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
     withSales(warned);
@@ -1946,6 +2217,17 @@ describe('Order Settings (row 10.1)', () => {
     fireEvent.click(screen.getByTestId('orders-settings-restore'));
     expect(column('totalPayment').getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
+  });
+
+  it('restores and saves Date descending after sorting by Total', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-sort-total'));
+    expect(screen.getByTestId('orders-sort-total-asc')).toBeTruthy();
+    open();
+    fireEvent.click(screen.getByTestId('orders-settings-restore'));
+    expect(screen.getByTestId('orders-sort-date-desc')).toBeTruthy();
+    expect(screen.queryByTestId('orders-sort-total-asc')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('medusapos.order-sort.' + context.baseUrl) ?? 'null')).toEqual({ field: 'date', dir: 'desc' });
   });
 
   it('shows the billing address under Customer only when enabled and keeps its choice while hidden', async () => {

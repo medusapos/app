@@ -1,7 +1,6 @@
 import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel } from '@tallyui/core';
 import { catalogueEntries, productCategories, sortProducts, type ProductSort, type ProductSortValue } from '@tallyui/pos';
 import { matchesWords } from './search-words';
-import type { SessionStorage } from './session';
 
 export type ProductAreaRow = {
   id: string; name: string; sku: string; barcode: string; price: string; stock: string;
@@ -299,6 +298,16 @@ export function filterPlaceRowsByOptions(rows: ProductAreaRow[], product: Produc
 export type ProductAreaItem = ({ kind: 'product' } & ProductAreaProduct & { shown: number; open: boolean })
   | ({ kind: 'variant'; sub: boolean; label: string } & ProductAreaRow);
 
+function sortProductAreaItems(items: ProductAreaItem[], sort: ProductSort | null,
+  valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
+  const field = sort?.field;
+  if (!sort || (field !== 'sku' && field !== 'barcode')) return sortProducts(items, sort, valueOf);
+  // v2 sorts codes as plain text, with blanks first ascending and digits compared one by one.
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  const direction = sort.dir === 'asc' ? 1 : -1;
+  return [...items].sort((a, b) => direction * collator.compare(a[field] ?? '', b[field] ?? ''));
+}
+
 /** The filtered variant rows as v2's Expanded rows: a product row stands in for its variants, which follow it as sub-rows
  * (only those shown) while it is open. Top-level items, and each product's sub-rows among themselves, follow `sort`. */
 export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaProduct[], sort: ProductSort | null,
@@ -318,11 +327,11 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
     ? { ...entry, ...(stockStatus ? stockSummary(subRows.get(entry.id)!.map(({ id }) => entry.variantStock[id])) : {}),
       kind: 'product', shown: subRows.get(entry.id)!.length, open: isOpen(entry.id) }
     : { ...entry, kind: 'variant', sub: false, label: entry.name });
-  return sortProducts(items, sort, valueOf).flatMap((item) => {
+  return sortProductAreaItems(items, sort, valueOf).flatMap((item) => {
     if (item.kind !== 'product' || !item.open) return [item];
     const subs = subRows.get(item.id)!.map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: true,
       label: item.variants.find(({ id }) => id === row.id)!.title }));
-    return [item, ...sortProducts(subs, sort, valueOf)];
+    return [item, ...sortProductAreaItems(subs, sort, valueOf)];
   });
 }
 
@@ -341,13 +350,11 @@ export function variationsFooterAt(items: ProductAreaItem[], index: number): { p
   return null;
 }
 
-/** v2's Open in place: the product's variant rows left in `shown`, as plain rows labelled by the variant title, by `sort`. */
-export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductAreaProduct, sort: ProductSort | null,
-  valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
-  const titles = new Map(product.variants.map(({ id, title }) => [id, title]));
-  const items = shown.filter((row) => titles.has(row.id))
-    .map((row): ProductAreaItem => ({ ...row, kind: 'variant', sub: false, label: titles.get(row.id)! }));
-  return sortProducts(items, sort, valueOf);
+/** v2's Open in place: plain rows labelled by variant title, in the product's own order. */
+export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductAreaProduct): ProductAreaItem[] {
+  const rows = new Map(shown.map((row) => [row.id, row]));
+  return product.variants.filter(({ id }) => rows.has(id))
+    .map(({ id, title }): ProductAreaItem => ({ ...rows.get(id)!, kind: 'variant', sub: false, label: title }));
 }
 
 /** The product row's toggle: "2 variations", or "1 of 2 variations" while the filters leave fewer. */
@@ -390,46 +397,12 @@ export function filterProductAreaRowsByStockStatus(rows: ProductAreaRow[], statu
   return rows.filter((row) => row.stockStatus === status);
 }
 
-/** Only rows on a Medusa sale price list (`onSale`) when `onSaleOnly`; off returns the same array. */
-export function filterProductAreaRowsOnSale(rows: ProductAreaRow[], onSaleOnly: boolean): ProductAreaRow[] {
+/** On Sale keeps every variant of a product with a sale price on any variant. */
+export function filterProductAreaRowsOnSale(rows: ProductAreaRow[], products: ProductAreaProduct[], onSaleOnly: boolean): ProductAreaRow[] {
   if (!onSaleOnly) return rows;
-  return rows.filter((row) => row.onSale);
-}
-
-// The Products area's category choice per store on this device, kept apart from the Sale's catalogue view.
-const CATEGORY_PREFIX = 'medusapos.products-area.';
-
-/** The stored category id, or null for All or a missing, corrupt or unreadable value. */
-export function loadProductsAreaCategory(storage: SessionStorage | null, baseUrl: string): string | null {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(CATEGORY_PREFIX + baseUrl) ?? 'null');
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    const category = (value as { category?: unknown }).category;
-    return typeof category === 'string' && category !== '' ? category : null;
-  } catch { return null; }
-}
-
-export function saveProductsAreaCategory(storage: SessionStorage | null, baseUrl: string, categoryId: string | null): void {
-  try {
-    storage?.setItem(CATEGORY_PREFIX + baseUrl, JSON.stringify({ category: categoryId }));
-  } catch (error) { console.warn('Could not save the Products category:', error); }
-}
-
-// The Products area's tag choice per store on this device, beside its category choice.
-const TAG_PREFIX = 'medusapos.products-area-tag.';
-
-/** The stored tag id, or null for none or a missing, corrupt or unreadable value. */
-export function loadProductsAreaTag(storage: SessionStorage | null, baseUrl: string): string | null {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(TAG_PREFIX + baseUrl) ?? 'null');
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    const tag = (value as { tag?: unknown }).tag;
-    return typeof tag === 'string' && tag !== '' ? tag : null;
-  } catch { return null; }
-}
-
-export function saveProductsAreaTag(storage: SessionStorage | null, baseUrl: string, tagId: string | null): void {
-  try {
-    storage?.setItem(TAG_PREFIX + baseUrl, JSON.stringify({ tag: tagId }));
-  } catch (error) { console.warn('Could not save the Products tag:', error); }
+  const ids = new Set(rows.filter((row) => row.onSale).map((row) => row.id));
+  for (const { variants } of products) {
+    if (variants.some(({ id }) => ids.has(id))) variants.forEach(({ id }) => ids.add(id));
+  }
+  return rows.filter((row) => ids.has(row.id));
 }

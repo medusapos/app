@@ -129,7 +129,7 @@ test('the Products area loads the catalogue itself when opened without the Sale'
   await expect(page.getByText(/Up to date · /)).toHaveCount(0);
 });
 
-test('the Products area keeps its category across a page load and narrows with an In stock chip that it does not keep', async ({ page }) => {
+test('the Products area clears its category on page load and narrows by category and In stock together', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
   const category = area(page).getByTestId('filter-chip-category');
@@ -137,9 +137,12 @@ test('the Products area keeps its category across a page load and narrows with a
   await category.click();
   await page.getByTestId('filter-chip-category-menu').getByText('Food', { exact: true }).click();
   await expect(category).toHaveText('Food');
-  // A fresh page load: the category is read back from this device's storage.
   await page.goto('/orders');
   await openArea(page, 'Products');
+  await expect(category).toHaveText('Category');
+  await expect(rows).toHaveCount(5);
+  await category.click();
+  await page.getByTestId('filter-chip-category-menu').getByText('Food', { exact: true }).click();
   await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
@@ -156,7 +159,7 @@ test('the Products area keeps its category across a page load and narrows with a
   await expect(category).toHaveText('Category');
 });
 
-test('the Products area narrows by the Tags chip, keeps the tag across a page load, and its cross takes it off', async ({ page }) => {
+test('the Products area narrows by the Tags chip and clears the tag on page load or with its cross', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
   const rows = page.locator('[data-testid^="product-row-"]');
@@ -172,14 +175,22 @@ test('the Products area narrows by the Tags chip, keeps the tag across a page lo
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(1);
   await expect(rows.filter({ hasText: 'E2E product 3' })).toHaveCount(1);
   await expect(page.getByTestId('products-footer')).toHaveText(/^Showing 2 of \d+$/);
-  // A fresh page load: the tag is read back from this device's storage.
   await page.goto('/orders');
   await openArea(page, 'Products');
+  await expect(tags).toHaveText('Tags');
+  await expect(rows).toHaveCount(5);
+  await tags.click();
+  await menu.getByRole('radio', { name: 'Organic', exact: true }).click();
   await expect(tags).toHaveText('Organic');
   await expect(rows).toHaveCount(2);
   await page.getByTestId('products-tags-remove').click();
   await expect(tags).toHaveText('Tags');
   await expect(rows.filter({ hasText: 'E2E product 2' }).first()).toBeVisible();
+  await tags.click();
+  await menu.getByTestId('products-tags-search').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(tags).toHaveText('Organic');
 });
 
 // The seed puts E2E product 2 alone in the Featured collection; its title comes from the store API.

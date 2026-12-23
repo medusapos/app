@@ -4,7 +4,7 @@ import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Tooltip, TooltipContent, TooltipTrigger, productsScreenColumns,
-  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, IconButton, ListRow, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, IconButton, ListRow, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, XIcon, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
@@ -16,6 +16,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark, useStoreOffline } from '../components/offline-mark';
+import { ProductNotFoundSheet } from '../components/product-not-found-sheet';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
@@ -34,10 +35,10 @@ import {
   PRODUCTS_EDIT_DENIED,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
-  filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
+  filterProductAreaRowsOnSale, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts,
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
-  PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
+  PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
@@ -54,6 +55,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
+import { useHardwareBack } from '../lib/use-hardware-back';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 // The row's thumbnail, or v2's product-image-placeholder when the photo is missing or fails.
@@ -225,9 +227,15 @@ function VariationsToggle({ item }: { item: ProductItem }) {
     <Text className="text-sm text-muted-foreground">{text}</Text>
     {inPlace && chevron}
   </Pressable>
-  {open && item.optionFilters.length ? <View className="flex-row flex-wrap gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
-    <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
-      onChange={(next) => change(item.id, next)} />
+  {open && item.optionFilters.length ? <View className="flex-row items-start gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
+    <View className="flex-1 min-w-0 flex-row flex-wrap gap-2">
+      <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
+        onChange={(next) => change(item.id, next)} />
+    </View>
+    <IconButton size="sm" className="shrink-0" testID={`product-collapse-${item.id}`}
+      accessibilityLabel={`Collapse, ${item.name}`} onPress={() => toggle(item.id)}>
+      <ChevronUpIcon size={16} />
+    </IconButton>
   </View> : null}</>;
 }
 
@@ -387,10 +395,9 @@ export default function ProductsAreaScreen() {
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
-  const [categoryId, setCategoryId] = useState<string | null>(() =>
-    session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);
-  const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
-  // Collection, In stock and On sale last for this cashier's session.
+  // These filters last for this cashier's session.
+  const [categoryId, selectCategory] = useAreaState<string | null>(session, 'products.category', null);
+  const [tagId, selectTag] = useAreaState<string | null>(session, 'products.tag', null);
   const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
   const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
   const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
@@ -431,10 +438,12 @@ export default function ProductsAreaScreen() {
     if (ready?.pullState === 'synced') setSheetSyncPressed(false);
   }, [ready?.pullState, lastSyncedAt]);
   const sheetSyncFailed = sheetSyncPressed && (ready?.pullState === 'offline' || ready?.pullState === 'error');
+  const [notFoundSearch, setNotFoundSearch] = useState<string | null>(null);
   const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
     setSheetSyncPressed(false);
     setRestoring(false);
+    setNotFoundSearch(null);
     setOpenProductId(id);
     setOpenVariantId(variationId);
     router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
@@ -442,10 +451,11 @@ export default function ProductsAreaScreen() {
   const closeProduct = useCallback(() => {
     setSheetSyncPressed(false);
     setRestoring(false);
+    setNotFoundSearch(null);
     setOpenProductId(null);
     setOpenVariantId(undefined);
-    router.setParams(openVariantId ? { productId: undefined, variantId: undefined } : { productId: undefined });
-  }, [openVariantId]);
+    router.setParams(openVariantId || notFoundSearch !== null ? { productId: undefined, variantId: undefined } : { productId: undefined });
+  }, [openVariantId, notFoundSearch]);
   const productDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
   const variationName = openVariantId ? rows.find(({ id }) => id === openVariantId)?.name : undefined;
@@ -472,12 +482,21 @@ export default function ProductsAreaScreen() {
     if (openProductId === null) return;
     if (openSheet) {
       if (restoring) setRestoring(false);
+      if (notFoundSearch !== null) setNotFoundSearch(null);
+      return;
+    }
+    if (notFoundSearch !== null) {
+      if (search !== notFoundSearch) closeProduct();
       return;
     }
     // Only the initial address can be waiting for a product still arriving in the first pull.
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
+    if (restoring && ready?.pullState === 'synced') {
+      setNotFoundSearch(search);
+      return;
+    }
     closeProduct();
-  }, [openProductId, openSheet, restoring, ready, closeProduct]);
+  }, [openProductId, openSheet, restoring, ready, closeProduct, notFoundSearch, search]);
   const openRow = useCallback((row: ProductAreaItem) => {
     if (row.kind === 'product') openProduct(row.id);
     else openProduct(owners.get(row.id), variationIds.has(row.id) ? row.id : undefined);
@@ -526,10 +545,10 @@ export default function ProductsAreaScreen() {
   const activeCollection = collections.find((item) => item.id === collection?.id) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
   const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
-  const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
-    filterProductAreaRowsByCollection(filterProductAreaRowsByTag(filterProductAreaRowsByCategory(rows, activeId), activeTagId),
-      activeCollectionId), stockStatus), onSaleOnly),
-  [rows, activeId, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
+  const chipRows = useMemo(() => filterProductAreaRowsByStockStatus(filterProductAreaRowsByCollection(
+    filterProductAreaRowsByTag(filterProductAreaRowsByCategory(filterProductAreaRowsOnSale(rows, products, onSaleOnly), activeId),
+      activeTagId), activeCollectionId), stockStatus),
+  [rows, products, activeId, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
   const items = useMemo(() => filterProductAreaRows(chipRows, search), [chipRows, search]);
   // v2's Variations choice is the Sale's own setting: 'list' opens a product in place, 'popover' is Expanded rows here.
   const { settings: productSettings, save: saveProductSettings } = useProductSettings(defaultStorage(), session?.baseUrl ?? '');
@@ -538,11 +557,13 @@ export default function ProductsAreaScreen() {
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [placeSearch, setPlaceSearch] = useState('');
   const [placeSearchRemoved, setPlaceSearchRemoved] = useState(false);
+  const [placeOpenedByOption, setPlaceOpenedByOption] = useState(false);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
   const openPlace = useCallback((id: string | null, options?: Record<string, string>) => {
     setPlaceId(id);
-    setPlaceSearch(options ? '' : search);
+    setPlaceSearch(search);
+    setPlaceOpenedByOption(options !== undefined);
     setPlaceSearchRemoved(false);
     setPlaceOptions(options ?? {});
   }, [search]);
@@ -556,6 +577,7 @@ export default function ProductsAreaScreen() {
   }, [placeId]);
   // On web, v2's Esc goes back as the Products link does.
   useEscapeBack(pathname === '/products' && place !== null, () => openPlace(null));
+  useHardwareBack(pathname === '/products' && place !== null, () => openPlace(null));
   // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
   // shows its sub-row); otherwise it starts closed, as v2's. Kept for this visit only.
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
@@ -563,17 +585,21 @@ export default function ProductsAreaScreen() {
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
-    if (option) setSearch('');
     if (inPlace) openPlace(id, option);
     else {
-      if (option) setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      if (option) {
+        setSearch('');
+        setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
   }, [inPlace, isOpen, openPlace]);
   const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const sort = savedSort ?? NAME_SORT;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const placeRows = place && placeSearchRemoved ? chipRows : items;
+  // Opened by an option, or with its search chip removed, the product shows its rows without the search.
+  const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);
+  const placeRows = ignoreSearch ? chipRows : items;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {
     if (!place || narrowed === placeRows) return false;
@@ -586,22 +612,15 @@ export default function ProductsAreaScreen() {
     const matches = filterPlaceRowsByOptions(items, product, chosen);
     return matches === items ? product : { ...product, optionMatches: new Set(matches.map((row) => row.id)) };
   }), [inPlace, products, expandedOptions, items]);
-  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
+  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place)
     : productAreaItems(items, expandedProducts, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, expandedProducts, sort, isOpen, stockStatus]);
-  const shown = inPlace ? items.length : listItems.reduce((count, item) => count + (item.kind === 'product' ? item.shown : item.sub ? 0 : 1), 0);
+  const shown = listItems.reduce((count, item) => count + (item.kind === 'product' || !item.sub ? 1 : 0), 0);
+  const total = rows.reduce((count, row) => count + (variationIds.has(row.id) ? 0 : 1), products.length);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
-  const selectCategory = (id: string | null) => {
-    setCategoryId(id);
-    saveProductsAreaCategory(defaultStorage(), session.baseUrl, id);
-  };
-  const selectTag = (id: string | null) => {
-    setTagId(id);
-    saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
-  };
   const resetFilters = () => {
     setOnSaleOnly(false);
     setStockStatus(null);
@@ -618,7 +637,7 @@ export default function ProductsAreaScreen() {
     setSearch('');
     resetFilters();
   };
-  const query = place && placeSearchRemoved ? '' : search.trim();
+  const query = ignoreSearch ? '' : search.trim();
   // Not a hook: this is below the sign-in redirect.
   const matches = place && query ? new Set(items) : null;
   const showPlaceSearch = !!matches && chipRows.some((row) => owners.get(row.id) === place!.id && !matches.has(row));
@@ -647,6 +666,15 @@ export default function ProductsAreaScreen() {
     </View> : null}
     <OptionChips compact filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
   </View> } : {};
+  const syncingRows = ready?.syncing && place === null && listItems.length === 0;
+  const loadingRows = loaded?.status === 'loading' || syncingRows
+    ? <View className="flex-1" testID={syncingRows ? 'products-syncing-rows' : 'products-loading'}>
+      {phone ? <ListSkeleton label={PRODUCTS_LOADING} /> :
+        <Card className="mx-4 flex-1 overflow-hidden" accessibilityRole="progressbar" accessibilityLabel={PRODUCTS_LOADING} aria-busy>
+          <ProductTable loading items={[]} sort={sort} onSortChange={setSort}
+            columns={syncingRows ? tableColumns as ProductTableColumn[] : tableColumns.map((column) => ({ ...column, sortValue: undefined }))} />
+        </Card>}
+    </View> : null;
   return <ExpandedOptions.Provider value={{ choices: expandedOptions, change: (id, next) => setExpandedOptions((choices) => ({ ...choices, [id]: next })) }}>
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
@@ -663,13 +691,20 @@ export default function ProductsAreaScreen() {
         <SearchInput className={phone ? 'w-full' : 'w-full max-w-[640px]'} value={search} onChangeText={setSearch}
           onKeyPress={onSearchKeyPress} placeholder="Search Products" accessibilityLabel="Search Products" testID="products-search" />
       </View>
-      <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+      <ProductsAreaColumnsButton {...columns} reset={() => {
+        // v2 resets the sort along with the columns.
+        columns.reset();
+        setSort(NAME_SORT);
+      }} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
+        if (variations === productSettings.variations) return;
         openPlace(null);
+        setOpenChoices({});
+        setExpandedOptions({});
         saveProductSettings({ ...productSettings, variations });
       }} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {/* Only the category and tag are kept per store. The whole row scrolls sideways. */}
+    {/* The whole row scrolls sideways. */}
     {ready ? <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="products-filter-row"
       style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
       <View style={{ flexShrink: 0 }}>
@@ -715,7 +750,8 @@ export default function ProductsAreaScreen() {
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
-    {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
+    {loadingRows}
+    {ready && !syncingRows && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem, index) => {
         const footer = variationsFooterAt(listItems, index);
         const variation = variationIds.has(item.id);
@@ -730,13 +766,15 @@ export default function ProductsAreaScreen() {
         </> : row;
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
-    {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
+    {ready && !syncingRows && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
+      <ProductTable testID="products-table" items={listItems}
+        columns={place ? tableColumns.map((column) => ({ ...column, sortValue: undefined, resizable: false })) : tableColumns as ProductTableColumn[]}
         resizableColumns onSelect={onSelect}
         // v2 alternates between ascending and descending on the same heading.
-        sort={sort} onSortChange={(next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
+        sort={place ? null : sort} onSortChange={place ? undefined : (next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
         sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
+    {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <View className="gap-2 sm:items-start">
         {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
@@ -747,20 +785,13 @@ export default function ProductsAreaScreen() {
         </Button>
       </View> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
-    {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
-      n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
-      In place: the product's variants left, of all its variants. */}
+    {/* v2's "Showing n of m" counts top-level products after search and chips out of all sellable products.
+      An open product in place counts its remaining variants out of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
       <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
-        : PRODUCTS_SHOWING(shown, rows.length)}</Text>
+        : PRODUCTS_SHOWING(shown, total)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
-    </View> : null}
-    {loaded?.status === 'loading' ? <View className="flex-1" testID="products-loading">
-      {phone ? <ListSkeleton label={PRODUCTS_LOADING} /> :
-        <Card className="mx-4 flex-1 overflow-hidden" accessibilityRole="progressbar" accessibilityLabel={PRODUCTS_LOADING} aria-busy>
-          <ProductTable loading items={[]} columns={tableColumns.map((column) => ({ ...column, sortValue: undefined }))} />
-        </Card>}
     </View> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
       <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
