@@ -40,6 +40,8 @@ export function withStockEdit(base: ProductEdit, session: Pick<Session, 'baseUrl
       const stockOnHand = await get(target.variantId);
       return stockOnHand ? { ...result, snapshot: { ...result.snapshot, stockOnHand } } : result;
     }
+    // TallyUI's stock input in the product sheet takes a minus sign; the table's own cell refuses it with the same words.
+    if (change.to < 0) return { status: 'refused', code: 'invalid', message: 'Enter a whole number of 0 or more.' };
     if (change.locationId === null) return { status: 'refused', code: 'invalid' };
     const response = await request('', JSON.stringify({ variantId: target.variantId, locationId: change.locationId,
       expectedStockedQuantity: change.from, stockedQuantity: change.to }));
