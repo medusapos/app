@@ -96,8 +96,8 @@ const namedRates = (rows: readonly { ratePpm: number; label: string }[]): Record
 
 /**
  * The order with each tax row's name on it. The receipt builder reads it from there, so the sheet and every reprint show
- * the sale's own names: never today's settings, nor the store's copy, which adds up rates that share a code and names
- * them by it.
+ * the sale's own names: never today's settings, nor the store's copy, which adds up taxes that share a code and a rate
+ * and names them by the code when their names differ.
  */
 export function withTaxNames(order: PosOrder, labels: Record<number, string>): PosOrder {
   return order.taxByRate ? { ...order, taxByRate: order.taxByRate.map((row) => labels[row.ratePpm] ? { ...row, label: labels[row.ratePpm] } : row) } : order;
