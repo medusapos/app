@@ -164,3 +164,60 @@ it('updates the matches for a collection with id any and the separate Any choice
   click('add-quick-filter-collection'); fireEvent.click(screen.getByRole('option', { name: 'Any' }));
   expect(get('add-quick-filter-matches').textContent).toBe('6 products match on this device');
 });
+
+const manyCategories = { ...lists, category: [{ id: 'cafe', name: 'Café drinks' }, { id: 'any', name: 'Drinks' }, { id: 'blank', name: '' }, { id: 'tea', name: 'Tea' }] };
+const search = () => get('add-quick-filter-category-search') as HTMLInputElement;
+const typeSearch = (value: string) => fireEvent.change(search(), { target: { value } });
+const enter = () => fireEvent.keyDown(search(), { key: 'Enter' });
+const names = () => screen.queryAllByRole('option').map((row) => row.textContent);
+const openCategories = () => { mount(() => manyCategories); open(); click('quick-filter-starter-category'); click('add-quick-filter-category'); };
+const savedCategory = () => { typeName('Mine'); click('add-quick-filter-add'); return onAdd.mock.calls[0][1].categoryId; };
+
+it('searches category names without accents and case, and says when none fits', () => {
+  openCategories();
+  expect([search().placeholder, search().getAttribute('aria-label')]).toEqual(['Search categories', 'Search categories']);
+  expect(names()).toEqual(['Any', 'Café drinks', 'Drinks', '', 'Tea']);
+  typeSearch('CAFE');
+  expect(names()).toEqual(['Café drinks']);
+  typeSearch('any');
+  expect(names()).toEqual([]);
+  expect(get('add-quick-filter-category-none').textContent).toBe('No category found');
+});
+
+it('picks the first match on Enter, and nothing with no text or no match', () => {
+  openCategories();
+  for (const text of ['', '  ', 'zzz']) {
+    typeSearch(text); enter();
+    expect(search().value).toBe(text);
+    expect(get('add-quick-filter-category').textContent).toBe('Choose…');
+  }
+  typeSearch('drink'); enter();
+  expect(get('add-quick-filter-category').textContent).toBe('Café drinks');
+  expect(savedCategory()).toBe('cafe');
+});
+
+it.each([
+  ['the trigger', () => click('add-quick-filter-category')],
+  ['a pick', () => click('add-quick-filter-category-tea')],
+  ['Enter', enter],
+  ['Escape', () => fireEvent.keyDown(search(), { key: 'Escape' })],
+])('empties the search when %s closes the list', (_, close) => {
+  openCategories(); typeSearch('tea'); close();
+  expect(screen.queryByTestId('add-quick-filter-category-search')).toBeNull();
+  click('add-quick-filter-category');
+  expect(search().value).toBe('');
+  expect(names()).toHaveLength(5);
+});
+
+it.each([['any', 'Drinks'], ['blank', '']])('picks the category with id %s and name "%s" itself, not Any', (id, name) => {
+  openCategories();
+  fireEvent.click(screen.getAllByRole('option').slice(1).find((row) => row.textContent === name)!);
+  expect(get('add-quick-filter-category').textContent).toBe(name);
+  expect(savedCategory()).toBe(id);
+});
+
+it('keeps Tagged a plain list', () => {
+  mount(); open(); click('quick-filter-start-scratch'); click('add-quick-filter-tag');
+  expect(names()).toEqual(['Any', 'Local']);
+  expect(screen.queryByTestId('add-quick-filter-tag-search')).toBeNull();
+});
