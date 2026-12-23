@@ -669,7 +669,7 @@ export default function ProductsAreaScreen() {
       ...activeCategoryIds.map((id) => categoryNames.get(id)), activeTag?.value, activeCollection?.value])].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
-    <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
+    <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : total, parts)}</Text>
     <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
       setSearch('');
       resetFilters();
