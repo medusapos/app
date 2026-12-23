@@ -2505,7 +2505,7 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Products');
     const open = page.locator('[data-testid^="product-variations-"][aria-expanded="true"]');
     await page.getByTestId('products-search').fill('E2E product 4');
-    await expect(page.getByText('E2E product 4', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('E2E product 4', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await expect(open).toHaveCount(0);
     await page.getByTestId('products-search').fill('E2E-4B');
     await expect(page.locator('[data-testid^="product-row-"]')).toHaveCount(2);
