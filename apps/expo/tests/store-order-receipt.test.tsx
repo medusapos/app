@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { loadReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { printSalePage, receiptHtmlPage, receiptTemplatePage, saveReceiptTemplate } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -56,8 +57,9 @@ function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
   };
 }
 
-function sheet(order: StoreOrder | null, cashier?: string, initialView?: 'detail' | 'receipt', onClose = vi.fn(), note?: string) {
-  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} note={note} initialView={initialView} onClose={onClose} formatDate={formatDate} />
+function sheet(order: StoreOrder | null, cashier?: string, initialView?: 'detail' | 'receipt', onClose = vi.fn(), note?: string,
+  receiptEmail?: ComponentProps<typeof StoreOrderDetailSheet>['receiptEmail']) {
+  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} note={note} initialView={initialView} onClose={onClose} formatDate={formatDate} receiptEmail={receiptEmail} />
     <PortalHost /></SessionProvider>;
 }
 
@@ -212,8 +214,40 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('the footer has no Email Receipt', async () => {
-    render(sheet(storeOrder()));
+  const emailProps = (online = true) => ({ online, send: vi.fn(async () => {}), drain: vi.fn(), onUnauthorized: vi.fn() });
+  const emailed = (order: StoreOrder | null, props: ReturnType<typeof emailProps>) => sheet(order, undefined, 'receipt', undefined, undefined, props);
+  const customer = { id: 'ada', name: 'Ada', email: 'ada@example.com' };
+
+  it.each([true, false])("emails another till's receipt to its store order (online: %s)", async (online) => {
+    const props = emailProps(online);
+    const order = storeOrder({ customer });
+    const { rerender } = render(emailed(order, props));
+    fireEvent.click(await screen.findByTestId('receipt-email-open'));
+    const field = await screen.findByTestId('receipt-email-field') as HTMLInputElement;
+    expect(field.value).toBe('ada@example.com');
+    fireEvent.change(field, { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    const notice = await within(screen.getByTestId('paid-footer')).findByTestId(online ? 'receipt-email-sent' : 'receipt-email-queued');
+    expect(notice.textContent).toContain('buyer@example.com');
+    const queue = loadReceiptEmailQueue(localStorage, 'https://store.test');
+    if (!online) {
+      expect(queue).toMatchObject([{ saleId: 'pos_sale_1', orderId: 'order_1', email: 'buyer@example.com', status: 'pending' }]);
+      expect(queue).toHaveLength(1);
+      expect(props.drain).toHaveBeenCalledOnce();
+      expect(props.send).not.toHaveBeenCalled();
+      return;
+    }
+    expect(props.send).toHaveBeenCalledExactlyOnceWith('order_1', 'buyer@example.com');
+    expect(queue).toEqual([]);
+    for (const next of [storeOrder({ id: 'order_2', clientOrderId: 'pos_sale_2' }), order]) {
+      rerender(emailed(next, props));
+      expect(await screen.findByTestId('receipt-email-open')).toBeTruthy();
+      expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
+    }
+  });
+
+  it.each([['without receiptEmail', {}, false], ['on a web order', { clientOrderId: undefined }, true]])('the footer has no Email Receipt %s', async (_, overrides, offered) => {
+    render(sheet(storeOrder(overrides), undefined, undefined, undefined, undefined, offered ? emailProps() : undefined));
     await openReceipt();
     const footer = within(screen.getByTestId('paid-footer'));
     expect(footer.getByTestId('paid-print')).toBeTruthy();

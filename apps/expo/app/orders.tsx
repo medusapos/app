@@ -93,6 +93,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
+  const receiptEmail = connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined;
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useAreaState(session, 'orders.search', '');
@@ -424,7 +425,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         return true;
       } : undefined}
       thumbnails={openSaleStore ? store.thumbnails.get(openSaleStore.id) : undefined}
-      receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
+      receiptEmail={receiptEmail}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
       refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry} refundsUnread={sheetStore.order === openSaleStore}
@@ -448,6 +449,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
         onSaved: () => setOrderEdits(n => n + 1),
       } : undefined}
+      receiptEmail={receiptEmail}
       refundOrder={storeSheetRefund.order} refunds={refundsCollection(localOrders)}
       refundDetails={storeSheetRefund.details} onRetryRefundDetails={storeSheetRefund.retry}
       refundStamps={storeRefundStamps}
@@ -458,6 +460,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}
       tillKinds={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names the till's kinds.
       tendered={openStore ? (store.tendered.get(openStore.id) ?? null) : undefined}
+      capturedAt={openStore ? store.paid.get(openStore.id) : undefined}
       thumbnails={openStore ? store.thumbnails.get(openStore.id) : undefined}
       onReopen={onReopen} />
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">

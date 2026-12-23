@@ -12,6 +12,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
+import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
@@ -90,7 +91,7 @@ function EditView({ order, edit, cashier, tillKinds }: {
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -108,10 +109,14 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   tillKinds?: readonly PaymentMethodKind[] | null;
   /** A till sale's one tender's tendered and change, from the same row read; drawn only under a single payment row. */
   tendered?: StoreOrderTenderedChange | null;
+  /** When the store captured the order's payments, from the same row read; drawn only on a single payment row. */
+  capturedAt?: string | null;
   /** Product pictures by Medusa line id from the table's row read. */
   thumbnails?: ReadonlyMap<string, string>;
   onReopen?: (order: StoreOrder) => void;
   onSync?: (order: StoreOrder) => Promise<boolean>;
+  /** Email Receipt on a till sale's receipt; the store refuses a web order. */
+  receiptEmail?: SheetReceiptEmail;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
 }) {
@@ -145,6 +150,10 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? REFUND_ADMIN_TEXT.lines_unknown
     : refusal === 'own_payment_remainder' || refusal === 'rounding_unknown' ? REFUND_ADMIN_TEXT[refusal] : null;
+  // This till's outbox may not hold the sale, so a queued email carries the store's order id.
+  const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.clientOrderId, orderId: order?.id,
+    queueOrderId: order?.id, defaultEmail: order?.customer?.email, initialView });
+  const captured = capturedAt && order?.payments.length === 1 ? `Captured ${formatDate(capturedAt)}` : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
@@ -163,7 +172,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
           <TabsTrigger value="json" testID="store-order-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
-        onBack={() => showReceipt(false)} />
+        onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
         : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`}
         status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : storeOrderStatus(order.status)}
@@ -184,11 +193,11 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
             && order.totalMinor > 0 && order.needsPayment !== false && !order.paymentRecordUnreadable
             && refundedMinor === null && order.refunds.length === 0
             ? <Text testID="store-order-detail-no-payments" className="text-sm text-muted-foreground">No payments yet</Text> : null}
-          {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
+          {order.payments.map((payment, index) => order.clientOrderId || captured ? <SummaryPaymentRow key={payment.id ?? index}
             section currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),
-              amountMinor: payment.amountMinor, status: 'captured' }}>
-            {tendered && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
+              amountMinor: payment.amountMinor, status: 'captured', time: captured }}>
+            {order.clientOrderId && tendered && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
               className="text-xs text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           </SummaryPaymentRow> : <View key={payment.id ?? index} className="flex-row items-center gap-3 border-b border-border py-2">
             <Text className="flex-1 text-base font-medium text-foreground">{storeOrderPaymentLabel(order, payment, tillKinds)}</Text>
