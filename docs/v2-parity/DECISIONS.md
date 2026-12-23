@@ -5,6 +5,30 @@ Row numbers are those of the list each ruling names. The gap maps
 (`AUDIT.md`, `DEMO-PARITY.md`) give a row's status; this file gives the
 reason behind a ruling.
 
+## 2026-12-23: what is left of the v2 gap map
+
+- **A finished order (AUDIT 18).** Built: editing the note (#1932), and an
+  Edit tab on this till's own sales (#1931). Both only for logins that
+  Medusa lets update orders. Parked: changing the tender, the customer, tax IDs and
+  custom fields. Different: "Paid on", and changing the cashier or the
+  store.
+- **Refunds (AUDIT 19).** Different: "Refund as cash instead". ADR 0027 D1
+  stands: a card part goes back to the card. When a card refund fails, the
+  plugin parks it as `money_unconfirmed` and never guesses that it failed,
+  so a cash refund there could pay the customer twice. "Record only" is
+  parked.
+- **Invoice to pay later (AUDIT 13).** Parked, for one ADR together with
+  "pay now, ship later".
+- **Cloud printers (AUDIT 22).** Parked: they need a print queue in the
+  plugin.
+- **Customer display (AUDIT 24).** The shop logo is parked until the
+  plugin has a store logo setting. Greeting the customer by name is
+  Different, because the display gets no customer data.
+- **Switching the register with the drawer open (AUDIT 33).** Parked
+  until a shop has a second register.
+- **Rows closed.** AUDIT 21 and 25 are Has, with their hardware proof
+  still owed. 34 is Different. 38 and 41 are Parked.
+
 ## 2026-12-21: host rows 4, 12, 31 and the barcode inline edit
 
 Rows from TallyUI's host-row list for medusapos (`PARITY.md` at
