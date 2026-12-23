@@ -132,12 +132,13 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
         expect(source.nextElementSibling).toBe(link);
         expect(link.textContent).toBe('Open');
       }
-      expect(card.queryAllByTestId('settings-group-divider')).toHaveLength(section === 'store' ? 4 : 0); // The Clear All Local Data row adds the fourth divider.
+      expect(card.queryAllByTestId('settings-group-divider')).toHaveLength(section === 'store' ? 4 : 1); // The Clear All Local Data row adds the fourth divider.
+      if (section === 'tax') expect(card.getByTestId('settings-tax-rates').firstElementChild).toBe(card.getByTestId('settings-group-divider'));
       cleanup();
     }
   });
 
-  it('General draws a divider above every group after Store', async () => {
+  it('General draws a divider above every group after Store and Tax draws one above Tax Rates', async () => {
     setWindowWidth(1024);
     await mount();
     expect(screen.getAllByTestId('settings-group-divider')).toHaveLength(4);
@@ -146,7 +147,8 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
     }
     expect(within(screen.getByTestId('settings-store')).queryByTestId('settings-group-divider')).toBeNull();
     fireEvent.click(screen.getByTestId('settings-nav-tax'));
-    expect(within(screen.getByTestId('settings-tax')).queryByTestId('settings-group-divider')).toBeNull();
+    const tax = within(screen.getByTestId('settings-tax'));
+    expect(tax.getByTestId('settings-tax-rates').firstElementChild).toBe(tax.getByTestId('settings-group-divider'));
   });
 
   it.each([

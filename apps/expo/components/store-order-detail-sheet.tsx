@@ -5,7 +5,7 @@ import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext,
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
-import { storeOrderPaymentLabel } from '../lib/orders-table';
+import { storeOrderPaymentLabel, storeOrderTableCells } from '../lib/orders-table';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -14,7 +14,7 @@ import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
 import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
-import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
@@ -30,7 +30,10 @@ type StoreOrderEdit = {
   onSaved: () => void;
 };
 
-function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrderEdit; cashier?: string }) {
+function EditView({ order, edit, cashier, tillKinds }: {
+  order: StoreOrder; edit: StoreOrderEdit; cashier?: string;
+  tillKinds?: readonly PaymentMethodKind[] | null;
+}) {
   const phone = useWindowDimensions().width < 600;
   const { connector, context, lock, editable } = edit;
   const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
@@ -45,6 +48,11 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
       ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
   </Text>{footer}</>;
   const { billingAddress, shippingAddress, locked } = view.form;
+  const payment = storeOrderTableCells(order, tillKinds).payment;
+  const paymentDetails = <>
+    <Text className="min-w-0 flex-1 text-sm text-foreground">{payment}</Text>
+    <Text className="shrink-0 text-xs text-muted-foreground">Set at checkout</Text>
+  </>;
   type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
   const wrap = (save: Save): Save => save && (async change => {
     const result = await save(change);
@@ -70,6 +78,11 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
         : { value: shippingAddress.value, reason: order.clientOrderId
           ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
           : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />
+    {payment ? <View testID="store-order-edit-payment"
+      className={phone ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-4 px-4 py-3'}>
+      <Text className={phone ? 'text-sm text-muted-foreground' : 'w-[128px] shrink-0 text-sm text-muted-foreground'}>Payment</Text>
+      {phone ? <View className="flex-row items-center gap-4">{paymentDetails}</View> : paymentDetails}
+    </View> : null}
   </ScrollView>{footer}</>;
 }
 
@@ -148,6 +161,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
     tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
+  const paidMinor = order ? order.payments.reduce((total, payment) => total + payment.amountMinor, 0) : 0;
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? 'Refund it in Medusa Admin.'
     : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
@@ -175,7 +189,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => showReceipt(false)} />
         : <><TabsContent value="view" className="mt-0 flex-1">
-      <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
+      <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`}
+        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : storeOrderStatus(order.status)}
         showOrderNumber={false}
         {...storeOrderDetailFigures(order, thumbnails)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
@@ -187,7 +202,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         customerSlot={<View testID="store-order-detail-top" />}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
-            paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
+            paidMinor={paidMinor} /> : null}
           <Text className="mt-2 text-base font-semibold text-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {order.payments.length === 0 && ['pending', 'on-hold'].includes(storeOrderStatus(order.status))
             && order.totalMinor > 0 && order.needsPayment !== false && !order.paymentRecordUnreadable
@@ -205,7 +220,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
           </View>)}
           {order.clientOrderId && order.needsPayment !== true && refundedMinor === null
             && !order.lines.some(line => (line.returnedQuantity ?? 0) > 0)
-            && order.payments.reduce((total, payment) => total + payment.amountMinor, 0) >= order.totalMinor
+            && paidMinor >= order.totalMinor
             ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
@@ -220,7 +235,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView order={order} edit={edit} cashier={cashier} />
+        <EditView order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

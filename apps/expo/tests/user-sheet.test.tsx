@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -115,6 +116,14 @@ it('shows the signed-in cashier’s sales today on this till in the store curren
     { selector: { createdAt: { $gte: localDayStartIso(presetRange('today', new Date(), 'device').from) } } });
 });
 
+it('leaves a sale the store refused out of sales today and keeps one waiting to be sent', async () => {
+  const me = 'admin@store.test';
+  const [refused, waiting, sent] = todayOrders([[900, 'register-1', 'EUR', me], [1200, 'register-1', 'EUR', me], [350, 'register-1', 'EUR', me]]);
+  sales.orders = [{ ...refused, syncStatus: 'rejected' }, { ...waiting, syncStatus: 'pending' }, { ...sent, syncStatus: 'applied' }];
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€15.50');
+});
+
 it('shows zero sales today with no orders', async () => {
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€0.00');
@@ -141,6 +150,44 @@ it('subscribes only while open and unsubscribes when closed', async () => {
   expect(sales.unsubscribe).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('cashier-sheet-close'));
   expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
+});
+
+it('starts sales today again at local midnight while the sheet stays open', async () => {
+  await mount();
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 8, 28, 23, 59));
+    sales.orders = todayOrders([[500, 'register-1', 'EUR', 'admin@store.test']]);
+    open();
+    expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€5.00');
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(sales.unsubscribe).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(2 * 60_000); });
+    expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€0.00');
+    expect(watchFresh).toHaveBeenCalledTimes(2);
+    expect(watchFresh).toHaveBeenNthCalledWith(2, useOutboxContext().orders,
+      { selector: { createdAt: { $gte: localDayStartIso('2026-09-29') } } });
+    expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not resubscribe at midnight if the sheet closed before midnight', async () => {
+  await mount();
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 8, 28, 23, 59));
+    open();
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
+    act(() => { vi.advanceTimersByTime(2 * 60_000); });
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each([['Alex Smith', 'AS', 1280], [undefined, 'A', 1280], ['Alex Smith', 'AS', 360], ['Alex Smith', 'AS', 1024]] as const)(
@@ -287,6 +334,19 @@ it('omits the shift when only another cashier has signed in', async () => {
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop · Register 1');
 });
 
+it('shows another opener’s remembered initials and prints their name on the hand-over slip', async () => {
+  seedHandToCashiers();
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, opened_by: 'ana@store.test' } } });
+  await mount('Ben'); open();
+  const drawer = within(screen.getByTestId('cashier-sheet-drawer'));
+  expect(drawer.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt} by`);
+  expect(drawer.getByText('AS')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  fireEvent.click(screen.getByTestId('switch-confirm-handover'));
+  expect(printHandoverSlip).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ openedByName: 'Ana Silva' }));
+});
+
 it('names another cashier who opened the drawer by the stored id', async () => {
   const register = useRegister().register;
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, opened_by: 'ana@store.test' } } });
@@ -394,6 +454,21 @@ it('stops the shift clock when the sheet closes and shows the current duration o
   vi.setSystemTime(SHIFT_NOW + 10 * 60_000);
   open();
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 h 38 m`);
+});
+
+it.each([false, true])('omits Medusa Admin on iOS and keeps the foot only for a message (locked: %s)', async (locked) => {
+  const original = Platform.OS;
+  Platform.OS = 'ios';
+  try {
+    if (locked) vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), savesInFlight: 1 });
+    await mount(); open();
+    const sheet = within(screen.getByTestId('cashier-sheet'));
+    expect(sheet.queryByTestId('user-sheet-admin')).toBeNull();
+    if (locked) {
+      expect(within(sheet.getByTestId('cashier-sheet-foot')).getByTestId('user-sheet-locked').textContent)
+        .toBe('An earlier sale is still being saved.');
+    } else expect(sheet.queryByTestId('cashier-sheet-foot')).toBeNull();
+  } finally { Platform.OS = original; }
 });
 
 it('opens Medusa Admin and closes the sheet', async () => {
@@ -667,6 +742,14 @@ it('lists the other cashiers recorded on this device for this store, newest firs
   expect(within(rows[1]).getByText('Ben')).toBeTruthy();
   expect(section.textContent).not.toMatch(/admin|zed|@/i);
   expect(within(section).getByTestId('cashier-sheet-another-account').textContent).toBe('Another account…');
+});
+
+it('offers all ten other cashiers for hand-over', async () => {
+  const emails = Array.from({ length: 10 }, (_, index) => `cashier${index}@store.test`);
+  for (const email of emails) seedSignIn(email);
+  await mount(); open();
+  const section = within(screen.getByTestId('cashier-sheet-hand-to'));
+  for (const email of emails) expect(section.getByTestId(`cashier-sheet-hand-to-${email}`)).toBeTruthy();
 });
 
 it('shows only the carts parked by each hand-to cashier', async () => {

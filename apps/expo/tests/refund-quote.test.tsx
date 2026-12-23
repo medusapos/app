@@ -94,6 +94,34 @@ it('T5 returns the store refusal message and caches the refusal', async () => {
   expect(result.current.quote?.status).toBe('refused');
 });
 
+it('T5 shows the refund permission message for HTTP 403 without exposing store policy keys', async () => {
+  post.mockResolvedValueOnce(Response.json({
+    type: 'not_allowed', message: 'Insufficient permissions. Required policies: tally_pos:use',
+  }, { status: 403 }));
+  const { result } = renderHook(() => useRefundQuote(inputs));
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(result.current.quote).toEqual({
+    selectionKey: 'A', status: 'refused',
+    message: "You don't have permission to refund orders. An administrator can grant it in Medusa Admin.",
+  });
+});
+
+it('T5 asks again when returning to a selection refused with HTTP 403', async () => {
+  post.mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json(refused))
+    .mockResolvedValueOnce(Response.json(ready));
+  const { result } = renderHook(() => useRefundQuote(inputs));
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(result.current.quote?.status).toBe('refused');
+  act(() => { result.current.onSelectionChange(selection('B', 2)); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(result.current.quote).toEqual(quoteA);
+});
+
 it.each([
   ['HTTP 500', async () => Response.json(ready, { status: 500 })],
   ['network error', async () => { throw new Error('offline'); }],

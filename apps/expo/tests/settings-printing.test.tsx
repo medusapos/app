@@ -1208,16 +1208,15 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
   });
 
-  it('hides Open drawer for the System connection', async () => {
+  it('offers only the connection a till can save: Network', async () => {
     const dialog = await addPrinterForm();
-    fireEvent.click(dialog.getByTestId('printer-form-connection-system'));
-    expect(dialog.queryByTestId('printer-form-drawer-kick')).toBeNull();
+    expect(dialog.getAllByTestId(/^printer-form-connection-/).map((item) => item.textContent)).toEqual(['Network']);
+    expect(dialog.queryByTestId('printer-form-connection-system')).toBeNull();
   });
 
   // The #597 review: a draft no browser can print to says why, not "is it on?"; any other failure keeps that text.
   it.each([
     ['a Generic vendor', () => fireEvent.click(screen.getByTestId('printer-form-vendor-generic')), PRINTER_REFUSALS.vendor],
-    ['a System connection', () => fireEvent.click(screen.getByTestId('printer-form-connection-system')), PRINTER_REFUSALS.system],
     ['an Epson using StarPRNT', () => choose('language', 'star-prnt'), PRINTER_REFUSALS.language],
   ])("the form's Test Print to %s says what to choose without sending the draft", async (_, pick, text) => {
     const dialog = await addPrinterForm();

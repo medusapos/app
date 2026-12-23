@@ -28,9 +28,10 @@ describe('orderDetailFigures', () => {
     expect(shirt.sku).toBe('SHIRT-BLUE');
     expect(hat).not.toHaveProperty('sku');
     expect(hat).toMatchObject({ quantity: 2, unitPrice: '€8.00', total: '€16.00' });
+    expect(hat).not.toHaveProperty('originalUnitPrice');
   });
 
-  it.each(['line', 'order'])('L2: keeps the till unit price and total before a %s discount', (kind) => {
+  it.each(['line', 'order'])('L2: shows the discounted price and the original after a %s discount', (kind) => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
     const id = builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2,
       unitPrice: { amount: 1000, currency: 'EUR', taxInclusive: false } });
@@ -39,8 +40,33 @@ describe('orderDetailFigures', () => {
     builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
     const figures = orderDetailFigures(order);
+    expect(figures.subtotal).toBe('€24.00');
     expect(figures.discount).toBe('−€2.40');
-    expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€12.00', total: '€24.00' });
+    expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' });
+  });
+
+  it('keeps the price before the discount on a tax-exempt sale', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1000, currency: 'EUR' } });
+    builder.applyOrderDiscount({ type: 'percentage', value: 10 });
+    builder.setTaxExempt(true);
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5, taxExempt: true } });
+    const figures = orderDetailFigures(order);
+    expect(figures.discount).toBe('−€2.00');
+    expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€10.00', total: '€20.00' });
+    expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
+  });
+
+  it('keeps the price before the discount when the receipt and order use different tax modes', () => {
+    const order = sale();
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    const figures = receiptDetailFigures({
+      ...receipt, totals: { ...receipt.totals, taxInclusive: true, discountMinor: 150 },
+      lineItems: [{ ...receipt.lineItems[0], displayAmountMinor: 1500, lineTotalMinor: 1080 }],
+    }, undefined, order.pricesIncludeTax);
+    expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€15.00', total: '€15.00' });
+    expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
   });
 
   it('L5: omits the unit price at quantity zero and shows positive or zero prices on returns', () => {

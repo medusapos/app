@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
 import { formatMoney, useFormatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
@@ -9,7 +9,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
-import { localDayStartIso, salesRoomFigures } from '../lib/reports';
+import { localDay, localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
 
@@ -42,20 +42,38 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const { orders } = useOutboxContext();
   const formatShown = useFormatMoney();
   const [sales, setSales] = useState<PosOrder[]>([]);
+  const [day, setDay] = useState<string>();
   const filters = useMemo<SalesFilters>(() => ({
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     // The local outbox holds only this till's sales, recorded under the device id, not the bound register's id.
     status: 'all', cashierId: null, registerId: null,
-  }), [open]);
+  }), [open, day]);
+  useEffect(() => {
+    if (!open) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkDay = () => {
+      const now = new Date();
+      const today = localDay(now);
+      if (today !== filters.range.from) {
+        setDay(today);
+        return;
+      }
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(checkDay, midnight.getTime() - now.getTime());
+    };
+    checkDay();
+    return () => clearTimeout(timer);
+  }, [open, filters.range.from]);
   useEffect(() => {
     if (!open || !orders) return;
     const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe(setSales);
     return () => subscription.unsubscribe();
   }, [open, orders, filters]);
-  const { cashiers, signedInAt } = useMemo(() => {
-    if (!open) return { cashiers: [], signedInAt: null };
+  const { cashiers, names, signedInAt } = useMemo(() => {
+    if (!open) return { cashiers: [], names: {}, signedInAt: null };
     const signIns = loadCashierSignIns(defaultStorage(), session.baseUrl);
-    return { cashiers: handToCashiers(signIns, loadCashierNames(defaultStorage(), session.baseUrl), session.email), signedInAt: latestCashierSignIn(signIns, session.email) };
+    const names = loadCashierNames(defaultStorage(), session.baseUrl);
+    return { cashiers: handToCashiers(signIns, names, session.email), names, signedInAt: latestCashierSignIn(signIns, session.email) };
   }, [open, session.baseUrl, session.email]);
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string; printError?: string } | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
@@ -75,9 +93,12 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     ? formatClosureDate(register.session.opened_at_gmt, closureContext(currency, { name: storeName })).time : null;
   // v2 user-sheet.tsx:697-715 dates the header from the cashier's sign-in, not the drawer opening.
   const since = signedInAt ? formatClosureDate(signedInAt, closureContext(currency, { name: storeName })).time : null;
-  const opener = openerName(register.session?.opened_by, session.email, displayName);
+  const opener = openerName(register.session?.opened_by, session.email, displayName, names);
+  const showAdmin = Platform.OS === 'web';
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
-  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
+  // A refused sale is left out: v2 counts completed orders only, and taken again as a new sale it would count twice.
+  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email && order.syncStatus !== 'rejected'),
+    filters, currency).figures.totals;
   const ownSales = salesCountText(totals.orderCount);
   const sinceText = since && `since ${since}`;
   const summary = confirm?.kind === 'cashier' && (orders || drawerOpen) ? <View className="flex-row gap-2">
@@ -138,12 +159,12 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
           unbind().then(onChooseRegister, (error) => console.warn('Could not unbind the register:', error));
         },
       } : undefined}
-      foot={<>
-        <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
-          onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>
+      foot={showAdmin || signOutLocked || countError !== null ? <>
+        {showAdmin && <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
+          onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>}
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
         {countError !== null && <Text testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
-      </>}
+      </> : undefined}
       showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
       onSignOut={() => {
         if (signOutDisabled) return;

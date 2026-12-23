@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { OrderEdit, StoreOrder } from '@tallyui/core';
+import type { OrderEdit, PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 
@@ -22,6 +22,7 @@ const snapshot = {
   readOnly: { status: { value: { value: 'completed', label: 'Completed', options: [] }, reason: 'Read only' } },
 };
 const form = 'store-order-edit-form';
+const payment = 'store-order-edit-payment';
 const tab = 'store-order-tab-edit';
 
 function options(placed = order, editable = { billing: true, shipping: true }, online = true) {
@@ -35,7 +36,7 @@ function options(placed = order, editable = { billing: true, shipping: true }, o
     lock: { online, storageDegraded: false, rows: [] }, editable, onSaved: vi.fn() };
 }
 
-function sheet(placed: StoreOrder, edit?: ReturnType<typeof options>, props?: { cashier?: string; onClose?: () => void }) {
+function sheet(placed: StoreOrder, edit?: ReturnType<typeof options>, props?: { tillKinds?: readonly PaymentMethodKind[]; cashier?: string; onClose?: () => void }) {
   return <><StoreOrderDetailSheet order={placed} edit={edit} onClose={vi.fn()} {...props} formatDate={iso => iso.slice(0, 10)} />
     <PortalHost /></>;
 }
@@ -76,6 +77,40 @@ it('S2 choosing Edit reads the selected order and shows the form', async () => {
   expect(screen.getByTestId(tab).textContent).toBe('Edit');
   expect(edit.connector.orderEdit.read).toHaveBeenCalledWith(context, order.id);
   expect(screen.getByTestId(form)).toBeTruthy();
+});
+
+it('shows the read-only checkout payment after the shipping address', async () => {
+  await openEdit();
+  const row = screen.getByTestId(payment);
+  const shipping = screen.getByTestId(`${form}-shipping`);
+  expect(shipping.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(row).getByText('Payment')).toBeTruthy();
+  expect(within(row).getByText('cash')).toBeTruthy();
+  expect(within(row).getByText('Set at checkout')).toBeTruthy();
+  expect(row.querySelector('button, [role="button"], input')).toBeNull();
+});
+
+it('lists both payment methods once, joined with a plus', async () => {
+  const split = { ...order, payments: [
+    { method: 'cash', amountMinor: 500 }, { method: 'pp_stripe_stripe', amountMinor: 700 },
+  ] };
+  await openEdit(options(split), split);
+  expect(within(screen.getByTestId(payment)).getByText('cash + Stripe')).toBeTruthy();
+});
+
+it('shows a dash for an order without payments', async () => {
+  const unpaid = { ...order, payments: [] };
+  await openEdit(options(unpaid), unpaid);
+  expect(within(screen.getByTestId(payment)).getByText('—')).toBeTruthy();
+});
+
+it('waits for the till payment kind before showing the row', async () => {
+  const till = { ...order, clientOrderId: 'sale_1' };
+  const edit = options(till);
+  const { rerender } = await openEdit(edit, till);
+  expect(screen.queryByTestId(payment)).toBeNull();
+  rerender(sheet(till, edit, { tillKinds: ['cash'] }));
+  expect(within(await screen.findByTestId(payment)).getByText('Cash')).toBeTruthy();
 });
 
 it('S3 edits both web addresses without email and reports a saved billing change once', async () => {
@@ -164,6 +199,7 @@ it('S7 shows the offline lock and disables saving', async () => {
   const edit = options(order, undefined, false);
   await openEdit(edit);
   expect(screen.getByTestId(`${form}-locked`).textContent).toContain('Editing needs a connection to the store.');
+  expect(within(screen.getByTestId(payment)).getByText('cash')).toBeTruthy();
   for (const field of ['billing', 'shipping']) {
     expect((screen.getByTestId(`${form}-${field}-fields-city`) as HTMLInputElement).readOnly).toBe(true);
     expect(screen.getByTestId(`${form}-${field}-save`).getAttribute('aria-disabled')).toBe('true');

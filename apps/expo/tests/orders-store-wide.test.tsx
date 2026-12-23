@@ -1167,6 +1167,31 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   });
 
+  it('filters by Guest with contract 34 and drops the saved filter on reconnect to contract 33', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 34 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })]));
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, customerId: 'guest' });
+    const pill = screen.getByTestId('order-filter-customer');
+    expect(pill.textContent).toBe('Guest');
+    fireEvent.click(pill);
+    const option = screen.getByTestId('order-filter-customer-guest');
+    expect(option.textContent).toBe('Guest');
+    expect(option.getAttribute('aria-selected')).toBe('true');
+    view.unmount();
+
+    sessionState.session = { ...sessionState.session!, capabilities: { ...capabilities, pluginContract: 33 } };
+    listOrders.mockClear();
+    await mount();
+    expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25 });
+    expect(screen.queryByTestId('orders-row-order_1-customer-chip')).toBeNull();
+    expect(cell('order_1', 'customer')).toBe('Guest');
+    expect(screen.queryByTestId('order-filter-customer-remove')).toBeNull();
+  });
+
   it('a connector without the customer filter draws no customer chip', async () => {
     connector.orderFilters = ['status'];
     listOrders.mockResolvedValue(page([storeOrder(1)]));
@@ -1297,19 +1322,21 @@ describe('Orders lists the whole store (row 10)', () => {
     }
   });
 
-  it('shows card refunds to check and opens the order sheet from one', async () => {
+  it('shows card refunds to check and opens an unlisted order with its cashier', async () => {
     sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
     const order = storeOrder(3, { totalMinor: 4200 });
     listOrders.mockResolvedValue(page([storeOrder(4)]));
     connector.getOrders = vi.fn().mockResolvedValue([order]);
     const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
       stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
-    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] })
+      : billingAnswer([{ id: order.id, metadata: { tally_cashier_ref: 'Grace Hopper' } }]));
     await mount();
     expect(screen.getByText(REFUND_CHECKS_TITLE)).toBeTruthy();
     fireEvent.click(screen.getByTestId('refund-check-row')); await settle();
     expect(connector.getOrders).toHaveBeenCalledWith(expect.anything(), [order.id]);
     const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getByTestId('order-detail-meta').textContent).toContain('Grace Hopper');
     expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
   });
 
@@ -1342,6 +1369,24 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });
 
+  it('keeps the order opened while an unlisted refund check was being read', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3);
+    listOrders.mockResolvedValue(page([storeOrder(4)]));
+    let finish!: (orders: StoreOrder[]) => void;
+    connector.getOrders = (_context, [id]) => id === order.id
+      ? new Promise(resolve => { finish = resolve; }) : Promise.resolve([storeOrder(4)]);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    await mount();
+    fireEvent.click(screen.getByTestId('refund-check-row'));
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1004' }));
+    await settle();
+    await act(async () => finish([order]));
+    expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1004');
+  });
+
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
     const mine = sale('Red hat', 'applied');
     withSales(mine);
@@ -1363,6 +1408,106 @@ describe('Orders lists the whole store (row 10)', () => {
     await settle();
     expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+});
+
+describe('The store copy of an open till sale', () => {
+  const mine: PosOrder = { ...sale('Red hat', 'applied'), serverRefs: { orderId: 'order_9', totalMinor: 1200 } };
+  const order = storeOrder(9, { clientOrderId: mine.id, totalMinor: 1200, refunds: [{ id: 'refund_1', amountMinor: 300 }] });
+
+  beforeEach(() => {
+    withSales(mine);
+    vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+    connector.getOrders = vi.fn().mockResolvedValue([order]);
+  });
+
+  it('opens immediately, then reads a missing order once after the page settles and shows its refund and Net Payment', async () => {
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await mount();
+    expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(mine));
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+    expect(connector.getOrders).not.toHaveBeenCalled();
+    await act(async () => finish(page([storeOrder(1)], { total: 30, hasMore: true })));
+    await settle();
+    expect(connector.getOrders).toHaveBeenCalledExactlyOnceWith(expect.anything(), [order.id]);
+    expect(screen.getByTestId('order-refunds-card-0-amount').textContent).toBe(`−${formatMoney({ amount: 300, currency: 'EUR' })}`);
+    expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(formatMoney({ amount: 900, currency: 'EUR' }));
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 30');
+    expect(screen.queryByTestId('orders-row-order_9')).toBeNull();
+  });
+
+  it('uses the listed sale without another read', async () => {
+    listOrders.mockResolvedValue(page([order]));
+    await mount();
+    expect(screen.getByTestId('order-refunds')).toBeTruthy();
+    expect(connector.getOrders).not.toHaveBeenCalled();
+  });
+
+  it('does not read a pending sale', async () => {
+    withSales({ ...mine, syncStatus: 'pending' });
+    await mount();
+    expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
+    expect(connector.getOrders).not.toHaveBeenCalled();
+  });
+
+  it('waits offline and reads once when the network returns', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    const view = await mount();
+    expect(connector.getOrders).not.toHaveBeenCalled();
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(connector.getOrders).toHaveBeenCalledExactlyOnceWith(expect.anything(), [order.id]);
+    expect(screen.getByTestId('order-refunds')).toBeTruthy();
+  });
+
+  it('reads again after a failure once the network has been away and is back', async () => {
+    connector.getOrders = vi.fn().mockRejectedValueOnce(new Error('Read failed')).mockResolvedValue([order]);
+    const view = await mount();
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+    for (const online of [false, true]) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    }
+    expect(connector.getOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('order-refunds')).toBeTruthy();
+  });
+
+  it('stays closed when a late read answers', async () => {
+    let finish!: (orders: StoreOrder[]) => void;
+    connector.getOrders = vi.fn(() => new Promise<StoreOrder[]>(resolve => { finish = resolve; }));
+    await mount();
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    await settle();
+    await act(async () => finish([order]));
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+
+  it('ignores an answer for another till sale', async () => {
+    connector.getOrders = vi.fn().mockResolvedValue([{ ...order, clientOrderId: 'another-sale' }]);
+    await mount();
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(mine));
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+    expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
+  });
+
+  it('keeps the sheet without refunds after a failure and does not repeat the read on a list refresh', async () => {
+    connector.getOrders = vi.fn().mockRejectedValue(new Error('Read failed'));
+    listOrders.mockResolvedValue(page([storeOrder(1)], { total: 30 }));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+    expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
   });
 });
 
@@ -1621,6 +1766,31 @@ describe('Reopen a store order (row 10.3)', () => {
     expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
     expect(takeReopen(sessionState.session!.baseUrl)).toBeNull();
   });
+
+  it('Reopen on this till’s applied sale closes the sheet and sends its store order to Sale', async () => {
+    const mine = sale('Blue shirt', 'applied');
+    const placed = storeOrder(3, { clientOrderId: mine.id });
+    withSales(mine);
+    listOrders.mockResolvedValue(page([placed]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(mine)}` }));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('order-detail-sheet')).getByRole('button', { name: 'Re-open' }));
+    await settle();
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+    expect(vi.mocked(router.dismissTo)).toHaveBeenCalledWith('/');
+    expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
+  });
+
+  it.each([['pending', true], ['rejected', true], ['applied', false]] as const)(
+    'hides Re-open in the till sheet for a %s sale with store order loaded=%s', async (status, loaded) => {
+      const mine = sale('Blue shirt', status);
+      withSales(mine);
+      if (loaded) listOrders.mockResolvedValue(page([storeOrder(3, { clientOrderId: mine.id })]));
+      vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+      await mount();
+      expect(within(screen.getByTestId('order-detail-sheet')).queryByRole('button', { name: 'Re-open' })).toBeNull();
+    });
 });
 
 describe('Orders states', () => {

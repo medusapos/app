@@ -152,6 +152,15 @@ describe('orderFilters', () => {
     })
   })
 
+  it('filters guests by a null customer id and keeps real and empty ids distinct', () => {
+    expect(orderFilters(query({ customerId: 'guest' }), 'all')).toEqual({ is_draft_order: false, customer_id: null })
+    expect(orderFilters(query({ customerId: 'guest', status: 'pending', registerId: 'reg_1' }), 'all')).toEqual({
+      is_draft_order: false, customer_id: null, status: 'pending', metadata: { tally_register_id: 'reg_1' },
+    })
+    expect(orderFilters(query({ customerId: 'cus_1' }), 'all')).toEqual({ is_draft_order: false, customer_id: 'cus_1' })
+    expect(orderFilters(query({ customerId: '' }), 'all')).toBeNull()
+  })
+
   it('searches a number as the display id and anything else with the order search', () => {
     expect(orderFilters(query({ search: ' 42 ' }), { salesChannelId: 'sc_1' })).toMatchObject({ display_id: 42 })
     expect(orderFilters(query({ search: 'ann@example.com' }), { salesChannelId: 'sc_1' })).toMatchObject({ q: 'ann@example.com' })

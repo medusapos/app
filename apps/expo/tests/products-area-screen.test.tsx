@@ -18,7 +18,7 @@ import {
   PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EDIT_DENIED, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH,
 } from '../lib/products-area';
-import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
+import { fetchStoreSettings, loadSettingsChoice, saveCachedPricing, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { playScanTone } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { useProductSettings } from '../lib/product-settings';
@@ -841,6 +841,24 @@ describe('ProductsAreaScreen', () => {
 
   describe('the footer and card', () => {
     const footer = () => screen.getByTestId('products-footer').textContent;
+
+    it('shows just the count until the loaded catalogue changes with stored tax settings', () => {
+      setWindowWidth(390, 844);
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.queryByTestId('products-tax-based-on')).toBeNull();
+      expect(footer()).toBe('Showing 2 of 2');
+
+      saveCachedSettings(localStorage, session.baseUrl, { ...settings, taxRates: [{ name: 'VAT', rate: 25, isDefault: true }] });
+      saveCachedPricing(localStorage, session.baseUrl, pricing);
+      act(() => publishCatalogue(sale()));
+      const bar = within(screen.getByTestId('products-footer'));
+      expect(bar.getByText('Showing 2 of 2')).toBeTruthy();
+      fireEvent.click(bar.getByTestId('products-tax-based-on'));
+      expect(screen.getByText('25% · Default')).toBeTruthy();
+      expect(screen.getByText('Prices exclude tax')).toBeTruthy();
+    });
 
     it('on a tablet the table sits in a card, with Showing n of m under it', () => {
       sessionState.session = session;
@@ -1683,7 +1701,7 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
       expect(screen.getByTestId('product-sale-price-v4a').textContent).toBe('–');
       expect(screen.getByTestId('product-sale-price-v4b').textContent).toBe('€20.00');
-      expect(screen.getByTestId('product-sale-price-p4').textContent).toBe('');
+      expect(screen.getByTestId('product-sale-price-p4').textContent).toBe('€20.00');
       press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('true');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
@@ -3615,9 +3633,10 @@ describe('the Regular price edit', () => {
     const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue(snapshot(1000)), update: vi.fn<ProductEdit['update']>() };
     const sync = vi.fn();
     sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
-    publishCatalogue(sale({ syncContext, sync, clearAndRefresh: () => {}, ...(withEdit ? { productEdit } : {}) }));
+    const catalogue = sale({ syncContext, sync, clearAndRefresh: () => {}, ...(withEdit ? { productEdit } : {}) });
+    publishCatalogue(catalogue);
     const permissionReads = () => fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tally/v1/permissions'));
-    return { productEdit, sync, permissionReads };
+    return { productEdit, sync, permissionReads, catalogue };
   };
   const inputs = () => document.querySelectorAll('[data-testid^="product-edit-basePrice-"]');
   const openInput = async (productEdit: ReturnType<typeof setUp>['productEdit']) => {
@@ -3776,6 +3795,17 @@ describe('the Regular price edit', () => {
     expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
   });
 
+  it('shows a later catalogue price after leaving the regular price unchanged', async () => {
+    const { productEdit, catalogue } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    await act(async () => { fireEvent.blur(input); });
+    expect(input.value).toBe('10.00');
+    const variant = { ...products[0].variants[0], prices: eur(1400) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    expect(input.value).toBe('€14.00');
+  });
+
   it('U5: a refused forbidden write shows its notice and does not sync', async () => {
     const { productEdit, sync } = setUp();
     productEdit.update.mockResolvedValue({ status: 'refused', code: 'forbidden' });
@@ -3865,11 +3895,14 @@ describe('the Stock count edit', () => {
       update: vi.fn<ProductEdit['update']>() };
     const sync = vi.fn();
     sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
-    publishCatalogue(sale({ syncContext, productEdit, sync, clearAndRefresh: () => {} }));
+    const catalogue = sale({ syncContext, productEdit, sync, clearAndRefresh: () => {} });
+    publishCatalogue(catalogue);
     const writes = () => fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith('/tally/v1/stock-levels') && options?.method === 'POST')
       .map(([, options]) => JSON.parse(String(options?.body)));
-    return { store, fetchMock, writes, sync };
+    return { store, fetchMock, writes, sync, catalogue };
   };
+  const updatedVariant = { ...products[0].variants[0], stock: { status: 'in_stock', quantity: 8 } };
+  const updatedProducts = [{ ...products[0], variants: [updatedVariant] }, products[1]];
   const openInput = async () => {
     const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
     expect(input.value).toBe('5');
@@ -3993,6 +4026,36 @@ describe('the Stock count edit', () => {
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('shows a later catalogue count after leaving the stock count unchanged', async () => {
+    const { catalogue } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await act(async () => { fireEvent.blur(input); });
+    expect(input.value).toBe('6');
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('8');
+  });
+
+  it('keeps the saved count until the catalogue brings another count', async () => {
+    const { catalogue, writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await typeAndBlur(input, '7');
+    expect(writes()).toHaveLength(1);
+    expect(input.value).toBe('7');
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('8');
+  });
+
+  it('keeps the typed count while focused when the catalogue changes', async () => {
+    const { catalogue } = setUp();
+    await mountRead();
+    const input = await openInput();
+    fireEvent.change(input, { target: { value: '9' } });
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    expect(input.value).toBe('9');
   });
 
   it('E4: Escape restores the count and blurs without writing', async () => {
