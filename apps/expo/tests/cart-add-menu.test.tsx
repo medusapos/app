@@ -194,7 +194,7 @@ it.each([
   expect(dialog.getByRole('heading', { name: title })).toBeTruthy();
   const form = dialog.getByTestId('charge-form');
   fireEvent.change(within(form).getByLabelText(nameLabel), { target: { value: name } });
-  fireEvent.change(within(form).getByLabelText('Amount'), { target: { value: '2.00' } });
+  fireEvent.change(within(form).getByLabelText(item === 'Add Miscellaneous Product' ? 'Price' : 'Amount'), { target: { value: '2.00' } });
   click('Add to Cart');
   expect((item === 'Add Fee' ? screen.getByTestId('cart-fee-0') : cartLine(name)).textContent).toContain(name);
   expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
@@ -212,7 +212,7 @@ it('records the optional miscellaneous product SKU on the completed sale', async
   openMenu('Add Miscellaneous Product');
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Engraving' } });
-  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  fireEvent.change(form.getByLabelText('Price'), { target: { value: '2.00' } });
   expect(form.queryByTestId('charge-form-sku-input')).toBeNull();
   fireEvent.click(form.getByTestId('charge-form-add-sku'));
   fireEvent.change(form.getByTestId('charge-form-sku-input'), { target: { value: 'ENG-1' } });
@@ -231,7 +231,7 @@ it('refuses a 65-character SKU inline and accepts it when shortened to 64', asyn
   openMenu('Add Miscellaneous Product');
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Engraving' } });
-  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  fireEvent.change(form.getByLabelText('Price'), { target: { value: '2.00' } });
   fireEvent.click(form.getByTestId('charge-form-add-sku'));
   const input = form.getByTestId('charge-form-sku-input');
   fireEvent.change(input, { target: { value: 'X'.repeat(65) } });

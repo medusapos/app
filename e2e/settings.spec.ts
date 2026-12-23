@@ -446,7 +446,7 @@ test.describe('at 1280 × 800', () => {
       expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(2);
       expect(box.x).toBeGreaterThan(width / 2);
     }).toPass({ timeout: 5000 });
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await sheet.getByTestId('scanner-advanced-content-footer-close').click();
     await expect(sheet).toBeHidden();
   });
 });
