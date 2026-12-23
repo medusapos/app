@@ -215,6 +215,15 @@ describe('shared store terminal', () => {
     expect(result.current?.readers).toEqual(hardware([back]));
   });
 
+  it('a failed re-read of a store without card readers keeps its known contract', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ contracts: {}, pluginContract: 22 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 })));
+    const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+    await waitFor(() => expect(result.current).toMatchObject({ contract: 22, on: false }));
+    await act(() => rereadStoreTerminal(session.baseUrl));
+    expect(result.current?.contract).toBe(22);
+  });
+
   it.each([
     ['token', { token: 'second', choice: null }], ['choice', { token: 'first', choice: back.id }],
   ])('drops a re-read that answers after the %s changed', async (_what, next) => {
