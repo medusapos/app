@@ -187,7 +187,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const { setSaleHold } = useSession();
   const {
     products, state, error, lastSyncedAt, stockOverlay, lastStockCheckAt, reconcileStock, unlisted, pullNotice, resumePull, syncNow,
-    reconcileIds,
+    reconcileIds, refreshStock,
     clearAndRefresh,
   } = useReplicatedProducts(connector, syncContext, onUnauthorized);
   // v2's header "● Offline": losing the device's network shows offline at once (browser events on web, NetInfo on iOS/Android), not only after a pull fails.
@@ -490,9 +490,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
     publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, taxClasses,
-      status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, syncing: catalogueSyncing,
+      status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, refreshStock, syncing: catalogueSyncing,
       lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, sorted, traits, pricing.currency, taxClasses, catalogueState, error, syncNow, clearCatalogue, catalogueSyncing, syncContext,
+  }, [session.baseUrl, sorted, traits, pricing.currency, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
     lastSyncedAt, pullState, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();

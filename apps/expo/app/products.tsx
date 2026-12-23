@@ -12,7 +12,7 @@ import { catalogueEntries, listCategories, useProductEdit, type ProductEditContr
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
-import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { CatalogueSyncButton, RefreshIcon } from '../components/catalogue-sync-button';
 import { EdgeSwipeBack } from '../components/edge-swipe-back';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
@@ -612,7 +612,17 @@ export default function ProductsAreaScreen() {
   if (!inPlace && Object.keys(expandedOptions).some((id) => !isOpen(id))) {
     setExpandedOptions(Object.fromEntries(Object.entries(expandedOptions).filter(([id]) => isOpen(id))));
   }
+  // As in v2, opening a product's variations reads its stock again. How many reads run per product, for the phone's arrow.
+  const refreshStock = ready?.refreshStock;
+  const [stockReads, setStockReads] = useState<Record<string, number>>({});
+  const readStock = useCallback((id: string) => {
+    if (!refreshStock) return;
+    const count = (by: number) => setStockReads((reads) => ({ ...reads, [id]: (reads[id] ?? 0) + by }));
+    count(1);
+    void refreshStock([id]).finally(() => count(-1));
+  }, [refreshStock]);
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
+    if (inPlace || !isOpen(id)) readStock(id);
     if (inPlace) openPlace(id, option);
     else {
       if (option) {
@@ -621,7 +631,7 @@ export default function ProductsAreaScreen() {
       }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
-  }, [inPlace, isOpen, openPlace, setSearch]);
+  }, [inPlace, isOpen, openPlace, readStock, setSearch]);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Opened by an option, or with its search chip removed, the product shows its rows without the search.
   const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);
@@ -788,10 +798,18 @@ export default function ProductsAreaScreen() {
           ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
           : <PhoneRow row={item} image={columns.settings.image} variation={variation}
             onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+        const reading = !!footer && !!stockReads[footer.productId];
         return footer ? <>{row}
-          <Text testID={`products-variations-showing-${footer.productId}`} className="px-4 py-2 text-right text-xs text-muted-foreground border-b border-border">
-            {`Showing ${footer.shown.toLocaleString()} of ${footer.total.toLocaleString()}`}
-          </Text>
+          <View className={`flex-row items-center justify-end border-b border-border pl-4 ${refreshStock ? 'pr-0.5' : 'pr-4'}`}>
+            <Text testID={`products-variations-showing-${footer.productId}`} className="py-2 text-right text-xs text-muted-foreground">
+              {`Showing ${footer.shown.toLocaleString()} of ${footer.total.toLocaleString()}`}
+            </Text>
+            {refreshStock ? <IconButton testID={`products-variations-sync-${footer.productId}`} className="h-11 w-11"
+              accessibilityLabel="Sync variations" aria-busy={reading} onPress={() => { if (!reading) readStock(footer.productId); }}>
+              <View testID={`products-variations-sync-${footer.productId}-glyph`}
+                className={`text-muted-foreground ${reading ? 'animate-spin' : ''}`}><RefreshIcon size={16} /></View>
+            </IconButton> : null}
+          </View>
         </> : row;
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}

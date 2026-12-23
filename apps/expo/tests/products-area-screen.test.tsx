@@ -2496,6 +2496,113 @@ describe('variation sub-rows', () => {
     expect(screen.getByTestId('products-variations-showing-p4').textContent).toBe('Showing 2 of 2');
     fireEvent.click(toggle());
     expect(screen.queryByTestId('products-variations-showing-p4')).toBeNull();
+    expect(screen.queryByTestId('products-variations-sync-p4')).toBeNull();
+  });
+});
+
+// v2 reads a variable product's variations again each time its row opens.
+describe('stock read on opening variations', () => {
+  const optioned = { ...products[1], options: [{ id: 'size', title: 'Size', values: [{ value: 'A' }, { value: 'B' }] }],
+    variants: products[1].variants.map((variant) => ({ ...variant, options: [{ option_id: 'size', value: variant.title }] })) };
+  const show = (refreshStock?: CatalogueSnapshot['refreshStock']) => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [products[0], optioned], refreshStock }));
+    mount();
+  };
+  const pressed = (testID: string) => act(async () => { press(testID); });
+  const newRead = () => vi.fn(async (_ids: string[]) => {});
+
+  it.each(['product-variations-p4', 'product-image-toggle-p4'])('%s reads p4 once per opening and nothing on closing', async (testID) => {
+    const read = newRead();
+    show(read);
+    expect(read).not.toHaveBeenCalled();
+    await pressed(testID);
+    expect(read).toHaveBeenCalledExactlyOnceWith(['p4']);
+    act(() => publishCatalogue(sale({ products: [products[0], { ...optioned }], refreshStock: read })));
+    await pressed(testID);
+    expect(screen.queryByTestId('product-row-v4a')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    await pressed(testID);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('an option reads on a closed row, not on an open one, and its filter chip reads nothing', async () => {
+    const read = newRead();
+    show(read);
+    await pressed('product-option-p4-Size-A');
+    expect(read).toHaveBeenCalledExactlyOnceWith(['p4']);
+    await pressed('product-option-p4-Size-B');
+    await pressed('product-p4-option-size-remove');
+    expect(screen.getByTestId('product-row-v4a')).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a search that opens rows reads nothing', async () => {
+    const read = newRead();
+    show(read);
+    await act(async () => { fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } }); });
+    expect(screen.getByTestId('product-row-v4b')).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(['product-variations-p4', 'product-option-p4-Size-A'])('in place %s reads p4 once per opening, going back nothing', async (testID) => {
+    localStorage.removeItem(EXPANDED_ROWS[0]);
+    const read = newRead();
+    show(read);
+    await pressed(testID);
+    expect(screen.getByTestId('products-place-name')).toBeTruthy();
+    expect(read).toHaveBeenCalledExactlyOnceWith(['p4']);
+    await pressed('products-place-back');
+    expect(read).toHaveBeenCalledTimes(1);
+    await pressed(testID);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('on a phone the arrow beside Showing n of m reads again, busy until every read of p4 settles', async () => {
+    setWindowWidth(390, 844);
+    const settle: (() => void)[] = [];
+    const read = vi.fn((_ids: string[]) => new Promise<void>((done) => { settle.push(done); }));
+    show(read);
+    const sync = () => screen.getByTestId('products-variations-sync-p4');
+    // The glyph's DOM node keeps an old fiber when only its class changes, so look it up in the committed tree.
+    type Node = { memoizedProps?: { testID?: string; className?: string } | null; child: Node | null; sibling: Node | null; return: Node | null; stateNode: { current: Node } };
+    const find = (node: Node | null): string | undefined => node ? (node.memoizedProps?.testID === 'products-variations-sync-p4-glyph'
+      ? node.memoizedProps.className : undefined) ?? find(node.child) ?? find(node.sibling) : undefined;
+    const expectBusy = (busy: boolean) => {
+      expect(sync().getAttribute('aria-busy')).toBe(String(busy));
+      let top = (sync() as unknown as Record<string, Node>)[Object.keys(sync()).find((name) => name.startsWith('__reactFiber$'))!];
+      while (top.return) top = top.return;
+      expect(find(top.stateNode.current)!.includes('animate-spin')).toBe(busy);
+    };
+    await pressed('product-variations-p4');
+    expect(read).toHaveBeenCalledExactlyOnceWith(['p4']);
+    expect(sync().getAttribute('aria-label')).toBe('Sync variations');
+    expect(ownClasses(sync())).toContain('h-11 w-11');
+    expect(screen.getByTestId('products-variations-showing-p4').textContent).toBe('Showing 2 of 2');
+    expectBusy(true);
+    await pressed('products-variations-sync-p4');
+    expect(read).toHaveBeenCalledTimes(1);
+    // Closed and opened again while the first read runs: the arrow turns until both are done.
+    await pressed('product-variations-p4');
+    await pressed('product-variations-p4');
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => settle[0]());
+    expectBusy(true);
+    await act(async () => settle[1]());
+    expectBusy(false);
+    await pressed('products-variations-sync-p4');
+    expect(read.mock.calls).toEqual([[['p4']], [['p4']], [['p4']]]);
+    expectBusy(true);
+    await act(async () => settle[2]());
+    expectBusy(false);
+  });
+
+  it('on a phone without refreshStock there is no arrow and opening still works', async () => {
+    setWindowWidth(390, 844);
+    show();
+    await pressed('product-variations-p4');
+    expect(screen.getByTestId('products-variations-showing-p4').textContent).toBe('Showing 2 of 2');
+    expect(screen.queryByTestId('products-variations-sync-p4')).toBeNull();
   });
 });
 
