@@ -224,7 +224,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
         : detailReceipt && figures && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}
-        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order)}
+        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order, storeOrder?.status)}
         showOrderNumber={false}
         {...figures}
         meta={[formatDate(order.createdAt), { text: settings?.storeName ?? '', emphasis: true }, cashier === '—' ? '' : cashier]}

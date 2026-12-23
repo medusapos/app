@@ -20,6 +20,7 @@ import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
+import { useOlderSales } from '../lib/older-sales';
 import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
@@ -178,6 +179,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
   const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized, pathname === '/orders');
+  // An older sale of this till is not in `recent`, but is still its own sale. `appliedSales` above must not count these:
+  // they come from the store's list, so counting them would load it again.
+  const saleIds = useMemo(() => [...store.orders.map(order => order.clientOrderId), openId].filter(id => id != null), [store.orders, openId]);
+  const older = useOlderSales(localOrders, recent, saleIds);
+  const ownSales = useMemo(() => mergeSales(recent, older), [recent, older]);
   // One object per session: the Edit tab reads the order again whenever its connector changes.
   const editsNote = (session.capabilities?.pluginContract ?? 0) >= ORDER_NOTE_PLUGIN_CONTRACT;
   const { showSavedNote } = store;
@@ -241,10 +247,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const attentionRows = useMemo<OrdersRow[]>(() => {
     let handleable = 0;
     const visible = showAllAttention ? attention : attention.filter(order => !canMarkHandled(order) || ++handleable <= 3);
-    return visible.map((order) => ({
-      kind: 'local', key: order.id, order,
-      storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
-    }));
+    return visible.map((order) => {
+      const listed = fallback ? undefined : store.orders.find(({ clientOrderId }) => clientOrderId === order.id);
+      return { kind: 'local', key: order.id, order, storeId: listed?.id, storeStatus: listed?.status };
+    });
   }, [attention, store.orders, fallback, showAllAttention]);
   const hiddenAttention = attention.length - attentionRows.length;
   // Once sent, a sale's billing address lives on Medusa's own field, where the Edit tab, another till or Admin changes it, so
@@ -257,9 +263,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   }, [store.editable, store.addresses]);
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
-    return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders)
+    return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), ownSales, store.orders)
       .map(row => row.kind === 'local' ? { ...row, order: withStoreBilling(row.order, row.storeId) } : row);
-  }, [fallback, orders, attended, recent, store.orders, withStoreBilling]);
+  }, [fallback, orders, attended, ownSales, store.orders, withStoreBilling]);
   const firstLoad = !fallback && store.loading && !store.loaded;
   const searching = !fallback && store.searching;
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
@@ -268,7 +274,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
-  const openSale = recent.find((order) => order.id === openId) ?? outstanding.find((order) => order.id === openId) ?? null;
+  const openSale = ownSales.find((order) => order.id === openId) ?? outstanding.find((order) => order.id === openId) ?? null;
   const saleOrderId = openSale?.syncStatus === 'applied' ? openSale.serverRefs?.orderId : undefined;
   const listedSale = openId ? store.orders.find(order => order.clientOrderId === openId) : undefined;
   const [readSale, setReadSale] = useState<StoreOrder | null>(null);
@@ -443,7 +449,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
-    {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
+    {/* Looked up in `ownSales`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose} onReopen={onReopen}
       onRefresh={connector.getOrders ? ({ id, serverRefs }) => rereadSale(id, serverRefs!.orderId) : undefined}
       edit={editOrders && openId && openSaleStore && saleEditable ? {
