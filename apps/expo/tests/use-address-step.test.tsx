@@ -21,7 +21,8 @@ function mount(active = true) {
 beforeEach(() => {
   window.history.pushState({ id: 'sale' }, '', '/');
   window.history.pushState({ id: 'things' }, '', '/things');
-  // Before the hook mounts, as the router's own listener is; the hook stops the event for later ones.
+  // As in the app, the router's plain listener is added after the module loaded and before the hook mounts.
+  // `onArrive` is capture, which jsdom runs first, so it still sees an event the module stops.
   window.addEventListener('popstate', onArrive, true);
   window.addEventListener('popstate', router);
 });
@@ -73,6 +74,22 @@ it.each([{ step: "another screen's", active: true, to: '/' }, { step: 'its own, 
   expect([router.mock.calls.length, onStep.mock.calls.length]).toStrictEqual([1, 0]);
 });
 
+it('gives a step only to the hook it belongs to, and to none once they unmount', async () => {
+  const otherStep = vi.fn();
+  const other = renderHook(() => useAddressStep({ path: '/others', active: false, keys: ['thing'], open: false, onStep: otherStep }));
+  const { show, unmount } = mount();
+  show('a');
+  await arrive(() => window.history.back());
+  expect(onStep.mock.calls).toStrictEqual([[null]]);
+  expect(router).not.toHaveBeenCalled();
+  unmount();
+  other.unmount();
+  await arrive(() => window.history.forward());
+  expect(router).toHaveBeenCalledOnce();
+  expect(onStep).toHaveBeenCalledOnce();
+  expect(otherStep).not.toHaveBeenCalled();
+});
+
 it('goes one step back once on closing, after the address is cleared', async () => {
   const { step, show } = mount();
   show('a');
@@ -90,6 +107,7 @@ it('leaves only after the step is taken back', async () => {
   const seen: string[] = [];
   await arrive(() => { step.leave(() => seen.push(address())); expect(seen).toHaveLength(0); });
   expect(seen).toStrictEqual(['/things']);
+  expect(onStep).not.toHaveBeenCalled();
   expect(router).not.toHaveBeenCalled();
 });
 

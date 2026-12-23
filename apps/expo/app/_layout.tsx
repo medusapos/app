@@ -1,5 +1,7 @@
 import '../global.css';
 import '../lib/app-store-dump';
+// Loaded here so its popstate listener is added before the router's, which the browser then runs second.
+import '../lib/use-address-step';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { PortalHost } from '@tallyui/primitives';

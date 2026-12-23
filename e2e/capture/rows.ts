@@ -504,6 +504,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('add-quick-filter-name').fill('Just drinks');
     await expect(page.getByTestId('add-quick-filter-matches')).toHaveText('2 products match on this device');
   } },
+  { id: '02a.9', title: 'Add quick filter, category list', state: 'New quick filter: the category list open with "dri" typed, Drinks the only one left', reach: async (page) => {
+    await rows.find(row => row.id === '02a.6')!.reach(page, 'tablet');
+    await page.getByTestId('quick-filter-starter-category').click();
+    await page.getByTestId('add-quick-filter-category').click();
+    await page.getByTestId('add-quick-filter-category-search').fill('dri');
+    await expect(page.getByRole('option')).toHaveText(['Drinks']);
+  } },
+  { id: '02a.10', title: 'Add quick filter, matching the search', state: 'New quick filter "Product ones" that only holds a search, its preview tiles and Add', reach: async (page) => {
+    await rows.find(row => row.id === '02a.6')!.reach(page, 'tablet');
+    await page.getByTestId('quick-filter-start-scratch').click();
+    await page.getByTestId('add-quick-filter-name').fill('Product ones');
+    await page.getByTestId('add-quick-filter-search').fill('product 1');
+    await expect(page.getByTestId('add-quick-filter-matches')).toHaveText('1 product match on this device');
+    await expect(page.getByTestId('add-quick-filter-add')).toBeEnabled();
+    await page.getByTestId('add-quick-filter-search').scrollIntoViewIfNeeded();
+  } },
   { id: '02b', title: 'Product table', state: "Table view (a phone: v2's row view, j12-5; #1348)", reach: async (page, size) => {
     await page.getByTestId('view-toggle-table').click();
     if (phone(size)) {
@@ -1116,7 +1132,7 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-option-thermal-80mm')).toBeVisible();
   } },
   // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
-  { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
+  { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
     await page.getByTestId('receipt-template-select').click();
     await page.getByTestId('receipt-template-option-thermal-80mm').click();
@@ -1470,7 +1486,17 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
-  { id: '10.3z.1', title: 'Orders reprint, thermal template and the print dialog', state: "A till sale's Orders Receipt with the thermal 80mm template and only the print dialog to print on: the note under the pickers (v2 mismatch-badge.tsx)", only: ['tablet', 'phone'], reach: async (page, size) => {
+  { id: '10.3z.2', title: 'Orders reprint, gift receipt', state: "A till sale's Orders Receipt with the Gift Receipt template, scrolled to its foot: the order number and the day (v2 gift-receipt.html)", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await page.getByTestId('order-detail-receipt').click();
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-gift').click();
+    const frame = page.getByTestId('receipt-thermal-frame').contentFrame();
+    await frame.getByText(/^#.+ · \d{4}-\d{2}-\d{2}$/).scrollIntoViewIfNeeded();
+  }, after: clearReceiptTemplate },
+  { id: '10.3z.1', title: 'Orders reprint, thermal template and the print dialog', state: "A till sale's Orders Receipt with the thermal 80mm template and only the print dialog to print on: the note under the pickers (v2 mismatch-badge.tsx)", reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
@@ -1839,7 +1865,7 @@ export const rows: CaptureRow[] = [
     const first = page.getByTestId(/^orders-row-(?!day-)/).filter({ hasText: /#\d+/ }).first();
     await expect(first).toBeVisible();
     const reference = (await first.innerText()).match(/#(\d+)/)![1]!;
-    await page.getByTestId('orders-search').fill(reference);
+    await page.getByTestId('orders-search').fill(`#${reference}`);
     await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of/);
   } },
   { id: '10.18', title: 'Orders, next page loading', state: 'Load more pressed with the next page held: a spinner under the last row, above Load more (v2 list-footer)', only: ['desktop', 'phone'], reach: async (page, size) => {
@@ -2407,6 +2433,48 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-search').fill('E2E product 4');
     await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
     await expect(page.getByTestId('product-edit-sheet-row-basePrice')).toContainText('—');
+  } },
+  { id: '12.29.1', title: 'Products, two categories at once', state: 'Products area: the Category list open with Food and Drinks ticked, the pill reads "Food +1" and the table lists the products of both.', reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-categories').click();
+    const list = page.getByTestId('products-categories-menu');
+    for (const name of ['Food', 'Drinks']) await list.getByRole('checkbox', { name, exact: true }).click();
+    await expect(page.getByTestId('products-categories')).toHaveText('Food +1');
+  }, after: async (page) => { await page.keyboard.press('Escape'); await page.getByTestId('products-categories-remove').click(); } },
+  { id: '12.24.12', title: 'Products, a search that finds a variation', state: 'Products area searched for the SKU E2E-4B: its product is open on the variation found, a search for the product by name leaves it closed', reach: async (page) => {
+    await openArea(page, 'Products');
+    const open = page.locator('[data-testid^="product-variations-"][aria-expanded="true"]');
+    await page.getByTestId('products-search').fill('E2E product 4');
+    await expect(page.getByText('E2E product 4', { exact: true }).first()).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await page.getByTestId('products-search').fill('E2E-4B');
+    await expect(page.locator('[data-testid^="product-row-"]')).toHaveCount(2);
+  } },
+  { id: '12.24.11', title: 'Products, a product with ten sizes', state: 'A product of ten sizes open in place, the tenth chosen and its list opened again: no search box, and the list has scrolled to the chosen size (v2 variations/filters.tsx)', reach: async (page) => {
+    const { shipping_profiles: [profile] } = await admin('GET', '/admin/shipping-profiles?type=default&order=created_at&limit=1');
+    const { products: [seeded] } = await admin('GET', '/admin/products?handle=e2e-1&fields=sales_channels.id');
+    const sizes = ['34', '35', '36', '37', '38', '39', '40', '41', '42', '43'];
+    const found = (await admin('GET', '/admin/products?handle=capture-shoe&fields=id')).products[0];
+    if (!found) await admin('POST', '/admin/products', { title: 'Capture shoe', handle: 'capture-shoe', status: 'published', shipping_profile_id: profile.id,
+      sales_channels: [{ id: seeded.sales_channels[0].id }], options: [{ title: 'Size', values: sizes }],
+      variants: sizes.map(size => ({ title: size, sku: `SHOE-${size}`, manage_inventory: false, options: { Size: size }, prices: [{ currency_code: 'eur', amount: 60 }] })) });
+    await page.reload();
+    await openArea(page, 'Products');
+    await page.getByTestId('products-search').fill('Capture shoe');
+    await page.getByRole('button', { name: /variations, Capture shoe$/ }).click({ timeout: 45_000 });
+    const chip = page.getByTestId('products-place-options').getByRole('button', { name: /^Size/ }).first();
+    await chip.click();
+    await expect(page.getByRole('radio')).toHaveCount(10);
+    await expect(page.getByRole('radio').first()).toBeFocused();
+    await page.getByRole('radio', { name: '43', exact: true }).click();
+    if (await page.getByRole('radio').count()) await page.keyboard.press('Escape');
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await chip.click();
+    await expect(page.getByRole('radio', { name: '43', exact: true })).toBeFocused();
+    await expect(page.getByRole('radio', { name: '43', exact: true })).toBeInViewport({ ratio: 1 });
+  }, after: async () => {
+    const [shoe] = (await admin('GET', '/admin/products?handle=capture-shoe&fields=id')).products;
+    if (shoe) await admin('DELETE', `/admin/products/${shoe.id}`);
   } },
   { id: '12.24', title: 'Products, option chips in place', state: 'Products area, E2E product 4 open in place: the Variant chip with its check icon, Tags and Collections with folders appear in a band under the column heads on the tablet and above the list on the phone.',
     only: ['tablet', 'phone'], reach: async (page) => {
@@ -3287,6 +3355,7 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'scanner');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+    await expect(page.getByTestId('barcode-test-history-0')).toBeVisible();
     await wedgeScan(page, '4006381333931', { enter: true });
     await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();

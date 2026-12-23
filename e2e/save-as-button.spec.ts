@@ -132,6 +132,8 @@ test('Product settings adds category and Low stock quick filters to the Sale bar
 test('on a short window Save as button and Edit quick filter keep their foot in view while the body scrolls', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 360, height: 480 });
+  // The narrow layout has its own search box, so the typing waits for it.
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
   // "E2E" matches all five seeded products, so the matches line has its five names under it.
   await page.getByPlaceholder('Search products', { exact: true }).fill('E2E');
   const expectFootStays = async (foot: string, matches: string) => {
