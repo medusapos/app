@@ -102,36 +102,39 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
   const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
-  const { saleId, orderId } = useLocalSearchParams();
+  const { saleId, orderId, view: addressView } = useLocalSearchParams();
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
   const restoring = useRef(false);
   const [restoreMiss, setRestoreMiss] = useState<'missing' | 'failed' | null>(connector.getOrders ? null : 'failed');
-  const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
+  // As in WCPOS v2, a receipt has its own address, so a reload shows it again. Read once, on load: a change of view inside
+  // the sheet writes the address only, since a new initialView resets the sheet.
+  const [initialView, setInitialView] = useState<'detail' | 'receipt'>(openId && addressView === 'receipt' ? 'receipt' : 'detail');
+  const onReceiptChange = (showing: boolean) => router.setParams({ view: showing ? 'receipt' : undefined });
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
     setOpenStoreId(null);
     setInitialView(view);
     setOpenId(id);
-    router.setParams({ saleId: id, orderId: undefined });
+    router.setParams({ saleId: id, orderId: undefined, view: view === 'receipt' ? view : undefined });
   };
   const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
   const onReceipt = (id: string) => onOpen(id, 'receipt');
   const [checkedOrder, setCheckedOrder] = useState<StoreOrder | null>(null);
-  const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
+  const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>(openStoreId && addressView === 'receipt' ? 'receipt' : 'detail');
   const onOpenStore = (order: StoreOrder, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = false;
     setOpenId(null);
     setStoreInitialView(view);
     setOpenStoreId(order.id);
-    router.setParams({ orderId: order.id, saleId: undefined });
+    router.setParams({ orderId: order.id, saleId: undefined, view: view === 'receipt' ? view : undefined });
   };
   const onReceiptStore = (order: StoreOrder) => onOpenStore(order, 'receipt');
   const onClose = () => {
     restoring.current = false;
     setOpenId(null);
     setOpenStoreId(null);
-    router.setParams({ saleId: undefined, orderId: undefined });
+    router.setParams({ saleId: undefined, orderId: undefined, view: undefined });
   };
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
   // to list it: the refund form reads what is left of each line from the store's copy.
@@ -346,7 +349,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
-    <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
+    <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose}
       receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
@@ -356,7 +359,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
-    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatOrderDate}
+    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onReceiptChange={onReceiptChange} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
         if (!order) return false;
