@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useAddressStep } from '../lib/use-address-step';
+import { useAddressStep, useOverlayStep } from '../lib/use-address-step';
 
 const router = vi.fn(), onStep = vi.fn(), platform = Platform.OS;
 const address = () => window.location.pathname + window.location.search;
@@ -122,5 +122,75 @@ it.each(['web', 'ios', 'android'] as const)('closes and leaves at once without a
   expect(go).toHaveBeenCalledOnce();
   step.close();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  expect([push.mock.calls.length, back.mock.calls.length]).toStrictEqual([0, 0]);
+});
+
+const onBack = vi.fn(() => true);
+const overlay = () => renderHook(() => useOverlayStep(onBack));
+const heard = () => [onBack, onStep, router].map(listener => listener.mock.calls.length);
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+
+it("closes an overlay on Back before the record or the router hears it, and the record on the next Back", async () => {
+  mount().show('a');
+  const push = vi.spyOn(window.history, 'pushState'), back = vi.spyOn(window.history, 'back');
+  const { unmount } = overlay();
+  const added = [{ id: 'things' }, '', expect.stringMatching(/\/things\?thing=a$/)];
+  expect(push.mock.calls).toStrictEqual([added]);
+  onBack.mockReturnValueOnce(false);
+  await arrive(() => window.history.back());
+  expect(push.mock.calls).toStrictEqual([added, added]);
+  await arrive(() => window.history.back());
+  expect(heard()).toStrictEqual([2, 0, 0]);
+  unmount();
+  await settle();
+  expect(back).toHaveBeenCalledTimes(2);
+  expect(address()).toBe('/things?thing=a');
+  await arrive(() => window.history.back());
+  expect(heard()).toStrictEqual([2, 1, 0]);
+});
+
+it('takes the step back unheard when the overlay closes, and the next Back reaches the record', async () => {
+  mount().show('a');
+  const { unmount } = overlay();
+  await arrive(unmount);
+  expect(address()).toBe('/things?thing=a');
+  expect(heard()).toStrictEqual([0, 0, 0]);
+  await arrive(() => window.history.back());
+  expect(onStep.mock.calls).toStrictEqual([[null]]);
+  expect(heard()).toStrictEqual([0, 1, 0]);
+});
+
+it('gives an overlay that opens while the last step is taken back one step of its own', async () => {
+  mount().show('a');
+  const back = window.history.back.bind(window.history);
+  const { unmount } = overlay();
+  vi.spyOn(window.history, 'back').mockImplementationOnce(() => { back(); overlay(); });
+  await arrive(unmount);
+  expect(heard()).toStrictEqual([0, 0, 0]);
+  await arrive(back);
+  expect(heard()).toStrictEqual([1, 0, 0]);
+  expect(address()).toBe('/things?thing=a');
+});
+
+it('leaves the history alone when the address changed before or just after the overlay closed', async () => {
+  mount().show('a');
+  const back = vi.spyOn(window.history, 'back');
+  const first = overlay();
+  write('/things?thing=b');
+  first.unmount();
+  await settle();
+  overlay().unmount();
+  write('/things');
+  await settle();
+  expect(back).not.toHaveBeenCalled();
+});
+
+it.each([{ os: 'web', state: null }, { os: 'ios', state: { id: 'things' } }, { os: 'android', state: { id: 'things' } }] as const,
+)('adds no overlay step on $os with the state $state', async ({ os, state }) => {
+  Platform.OS = os;
+  window.history.replaceState(state, '');
+  const push = vi.spyOn(window.history, 'pushState'), back = vi.spyOn(window.history, 'back');
+  overlay().unmount();
+  await settle();
   expect([push.mock.calls.length, back.mock.calls.length]).toStrictEqual([0, 0]);
 });

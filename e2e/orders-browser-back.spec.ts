@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { closeOrderDetail, openArea, productSearchPlaceholder, sellBySku, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, productSearchPlaceholder, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 // As in WCPOS v2, an order opened from the list has its own step in the browser's history. The sale's command is
@@ -41,4 +41,40 @@ test("the browser's Back closes an open order and leaves the list as it was", as
   await expect(sheet).toBeVisible();
   await page.goBack();
   await closed();
+});
+
+// As in WCPOS v2, Refund is a step of its own over the order. Nothing is refunded; the sale's stock is put back.
+test("the browser's Back closes an unsent refund and shows the same order", async ({ page }) => {
+  const token = await adminToken();
+  const start = await inventoryLevel(token, 'E2E-2');
+  try {
+    await signIn(page);
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet'), modal = page.getByTestId('refund-modal');
+    const refund = sheet.getByTestId('order-detail-refund');
+    const quantity = modal.locator('[data-testid^="refund-qty-"]').first();
+    await expect(refund).toBeVisible({ timeout: 15_000 });
+    await refund.click();
+    await quantity.getByText('+', { exact: true }).click();
+    await expect(quantity.getByText('1', { exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(modal).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('order-detail-refunded')).toHaveCount(0);
+    await refund.click();
+    await expect(quantity.getByText('0', { exact: true })).toBeVisible();
+    await modal.getByTestId('refund-modal-dismiss').click();
+    await expect(modal).toHaveCount(0);
+    await page.waitForTimeout(500); // Lets the close take its step back, as above.
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(/\/orders$/);
+  } finally {
+    const now = await inventoryLevel(token, 'E2E-2');
+    if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+  }
 });

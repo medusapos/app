@@ -12,6 +12,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
+import { useOverlayStep } from '../lib/use-address-step';
 import { useStoreOffline } from './offline-mark';
 import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
 import { PanelClose } from './panel-close';
@@ -93,8 +94,12 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const error = !ready ? NOT_READY : message || undefined;
   const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
   function dismiss() {
-    if (!inFlight.current) onClose();
+    if (inFlight.current) return false;
+    onClose();
+    return true;
   }
+  // As in v2, the browser's Back closes the form and shows the order it was opened from.
+  useOverlayStep(dismiss);
 
   return <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
     <DialogContent side="right" testID="refund-modal" className="max-w-[640px] flex-col overflow-hidden">
