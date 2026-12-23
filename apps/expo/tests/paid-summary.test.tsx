@@ -213,10 +213,25 @@ it('shows a fixed order discount once and splits it across the line totals', () 
   expect(summary.getByText('Order discount').parentElement!.textContent).toBe('Order discount−€1.00');
   expect(summary.queryByText('Discount')).toBeNull();
   order.lineItems.forEach((line, index) => {
-    const total = within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByTestId('cart-line-price').nextElementSibling!.textContent;
+    const total = within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByTestId('cart-line-price').nextElementSibling!.lastElementChild!.textContent;
     expect(total).toBe(['€23.25', '€7.70'][index]);
     expect(total).toBe(formatMoney({ amount: displayLineTotalMinor(order, line.id), currency: order.currency }));
   });
+});
+
+it('strikes each total before the order discount until On Sale under Total is off', () => {
+  const { order, props, rerender, summary } = renderSummary([{ type: 'fixed', value: 100 }]);
+  const totals = () => order.lineItems.map((line) => Array.from(within(summary.getByTestId(`paid-summary-line-${line.id}`))
+    .getByTestId('cart-line-price').nextElementSibling!.children, (text) => text.textContent));
+  expect(totals()).toEqual([['€24.00', '€23.25'], ['€7.95', '€7.70']]);
+  for (const struck of summary.getAllByTestId('cart-line-original-total')) expect(struck.style.textDecoration).toContain('line-through');
+  rerender(<PaidSummary {...props} columns={{ total: { show: true, onSale: false } }} />);
+  expect(totals()).toEqual([['€23.25'], ['€7.70']]);
+});
+
+it('strikes no total without a discount', () => {
+  const { summary } = renderSummary([]);
+  expect(summary.queryByTestId('cart-line-original-total')).toBeNull();
 });
 
 it('labels a percentage order discount with its rate', () => {
