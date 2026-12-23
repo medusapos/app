@@ -84,6 +84,10 @@ const NO_KINDS: ReadonlyMap<string, readonly PaymentMethodKind[] | null> = new M
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const NO_TENDERED: ReadonlyMap<string, StoreOrderTenderedChange | null> = new Map();
 const NO_THUMBNAILS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
+const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS });
+// `applied`: the last read each order's details came from. `noteSaved`: the last read sent before the order's note was saved.
+const rowDetailReads = (context: SyncContext) =>
+  ({ context, live: true, sent: 0, applied: new Map<string, number>(), noteSaved: new Map<string, number>() });
 
 // The store's orders, page by page, for the search and filters on screen. A newer request drops an older answer,
 // and a change of search, filters or applied count starts again at page 1.
@@ -122,10 +126,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useEffect(() => { unauthorized.current = onUnauthorized; }, [onUnauthorized]);
   // The listed orders' billing addresses by store order id, for the store and token they were read with. Each read
   // outlives a newer page, search or filter; per id, a later read's answer wins. A new store or token starts empty.
-  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS }));
-  const billingReads = useRef({ context, live: true, sent: 0, applied: new Map<string, number>() });
+  const [billing, setBilling] = useState(() => noRowDetails(context));
+  const billingReads = useRef(rowDetailReads(context));
   useEffect(() => {
-    const reads = { context, live: true, sent: 0, applied: new Map<string, number>() };
+    const reads = rowDetailReads(context);
     billingReads.current = reads;
     return () => { reads.live = false; };
   }, [context]);
@@ -138,6 +142,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
       const freshIds = new Set(fresh.map(([id]) => id));
+      // A read sent before the note was saved may hold the old note: the rest of it still lands.
+      const freshNotes = new Set([...freshIds].filter((id) => (reads.noteSaved.get(id) ?? 0) < sent));
       setBilling((before) => ({ context: reads.context,
         addresses: new Map([
           ...[...(before.context === reads.context ? before.addresses : [])].filter(([id]) => !freshIds.has(id)),
@@ -152,8 +158,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
           ...[...kinds].filter(([id]) => freshIds.has(id)),
         ]),
         notes: new Map([
-          ...[...(before.context === reads.context ? before.notes : [])].filter(([id]) => !freshIds.has(id)),
-          ...[...notes].filter(([id]) => freshIds.has(id)),
+          ...[...(before.context === reads.context ? before.notes : [])].filter(([id]) => !freshNotes.has(id)),
+          ...[...notes].filter(([id]) => freshNotes.has(id)),
         ]),
         phones: new Map([
           ...[...(before.context === reads.context ? before.phones : [])].filter(([id]) => !freshIds.has(id)),
@@ -192,6 +198,17 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       if (reads.live && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onRefused();
     });
   }, []);
+  // Shows a note the store just saved without waiting for a read. The same function until the store or token changes;
+  // one from an earlier store or token does nothing.
+  const showSavedNote = useCallback((id: string, note: string | null) => {
+    const reads = billingReads.current;
+    if (!reads.live || reads.context !== context) return;
+    reads.noteSaved.set(id, reads.sent);
+    setBilling((before) => {
+      const current = before.context === context ? before : noRowDetails(context);
+      return { ...current, notes: new Map([...current.notes, [id, note]]) };
+    });
+  }, [context]);
 
   useEffect(() => {
     const current = ++request.current;
@@ -316,7 +333,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   }, [connector, registerContext, readBilling]);
   const storeTotal = unfiltered?.context === context ? unfiltered.total : undefined;
   return {
-    refused, refresh,
+    refused, refresh, showSavedNote,
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore,
     total: storeTotal !== undefined && result?.total !== undefined ? Math.max(storeTotal, result.total) : result?.total,
     // v2's pending searching state is never shown for Load more.

@@ -1929,6 +1929,95 @@ describe('Reopen a store order (row 10.3)', () => {
       expect(cell(key, 'note-text')).toBe('Knock');
     });
 
+  describe.each(['own', 'store'] as const)('the saved note of an %s order, without waiting for a read', (kind) => {
+    const [view, prefix] = kind === 'own' ? ['order-detail', 'order-detail'] : ['store-order-detail', 'store-order'];
+    const form = `${prefix}-edit-form`;
+    const row = (note: string, street = 'Old St 1') => billingAnswer([{ ...address('order_9', street), metadata: { tally_note: note } }]);
+    /** Opens the order on its Edit tab. `details` answers the row-details reads and `noteRoute` the note's, once open. */
+    async function openEdit() {
+      const mine: PosOrder = { ...sale('Hat', 'applied'), note: 'Ring', serverRefs: { orderId: 'order_9', totalMinor: 1200 } };
+      const placed = storeOrder(9, kind === 'own' ? { clientOrderId: mine.id } : {});
+      const store = {
+        details: async () => row('Ring'),
+        noteRoute: async (body?: { note: string | null }) => Response.json({ orderId: 'order_9', note: body ? body.note : 'Ring' }),
+      };
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 35 } };
+      billingFetch.mockImplementation(async (url, init) => url.endsWith('/permissions') ? Response.json({ permissions: { editProducts: true, editOrders: true } })
+        : url.endsWith('/note') ? store.noteRoute(init?.body ? JSON.parse(String(init.body)) : undefined) : store.details());
+      if (kind === 'own') withSales(mine);
+      listOrders.mockResolvedValue(page([placed]));
+      connector.getOrders = vi.fn(async () => [placed]);
+      const read = vi.fn(async () => ({ billingAddress: { address1: 'Old St 1' } }));
+      connector.orderEdit = { fields: ['billingAddress'], read, update: async () => ({ status: 'saved', snapshot: { billingAddress: { address1: 'New St 2' } } }) };
+      await mount();
+      const key = kind === 'own' ? mine.id : 'order_9';
+      fireEvent.click(within(screen.getByTestId(`orders-row-${key}`)).getByRole('button', { name: /^Open order / }));
+      await settle();
+      const tab = async (name: string) => { fireEvent.click(screen.getByTestId(`${prefix}-tab-${name}`)); await settle(); };
+      await tab('edit');
+      const type = (value: string) => fireEvent.change(screen.getByTestId(`${form}-note-input`), { target: { value } });
+      const save = async (value: string) => { type(value); fireEvent.click(screen.getByTestId(`${form}-note-save`)); await settle(); };
+      const shown = async () => {
+        await tab('view');
+        const icon = screen.queryByTestId(`orders-row-${key}-note-icon`);
+        if (icon && !screen.queryByTestId(`orders-row-${key}-note-text`)) fireEvent.click(icon);
+        return [screen.queryByTestId(`${view}-note-text`)?.textContent, icon ? cell(key, 'note-text') : undefined];
+      };
+      return { store, read, key, tab, type, save, shown };
+    }
+    const failed = async () => billingAnswer([], 500), waiting = () => new Promise<Response>(() => {});
+
+    it.each([
+      ['succeeds', async () => row('Knock'), 'Knock', 'Knock'], ['answers 500', failed, 'Knock', 'Knock'],
+      ['cannot reach the store', () => Promise.reject(new Error('offline')), 'Knock', 'Knock'], ['is still waiting', waiting, 'Knock', 'Knock'],
+      ["brings another till's newer note", async () => row('Bell'), 'Knock', 'Bell'], ['fails after the note was cleared', failed, '', undefined],
+    ] as const)('when the read after it %s', async (_name, details, to, expected) => {
+      const { store, read, save, shown } = await openEdit();
+      store.details = details;
+      await save(to);
+      expect(await shown()).toEqual([expected, expected]);
+      // One for the tab and one for the save: the tab never opened again on a new connector.
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('when a read sent before it answers last: only that read\'s other details land', async () => {
+      const { store, key, tab, save, shown } = await openEdit();
+      let answer!: (response: Response) => void;
+      store.details = () => new Promise(resolve => { answer = resolve; });
+      await tab('view');
+      fireEvent.click(screen.getByTestId('order-detail-sync'));
+      await settle();
+      const answerEarlier = answer;
+      expect(answerEarlier).toBeTypeOf('function');
+      store.details = failed;
+      await tab('edit');
+      await save('Knock');
+      await act(async () => answerEarlier(row('Ring', 'Late St 3')));
+      await settle();
+      expect(await shown()).toEqual(['Knock', 'Knock']);
+      expect(screen.getByTestId(`${view}-billing`).textContent).toContain('Late St 3');
+      expect(cell(key, 'billing')).toContain('Late St 3');
+    });
+
+    it.each([['conflict', { code: 'note_changed', note: 'Side door' }, 409], ['refusal', { code: 'forbidden' }, 403]])(
+      'is not there after a %s', async (_name, body, status) => {
+        const { store, save, shown } = await openEdit();
+        store.noteRoute = async () => Response.json(body, { status });
+        await save('Knock');
+        expect(await shown()).toEqual(['Ring', 'Ring']);
+      });
+
+    it('keeps note text typed but not saved when an address is saved and the note cannot be read', async () => {
+      const { store, type } = await openEdit();
+      type('Knock');
+      store.noteRoute = async () => Response.json({}, { status: 500 });
+      fireEvent.change(screen.getByTestId(`${form}-billing-fields-address1`), { target: { value: 'New St 2' } });
+      fireEvent.click(screen.getByTestId(`${form}-billing-save`));
+      await settle();
+      expect((screen.getByTestId(`${form}-note-input`) as HTMLTextAreaElement).value).toBe('Knock');
+    });
+  });
+
   it('a note the store never got stays on the sale and its receipt, marked as not sent', async () => {
     const mine: PosOrder = { ...sale('Hat', 'applied'), note: 'Ring', sentVersion: 6, serverRefs: { orderId: 'order_9', totalMinor: 1200 } };
     billingFetch.mockImplementation(async () => billingAnswer([address('order_9', 'Old St 1')]));

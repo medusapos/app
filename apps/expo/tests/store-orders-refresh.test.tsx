@@ -153,3 +153,27 @@ it.each([3, 5])('rereads %i listed pages up to the first 100 orders', async page
   expect(listOrders).toHaveBeenCalledTimes(pages + 1);
   expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: Math.min(100, 25 * pages) });
 });
+
+it('shows a saved note of an order whose details were never read, and nothing else of it', async () => {
+  vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+  const { result } = mount();
+  await advance(0);
+  const empty = result.current;
+  act(() => result.current.showSavedNote('1', 'Knock'));
+  expect([...result.current.notes]).toEqual([['1', 'Knock']]);
+  for (const key of ['addresses', 'billing', 'editable', 'paymentKinds', 'phones', 'shipping'] as const) expect(result.current[key]).toEqual(empty[key]);
+});
+
+it.each([['store', { baseUrl: 'https://other.test' }], ['token', { token: 'u' }]])(
+  'a note saved for the %s before it changed is not shown after', async (_name, change) => {
+    const { result, rerender } = renderHook(next => useStoreOrders(next, '', filters, 0, reportUnauthorized, true), { initialProps: session });
+    await advance(0);
+    const { showSavedNote } = result.current;
+    rerender({ ...session, ...change });
+    await advance(0);
+    act(() => showSavedNote('1', 'Knock'));
+    expect(result.current.notes.get('1')).toBeUndefined();
+    act(() => result.current.showSavedNote('1', 'Bell'));
+    act(() => showSavedNote('1', 'Knock'));
+    expect(result.current.notes.get('1')).toBe('Bell');
+  });
