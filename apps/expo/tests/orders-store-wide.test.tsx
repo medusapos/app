@@ -1875,6 +1875,10 @@ describe('Reopen a store order (row 10.3)', () => {
         fireEvent.click(screen.getByTestId('order-detail-tab-view'));
         expect(screen.getByTestId('order-detail-billing').textContent).toContain('New St 2');
         if (where === 'listed') expect(cell(mine.id, 'billing')).toContain('New St 2');
+        // JSON keeps the sale as it was sent.
+        fireEvent.click(screen.getByTestId('order-detail-tab-json'));
+        fireEvent.click(screen.getByTestId('order-detail-json-mode'));
+        expect(JSON.parse(screen.getByTestId('order-detail-json-raw').textContent!).customer.billing).toEqual({ address1: 'Old St 1' });
         gate = new Promise(resolve => { open = resolve; });
         await save('Late St 3');
         window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
@@ -2291,6 +2295,21 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(cell(own.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
     expect(cell(plain.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
   });
+
+  it.each([[11, '—'], [10, 'Main St 5, Berlin, DE']] as const)(
+    "a sale sent at order.create %i whose store order has the shop's address shows %s", async (sentVersion, shown) => {
+      const own = { ...sale('Red hat', 'applied'), sentVersion, customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
+      const shop = { address_1: 'Shop St 1', city: 'Copenhagen', country_code: 'dk' };
+      withSales(own);
+      listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: own.id })]));
+      billingFetch.mockImplementation(async () => billingAnswer([{ ...address('order_9', '', shop), shipping_address: shop, metadata: { tally_client_id: own.id } }]));
+      await mount();
+      await settle();
+      expect(cell(own.id, 'billing')).toBe(shown);
+      fireEvent.click(within(screen.getByTestId(`orders-row-${own.id}`)).getByRole('button', { name: /^Open order / }));
+      await settle();
+      expect(!!screen.queryByTestId('order-detail-billing')?.textContent?.includes('Main St 5')).toBe(shown !== '—');
+    });
 
   it.each([
     ['a failed read', () => Promise.reject(new TypeError('Failed to fetch'))],

@@ -248,8 +248,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // Once sent, a sale's billing address lives on Medusa's own field, where the Edit tab, another till or Admin changes it, so
   // the row and View show the store's. The till's row stays what was sent: it is neither rewritten nor shown differently in JSON.
   const withStoreBilling = useCallback((order: PosOrder, storeId?: string): PosOrder => {
-    const billing = storeId && store.editable.get(storeId)?.billing ? store.addresses.get(storeId)?.billing : null;
-    return billing && order.customer?.billing ? { ...order, customer: { ...order.customer, billing } } : order;
+    if (!storeId || !order.customer?.billing || !store.editable.get(storeId)?.billing) return order;
+    // No address here means the order's is the shop's own, shown as none; a sale sent before order.create 11 may never have sent its own.
+    const billing = store.addresses.get(storeId)?.billing ?? undefined;
+    return billing || (order.sentVersion ?? 0) >= 11 ? { ...order, customer: { ...order.customer, billing } } : order;
   }, [store.editable, store.addresses]);
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
