@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
 import type { StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
@@ -46,7 +46,7 @@ const order: StoreOrder = {
   payments: [{ id: 'pay_1', method: 'Card reader', amountMinor: 1500 }], refunds: [],
 };
 const other = { ...order, id: 'order_2', reference: '1002' };
-const cleared = { saleId: undefined, orderId: undefined };
+const cleared = { saleId: undefined, orderId: undefined, view: undefined };
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 async function mount(params: typeof route.params = {}) {
   route.params = params;
@@ -77,7 +77,7 @@ it('writes just the store id on row press and clears both ids on dismiss', async
   const view = await mount();
   fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
   await settle();
-  const opened = { orderId: order.id, saleId: undefined };
+  const opened = { orderId: order.id, saleId: undefined, view: undefined };
   expect(setParams.mock.calls).toStrictEqual([[opened]]);
   route.params = { orderId: order.id };
   view.rerender(<><OrdersScreen /><PortalHost /></>);
@@ -94,12 +94,51 @@ it('writes just the sale id on row press and clears both ids on dismiss', async 
   await mount();
   fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(sale)}` }));
   await settle();
-  const opened = { saleId: sale.id, orderId: undefined };
+  const opened = { saleId: sale.id, orderId: undefined, view: undefined };
   expect(setParams.mock.calls).toStrictEqual([[opened]]);
   fireEvent.click(screen.getByTestId('order-detail-dismiss'));
   await settle();
   expect(setParams.mock.calls).toStrictEqual([[opened], [cleared]]);
   expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+});
+
+describe.each([
+  { kind: 'till sale', ids: { saleId: sale.id } as Record<string, string>, opened: { saleId: sale.id, orderId: undefined }, id: sale.id, sheet: 'order-detail' },
+  { kind: 'store order', ids: { orderId: order.id } as Record<string, string>, opened: { orderId: order.id, saleId: undefined }, id: order.id, sheet: 'store-order' },
+])('the receipt of a $kind', ({ ids, opened, id, sheet }) => {
+  const receipt = () => screen.queryByTestId(`${sheet}-receipt-view`);
+  const press = async (element: HTMLElement) => { fireEvent.click(element); await settle(); };
+  beforeEach(() => { outbox.recent = [sale]; listOrders.mockResolvedValue({ orders: [order], hasMore: false }); });
+
+  it('is written with the id by the row button and cleared on dismiss', async () => {
+    localStorage.setItem(`medusapos.order-columns.${session.baseUrl}`, JSON.stringify({ receipt: true }));
+    await mount();
+    await press(screen.getByTestId(`orders-row-${id}-receipt-button`));
+    expect(receipt()).toBeTruthy();
+    expect(setParams.mock.calls).toStrictEqual([[{ ...opened, view: 'receipt' }]]);
+    await press(screen.getByTestId(`${sheet}-dismiss`));
+    expect(setParams.mock.calls.slice(1)).toStrictEqual([[cleared]]);
+  });
+
+  it.each(['Back', 'Close panel'])('writes the view alone when opened inside the sheet and left with %s', async leave => {
+    const view = await mount(ids);
+    await press(screen.getByRole('button', { name: 'Receipt' }));
+    route.params = { ...ids, view: 'receipt' };
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await settle();
+    expect(receipt()).toBeTruthy();
+    await press(screen.getByRole('button', { name: leave }));
+    expect(receipt()).toBeNull();
+    expect(screen.getByTestId(`${sheet}-tab-view`)).toBeTruthy();
+    expect(setParams.mock.calls).toStrictEqual([[{ view: 'receipt' }], [{ view: undefined }]]);
+  });
+
+  it.each([{ view: 'receipt', shown: true }, { view: 'json', shown: false }, { view: ['receipt'], shown: false }])('opens from view=$view: $shown', async ({ view, shown }) => {
+    await mount({ ...ids, view });
+    expect(!!receipt()).toBe(shown);
+    expect(!!screen.queryByTestId(`${sheet}-tab-view`)).toBe(!shown);
+    expect(setParams).not.toHaveBeenCalled();
+  });
 });
 
 it('waits for the saved sale to reach recent before showing its details', async () => {
@@ -200,7 +239,7 @@ it('keeps the order the cashier opened before the read answered', async () => {
   expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1002');
   await act(async () => finish([order]));
   expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1002');
-  expect(setParams.mock.calls).toStrictEqual([[{ orderId: other.id, saleId: undefined }]]);
+  expect(setParams.mock.calls).toStrictEqual([[{ orderId: other.id, saleId: undefined, view: undefined }]]);
 });
 
 it('opens from the list immediately and stays closed after a late answer', async () => {

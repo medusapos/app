@@ -85,10 +85,12 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
+  /** The receipt was opened (true) or left (false) inside the sheet. */
+  onReceiptChange?: (showing: boolean) => void;
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
   cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -103,6 +105,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(initialView === 'receipt' ? 'direct' : false);
+  const showReceipt = (showing: boolean) => { setReprint(showing ? 'fromOrder' : false); onReceiptChange?.(showing); };
   const orders = useOutboxOrders();
   const sessions = orders ? registerCollections(orders).sessions : null;
   const registers = useRegisterList();
@@ -163,7 +166,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     }} /> : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
-    if (reprint === 'fromOrder') setReprint(false);
+    if (reprint === 'fromOrder') showReceipt(false);
     else onClose();
   }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
@@ -177,7 +180,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
-        onBack={() => setReprint(false)} emailReceipt={emailReceipt} notice={notice} />
+        onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
         : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
         showOrderNumber={false}
@@ -232,7 +235,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         } : undefined}
         syncDisabled={syncing}
         onClose={onClose}
-        onReceipt={() => setReprint('fromOrder')} />
+        onReceipt={() => showReceipt(true)} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

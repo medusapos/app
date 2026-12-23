@@ -78,12 +78,14 @@ function EditView({ order, edit, cashier }: { order: StoreOrder; edit: StoreOrde
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   initialView?: 'detail' | 'receipt';
+  /** The receipt was opened (true) or left (false) inside the sheet. */
+  onReceiptChange?: (showing: boolean) => void;
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
   phone?: string;
@@ -104,6 +106,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(false);
+  const showReceipt = (showing: boolean) => { setReprint(showing ? 'fromOrder' : false); onReceiptChange?.(showing); };
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt' ? 'direct' : false); }, [order?.id, initialView]);
   const [sync, setSync] = useState<'idle' | 'pending' | 'failed'>('idle');
   const pending = useRef<Promise<boolean> | null>(null);
@@ -151,7 +154,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
-    if (reprint === 'fromOrder') setReprint(false);
+    if (reprint === 'fromOrder') showReceipt(false);
     else onClose();
   }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
@@ -170,7 +173,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           <TabsTrigger value="json" testID="store-order-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
-        onBack={() => setReprint(false)} />
+        onBack={() => showReceipt(false)} />
         : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         showOrderNumber={false}
@@ -214,7 +217,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onRefund={onRefund}
         onSync={refresh} syncDisabled={sync === 'pending'}
         onClose={onClose}
-        onReceipt={() => setReprint('fromOrder')} />
+        onReceipt={() => showReceipt(true)} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
         <EditView order={order} edit={edit} cashier={cashier} />
