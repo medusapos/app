@@ -21,7 +21,7 @@ import {
 import { AccountButton } from '../components/account-button';
 import { customerSafeSale } from '../lib/customer-display';
 import { useCustomerDisplay } from '../lib/customer-display-context';
-import { FrameMenuButton, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
+import { FrameMenuButton, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
 import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
@@ -1052,7 +1052,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return () => downloadReceiptPdf(page !== undefined ? { html: page }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
-  const { job: autoPrint, pending: autoPrintPending } = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
+  const { job: autoPrint, pending: autoPrintPending } = useAutoPrintReceipt(saleId, printing.settings.autoPrintReceipt,
     // The picker can change before the scheduled job reaches its footer.
     cartSettings.settings.autoShowReceipt ? async () => { await printPaidReceipt(); onPrintDone(); } : printPaidReceipt,
     cartSettings.settings.autoShowReceipt ? undefined : () => {
@@ -1142,6 +1142,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
   const printFailedShown = failedPrint.text !== null && sale.stage.kind === 'cart';
+  // As v2's Reprint: the sale's receipt in Orders, where another printer or template can be picked. The sale stays under it.
+  const openFailedReceipt = () => {
+    const { method, href } = frameStep('sale', 'orders')!;
+    failedPrint.close();
+    router[method]({ pathname: href, params: { saleId: failedPrint.saleId, view: 'receipt' } });
+  };
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
   const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
@@ -1242,7 +1248,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {removedShown && <RemovedToast toast={removedToast.toast!} onUndo={removedToast.undo} onClose={removedToast.close} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
-            {printFailedShown && <PrintFailedToast text={failedPrint.text!} retry={failedPrint.retry} close={failedPrint.close} />}
+            {printFailedShown && <PrintFailedToast text={failedPrint.text!} retry={{ onPress: openFailedReceipt }} close={failedPrint.close} />}
           </View>}
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
