@@ -74,3 +74,9 @@ overrule any of them.
 - **2026-12-22, the Customer column in Orders sorts by the name (AUDIT 18).**
   Different. v2 sorts it by the account number. A Medusa account ID means
   nothing to a cashier, so a list in that order would look unsorted.
+- **2026-12-23, Find printers looks at the usual shop networks (AUDIT 22).**
+  As v2. A browser does not tell a page its own network address, so the
+  search tries seven common networks and sweeps at most two that answer. A
+  printer on any other network is added by its address. On a secure page
+  only Chrome and Edge can search, after the cashier allows local network
+  access; other browsers get a notice that says so.

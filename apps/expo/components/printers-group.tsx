@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
@@ -12,6 +12,7 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
+import { findPrinters, localNetworkPermission, type PrinterSearch } from '../lib/printer-discovery';
 import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printerWebEndpoint, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
@@ -33,6 +34,7 @@ const PRINTER_FORM_RESOURCES = {
     'printer_form.auto_cut': 'Auto-cut paper',
     'printer_form.open_cash_drawer': 'Auto-open cash drawer',
     'printer_form.set_as_default': 'Set as default',
+    'printer_form.no_printers_found': 'No network printers found. Make sure the printer is on the same network, or enter its IP address manually.',
     // An edit saves as you go: its Close button, and what a write that fails says.
     'printer_form.not_saved': 'Not saved',
     'common.close': 'Close',
@@ -46,6 +48,11 @@ const PencilIcon = createSvgIcon('PencilIcon', () => <>
 const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
+// Why Find Printers could not really look.
+const DISCOVER_NOTICES = {
+  denied: "This browser can't reach your network. Allow local network access for this site in the browser's settings, then search again.",
+  unsupported: "This browser can't search the network from a secure page. Use Chrome or Edge, or enter the printer's IP address.",
+};
 const DRAWER_FAILED = "Couldn't open the drawer. Check the printer's address and that it is on.";
 
 // MedusaPOS's receipt printer page, which v2's "Having trouble?" link opens (pinned by medusapos/web#308).
@@ -91,6 +98,10 @@ export function PrintersGroup({ session }: { session: Session }) {
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // What formPending holds, for the buttons' loaders.
   const [formBusy, setFormBusy] = useState({ test: false, drawer: false });
+  const searching = useRef<AbortController | null>(null);
+  const [searchReason, setSearchReason] = useState<PrinterSearch['reason']>();
+  // `editing` changes when the form closes, saves or opens another printer; leaving the page ends a search too.
+  useEffect(() => () => searching.current?.abort(), [editing]);
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
@@ -131,7 +142,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   };
   const showForm = (next: typeof editing) => {
     opening.current += 1; formPending.current = new Set(); testPages.current = 0;
-    setFormBusy({ test: false, drawer: false }); setFormTest(null); setEditing(next);
+    setFormBusy({ test: false, drawer: false }); setFormTest(null); setSearchReason(undefined); setEditing(next);
   };
   const openForm = (printer?: PrinterProfile) => showForm({ printer });
   const closeForm = () => showForm(null);
@@ -168,6 +179,14 @@ export function PrintersGroup({ session }: { session: Session }) {
       ? draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor
       : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
+  };
+  const discover = async () => {
+    searching.current?.abort();
+    const { signal } = searching.current = new AbortController();
+    setSearchReason(undefined);
+    const { printers, reason } = await findPrinters({ secure: window.location.protocol === 'https:', fetch, permission: localNetworkPermission, signal });
+    if (!signal.aborted) setSearchReason(reason);
+    return printers;
   };
   const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printDiagnosticPage(profile, new Date().toLocaleString()), `Sent to ${draft.name}`);
   const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened');
@@ -303,9 +322,11 @@ export function PrintersGroup({ session }: { session: Session }) {
             {/* Its fields scroll and its buttons stay, so nothing around it scrolls. */}
             <PrinterForm layout="dialog" printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm}
               webEndpoint={web ? (draft) => printerWebEndpoint(draft, window.location.protocol === 'https:') : undefined}
+              onDiscover={web ? discover : undefined}
               onAutosave={editing.printer && autosaveTo(editing.printer)}
               onTest={formTestPrint} testLoading={formBusy.test} onOpenDrawer={formOpenDrawer} drawerLoading={formBusy.drawer} />
           </I18nProvider>
+          {searchReason ? <Notice tone="info" testID="printer-form-discover-notice" title={DISCOVER_NOTICES[searchReason]} /> : null}
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
