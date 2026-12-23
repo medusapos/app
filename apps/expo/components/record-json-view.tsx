@@ -26,7 +26,7 @@ export function useJsonCopy(toastTestID: string): { copyText?: (text: string) =>
   }
   return {
     copyText: Platform.OS === 'web' ? copyText : undefined,
-    toast: copyFailure > 0 ? <Toast testID={toastTestID} accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
+    toast: copyFailure > 0 ? <Toast testID={toastTestID} accessibilityRole="alert" className="max-w-md justify-start gap-3 bg-background p-3 border-warning">
       <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
       <View className="text-warning"><WarningIcon size={24} /></View>
       <ToastTitle className="text-foreground">Could not copy</ToastTitle>

@@ -2731,6 +2731,25 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
+  { id: '12.49', title: 'Variation sheet, JSON', state: "Variation B's sheet on its JSON tab after a copy the browser refused: the variation's own record, a copy button on each node, Could not copy under it (v2 p1-5)",
+    reach: async (page) => {
+    const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
+    await openArea(page, 'Products');
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await page.getByTestId(`product-open-${variantId}`).click();
+    await page.getByTestId('product-edit-sheet-tabs-tab-json').click();
+    const json = page.getByTestId('product-edit-sheet-tabs-json');
+    await expect(json.getByText('"E2E-4B"')).toBeVisible();
+    await expect(json.getByText('"E2E-4"')).toHaveCount(0);
+    const copy = page.getByTestId('product-edit-sheet-tabs-json-copy-root');
+    // Headless Chromium has no clipboard permission: a stand-in keeps the first copy and refuses the second.
+    await page.evaluate(() => { const copied: string[] = []; Object.assign(window, { copied });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { if (copied.push(text) > 1) throw new Error('refused'); } } }); });
+    await copy.click();
+    expect(JSON.parse(await page.evaluate(() => (window as unknown as { copied: string[] }).copied[0]!)).id).toBe(variantId);
+    await copy.click();
+    await expect(page.getByTestId('product-edit-sheet-json-copy-error')).toBeInViewport();
+  } },
   { id: '12.38', title: 'Products, Product Settings tooltip', state: 'The Product Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').hover();
