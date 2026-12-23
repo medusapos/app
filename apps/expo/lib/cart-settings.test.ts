@@ -106,7 +106,7 @@ describe('cart-settings', () => {
   });
 
   it.each([{ total: { show: 'yes' } }, { unknown: { show: true } }, { image: { split: true } }, { price: true }, [],
-    { order: ['nope'] }, { order: ['total', 'total'] }, { order: 'total' }, { regularPrice: { onSale: true } }])(
+    { order: ['nope'] }, { order: ['total', 'total'] }, { order: 'total' }, { regularPrice: { onSale: true } }, { total: { split: true } }])(
     'keeps the other fields and uses the default columns on invalid stored columns: %j', (columns) => {
       const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns };
       const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
@@ -130,6 +130,12 @@ describe('cart-settings', () => {
       columns: { price: { show: true, onSale: false }, regularPrice: { show: true }, order: ['total', 'quantity'] } };
     saveCartSettings(storage, 'https://a.test', settings);
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
+  });
+
+  it('reads back On Sale off under Total unchanged', () => {
+    const columns = { total: { show: true, onSale: false } };
+    const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify({ ...DEFAULT_CART_SETTINGS, columns }) });
+    expect(loadCartSettings(storage, 'https://a.test').columns).toEqual(columns);
   });
 
   it('drops unknown and repeated ids and inserts missing columns before their default next neighbour, or last', () => {
