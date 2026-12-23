@@ -1839,7 +1839,7 @@ export const rows: CaptureRow[] = [
     const first = page.getByTestId(/^orders-row-(?!day-)/).filter({ hasText: /#\d+/ }).first();
     await expect(first).toBeVisible();
     const reference = (await first.innerText()).match(/#(\d+)/)![1]!;
-    await page.getByTestId('orders-search').fill(reference);
+    await page.getByTestId('orders-search').fill(`#${reference}`);
     await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of/);
   } },
   { id: '10.18', title: 'Orders, next page loading', state: 'Load more pressed with the next page held: a spinner under the last row, above Load more (v2 list-footer)', only: ['desktop', 'phone'], reach: async (page, size) => {
@@ -3266,6 +3266,7 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'scanner');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+    await expect(page.getByTestId('barcode-test-history-0')).toBeVisible();
     await wedgeScan(page, '4006381333931', { enter: true });
     await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
