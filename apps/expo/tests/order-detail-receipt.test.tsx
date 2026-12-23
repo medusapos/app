@@ -67,10 +67,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('order detail Receipt (row 10.3)', () => {
-  function sale(cashierRef?: string): PosOrder {
-    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  function sale(cashierRef?: string, ratePpm = 0): PosOrder {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => ratePpm } });
     builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
-    builder.addPayment({ method: 'cash', amountMinor: 1200 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     return { ...finalizeOrder(builder.getSnapshot()), cashierRef, syncStatus: 'applied' };
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
@@ -98,6 +98,20 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     expect(screen.queryByTestId('receipt-email-open')).toBeNull();
+  });
+
+  it("the sheet, the Standard reprint and a thermal reprint read the store's name for the rate", async () => {
+    saveCachedSettings(localStorage, 'https://store.test', { ...settings, taxRates: [{ name: 'Danish VAT', rate: 25, isDefault: true }] });
+    const order = sale(undefined, 250_000);
+    render(sheet(order));
+    const receipt = await screen.findByTestId('order-detail-receipt');
+    expect(screen.getByText('Danish VAT 25%')).toBeTruthy();
+    fireEvent.click(receipt);
+    expect(screen.getByLabelText('Danish VAT 25%: €3.00')).toBeTruthy();
+    cleanup();
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(order, undefined, undefined, 'receipt'));
+    expect((await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc')).toContain('Danish VAT 25%');
   });
 
   const warning = 'Awaiting store · not yet confirmed';

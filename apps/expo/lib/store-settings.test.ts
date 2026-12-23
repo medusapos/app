@@ -3,7 +3,7 @@ import { NO_POS_ACCESS_MESSAGE, type SessionStorage } from './session';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
-  saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings,
+  saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, storeTaxLabels, type StoreSettings,
 } from './store-settings';
 
 const session = { baseUrl: 'http://localhost:9000', email: 'admin@tally.test', token: 'jwt' };
@@ -306,6 +306,22 @@ describe('settings cache', () => {
       expect(() => saveCachedSettings(unavailable, session.baseUrl, settings)).not.toThrow();
     }
   });
+});
+
+describe('storeTaxLabels', () => {
+  const rate = (name: string, percent?: number) => ({ name, rate: percent, isDefault: false });
+  it.each([
+    ['a named rate', [rate('Danish VAT', 25)], { 250_000: 'Danish VAT 25%' }],
+    ['a name with its percent', [rate('VAT 20%', 20)], { 200_000: 'VAT 20%' }],
+    ['a fractional rate', [rate('US NY', 8.875)], { 88_750: 'US NY 8.875%' }],
+    ['a rate without a number', [rate('Unknown'), rate('Danish VAT', 25)], { 250_000: 'Danish VAT 25%' }],
+    ['one label twice at one percent', [rate('VAT', 25), rate('VAT', 25)], { 250_000: 'VAT 25%' }],
+    ['two labels at one percent', [rate('Danish VAT', 25), rate('Swedish VAT', 25), rate('Food', 12)], { 120_000: 'Food 12%' }],
+    ['no rates', undefined, {}],
+  ])('%s', (_, taxRates, expected) => {
+    expect(storeTaxLabels({ ...settings, taxRates })).toEqual(expected);
+  });
+  it('no settings', () => { expect(storeTaxLabels(null)).toEqual({}); });
 });
 
 describe('store settings choice', () => {

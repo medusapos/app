@@ -22,11 +22,11 @@ let sale: ReturnType<typeof useSale>;
 type Props = { capabilities?: ServerCapabilities; onSaleCompleted?: (order: PosOrder) => void; settings?: PricingSettings };
 function SaleView({ settings = pricing, ...props }: Props) {
   sale = useSale(settings, { registerId: 'register-1', cashierRef: 'cashier', ...props });
-  return <Cart sale={sale} taxLabel={(ppm) => `VAT ${ppm / 10000}%`} />;
+  return <Cart sale={sale} taxLabel={(ppm) => `Tax ${ppm / 10000}%`} />;
 }
 const Harness = (props: Props) => <TaxProvider {...taxProviderProps(props.settings ?? pricing)}><SaleView {...props} /></TaxProvider>;
 const receiptStore = { name: 'Shop', address: undefined };
-const taxLabel = (ppm: number) => `VAT ${ppm / 10000}%`;
+const taxLabel = (ppm: number) => `Tax ${ppm / 10000}%`;
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 function discount(opener: string, type: 'Percent' | 'Amount', value: string) {
   // The line action has no button role; scope its text to the line, away from the totals row. TallyUI 3.14.0 wraps the line's quantity and Remove buttons, one level deeper, in its actions row.
@@ -170,7 +170,7 @@ describe('discounts in the cart', { timeout: 20_000 }, () => {
     expect(display.lines.reduce((sum, row) => sum + row.amountMinor, 0)).toBe(display.subtotalMinor);
     expect(display.lines.flatMap((row) => row.discounts).reduce((sum, row) => sum + row.amountMinor, display.orderDiscountMinor))
       .toBe(display.discountMinor);
-    const taxName = `${inclusive ? 'incl. ' : ''}VAT 25%`;
+    const taxName = `${inclusive ? 'incl. ' : ''}Tax 25%`;
     const tax = `${taxName}: ${money(display.taxMinor)}`;
     const lineTotal = within(screen.getByText('Shirt').parentElement!.parentElement!).getByText(`${money(2200)}`);
     expect(lineTotal.textContent).toBe(money(displayLineTotalMinor(sale.order, line.id)));
@@ -182,7 +182,7 @@ describe('discounts in the cart', { timeout: 20_000 }, () => {
     }
     // TallyUI 4.0.0's cart tax row: the label and an Including/Excluding tax tag, then the amount (the receipt keeps "incl. ").
     expect(footer.getByTestId('cart-total-tax-0').textContent)
-      .toBe(`VAT 25%${inclusive ? 'Including' : 'Excluding'} tax${money(display.taxMinor)}`);
+      .toBe(`Tax 25%${inclusive ? 'Including' : 'Excluding'} tax${money(display.taxMinor)}`);
     const order = sale.order;
     cleanup();
     render(<Receipt order={order} store={receiptStore} taxLabel={taxLabel} cashier="cashier" registerId="register-1" newSale={() => {}} />);
@@ -239,7 +239,7 @@ describe('discounts in the cart', { timeout: 20_000 }, () => {
     expect(screen.getByLabelText(`Line discounts: −${money(500)}`)).toBeTruthy();
     expect(screen.queryByLabelText(/^Discount:/)).toBeNull();
     expect(screen.getByLabelText(`Subtotal: ${money(2500)}`)).toBeTruthy();
-    expect(screen.getByLabelText(`VAT 25%: ${money(order.taxMinor)}`)).toBeTruthy();
+    expect(screen.getByLabelText(`Tax 25%: ${money(order.taxMinor)}`)).toBeTruthy();
     expect(screen.getByLabelText(`Total: ${money(order.totalMinor)}`)).toBeTruthy();
     expect(screen.queryByText(/^Includes/)).toBeNull();
   });

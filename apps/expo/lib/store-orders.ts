@@ -9,6 +9,7 @@ import { GUEST_CUSTOMER, ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT, REFUND_LINES_PLUGIN_CONTRACT } from './plugin-contract';
 import type { Session } from './session';
+import { taxNameWithPercent } from './store-settings';
 
 // listOrders' own default page size (its max is 100); WCPOS v2 pages its Orders list the same way.
 export const STORE_ORDERS_PER_PAGE = 25;
@@ -52,15 +53,17 @@ export function mergeOrderRows(unsent: PosOrder[], recent: PosOrder[], store: St
   return rows;
 }
 
+// The order with its rates' names as the sheet and its receipts show them; the store may name a rate without its percent.
+export function withTaxPercents(order: StoreOrder): StoreOrder {
+  return { ...order, taxLines: order.taxLines.map((line) => ({ ...line, label: taxNameWithPercent(line.label, line.ratePpm) })) };
+}
+
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.
 export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: ReadonlyMap<string, string>): {
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string; fees?: string;
   taxLines: OrderDetailTaxLine[];
 } {
-  const taxLines = order.taxLines.map((line) => line.label.includes('%')
-    ? line
-    : { ...line, label: `${line.label} ${line.ratePpm / 10000}%` });
-  const receipt = buildReceiptDataFromStoreOrder({ ...order, taxLines }, { storeName: '' });
+  const receipt = buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: '' });
   // The store receipt builder uses order.pricesIncludeTax for both displayAmountMinor and lineTotalMinor.
   const figures = receiptDetailFigures(receipt);
   // The receipt builder and formatter keep one item per order line, in order.

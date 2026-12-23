@@ -86,7 +86,8 @@ import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
 import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
-import { receiptTaxLabel } from '../lib/order-detail';
+import { taxLabelFor } from '../lib/order-detail';
+import { storeTaxLabels } from '../lib/store-settings';
 import { useOutboxContext } from '../lib/outbox-context';
 import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
@@ -146,9 +147,6 @@ const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 // Both panes fit beside the rail at 768 px.
 const MIN_PANE_WIDTH = 320;
 
-// The rate arrives in parts per million (10 000 ppm = 1%).
-const taxLabel = receiptTaxLabel;
-
 export default function ProductsScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
   const lastEmail = useRef<string | undefined>(undefined);
@@ -165,6 +163,9 @@ function CatalogueCleanup({ onUnmount }: { onUnmount: () => void }) {
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
+  // The store's own rate names on every tax row of the till; the tax itself comes from `pricing`.
+  const taxLabels = useMemo(() => storeTaxLabels(settings), [settings]);
+  const taxLabel = useCallback((ppm: number) => taxLabelFor(taxLabels, ppm), [taxLabels]);
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
   const { choice: readerChoice } = useCardReaderChoice(defaultStorage(), session.baseUrl);
@@ -346,7 +347,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);
   // customerSafeSale already replaced each method ID with its customer-facing label.
-  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method,
+  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName, taxLabels }, methodTitle: (method) => method,
     declinedMessage: 'Payment declined — please try another payment method.' });
   // v2's cart foot: one "Checkout {total}" opens the tender on Cash through the register gate, where the cashier picks
   // the method (Card terminal included), and a ⋮ menu holds Order details (v2's sheet, holding the note) and Void,
@@ -1038,7 +1039,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
   const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order, awaitingStore: awaiting,
     registerName: registerName ?? undefined,
-    posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
+    posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId, taxLabels } : undefined;
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
@@ -1223,7 +1224,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         } : undefined}
         onChangeText={(text) => sale.setNote(clampNote(text))} cartSide={cartSettings.settings.cartSide} phone={phone}
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
-        registerName={registerName ?? undefined}
+        registerName={registerName ?? undefined} taxLabels={taxLabels}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
       {/* No navigation header during a wide tender, so the notes below and both columns clear the strip here. */}
       {!phone && sale.stage.kind === 'tender' ? <View testID="tender-strip-inset" style={{ height: topInset }} /> : null}

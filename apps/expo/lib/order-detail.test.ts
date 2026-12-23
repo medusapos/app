@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import {
-  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
+  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, taxLabelFor, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
 
 function sale(): PosOrder {
@@ -20,6 +20,11 @@ describe('orderStatusBadge', () => {
     expect(orderStatusBadge({ ...order, syncStatus: 'pending' })).toBe('pending');
     expect(orderStatusBadge({ ...order, syncStatus: 'rejected' })).toBe('cancelled');
   });
+});
+
+it('taxLabelFor gives the map\'s label, or Tax n% for a rate it lacks', () => {
+  expect(taxLabelFor({ 250_000: 'Danish VAT 25%' }, 250_000)).toBe('Danish VAT 25%');
+  expect(taxLabelFor({ 250_000: 'Danish VAT 25%' }, 88_750)).toBe('Tax 8.875%');
 });
 
 describe('orderDetailFigures', () => {
@@ -122,7 +127,7 @@ describe('orderDetailFigures', () => {
     const figures = receiptDetailFigures({
       ...receipt, totals: { ...receipt.totals, taxInclusive: true, discountMinor: 150 },
       lineItems: [{ ...receipt.lineItems[0], displayAmountMinor: 1500, lineTotalMinor: 1080 }],
-    }, undefined, order);
+    }, order);
     expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€15.00', total: '€15.00' });
     expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
   });
@@ -173,7 +178,8 @@ describe('orderDetailFigures', () => {
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
     const money = (amount: number) => formatMoney({ amount, currency: receipt.currency });
     const figures = orderDetailFigures(order);
-    expect(figures.taxLines.map((line) => line.label)).toEqual(['VAT 19%', 'VAT 7%']);
+    expect(figures.taxLines.map((line) => line.label)).toEqual(['Tax 19%', 'Tax 7%']);
+    expect(orderDetailFigures(order, undefined, { 190_000: 'German VAT 19%' }).taxLines.map((line) => line.label)).toEqual(['German VAT 19%', 'Tax 7%']);
     expect(figures.taxLines.map((line) => line.amount)).toEqual(receipt.totals.taxLines.map((line) => money(line.amountMinor)));
     expect(receipt.totals.discountMinor).toBeGreaterThan(0);
     expect(figures.discount).toBe(`−${money(receipt.totals.discountMinor)}`);
@@ -191,7 +197,8 @@ describe('orderDetailFigures', () => {
     const order = finalizeOrder(builder.getSnapshot());
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
     const { taxLines } = orderDetailFigures(order);
-    expect(taxLines.map((line) => line.label)).toEqual(['incl. VAT 19%', 'incl. VAT 7%']);
+    expect(taxLines.map((line) => line.label)).toEqual(['incl. Tax 19%', 'incl. Tax 7%']);
+    expect(orderDetailFigures(order, undefined, { 70_000: 'Reduced 7%' }).taxLines.map((line) => line.label)).toEqual(['incl. Tax 19%', 'incl. Reduced 7%']);
     expect(taxLines.map((line) => line.amount)).toEqual(receipt.totals.taxLines.map((line) =>
       formatMoney({ amount: line.amountMinor, currency: receipt.currency })));
   });

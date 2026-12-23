@@ -8,12 +8,30 @@ export type StoreSettings = {
   location: { id: string; name: string; addressLine?: string; receiptAddress?: string; countryCode: string };
   salesChannel?: { id: string; name: string };
   regions?: { id: string; name: string; cashRoundingIncrement?: string }[];
-  // Display only (Settings › Tax and Products); the cart never reads it.
+  // Display only (Settings › Tax, Products and the words of a tax row); no price or tax is worked out from it.
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
 
 export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number]): string {
   return `${rate !== undefined ? `${rate}%` : '—'}${isDefault ? ' · Default' : ''}`;
+}
+
+// A tax row's words: the store's name for the rate with its percent, or the name alone when it already has one.
+export const taxNameWithPercent = (name: string, ratePpm: number) => name.includes('%') ? name : `${name} ${ratePpm / 10000}%`;
+
+// One label per rate in parts per million (10 000 ppm = 1%); a rate whose rows disagree has none.
+export function taxLabelsByRate(rows: readonly { ratePpm: number; label: string }[]): Record<number, string> {
+  return Object.fromEntries(rows.filter((row) => rows.every((other) => other.ratePpm !== row.ratePpm || other.label === row.label))
+    .map((row) => [row.ratePpm, row.label]));
+}
+
+// The store's own rate names as TallyUI's receipt config `taxLabels`.
+export function storeTaxLabels(settings: StoreSettings | null): Record<number, string> {
+  return taxLabelsByRate((settings?.taxRates ?? []).flatMap(({ name, rate }) => {
+    if (rate === undefined) return [];
+    const ratePpm = Math.round(rate * 10000);
+    return [{ ratePpm, label: taxNameWithPercent(name, ratePpm) }];
+  }));
 }
 
 export class StoreSettingsError extends Error {

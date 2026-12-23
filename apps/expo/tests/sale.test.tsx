@@ -58,7 +58,7 @@ const settings: StoreSettings = {
   storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Main', addressLine: '1 High Street', countryCode: 'dk' },
 };
 const store = { name: settings.storeName, address: settings.location.addressLine };
-const taxLabel = (ppm: number) => `VAT ${ppm / 10000}%`;
+const taxLabel = (ppm: number) => `Tax ${ppm / 10000}%`;
 const pricing: PricingSettings = { currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 } };
 const taxContext = { getTaxRatePpm: () => 250000, pricesIncludeTax: false };
 const session = { baseUrl: 'https://store.test', email: 'cashier@store.test', token: 'token' };
@@ -81,7 +81,7 @@ function SaleView({ onSaleCompleted, with: shown = pricing }: HarnessProps) {
   if (sale.stage.kind === 'receipt') return <Receipt order={sale.stage.order} posOrder={sale.stage.posOrder} store={store} taxLabel={taxLabel}
     topInset={topInset} formatDate={formatDate}
     cashier={session.email} registerId="register-1" newSale={sale.newSale} />;
-  return sale.stage.kind === 'cart' ? <Cart sale={sale} taxLabel={(ppm) => `VAT ${ppm / 10000}%`} /> : <Tender sale={sale} confirmVoid />;
+  return sale.stage.kind === 'cart' ? <Cart sale={sale} taxLabel={taxLabel} /> : <Tender sale={sale} confirmVoid />;
 }
 const money = (amount: number) => formatMoney({ amount, currency: settings.currency });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -152,7 +152,7 @@ describe('sale', () => {
     }
     const footer = within(screen.getByTestId('cart-footer'));
     expect(footer.getByText('Subtotal').parentElement!.textContent).toBe(`Subtotal${money(order.subtotalMinor)}`);
-    expect(footer.getByTestId('cart-total-tax-0').textContent).toBe(`VAT 25%Excluding tax${money(order.taxMinor)}`);
+    expect(footer.getByTestId('cart-total-tax-0').textContent).toBe(`Tax 25%Excluding tax${money(order.taxMinor)}`);
     expect(footer.getByText('Total').parentElement!.textContent).toBe(`Total${money(order.totalMinor)}`);
     click('Increase Shirt · Red');
     expect(sale.order.lineItems[1].quantity).toBe(2);
@@ -193,7 +193,7 @@ describe('sale', () => {
     expect(screen.getByLabelText(`Change: ${money(625)}`)).toBeTruthy();
     expect(screen.getByLabelText(`Cash: ${money(4375)}`)).toBeTruthy();
     expect(screen.getByLabelText(`Tendered: ${money(5000)}`)).toBeTruthy();
-    expect(screen.getAllByLabelText(`VAT 25%: ${money(before.taxMinor)}`)).toHaveLength(1);
+    expect(screen.getAllByLabelText(`Tax 25%: ${money(before.taxMinor)}`)).toHaveLength(1);
     expect(screen.getByText('Test shop')).toBeTruthy();
     expect(screen.getByText('1 High Street')).toBeTruthy();
     const finalized = completed.mock.calls[0][0] as PosOrder;
@@ -492,6 +492,37 @@ describe('the paid screen network receipt', () => {
     pickMethod(method);
     await act(async () => { take(); });
   }
+
+  it("the cart, the paid receipt and the paid bill read the store's name for the rate, and follow it", async () => {
+    saveReceiptTemplate(localStorage, session.baseUrl, 'standard');
+    const named = (name: string) => ({ ...settings, taxRates: [{ name, rate: 25, isDefault: true }] });
+    vi.mocked(fetchStoreSettings).mockResolvedValue(named('Danish VAT'));
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
+    // The till reads its store settings again for a new session object.
+    const rename = async (name: string) => {
+      vi.mocked(fetchStoreSettings).mockResolvedValue(named(name));
+      vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session }));
+      await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    };
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    expect(screen.getByTestId('cart-total-tax-0').textContent).toBe('Danish VAT 25%Excluding tax€3.13');
+    await rename('Moms');
+    expect(screen.getByTestId('cart-total-tax-0').textContent).toBe('Moms 25%Excluding tax€3.13');
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    await act(async () => { take(); });
+    const paid = (label: string) => {
+      expect(within(screen.getByTestId('paid-receipt')).getByLabelText(`${label}: €3.13`)).toBeTruthy();
+      expect(screen.getByTestId('paid-summary-tax-0').textContent).toBe(`${label}Excluding tax€3.13`);
+    };
+    paid('Moms 25%');
+    await rename('Danish VAT');
+    paid('Danish VAT 25%');
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-80mm'));
+    expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('Danish VAT 25%');
+  });
 
   it('a Gift Receipt pick lasts for that sale only', async () => {
     await completeSale('external');

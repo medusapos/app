@@ -142,7 +142,7 @@ it('a parked sale resumed after a catalogue price change is re-priced to today\'
   view.rerender(<><ProductsScreen /><PortalHost /></>);
   await resume();
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€15.00', '€15.00']);
-  expect([row('Subtotal'), taxRow()]).toEqual(['Subtotal€15.00', 'VAT 25%Excluding tax€3.75']);
+  expect([row('Subtotal'), taxRow()]).toEqual(['Subtotal€15.00', 'Tax 25%Excluding tax€3.75']);
   expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €18.75');
   expect(screen.getByText("Prices changed since this sale was parked: 1 line updated to today's price.")).toBeTruthy();
 });
@@ -189,7 +189,7 @@ it('the Price action on a line changes its unit price, and the line and total fo
   expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00€10.00', '€20.00€18.00']);
   expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00')).toBeTruthy();
   expect([row('Subtotal'), row('Discount'), taxRow()])
-    .toEqual(['Subtotal€20.00', 'Discount−€2.00', 'VAT 25%Excluding tax€4.50']);
+    .toEqual(['Subtotal€20.00', 'Discount−€2.00', 'Tax 25%Excluding tax€4.50']);
   expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €22.50');
 });
 

@@ -10,7 +10,7 @@ import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
+import { storeOrderDetailFigures, storeOrderStatus, withTaxPercents } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
@@ -126,7 +126,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const builtReceipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
+  const builtReceipt = reprint && order ? buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
   const receiptNote = note?.trim();
   // The reprint names a kindless payment as the sheet does (Manual payment, not pp_system_default).

@@ -9,7 +9,7 @@ import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import {
-  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
+  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { customerInitials } from '../lib/guest-initials';
 import { registerCollections } from '../lib/order-store';
@@ -21,7 +21,7 @@ import type { RefundFormInput } from '../lib/refund';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { loadCachedSettings } from '../lib/store-settings';
+import { loadCachedSettings, storeTaxLabels } from '../lib/store-settings';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
@@ -179,9 +179,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
+  const taxLabels = storeTaxLabels(settings);
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
-  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
-  const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, receiptTaxLabel, order) : null;
+  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS, taxLabels }) : null;
+  const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, order) : null;
   // The receipt builder and formatter keep one item per order line, in order; the store may return its lines in another.
   if (thumbnails) figures?.lineItems.forEach((item, index) => {
     const storeLine = storeOrder?.lines.find(line => line.clientLineId === order?.lines[index].id);
@@ -194,7 +195,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
     registerName: resolved && resolved.orderId === order.id && resolved.sessionId === sessionId ? resolved.name : undefined,
-    storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
+    storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, taxLabels,
     ...(order.cashierRef ? { cashier } : {}),
     // WCPOS v2 receipt/use-receipt-document.ts uses useAwaitsStore(order.uuid) until the store applies the sale.
     ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),
