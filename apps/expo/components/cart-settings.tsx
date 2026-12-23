@@ -15,7 +15,8 @@ import { RestoreDefaultsButton } from './restore-defaults-button';
 // v2's Columns rows are [column, flag, label]. The sheet groups them by column in saved order (cartColumnOrder) and indents Split, Name's SKU, and On Sale under their columns.
 const COLUMN_ROWS: [CartColumnId, 'show' | 'split' | 'sku' | 'onSale', string][] = [['quantity', 'show', 'Qty'], ['quantity', 'split', 'Split'],
   ['image', 'show', 'Image'], ['name', 'show', 'Name'], ['name', 'sku', 'SKU'], ['sku', 'show', 'SKU'], ['price', 'show', 'Price'],
-  ['price', 'onSale', 'On Sale'], ['regularPrice', 'show', 'Regular Price'], ['subtotal', 'show', 'Subtotal'], ['total', 'show', 'Total']];
+  ['price', 'onSale', 'On Sale'], ['regularPrice', 'show', 'Regular Price'], ['subtotal', 'show', 'Subtotal'], ['total', 'show', 'Total'],
+  ['total', 'onSale', 'On Sale']];
 // v2's Sort items choices, in v2's order and words.
 const SORT_ITEMS: [CartSortItems, string][] = [['newest-bottom', 'Newest at bottom'], ['newest-top', 'Newest at top'],
   ['name', 'Name'], ['price', 'Price']];

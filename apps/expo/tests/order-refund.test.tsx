@@ -393,6 +393,44 @@ describe('Refund in the Orders sheet (#569)', () => {
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
   });
 
+  describe("the browser's Back", () => {
+    const back = () => act(() => new Promise<void>((resolve) => {
+      window.addEventListener('popstate', () => resolve(), { once: true, capture: true });
+      window.history.back();
+    }));
+    beforeEach(() => window.history.pushState({ id: 'orders' }, '', '/orders?saleId=1'));
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('closes the form and leaves the order and its refunds as they were', async () => {
+      render(sheet({ store: { ...twoUnits, refunds: [unitRefund('ref_1')] } }));
+      const form = await openModal();
+      const before = screen.getByTestId('order-refunds').textContent;
+      plus(form, 'line_1');
+      await back();
+      await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+      expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
+      expect(screen.getByTestId('order-refunds').textContent).toBe(before);
+      expect(send).not.toHaveBeenCalled();
+      expect(await refunds.count().exec()).toBe(0);
+    });
+
+    it('leaves the form open while the refund is being sent, which is sent once', async () => {
+      let answer = () => {};
+      send.mockImplementation((batch) => new Promise((resolve) => { answer = () => resolve(applied(batch)); }));
+      render(sheet({ store: twoUnits }));
+      const form = await openModal();
+      plus(form, 'line_1');
+      reason(form);
+      await submit(form);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      await back();
+      expect(screen.getByTestId('refund-modal')).toBeTruthy();
+      await act(async () => answer());
+      await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('C2: one unit of a two-unit line sends quantity 1 at its price, to cash, with the trimmed reason, and closes on applied', async () => {
     send.mockImplementation(async (batch) => applied(batch));
     render(sheet({ store: twoUnits }));

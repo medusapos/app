@@ -56,6 +56,7 @@ import { useAreaState } from '../lib/area-state';
 import { countScanMatches } from '../lib/scan-code';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
+import { useAddressStep } from '../lib/use-address-step';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
@@ -464,6 +465,14 @@ export default function ProductsAreaScreen() {
   }, [ready?.pullState, lastSyncedAt]);
   const sheetSyncFailed = sheetSyncPressed && (ready?.pullState === 'offline' || ready?.pullState === 'error');
   const [notFoundSearch, setNotFoundSearch] = useState<string | null>(null);
+  // As in v2, the browser's Back closes a product opened from the list, and Forward shows it again. A product still awaited
+  // counts as open: the address names it already, so opening another then replaces it. The step's functions read refs only,
+  // so the callbacks below leave it out of their dependencies.
+  const step = useAddressStep({ path: '/products', active: pathname === '/products', keys: ['productId', 'variantId'],
+    open: openProductId !== null, onStep: params => {
+      if (params?.productId) openProduct(params.productId, params.variantId);
+      else if (openProductId !== null) closeProduct();
+    } });
   const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
     setSheetSyncPressed(false);
@@ -471,6 +480,7 @@ export default function ProductsAreaScreen() {
     setNotFoundSearch(null);
     setOpenProductId(id);
     setOpenVariantId(variationId);
+    step.open();
     router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
   }, [openVariantId]);
   const closeProduct = useCallback(() => {
@@ -480,6 +490,7 @@ export default function ProductsAreaScreen() {
     setOpenProductId(null);
     setOpenVariantId(undefined);
     router.setParams(openVariantId || notFoundSearch !== null ? { productId: undefined, variantId: undefined } : { productId: undefined });
+    step.close();
   }, [openVariantId, notFoundSearch]);
   const productDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);

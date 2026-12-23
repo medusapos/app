@@ -33,6 +33,9 @@ const PRINTER_FORM_RESOURCES = {
     'printer_form.auto_cut': 'Auto-cut paper',
     'printer_form.open_cash_drawer': 'Auto-open cash drawer',
     'printer_form.set_as_default': 'Set as default',
+    // An edit saves as you go: its Close button, and what a write that fails says.
+    'printer_form.not_saved': 'Not saved',
+    'common.close': 'Close',
   },
 };
 
@@ -86,6 +89,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string; page?: string } | null>(null);
   const testPages = useRef(0);
   const formPending = useRef(new Set<'test' | 'drawer'>());
+  // What formPending holds, for the buttons' loaders.
+  const [formBusy, setFormBusy] = useState({ test: false, drawer: false });
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
@@ -124,17 +129,21 @@ export function PrintersGroup({ session }: { session: Session }) {
       toast.show(`${printerAcknowledgesJob(profile) ? 'Printed on' : 'Sent to'} ${profile.name}`);
     }, (error: unknown) => settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
-  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing({ printer }); };
-  const closeForm = () => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing(null); };
+  const showForm = (next: typeof editing) => {
+    opening.current += 1; formPending.current = new Set(); testPages.current = 0;
+    setFormBusy({ test: false, drawer: false }); setFormTest(null); setEditing(next);
+  };
+  const openForm = (printer?: PrinterProfile) => showForm({ printer });
+  const closeForm = () => showForm(null);
   const save = async (draft: PrinterFormDraft) => {
-    if (!collection) return 'The printer was not saved. Try again.';
-    const refused = await savePrinter(collection, draft, editing?.printer?.id);
-    if (refused === null) {
-      if (editing?.printer) closeForm();
-      else setEditing((current) => current && current === editing ? { saved: draft } : current);
-    }
+    if (!collection) return PRINTER_REFUSALS.failed;
+    const refused = await savePrinter(collection, draft);
+    if (refused === null) setEditing((current) => current && current === editing ? { saved: draft } : current);
     return refused;
   };
+  // v2 saves an existing printer's edits as they are made. The id is the opened printer's: the form's last write can land after the sheet closes.
+  const autosaveTo = ({ id }: PrinterProfile) => (draft: PrinterFormDraft) =>
+    collection ? savePrinter(collection, draft, id) : PRINTER_REFUSALS.failed;
   const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string) => {
     const actions = formPending.current;
     if (actions.has(kind)) return;
@@ -143,10 +152,12 @@ export function PrintersGroup({ session }: { session: Session }) {
     const refusal = printerDraftRefusal({ ...draft, autoOpenDrawer: false });
     if (refusal) return setFormTest({ status: 'failed', message: refusal });
     actions.add(kind);
+    setFormBusy((current) => ({ ...current, [kind]: true }));
     setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
     const settle = (status: PrintStatus, message: string) => {
       actions.delete(kind);
       if (actions !== formPending.current) return;
+      setFormBusy((current) => ({ ...current, [kind]: false }));
       // A later drawer action can own the status while this page still counts.
       const page = kind === 'test' && status === 'sent'
         ? `Test page ${++testPages.current} · ${draft.columns ?? 42} characters per line` : undefined;
@@ -284,18 +295,21 @@ export function PrintersGroup({ session }: { session: Session }) {
             <Button ref={focusDone} testID="printer-saved-done" onPress={closeForm}><Text>Done</Text></Button>
             <Text className="text-center text-sm text-muted-foreground">Name, address and cash drawer are under the printer’s row in Settings.</Text>
           </View>
-        </ScrollView> : <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
+        </ScrollView> : <View testID="printer-form-page" className="min-h-0 shrink gap-3 px-4 pb-4">
           {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
           {web ? <Notice tone="info" testID="printer-form-web-notice"
             title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
           <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
-            <PrinterForm printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+            {/* Its fields scroll and its buttons stay, so nothing around it scrolls. */}
+            <PrinterForm layout="dialog" printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm}
+              onAutosave={editing.printer && autosaveTo(editing.printer)}
+              onTest={formTestPrint} testLoading={formBusy.test} onOpenDrawer={formOpenDrawer} drawerLoading={formBusy.drawer} />
           </I18nProvider>
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
           {formTest?.page ? <Text testID="printer-form-test-page" className="text-sm text-muted-foreground">{formTest.page}</Text> : null}
-        </ScrollView>}
+        </View>}
       </DialogContent>
     </Dialog> : null}
     {deleting ? <AlertDialog open onOpenChange={(next) => { if (!next) setDeleting(null); }}>
