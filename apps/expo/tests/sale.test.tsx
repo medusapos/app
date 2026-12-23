@@ -493,21 +493,28 @@ describe('the paid screen network receipt', () => {
     await act(async () => { take(); });
   }
 
-  it("the cart, the paid receipt and the paid bill read the store's name for the rate, and follow it", async () => {
+  it("the cart follows the store's name for the rate; the paid receipt and the paid bill keep the sale's", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'standard');
-    const named = (name: string) => ({ ...settings, taxRates: [{ name, rate: 25, isDefault: true }] });
-    vi.mocked(fetchStoreSettings).mockResolvedValue(named('Danish VAT'));
+    const refresh = vi.fn(async () => {});
+    const nameRate = (name: string) => vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', refresh, settings: { ...pricing,
+      pricingContext: { tax_country: 'dk' }, allTaxRates: [{ id: 'txr_std', name, rate: '25', location: { country: 'dk' } }] } });
+    nameRate('Danish VAT');
     let view!: ReturnType<typeof render>;
     await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
     // The till reads its store settings again for a new session object.
     const rename = async (name: string) => {
-      vi.mocked(fetchStoreSettings).mockResolvedValue(named(name));
+      nameRate(name);
       vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session }));
       await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
     };
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     expect(screen.getByTestId('cart-total-tax-0').textContent).toBe('Danish VAT 25%Excluding tax€3.13');
+    // A sale in progress keeps the settings it started with, name and rate together; the emptied cart takes the new ones.
     await rename('Moms');
+    expect(screen.getByTestId('cart-total-tax-0').textContent).toBe('Danish VAT 25%Excluding tax€3.13');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
+    await act(async () => { fireEvent.click(screen.getByTestId('quantity-popover-remove')); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     expect(screen.getByTestId('cart-total-tax-0').textContent).toBe('Moms 25%Excluding tax€3.13');
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod('external');
@@ -518,10 +525,10 @@ describe('the paid screen network receipt', () => {
     };
     paid('Moms 25%');
     await rename('Danish VAT');
-    paid('Danish VAT 25%');
+    paid('Moms 25%');
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-80mm'));
-    expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('Danish VAT 25%');
+    expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('Moms 25%');
   });
 
   it('a Gift Receipt pick lasts for that sale only', async () => {

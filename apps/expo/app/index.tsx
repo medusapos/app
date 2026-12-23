@@ -14,7 +14,7 @@ import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
-  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Payment, type PosOrder, type ProductSort,
+  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Order, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
@@ -87,7 +87,7 @@ import { markBusy } from '../lib/live-tab';
 import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
 import { taxLabelFor } from '../lib/order-detail';
-import { storeTaxLabels } from '../lib/store-settings';
+import { saleTaxLabels, withTaxNames } from '../lib/store-settings';
 import { useOutboxContext } from '../lib/outbox-context';
 import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
@@ -163,9 +163,6 @@ function CatalogueCleanup({ onUnmount }: { onUnmount: () => void }) {
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
-  // The store's own rate names on every tax row of the till; the tax itself comes from `pricing`.
-  const taxLabels = useMemo(() => storeTaxLabels(settings), [settings]);
-  const taxLabel = useCallback((ppm: number) => taxLabelFor(taxLabels, ppm), [taxLabels]);
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
   const { choice: readerChoice } = useCardReaderChoice(defaultStorage(), session.baseUrl);
@@ -307,12 +304,30 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueLoaded = !(!entries.length || pullState === 'syncing' || pullState === 'connecting');
   const variantGone = useMemo(() => saleVariantGone({ loaded: catalogueLoaded,
     sells: (id) => entries.some(({ variant }) => variant.id === id) }), [entries, catalogueLoaded]);
-  const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
+  // The tax names a completed sale was stored with. The order handed over keeps no class on its lines, so they come from
+  // the sale on screen; a retried save has the same commandId and keeps the first attempt's names.
+  const completing = useRef<Order | null>(null);
+  const recordedNames = useRef<{ commandId: string; labels: Record<number, string> } | null>(null);
+  const recordOrder = isDemoAccount(session.email) ? withDemoSaleEvent(record) : record;
+  const recordNamed = (posOrder: PosOrder) => {
+    if (recordedNames.current?.commandId !== posOrder.commandId) {
+      const live = completing.current;
+      recordedNames.current = { commandId: posOrder.commandId, labels: saleTaxLabels(live && live.id === posOrder.saleId ? live : posOrder, pricing) };
+    }
+    return recordOrder(withTaxNames(posOrder, recordedNames.current.labels));
+  };
+  const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: recordNamed,
     restartLookup,
     paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
+  completing.current = sale.order;
+  // Every tax row of the till names the tax of the sale on screen; the paid screen keeps the names it was stored with.
+  const paidCommandId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.commandId : undefined;
+  const taxLabels = useMemo(() => paidCommandId !== undefined && recordedNames.current?.commandId === paidCommandId
+    ? recordedNames.current.labels : saleTaxLabels(sale.order, pricing), [paidCommandId, sale.order, pricing]);
+  const taxLabel = useCallback((ppm: number) => taxLabelFor(taxLabels, ppm), [taxLabels]);
   const savedId = !cashierCustomer && cashierStatus !== 'resolving' ? savedDefaultCustomer?.id : undefined;
   const liveSale = useRef<typeof sale | null>(null);
   const currentCustomer = useRef(sale.order.customer);

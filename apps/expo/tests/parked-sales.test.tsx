@@ -208,3 +208,56 @@ it('logs the price change with from and to (the price popover asks no reason)', 
   expect(logged.filter((entry) => entry.message === 'Price changed')).toEqual([expect.objectContaining({ level: 'info',
     data: { lineId, fromMinor: 1200, toMinor: 1000 } })]);
 });
+
+// The store's 25% default, and a 25% override of its own name for Shirt when `book` is given.
+const taxedStore = (name: string, book?: string) => ({ currency: 'EUR', pricesIncludeTax: false,
+  taxRatesPpm: { default: 250000, ...(book ? { 'override:txr_book': 250000 } : {}) },
+  pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1', tax_country: 'dk' },
+  allTaxRates: [{ id: 'txr_std', name, rate: '25', location: { country: 'dk' } },
+    ...(book ? [{ id: 'txr_book', name: book, rate: '25', location: { country: 'dk' }, rules: [{ reference: 'product', referenceId: 'shirt' }] }] : [])] });
+const paidTax = () => screen.getByTestId('paid-summary-tax-0').textContent;
+/** The till reads its store settings again when what the store accepts has changed. */
+async function refreshSettings(view: ReturnType<typeof render>, settings: ReturnType<typeof taxedStore>) {
+  storeSettings.mockResolvedValue(settings);
+  const calls = storeSettings.mock.calls.length;
+  const session = vi.mocked(useSession)().session!;
+  vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session, capabilities: { ...session.capabilities, orderCreate: 5 } }));
+  await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+  await waitFor(() => expect(storeSettings.mock.calls.length).toBeGreaterThan(calls));
+}
+
+it('a completed sale is recorded with its tax\'s name, and a rename while the paid screen is open changes neither', async () => {
+  storeSettings.mockResolvedValue(taxedStore('Danish VAT'));
+  const view = await mount(); add();
+  const order = await complete();
+  expect(order.taxByRate).toEqual([expect.objectContaining({ ratePpm: 250000, label: 'Danish VAT 25%', amountMinor: 300 })]);
+  await waitFor(() => expect(paidTax()).toContain('Danish VAT 25%'));
+  await refreshSettings(view, taxedStore('Moms'));
+  expect(paidTax()).toContain('Danish VAT 25%');
+  // The next sale reads the new name, so the refresh did reach the till.
+  fireEvent.click(button('New sale')); add();
+  await waitFor(() => expect(taxRow()).toContain('Moms 25%'));
+});
+
+it('an override at the default\'s percentage names the paid screen and the saved sale, though the saved line keeps no class', async () => {
+  storeSettings.mockResolvedValue(taxedStore('Danish VAT', 'Book VAT'));
+  await mount(); add();
+  expect(taxRow()).toContain('Book VAT 25%');
+  const order = await complete();
+  expect(order.lines[0]).not.toHaveProperty('taxClass');
+  expect(order.taxByRate).toEqual([expect.objectContaining({ ratePpm: 250000, label: 'Book VAT 25%' })]);
+  await waitFor(() => expect(paidTax()).toContain('Book VAT 25%'));
+});
+
+it('a retried save keeps the names of its first attempt', async () => {
+  storeSettings.mockResolvedValue(taxedStore('Danish VAT'));
+  record.mockRejectedValueOnce(new Error('Storage full'));
+  const view = await mount(); add();
+  const first = await complete();
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  await refreshSettings(view, taxedStore('Moms'));
+  await act(async () => { fireEvent.click(retry.isConnected ? retry : button('Retry')); });
+  await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+  expect(record.mock.calls[1][0]).toEqual(first);
+  await waitFor(() => expect(paidTax()).toContain('Danish VAT 25%'));
+});

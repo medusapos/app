@@ -20,7 +20,7 @@ import type { RefundFormInput } from '../lib/refund';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { loadCachedSettings, storeTaxLabels } from '../lib/store-settings';
+import { loadCachedSettings, recordedTaxLabels } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
@@ -172,7 +172,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const taxLabels = storeTaxLabels(settings);
+  const taxLabels = recordedTaxLabels(order, storeOrder);
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS, taxLabels }) : null;
   const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, order) : null;

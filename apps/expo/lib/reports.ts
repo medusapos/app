@@ -108,6 +108,10 @@ export function reportCategoryOptions(figures: SalesFigures): { id: string; name
     .sort((first, second) => first.name.localeCompare(second.name));
 }
 
+/** Reports add tax up by rate, so a sale stored with its tax's name must not make a second row beside one without. */
+const withoutTaxNames = (order: PosOrder): PosOrder => order.taxByRate
+  ? { ...order, taxByRate: order.taxByRate.map(({ label: _label, ...row }) => row) } : order;
+
 export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: number };
 
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
@@ -121,7 +125,7 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     && (filters.status === 'all' || order.syncStatus === filters.status));
   const counted = leftOut?.size ? matching.filter((order) => !leftOut.has(order.id)) : matching;
   const compare = comparisonRange(filters.range, filters.compare, filters.preset === 'custom' ? undefined : filters.preset);
-  const reportOrders = counted.map((order) => reportOrderFromPosOrder(order, join)).map((order) => ({
+  const reportOrders = counted.map((order) => reportOrderFromPosOrder(withoutTaxNames(order), join)).map((order) => ({
     ...order, payments: order.payments.map((payment) => ({ ...payment, label: payment.label || paymentMethodLabel(payment.method) })),
   }));
   // connector-medusa drops each refund's own date, so a store refund is dated at its sale's instant and counts on the

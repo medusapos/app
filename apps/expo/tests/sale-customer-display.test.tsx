@@ -117,8 +117,9 @@ it('SD-6: a split of cash and card terminal names both legs', async () => {
 });
 
 it("SD-8: the tax row on the display reads the store's name for the rate", async () => {
-  vi.mocked(fetchStoreSettings).mockResolvedValue({ storeName: 'Test shop', currency: 'EUR',
-    location: { id: 'loc', name: 'Main', countryCode: 'dk' }, taxRates: [{ name: 'Danish VAT', rate: 25, isDefault: true }] });
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1', tax_country: 'dk' },
+    allTaxRates: [{ id: 'txr_std', name: 'Danish VAT', rate: '25', location: { country: 'dk' } }] });
   await addShirt();
   expect(service.showCart.mock.lastCall?.[0]).toMatchObject({ totals: { taxLines: [{ label: 'Danish VAT 25%' }] } });
 });

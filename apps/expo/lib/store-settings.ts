@@ -1,4 +1,6 @@
-import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
+import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
+import { parseTaxRounding, type StoreOrder, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
+import type { PosOrder } from '@tallyui/pos';
 import { NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
 
@@ -8,7 +10,7 @@ export type StoreSettings = {
   location: { id: string; name: string; addressLine?: string; receiptAddress?: string; countryCode: string };
   salesChannel?: { id: string; name: string };
   regions?: { id: string; name: string; cashRoundingIncrement?: string }[];
-  // Display only (Settings › Tax, Products and the words of a tax row); no price or tax is worked out from it.
+  // Display only (Settings › Tax and Products); no price or tax is worked out from it.
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
 
@@ -25,13 +27,88 @@ export function taxLabelsByRate(rows: readonly { ratePpm: number; label: string 
     .map((row) => [row.ratePpm, row.label]));
 }
 
-// The store's own rate names as TallyUI's receipt config `taxLabels`.
-export function storeTaxLabels(settings: StoreSettings | null): Record<number, string> {
-  return taxLabelsByRate((settings?.taxRates ?? []).flatMap(({ name, rate }) => {
-    if (rate === undefined) return [];
-    const ratePpm = Math.round(rate * 10000);
-    return [{ ratePpm, label: taxNameWithPercent(name, ratePpm) }];
-  }));
+type TaxedRow = { taxClass?: string; taxStatus?: 'taxable' | 'none'; taxFromClass?: true; custom?: true | { taxClass?: string }; taxLines: readonly { ratePpm: number }[] };
+/** What names a sale's tax: the till's own `Order` (`lineItems`) or the stored `PosOrder` (`lines`). */
+export type TaxedSale = { lineItems?: readonly TaxedRow[]; lines?: readonly TaxedRow[]; fees?: readonly TaxedRow[]; shipping?: readonly TaxedRow[]; taxExempt?: boolean };
+
+const OVERRIDE_PREFIX = 'override:';
+const DEFAULT_CLASS = 'default';
+
+/** The names of these Medusa rates joined with ` + `; undefined when one has none (the connector then gives its id). */
+function rateNames(pricing: PricingSettings, ids: readonly string[]): string | undefined {
+  const names = ids.map((id) => {
+    const name = pricing.allTaxRates?.find((rate) => rate.id === id)?.name.trim();
+    return name === id ? undefined : name;
+  });
+  return names.length && names.every(Boolean) ? names.join(' + ') : undefined;
+}
+
+/** The name behind `taxRatesPpm.default`: the rates connector-medusa's `resolveMedusaRates` picks for a sale with no product rule. */
+function defaultRateName(pricing: PricingSettings): string | undefined {
+  const context = pricing.pricingContext ?? {};
+  if (context.tax_province !== undefined) {
+    const { tax_province_default: province, tax_country_default: country } = context;
+    const combines = province && context.tax_combinable?.split(',').includes(province);
+    return rateNames(pricing, [province || country, combines ? country : undefined].filter((id): id is string => !!id));
+  }
+  // Without a province the settings don't say which rate is the default, so every rate that could be it must agree.
+  const ppm = pricing.taxRatesPpm.default;
+  if (!ppm || !context.tax_country) return undefined;
+  const names = new Set((pricing.allTaxRates ?? []).filter(({ location, rate }) => location.country === context.tax_country && !location.region
+    && Math.round(Number(rate) * 10_000) === ppm).map(({ id }) => rateNames(pricing, [id])));
+  return names.size === 1 ? [...names][0] : undefined;
+}
+
+function classRateName(pricing: PricingSettings, taxClass: string): string | undefined {
+  if (taxClass === DEFAULT_CLASS) return defaultRateName(pricing);
+  if (!taxClass.startsWith(OVERRIDE_PREFIX) || !rateNames(pricing, taxClass.slice(OVERRIDE_PREFIX.length).split('+'))) return undefined;
+  return medusaTaxClassLabels(pricing).find(({ id }) => id === taxClass)?.label;
+}
+
+/**
+ * The names of the taxes on this sale, as TallyUI's receipt config `taxLabels`. A percentage has one only when every
+ * row at it is known to carry the same named rate; otherwise the receipt prints `Tax n%`. Words only, and never throws:
+ * it runs while a paid sale is being saved.
+ */
+export function saleTaxLabels(sale: TaxedSale, pricing: PricingSettings): Record<number, string> {
+  try {
+    // An exempt sale's rows are 0% whatever their class, so no rate's name is theirs.
+    if (sale.taxExempt) return {};
+    const nameOf = (taxClass: string, ratePpm: number) => Object.hasOwn(pricing.taxRatesPpm, taxClass) && pricing.taxRatesPpm[taxClass] === ratePpm
+      ? classRateName(pricing, taxClass) : undefined;
+    const rows = (row: TaxedRow, charge: boolean) => row.taxLines.map(({ ratePpm }) => {
+      if (row.taxStatus === 'none') return { ratePpm, label: '' };
+      const taxClass = row.taxClass ?? (typeof row.custom === 'object' ? row.custom.taxClass : undefined) ?? (charge || row.taxFromClass ? DEFAULT_CLASS : undefined);
+      // A stored catalogue line drops its class: it is named only when every class at its percentage has one name.
+      const classes = taxClass !== undefined ? [taxClass] : Object.keys(pricing.taxRatesPpm).filter((key) => pricing.taxRatesPpm[key] === ratePpm);
+      const names = new Set(classes.map((key) => nameOf(key, ratePpm)));
+      const name = names.size === 1 ? [...names][0] : undefined;
+      return { ratePpm, label: name ? taxNameWithPercent(name, ratePpm) : '' };
+    });
+    return namedRates([...(sale.lineItems ?? sale.lines ?? []).flatMap((row) => rows(row, false)),
+      ...[...(sale.fees ?? []), ...(sale.shipping ?? [])].flatMap((row) => rows(row, true))]);
+  } catch { return {}; }
+}
+
+/** `taxLabelsByRate`, where a row without a name (`''`) leaves its whole percentage without one. */
+const namedRates = (rows: readonly { ratePpm: number; label: string }[]): Record<number, string> =>
+  Object.fromEntries(Object.entries(taxLabelsByRate(rows)).filter(([, label]) => label));
+
+/** The order with each tax row's name on it, for its receipts to read once the store's rates have changed. */
+export function withTaxNames(order: PosOrder, labels: Record<number, string>): PosOrder {
+  return order.taxByRate ? { ...order, taxByRate: order.taxByRate.map((row) => labels[row.ratePpm] ? { ...row, label: labels[row.ratePpm] } : row) } : order;
+}
+
+/** The tax names a finished sale was recorded with, then those on the store's copy of it; never today's settings. */
+export function recordedTaxLabels(order: Pick<PosOrder, 'taxByRate'> | null, storeOrder?: Pick<StoreOrder, 'taxLines'> | null): Record<number, string> {
+  return {
+    ...namedRates((storeOrder?.taxLines ?? []).map(({ ratePpm, label }) => {
+      const name = label.trim();
+      // connector-medusa writes the bare percentage for a rate the store saved without a name.
+      return { ratePpm, label: !name || /^[\d.]+%$/.test(name) ? '' : taxNameWithPercent(name, ratePpm) };
+    })),
+    ...namedRates((order?.taxByRate ?? []).map(({ ratePpm, label }) => ({ ratePpm, label: label ?? '' }))),
+  };
 }
 
 export class StoreSettingsError extends Error {
