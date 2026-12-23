@@ -43,20 +43,25 @@ describe('printers', () => {
     ['epson', 9100, 'http://10.0.0.5:8008', 'https://10.0.0.5:8043'],
     ['epson', 443, 'https://10.0.0.5:443', 'https://10.0.0.5:443'],
     ['epson', 8043, 'https://10.0.0.5:8043', 'https://10.0.0.5:8043'],
+    ['epson', 8008, 'http://10.0.0.5:8008', 'http://10.0.0.5:8008'],
     ['epson', 8123, 'http://10.0.0.5:8123', 'http://10.0.0.5:8123'],
     ['star', undefined, 'http://10.0.0.5:80', 'https://10.0.0.5:443'],
     ['star', 9100, 'http://10.0.0.5:80', 'https://10.0.0.5:443'],
     ['star', 443, 'https://10.0.0.5:443', 'https://10.0.0.5:443'],
+    ['star', 80, 'http://10.0.0.5:80', 'http://10.0.0.5:80'],
     ['star', 8043, 'http://10.0.0.5:8043', 'http://10.0.0.5:8043'],
     ['star', 8123, 'http://10.0.0.5:8123', 'http://10.0.0.5:8123'],
   ] as const)('gives the web address and its reason for %s on port %s', async (vendor, port, onHttp, onHttps) => {
     const name = vendor === 'epson' ? 'Epson ePOS' : 'Star WebPRNT';
     const path = vendor === 'epson' ? '/cgi-bin/epos/service.cgi' : '/StarWebPRNT/SendMessage';
+    const [certPort, plainPort] = vendor === 'epson' ? [8043, 8008] : [443, 80];
     for (const [https, origin] of [[false, onHttp], [true, onHttps]] as const) {
       const answer = printerWebEndpoint({ vendor, address: ' 10.0.0.5 ', port }, https);
       expect(answer).toEqual({ url: origin + path, explanation: origin.startsWith('https')
         ? `Using ${name} over HTTPS because ${https ? 'this page is secure and ' : ''}port ${origin.split(':')[2]} is selected. The printer needs an SSL certificate this browser trusts.`
-        : `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.` });
+        : !https ? `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.`
+          : port === plainPort ? `Using ${name} over HTTP. Chrome or Edge will ask to access your local network: choose Allow. Other browsers block this on a secure page, so use port ${certPort} there.`
+            : `This secure page can't use HTTP on port ${port}. Use port ${certPort}, or port ${plainPort} in Chrome or Edge.` });
       // The till's own sink posts to the same address.
       const fetch = vi.fn().mockRejectedValue(new Error('off'));
       const sink = (vendor === 'epson' ? createEpsonEposSink : createStarWebPrntSink)({ address: '10.0.0.5', port, https, fetch });
