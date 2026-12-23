@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createPaymentDriverRegistry, createServerTerminalDriver } from '@tallyui/pos';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectReader, loadCardReader, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from './card-reader';
+import { connectReader, loadCardReader, rereadStoreTerminal, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from './card-reader';
 import { createTerminalClient, type TerminalReaders } from './terminal-client';
 
 vi.mock('./pos-connector', () => ({ authHeaders: (token: string) => ({ authorization: `Bearer ${token}` }) }));
@@ -172,6 +172,67 @@ describe('shared store terminal', () => {
     await waitFor(() => expect(settings.result.current?.readers).toEqual(hardware([back])));
     expect(settings.result.current).toBe(till.result.current);
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('a re-read reaches every caller, two at once send one, and the till keeps its driver connected', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front, offline(back)])))
+      .mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front, back])));
+    vi.stubGlobal('fetch', fetchImpl);
+    const { driver } = terminalDriversFor(session.baseUrl, () => session.token);
+    const connect = vi.spyOn(driver, 'connect');
+    // As app/index.tsx: the driver follows the reader's id and label.
+    const till = renderHook(() => {
+      const read = useStoreTerminal(session, 'EUR', front.id);
+      const reader = read?.readers ? resolveReader(read.readers, front.id) : null;
+      useEffect(() => { void connectReader(driver, reader); }, [reader?.id, reader?.label]);
+      return read;
+    });
+    const settings = renderHook(() => useStoreTerminal(session, 'EUR', front.id));
+    await act(() => rereadStoreTerminal(session.baseUrl)); // joins the first read, still out
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(till.result.current?.readers).toEqual(hardware([front, offline(back)]));
+    await act(async () => { await Promise.all([rereadStoreTerminal(session.baseUrl), rereadStoreTerminal(session.baseUrl)]); });
+    expect(fetchImpl.mock.calls.map(([url]) => String(url).split('/tally/v1/')[1])).toEqual(['info', 'terminal/readers', 'info', 'terminal/readers']);
+    expect(till.result.current?.readers).toEqual(hardware([front, back]));
+    expect(settings.result.current).toBe(till.result.current);
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed re-read keeps the last readers and the flag, and can be asked for again', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
+      .mockResolvedValueOnce(info()).mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([back])));
+    vi.stubGlobal('fetch', fetchImpl);
+    const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+    await waitFor(() => expect(result.current?.on).toBe(true));
+    for (const calls of [4, 5]) { // the readers request fails, then /info does
+      await act(() => rereadStoreTerminal(session.baseUrl));
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+      expect(result.current).toMatchObject({ on: true, readers: hardware([front]) });
+    }
+    await act(() => rereadStoreTerminal(session.baseUrl));
+    expect(result.current?.readers).toEqual(hardware([back]));
+  });
+
+  it.each([
+    ['token', { token: 'second', choice: null }], ['choice', { token: 'first', choice: back.id }],
+  ])('drops a re-read that answers after the %s changed', async (_what, next) => {
+    let answerLate!: (response: Response) => void;
+    const fetchImpl = vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
+      .mockResolvedValueOnce(info()).mockReturnValueOnce(new Promise<Response>((resolve) => { answerLate = resolve; }))
+      .mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([back])));
+    vi.stubGlobal('fetch', fetchImpl);
+    const { result, rerender } = renderHook(({ token, choice }: { token: string; choice: string | null }) =>
+      useStoreTerminal({ ...session, token }, 'EUR', choice), { initialProps: { token: 'first', choice: null as string | null } });
+    await waitFor(() => expect(result.current?.on).toBe(true));
+    const late = rereadStoreTerminal(session.baseUrl);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    rerender(next);
+    await waitFor(() => expect(result.current?.readers).toEqual(hardware([back])));
+    await act(async () => { answerLate(Response.json(hardware([]))); await late; });
+    expect(result.current?.readers).toEqual(hardware([back]));
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
   });
 
   it('the registry and driver are one per store across remounts', async () => {
