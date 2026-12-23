@@ -477,6 +477,11 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(screen.getByTestId('settings-nav-printing'));
     return screen.getByTestId('settings-printers');
   }
+  /** Printer Language, Paper width and Drawer connector are dropdowns (TallyUI 6.53.0); their choices open over the form. */
+  const choose = (field: 'language' | 'paper' | 'drawer-connector', value: string) => {
+    fireEvent.click(screen.getByTestId(`printer-form-${field}`));
+    fireEvent.click(screen.getByTestId(`printer-form-${field}-${value}`));
+  };
   const saved = async () => (await printers.find().exec()).map((doc) => doc.toJSON() as PrinterProfile).filter((doc) => !doc.isBuiltIn);
 
   it('shows first-printer guidance and a primary Add printer below the built-in print dialog', async () => {
@@ -720,7 +725,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByRole('switch', { name: 'Set as default' })).toBeTruthy();
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
-    expect(dialog.getByTestId('printer-form-drawer-pin2')).toBeTruthy();
+    expect(dialog.getByTestId('printer-form-drawer-connector').textContent).toBe('Pin 2 / Drawer 1');
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     const confirmation = within(await dialog.findByTestId('printer-saved'));
     expect(confirmation.getByText('Counter is set up')).toBeTruthy();
@@ -749,7 +754,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
-    fireEvent.click(dialog.getByTestId('printer-form-language-star-line'));
+    choose('language', 'star-line');
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     fireEvent.click(dialog.getByRole('switch', { name: 'Auto-open cash drawer' }));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
@@ -809,7 +814,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     const row = within(await group.findByTestId('settings-printer-counter'));
     fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
     const sheet = within(await screen.findByTestId('printer-dialog'));
-    fireEvent.click(sheet.getByTestId('printer-form-drawer-pin5'));
+    choose('drawer-connector', 'pin5');
     fireEvent.click(sheet.getByRole('button', { name: 'Close panel' }));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     expect(await saved()).toEqual([counter]);
@@ -826,7 +831,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(edit);
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();
-    fireEvent.click(dialog.getByTestId('printer-form-drawer-pin5'));
+    choose('drawer-connector', 'pin5');
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]);
@@ -1043,8 +1048,8 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it("kicks the pin picked in the unsaved form", async () => {
     const dialog = await addPrinterForm();
-    if (!dialog.queryByTestId('printer-form-drawer-pin5')) fireEvent.click(dialog.getByTestId('printer-form-open-drawer'));
-    fireEvent.click(dialog.getByTestId('printer-form-drawer-pin5'));
+    if (!dialog.queryByTestId('printer-form-drawer-connector')) fireEvent.click(dialog.getByTestId('printer-form-open-drawer'));
+    choose('drawer-connector', 'pin5');
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', drawerConnector: 'pin5' }));
@@ -1060,7 +1065,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(printDiagnosticPage).toHaveBeenCalledTimes(1);
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sending to Counter…');
     expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
-    fireEvent.click(dialog.getByTestId('printer-form-paper-58'));
+    choose('paper', '32');
     await act(async () => { settle(); });
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
     expect(dialog.getByTestId('printer-form-test-page').textContent).toBe('Test page 1 · 42 characters per line');
@@ -1155,12 +1160,12 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   // The #597 review: a draft no browser can print to says why, not "is it on?"; any other failure keeps that text.
   it.each([
-    ['a Generic vendor', 'printer-form-vendor-generic', PRINTER_REFUSALS.vendor],
-    ['a System connection', 'printer-form-connection-system', PRINTER_REFUSALS.system],
-    ['an Epson using StarPRNT', 'printer-form-language-star-prnt', PRINTER_REFUSALS.language],
+    ['a Generic vendor', () => fireEvent.click(screen.getByTestId('printer-form-vendor-generic')), PRINTER_REFUSALS.vendor],
+    ['a System connection', () => fireEvent.click(screen.getByTestId('printer-form-connection-system')), PRINTER_REFUSALS.system],
+    ['an Epson using StarPRNT', () => choose('language', 'star-prnt'), PRINTER_REFUSALS.language],
   ])("the form's Test Print to %s says what to choose without sending the draft", async (_, pick, text) => {
     const dialog = await addPrinterForm();
-    fireEvent.click(dialog.getByTestId(pick));
+    pick();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(text));
     expect(printDiagnosticPage).not.toHaveBeenCalled();

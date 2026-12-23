@@ -3151,8 +3151,8 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
     await form.getByRole('switch', { name: 'Auto-open cash drawer' }).click();
     // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
-    await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
-    await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
+    await form.getByTestId('printer-form-drawer-connector').scrollIntoViewIfNeeded();
+    await expect(form.getByTestId('printer-form-drawer-connector')).toBeInViewport();
   } },
   { id: '15c.10', title: 'Settings, printing: a printer is set up', state: 'A printer just added as the default: its name is set up, it is the default, Done (v2 add-printer)', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');
@@ -3172,7 +3172,8 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-name').fill('Bar');
     await form.getByTestId('printer-form-vendor-star').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.60');
-    await form.getByTestId('printer-form-language-star-prnt').click();
+    await form.getByTestId('printer-form-language').click();
+    await page.getByTestId('printer-form-language-star-prnt').click();
     await form.getByRole('button', { name: 'Save' }).click();
     await page.getByTestId('printer-saved-done').click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
@@ -3181,7 +3182,7 @@ export const rows: CaptureRow[] = [
     await expect(row).toBeVisible();
     const rowId = await row.getAttribute('data-testid');
     await page.getByTestId(`${rowId}-edit`).click();
-    await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
+    await expect(form.getByTestId('printer-form-language')).toContainText('StarPRNT');
   }, after: async (page) => {
     await page.getByTestId('printer-dialog-close').click();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
