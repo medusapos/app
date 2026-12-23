@@ -57,7 +57,7 @@ export function mergeOrderRows(unsent: PosOrder[], recent: PosOrder[], store: St
 // and a rate without a name by its percent alone.
 export function withTaxPercents(order: StoreOrder): StoreOrder {
   return { ...order, taxLines: order.taxLines.map((line) => ({ ...line,
-    label: taxNameWithPercent(line.label === `${line.ratePpm / 10000}%` ? 'Tax' : line.label || 'Tax', line.ratePpm) })) };
+    label: taxNameWithPercent(/^[\d.]*%?$/.test(line.label) ? 'Tax' : line.label, line.ratePpm) })) };
 }
 
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.

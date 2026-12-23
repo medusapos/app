@@ -5,6 +5,7 @@
 ### Fixed
 
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
+- **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
 
 ## 0.9.0 — 2026-12-21
 
