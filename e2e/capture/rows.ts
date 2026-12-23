@@ -3394,6 +3394,26 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('display-page-url')).toContainText('/display?store=');
   } },
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
+  // AUDIT 25: v2's saved-mark.tsx. The mark goes after 1.2 s, so the page's clock is stopped for the shot.
+  { id: '15f.saved', title: 'Settings, barcode scanning: a saved field', state: 'Settings › Barcode Scanning, the threshold changed to 60: Saved beside the field', reach: async (page, size) => {
+    await settings(page, size, 'scanner');
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1000);
+    await page.getByLabel('Barcode Average Time Input Threshold (ms)').fill('60');
+    await expect(page.getByTestId('settings-barcode-threshold-saved')).toBeVisible();
+  }, after: async (page) => {
+    await page.clock.resume();
+    await page.getByTestId('settings-scanner-reset').click();
+  } },
+  // AUDIT 18: v2's customer filter names each customer's email under the name.
+  { id: '02a.cust', title: 'Orders, customer filter with emails', state: 'Orders, the Customer filter searched for Lovelace: each customer with the email under the name', reach: async (page) => {
+    const token = await adminToken(), run = crypto.randomUUID().slice(0, 8);
+    for (const first of ['Ada', 'Grace']) await createAdminCustomer(token, `${first.toLowerCase()}-${run}@example.com`, first, `Lovelace${run}`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('order-filter-customer').click();
+    await page.getByTestId('order-filter-customer-search').fill(`Lovelace${run}`);
+    await expect(page.getByTestId('order-filter-customer-list').getByText(`grace-${run}@example.com`)).toBeVisible();
+  } },
   { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
     await page.getByTestId('barcode-sound-enabled').click();

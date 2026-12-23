@@ -110,6 +110,43 @@ it('takes lastStockCheckAt from state$, including a pass the runner makes on its
   unmount();
 });
 
+it('refreshStock passes the ids to the runner, warns and resolves on failure, and does nothing without a runner or ids', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { result, runner, unmount } = await mount(async () => pass(false));
+  const refreshStock = result.current.refreshStock!;
+  await refreshStock([]);
+  expect(runner.refreshStock).not.toHaveBeenCalled();
+  runner.refreshStock.mockResolvedValueOnce({ read: 1, written: 1 });
+  await refreshStock(['p1', 'p2']);
+  expect(runner.refreshStock).toHaveBeenCalledExactlyOnceWith(['p1', 'p2']);
+  expect(runner.reconcileStock).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
+  const failure = new Error('Failed to fetch');
+  runner.refreshStock.mockRejectedValueOnce(failure);
+  await expect(refreshStock(['p1'])).resolves.toBeUndefined();
+  expect(warn).toHaveBeenCalledExactlyOnceWith('Stock refresh failed:', failure);
+  expect(result.current.refreshStock).toBe(refreshStock);
+
+  // A read the unmount stopped is not a failure, and with the runner gone nothing is read.
+  let stopped!: (err: Error) => void;
+  runner.refreshStock.mockReturnValueOnce(new Promise((_done, reject) => { stopped = reject; }));
+  const running = refreshStock(['p1']);
+  unmount();
+  stopped(new Error('Stock reconcile stopped'));
+  await running;
+  await refreshStock(['p1']);
+  expect(runner.refreshStock).toHaveBeenCalledTimes(3);
+  expect(warn).toHaveBeenCalledTimes(1);
+});
+
+it('refreshStock does nothing before the runner exists', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const { result, unmount } = renderHook(() => useReplicatedProducts(posConnector, context, onUnauthorized));
+  await expect(result.current.refreshStock!(['p1'])).resolves.toBeUndefined();
+  expect(startStockReconcile).not.toHaveBeenCalled();
+  unmount();
+});
+
 it('shows a restart-seeded lastCompletedAt immediately, without any call from the app', async () => {
   vi.stubGlobal('crypto', webcrypto);
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

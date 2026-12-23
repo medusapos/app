@@ -122,6 +122,24 @@ it('clears the access message when sign-in rejects without clearing the stage', 
   expect(screen.getByText('Incorrect email or password.')).toBeTruthy();
 });
 
+it('a second attempt starts without the last one\'s access message', async () => {
+  const signIn = vi.fn()
+    .mockImplementationOnce(async (_url, _email, _password, onStage) => {
+      onStage('checking-access');
+      throw new LoginError('invalid_credentials', 'Rejected');
+    })
+    .mockImplementationOnce(() => new Promise<void>(() => {}));
+  useSession.mockReturnValue({ signIn, signedOutAs: { baseUrl: 'https://store.test', email: 'cashier@store.test' } });
+  render(<LoginScreen />);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Incorrect email or password.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(signIn).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('button', { name: 'Signing in…' })).toBeTruthy();
+  expect(screen.queryByTestId('login-progress')).toBeNull();
+});
+
 it('moves from Email to Password on Enter and submits only once while signing in', async () => {
   let finishSignIn!: () => void;
   const signIn = vi.fn().mockImplementation(() => new Promise<void>(resolve => { finishSignIn = resolve; }));

@@ -9,7 +9,7 @@ import ProductsScreen from '../app/index';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
 import { rememberCashierSignIn } from '../lib/cashiers';
-import { printHandoverSlip } from '../lib/closure-print';
+import { HANDOVER_PRINT_FAILED, printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { localDayStartIso } from '../lib/reports';
@@ -490,6 +490,7 @@ it.each(['confirm', 'cancel', 'close-register'])('confirms sign-out with an open
   expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open at €100.00. Close it first?');
   expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
+  expect(screen.queryByTestId('switch-confirm-summary')).toBeNull();
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
   await act(async () => { fireEvent.click(screen.getByTestId(`switch-confirm-${action}`)); });
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
@@ -563,7 +564,16 @@ it.each(['closed', null] as const)('hands the till over without naming a drawer 
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
-  expect(screen.getByTestId('switch-confirm').textContent).not.toContain('stays open');
+  expect(screen.getByTestId('switch-confirm-description').textContent).toBe("You'll be signed out. The next cashier will need to sign in.");
+  expect(screen.getByTestId('switch-summary-sales')).toBeTruthy();
+  expect(screen.queryByTestId('switch-summary-drawer')).toBeNull();
+});
+
+it('tells a named cashier to sign in, without a drawer sentence while the register is closed', async () => {
+  noSession(); seedHandToCashiers();
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
+  expect(screen.getByTestId('switch-confirm-description').textContent).toBe("You'll be signed out. Ben will need to sign in.");
 });
 
 it.each([0, 1])('signs out without a session with %i parked sales', async (count) => {
@@ -590,7 +600,8 @@ it.each(['confirm', 'cancel'])('hands the open till to the next cashier: %s', as
   fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
   expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
-  expect(screen.getByTestId('switch-confirm-description').textContent).toBe('The drawer stays open on Register 1.');
+  expect(screen.getByTestId('switch-confirm-description').textContent).toBe(
+    "You'll be signed out. The next cashier will need to sign in. The drawer stays open on Register 1.");
   expect(screen.getByTestId('switch-confirm-handover')).toBeTruthy();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
@@ -608,6 +619,86 @@ it('prints for the signed-in cashier without closing the confirm', async () => {
   fireEvent.click(screen.getByTestId('switch-confirm-handover'));
   expect(printHandoverSlip).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cashier: { name: 'Ana' }, blind: false }));
   expect(screen.getByTestId('switch-confirm')).toBeTruthy();
+});
+
+it('shows why the slip did not print, and clears it on the next press', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const error = new Error(HANDOVER_PRINT_FAILED);
+  vi.mocked(printHandoverSlip).mockRejectedValueOnce(error);
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  await act(async () => { fireEvent.click(screen.getByTestId('switch-confirm-handover')); });
+  expect(screen.getByTestId('switch-confirm-handover-error').textContent).toBe("Couldn't print the hand-over slip. Try again.");
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
+  expect(warn).toHaveBeenCalledWith('Could not print the hand-over slip:', error);
+  // Cleared by the press itself, while the second print is still running.
+  vi.mocked(printHandoverSlip).mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.click(screen.getByTestId('switch-confirm-handover'));
+  expect(screen.queryByTestId('switch-confirm-handover-error')).toBeNull();
+  warn.mockRestore();
+});
+
+it.each(['before', 'after'])('shows no slip failure in the next confirmation when it failed %s Cancel', async (when) => {
+  seedHandToCashiers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let fail!: (error: Error) => void;
+  vi.mocked(printHandoverSlip).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  const failNow = () => act(async () => { fail(new Error(HANDOVER_PRINT_FAILED)); });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  fireEvent.click(screen.getByTestId('switch-confirm-handover'));
+  if (when === 'before') {
+    await failNow();
+    expect(screen.getByTestId('switch-confirm-handover-error')).toBeTruthy();
+  }
+  fireEvent.click(screen.getByTestId('switch-confirm-cancel'));
+  fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
+  if (when === 'after') await failNow();
+  expect(warn).toHaveBeenCalledWith('Could not print the hand-over slip:', expect.any(Error));
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');
+  expect(screen.queryByTestId('switch-confirm-handover-error')).toBeNull();
+  warn.mockRestore();
+});
+
+it('shows the cashier’s own sales and the drawer on the hand-over confirm', async () => {
+  seedSignIn();
+  const me = 'admin@store.test';
+  sales.orders = todayOrders([[1200, 'till', 'EUR', me], [350, 'till', 'EUR', me], [700, 'till', 'EUR', 'other@store.test']]);
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, opened_by: me } } });
+  await mount('Ana'); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-summary-sales').textContent).toBe(`Your sales today€15.502 sales · since ${signedInAt}`);
+  expect(screen.getByTestId('switch-summary-drawer').textContent).toBe(`Drawer stays at€100.00Opened ${openedAt} by Ana`);
+});
+
+it('counts one sale in the singular, without a sign-in time or an opener', async () => {
+  sales.orders = todayOrders([[500, 'till', 'EUR', 'admin@store.test']]);
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-summary-sales').textContent).toBe('Your sales today€5.001 sale');
+  expect(screen.getByTestId('switch-summary-drawer').textContent).toBe(`Drawer stays at€100.00Opened ${openedAt}`);
+});
+
+it('shows a blind cashier their own sales but no drawer cash in the summary', async () => {
+  seedSignIn();
+  sales.orders = todayOrders([[500, 'till', 'EUR', 'admin@store.test']]);
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, blind: true, salesCount: 3 } });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-summary-sales').textContent).toBe(`Your sales today€5.001 sale · since ${signedInAt}`);
+  expect(screen.getByTestId('switch-summary-drawer').textContent).toBe(`Drawer stays at3 salesOpened ${openedAt}`);
+  expect(screen.getByTestId('switch-summary-drawer').textContent).not.toContain('€');
+});
+
+it.each([true, false])('leaves out the sales tile without orders (drawer open: %s)', async (drawer) => {
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
+  if (!drawer) noSession();
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.queryByTestId('switch-summary-sales')).toBeNull();
+  expect(screen.queryByTestId('switch-summary-drawer') !== null).toBe(drawer);
+  expect(screen.queryByTestId('switch-confirm-summary') !== null).toBe(drawer);
 });
 
 it('omits the slip on a blind cashier confirm', async () => {
@@ -718,6 +809,8 @@ it.each(['confirm', 'cancel'])('opens the hand-over confirm for the selected cas
   fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
   expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');
+  expect(screen.getByTestId('switch-confirm-description').textContent)
+    .toBe("You'll be signed out. Ben will need to sign in. The drawer stays open on Register 1.");
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
@@ -941,7 +1034,8 @@ it('shows the amber awaiting-store card for one unsent sale', async () => {
   await mount(); open();
   const card = screen.getByTestId('cashier-sheet-awaiting-store');
   expect(within(screen.getByTestId('cashier-sheet-awaiting-store')).getByText('Awaiting store · 1 sale')).toBeTruthy();
-  expect(card.textContent).toContain('Sent when you are signed in online.');
+  expect(within(card).getByTestId('cashier-sheet-awaiting-store-description').textContent)
+    .toBe('Waiting on this till. They are sent when any cashier is signed in online.');
 });
 
 it('counts several unsent sales in the plural', async () => {

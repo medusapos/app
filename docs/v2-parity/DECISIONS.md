@@ -71,3 +71,6 @@ overrule any of them.
   hardware, and the browser's permission for it belongs to the till's
   browser. Per cashier, everyone would have to pair the same scanner
   again.
+- **2026-12-22, the Customer column in Orders sorts by the name (AUDIT 18).**
+  Different. v2 sorts it by the account number. A Medusa account ID means
+  nothing to a cashier, so a list in that order would look unsorted.

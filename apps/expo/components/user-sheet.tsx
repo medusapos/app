@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
-import { formatMoney } from '@tallyui/core';
+import { formatMoney, useFormatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
 import { handToCashiers, latestCashierSignIn, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
 import { printHandoverSlip } from '../lib/closure-print';
@@ -12,6 +12,18 @@ import { openerName } from '../lib/open-session';
 import { localDay, localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
+
+const NEXT_CASHIER = 'the next cashier';
+const salesCountText = (count: number) => `${count} ${count === 1 ? 'sale' : 'sales'}`;
+
+/** v2's FigureTile (user-sheet.tsx:112-176). Every line wraps, so two tiles fit side by side at 390 px. */
+function SummaryTile({ testID, label, figure, line }: { testID: string; label: string; figure?: string; line: string }) {
+  return <View testID={testID} className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2.5">
+    <Text className="text-sm text-muted-foreground">{label}</Text>
+    <Text className="text-xl font-bold tabular-nums text-foreground">{figure}</Text>
+    {!!line && <Text className="text-sm text-muted-foreground">{line}</Text>}
+  </View>;
+}
 
 export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, cashierParked, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
@@ -28,6 +40,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const sessionExists = register.session != null;
   const switchBlocked = !online ? 'Needs the store to switch' : sessionExists ? 'Close the register first' : undefined;
   const { orders } = useOutboxContext();
+  const formatShown = useFormatMoney();
   const [sales, setSales] = useState<PosOrder[]>([]);
   const [day, setDay] = useState<string>();
   const filters = useMemo<SalesFilters>(() => ({
@@ -62,7 +75,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     const names = loadCashierNames(defaultStorage(), session.baseUrl);
     return { cashiers: handToCashiers(signIns, names, session.email), names, signedInAt: latestCashierSignIn(signIns, session.email) };
   }, [open, session.baseUrl, session.email]);
-  const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string; printError?: string } | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
   useEffect(() => {
     if (!open) setCountError(null);
@@ -86,9 +99,34 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   // A refused sale is left out: v2 counts completed orders only, and taken again as a new sale it would count twice.
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email && order.syncStatus !== 'rejected'),
     filters, currency).figures.totals;
+  const ownSales = salesCountText(totals.orderCount);
+  const sinceText = since && `since ${since}`;
+  const summary = confirm?.kind === 'cashier' && (orders || drawerOpen) ? <View className="flex-row gap-2">
+    {/* v2: a blind cashier still reads their own sales, as on the sheet; only the drawer's cash is withheld. */}
+    {orders && <SummaryTile testID="switch-summary-sales" label="Your sales today"
+      figure={formatShown({ amount: totals.grossMinor, currency })}
+      line={[ownSales, sinceText].filter(Boolean).join(' · ')} />}
+    {drawerOpen && <SummaryTile testID="switch-summary-drawer" label="Drawer stays at"
+      figure={register.blind ? salesCountText(register.salesCount) : formatShown({ amount: register.expected.cash ?? 0, currency })}
+      line={`Opened ${openedAt ?? '—'}${opener ? ` by ${opener}` : ''}`} />}
+  </View> : undefined;
+  const printHandover = () => {
+    if (!confirm || !registerSession) return;
+    // A new object per press: a failure shows only while its own press is still the confirmation on screen.
+    const attempt = { ...confirm, printError: undefined };
+    setConfirm(attempt);
+    printHandoverSlip({ session: registerSession, cashier: { name: displayName }, registerName: registerName ?? '',
+      openedByName: opener ?? '', salesCount: register.salesCount, expected: register.expected, blind: register.blind,
+      outbox, context: closureContext(currency, { name: storeName }),
+    }).catch((error) => {
+      console.warn('Could not print the hand-over slip:', error);
+      const printError = error instanceof Error ? error.message : String(error);
+      setConfirm((current) => current === attempt ? { ...attempt, printError } : current);
+    });
+  };
   return <>
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
-      description={[storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
+      description={[storeName, sheetRegisterName, sinceText].filter(Boolean).join(' · ')}
       signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
@@ -107,9 +145,11 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
         // v2 (user-sheet.tsx:731-759) offers Another account only outside a payment; named cashiers stay, held.
-        onAnotherAccount: paying ? undefined : () => handTo('the next cashier'), disabled: signOutLocked,
+        onAnotherAccount: paying ? undefined : () => handTo(NEXT_CASHIER), disabled: signOutLocked,
       } : undefined}
       awaitingStore={outbox.sales.pending}
+      // Not v2's rule: on Medusa the waiting sales belong to the till, not to one cashier.
+      awaitingStoreDescription="Waiting on this till. They are sent when any cashier is signed in online."
       store={storeName ? { name: storeName } : undefined}
       register={boundRegisterId && severalRegisters ? {
         name: registerName ?? boundRegisterId, heldReason: switchBlocked,
@@ -140,10 +180,10 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
       amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
       onConfirm={signOut} onCancel={() => setConfirm(null)}
       onPrintHandover={confirm.kind === 'cashier' && canPrintHtml() && registerSession?.status === 'open' && !register.blind
-        ? () => printHandoverSlip({ session: registerSession, cashier: { name: displayName }, registerName: registerName ?? '',
-          openedByName: opener ?? '', salesCount: register.salesCount, expected: register.expected, blind: register.blind,
-          outbox, context: closureContext(currency, { name: storeName }),
-        }).catch((error) => console.warn('Could not print the hand-over slip:', error)) : undefined}
+        ? printHandover : undefined}
+      handoverPrintError={confirm.printError} summary={summary}
+      handoverDescription={confirm.kind === 'cashier'
+        ? `You'll be signed out. ${confirm.targetName === NEXT_CASHIER ? 'The next cashier' : confirm.targetName} will need to sign in.` : undefined}
       onCloseRegister={confirm.kind === 'signOut' ? async () => {
         setConfirm(null);
         setCountError(null);
