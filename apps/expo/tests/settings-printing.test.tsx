@@ -1148,6 +1148,18 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
   });
 
+  it('a drawer answer arriving after a Test Print shows no toast', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-kick'));
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    await act(async () => { settle(); });
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toContain('Sent to Counter');
+  });
+
   it('Test Print in the form clears the drawer toast and shows no toast on success', async () => {
     const dialog = await addPrinterForm();
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);

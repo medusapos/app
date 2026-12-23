@@ -1757,6 +1757,14 @@ describe('ProductsScreen cart settings', () => {
     act(() => setWindowWidth(1280));
   });
 
+  it("opens the sale with the signed-in cashier's own cart settings, not the till's", async () => {
+    setWindowWidth(1024);
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, cartSide: 'left' }, 'admin@store.test');
+    await mount();
+    expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row-reverse');
+    act(() => setWindowWidth(1280));
+  });
+
   // v2's Divider (au3, AUDIT 2): drag to give the products or the cart more room, remembered on this device.
   describe('divider between products and cart', () => {
     const handle = () => screen.getByTestId('till-panels-handle');
