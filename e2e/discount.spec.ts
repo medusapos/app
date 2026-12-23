@@ -39,7 +39,8 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The line Total is 3.10 after its 0.40 discount and the full 0.50 order discount, since it is the only line.
   // With no cart-scroll testID (TallyUI #136), the line's own Remove button scopes to the cart's copy.
   // TallyUI 3.14.0's line is columns (quantity, name, unit price, total), no longer "2.00 × 2".
-  await expect(cartLineRow(page, 'E2E product 1')).toHaveText(/^2E2E product 1\D*2\.00\D*3\.10$/);
+  // Since 6.53.0 a discounted line also shows its total before the discount, 4.00, struck through.
+  await expect(cartLineRow(page, 'E2E product 1')).toHaveText(/^2E2E product 1\D*2\.00\D*4\.00\D*3\.10$/);
   await expect(page.getByText(/^10% −\D*0\.40$/)).toBeVisible();
   // TallyUI's chip has a space before the minus; the app's row does not.
   await expect(page.getByText(/^Order discount −/)).toHaveCount(0);

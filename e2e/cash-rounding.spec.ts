@@ -95,13 +95,14 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     expect(payload.payments.map(({ method, amountMinor }) => ({ method, amountMinor }))).toEqual([{ method: 'cash', amountMinor: rounded }]);
     expect(payload.cashRoundings).toEqual([{ paymentId: payload.payments[0].clientPaymentId, minor: rounding }]);
 
-    // The receipt: a signed Rounding row, and cash tendered at the rounded total with no change.
+    // The receipt: a signed Rounding row, and cash paid and tendered at the rounded total with no Change row.
     await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
     await expect(page.getByLabel(`Rounding: ${eur(rounding)}`, { exact: true })).toBeVisible();
     await expect(paidRounding.getByText(eur(rounding), { exact: true })).toBeVisible();
     await expect(paidRounding.locator('xpath=following::*[@data-testid="summary-total"]')).toBeVisible();
-    await expect(page.getByLabel(`Cash tendered: ${eur(rounded)}`, { exact: true })).toBeVisible();
-    await expect(page.getByLabel(`Change: ${eur(0)}`, { exact: true })).toBeVisible();
+    await expect(page.getByLabel(`Cash: ${eur(rounded)}`, { exact: true })).toBeVisible();
+    await expect(page.getByLabel(`Tendered: ${eur(rounded)}`, { exact: true })).toBeVisible();
+    await expect(page.getByLabel(/^Change: /)).toHaveCount(0);
     await shot(page, 'cash-rounding-receipt.png');
 
     // Medusa: the order and its capture at the exact total; the rounding in its metadata.

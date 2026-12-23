@@ -169,7 +169,7 @@ it('only Add Fee offers %, and no charge offers Amount includes tax', async () =
     const form = within(screen.getByTestId('charge-form'));
     expect(form.queryByTestId('charge-form-unit-percent') !== null).toBe(kind === 'Add Fee');
     expect(screen.queryByText(/includes tax/i)).toBeNull();
-    fireEvent.keyDown(form.getByLabelText('Amount'), { key: 'Escape' });
+    fireEvent.keyDown(form.getByLabelText(kind === 'Add Miscellaneous Product' ? 'Price' : 'Amount'), { key: 'Escape' });
   }
 });
 
@@ -227,7 +227,7 @@ it('with chargeTaxMode, Add Fee and Add Shipping show Amount Includes Tax and Mi
     openMenu(kind);
     const form = within(screen.getByTestId('charge-form'));
     expect(form.queryByRole('switch', { name: 'Amount Includes Tax' }) !== null).toBe(kind !== 'Add Miscellaneous Product');
-    fireEvent.keyDown(form.getByLabelText('Amount'), { key: 'Escape' });
+    fireEvent.keyDown(form.getByLabelText(kind === 'Add Miscellaneous Product' ? 'Price' : 'Amount'), { key: 'Escape' });
   }
 });
 

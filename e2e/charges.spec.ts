@@ -23,7 +23,7 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
       'Add Fee': 'Fee Name', 'Add Shipping': 'Shipping Method Title', 'Add Miscellaneous Product': 'Name',
     };
     await form.getByLabel(nameLabels[kind], { exact: true }).fill(name);
-    await form.getByLabel('Amount', { exact: true }).fill(amount);
+    await form.getByLabel(kind === 'Add Miscellaneous Product' ? 'Price' : 'Amount', { exact: true }).fill(amount);
     await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
   }
   const tillTotal = page.getByTestId('cart-checkout');
