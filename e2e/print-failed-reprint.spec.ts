@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { productSearchPlaceholder, sellBySku, signIn, startTender, tenderCash, test } from './helpers';
+import { productSearchPlaceholder, sellBySku, signIn, startTender, test } from './helpers';
 
 // As in WCPOS v2, Reprint on the notice of a failed automatic print opens that sale's receipt over the next sale. The
 // sales' commands are aborted, so they stay on the till and store stock is untouched.
@@ -24,11 +24,13 @@ test('Reprint opens the finished sale\'s receipt, and the sale in progress is st
   };
   await add();
   await startTender(page, 'cash');
-  await tenderCash(page, 'exact');
+  // Not tenderCash: with the receipt screen off, the paid screen is gone again before the helper can see it.
+  await page.getByTestId('tender-quick-exact').click();
+  await page.getByTestId('tender-take').click();
   const notice = page.getByTestId('print-failed-toast');
-  const complete = page.getByTestId('tender-complete');
-  await expect(notice.or(complete).first()).toBeVisible();
-  if (await complete.isVisible()) await complete.click();
+  const offline = page.getByTestId('tender-offline-confirm-confirm');
+  await expect(notice.or(offline).first()).toBeVisible();
+  if (await offline.isVisible()) await offline.click();
   await expect(notice).toBeVisible();
   await add();
   await expect(page.getByTestId('cart-empty')).toBeHidden();
