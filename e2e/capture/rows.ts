@@ -3363,7 +3363,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-name').fill('Counter');
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
-    await form.getByTestId('printer-form-default').click();
+    await expect(form.getByTestId('printer-form-default')).toBeChecked(); // The first printer.
     await form.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-saved')).toBeVisible();
   } },
@@ -3381,6 +3381,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('settings-add-printer').click();
     await page.getByTestId('printer-form-discover').click();
     await expect(page.getByTestId('printer-form-found-empty')).toBeVisible({ timeout: 30_000 });
+  }, after: clearPrinterSearch },
+  // Nothing answers or refuses, so each address waits out its own limit.
+  { id: '15c.15', title: 'Settings, printing: a search running', state: 'Find printers pressed and still looking: how many addresses were tried, and Stop (v2 j1-2)', only: ['desktop', 'phone'], reach: async (page, size) => {
+    // Gateways refuse, so their networks are searched whole; the rest never answer: a search long enough for the shot.
+    await page.route(onShopNetwork, (route) => (new URL(route.request().url()).hostname.endsWith('.1') ? route.abort() : undefined));
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    await page.waitForLoadState('networkidle'); // The shot waits for it too, and by then the search has ended.
+    await page.getByTestId('printer-form-discover').click();
+    await expect(page.getByTestId('printer-form-progress')).toContainText(/[1-9]\d* (of|\/) \d+/, { timeout: 30_000 });
+    await expect(page.getByTestId('printer-form-discover-stop')).toBeVisible();
   }, after: clearPrinterSearch },
   { id: '15t', title: 'Settings, tax', state: 'Settings › Tax: Calculation and Tax Rates (v2 settings/tax)', reach: (page, size) => settings(page, size, 'tax') },
   { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
