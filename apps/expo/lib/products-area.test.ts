@@ -4,7 +4,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
-  filterPlaceRowsByOptions, PRODUCTS_SHOWING, variantAttributes, variationsFooterAt,
+  filterPlaceRowsByOptions, PRODUCTS_SHOWING, searchOpensProduct, variantAttributes, variationsFooterAt,
   STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
 
@@ -128,6 +128,17 @@ describe('productAreaStockLine', () => {
   it('gives the status alone with no quantity', () => {
     expect(productAreaStockLine(row('On backorder', 'backorder'))).toBe('On backorder');
     expect(productAreaStockLine(row('—', 'unknown'))).toBe('—');
+  });
+});
+
+describe('searchOpensProduct', () => {
+  it.each([
+    ['an empty search', '  ', false], ['the full name', 'Crème Shirt', false], ['part of the name', 'shi', false],
+    ['another case and no accent', 'CREME', false], ['an accent the name lacks', 'shírt', false],
+    ['punctuation around a word', '"shirt",', false], ['punctuation only', '- !', false],
+    ['a SKU', 'CS-BLUE', true], ['the name plus a variation', 'shirt blue', true],
+  ])('%s', (_, query, opens) => {
+    expect(searchOpensProduct('Crème Shirt', query)).toBe(opens);
   });
 });
 

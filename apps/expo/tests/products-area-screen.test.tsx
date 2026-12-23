@@ -2359,6 +2359,25 @@ describe('variation sub-rows', () => {
     expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 2');
   });
 
+  it('a search for its own name leaves p4 closed until pressed, and that choice outlives a new search', () => {
+    show();
+    const search = (value: string) => fireEvent.change(screen.getByTestId('products-search'), { target: { value } });
+    search('E2E product 4');
+    expect(rowIds()).toEqual(['p4']);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle());
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    search('product 4');
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+  });
+
+  it('a search for the name plus a variation opens p4 with only that variant', () => {
+    show();
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'product 4 B' } });
+    expect(rowIds()).toEqual(['p4', 'v4b']);
+  });
+
   it('the In Stock pill narrows p4 to v4a', () => {
     show();
     pickStock('in_stock');
@@ -2653,10 +2672,10 @@ describe('the Variations choice', () => {
     it('clearing the search closes a search-expanded product and forgets the size picked with its pill', () => {
       show([hoodie]);
       const search = screen.getByTestId('products-search');
-      fireEvent.change(search, { target: { value: 'Hoodie' } });
+      fireEvent.change(search, { target: { value: 'Hoodie Blue' } });
       press('product-p6-option-size');
       press('product-p6-option-size-value-M');
-      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      expect(rowIds()).toEqual(['p6', 'M-Blue']);
       fireEvent.change(search, { target: { value: '' } });
       expect(rowIds()).toEqual(['p6']);
       press('product-variations-p6');
