@@ -3,7 +3,7 @@ import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname, type Href } from 'expo-router';
 import { Button, Loader, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
-import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
+import { getDeviceId, needsAttention, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
@@ -239,10 +239,19 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     }));
   }, [attention, store.orders, fallback, showAllAttention]);
   const hiddenAttention = attention.length - attentionRows.length;
+  // Once sent, a sale's billing address lives on Medusa's own field, where the Edit tab, another till or Admin changes it, so
+  // the row and View show the store's. The till's row stays what was sent: it is neither rewritten nor shown differently in JSON.
+  const withStoreBilling = useCallback((order: PosOrder, storeId?: string): PosOrder => {
+    if (!storeId || !order.customer?.billing || !store.editable.get(storeId)?.billing) return order;
+    // No address here means the order's is the shop's own, shown as none; a sale sent before order.create 11 may never have sent its own.
+    const billing = store.addresses.get(storeId)?.billing ?? undefined;
+    return billing || (order.sentVersion ?? 0) >= 11 ? { ...order, customer: { ...order.customer, billing } } : order;
+  }, [store.editable, store.addresses]);
   const rows = useMemo<OrdersRow[]>(() => {
     if (fallback) return orders.map((order) => ({ kind: 'local', key: order.id, order }));
-    return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders);
-  }, [fallback, orders, attended, recent, store.orders]);
+    return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders)
+      .map(row => row.kind === 'local' ? { ...row, order: withStoreBilling(row.order, row.storeId) } : row);
+  }, [fallback, orders, attended, recent, store.orders, withStoreBilling]);
   const firstLoad = !fallback && store.loading && !store.loaded;
   const searching = !fallback && store.searching;
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
@@ -277,6 +286,21 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount + saleSyncs);
   const currentSaleId = useRef(openId);
   useEffect(() => { currentSaleId.current = openId; }, [openId]);
+  // The open sale's store copy again, for Sync and after a saved edit; false when that failed.
+  const rereadSale = async (id: string, storeId: string) => {
+    const request = store.refresh(storeId);
+    const order = await request;
+    if (order?.clientOrderId !== id) return false;
+    if (currentSaleId.current !== id) return true;
+    // The read on opening may still be out: its older answer must not replace this one.
+    saleRequest.current = request;
+    setReadSale(order); // The effect above drops it again when the list holds the sale.
+    setSaleSyncs(n => n + 1);
+    return true;
+  };
+  // Without the store's answer on what may be edited, the form would name a wrong reason.
+  const saleEditable = openSaleStore ? store.editable.get(openSaleStore.id) : undefined;
+  const saleRow = openSale && { kind: 'local' as const, key: openSale.id, order: withStoreBilling(openSale, openSaleStore?.id), storeId: openSaleStore?.id };
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
   const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
   const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
@@ -413,25 +437,20 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose} onReopen={onReopen}
-      onRefresh={connector.getOrders ? async ({ id, serverRefs }) => {
-        const request = store.refresh(serverRefs!.orderId);
-        const order = await request;
-        if (order?.clientOrderId !== id) return false;
-        if (currentSaleId.current !== id) return true;
-        // The read on opening may still be out: its older answer must not replace this one.
-        saleRequest.current = request;
-        setReadSale(order); // The effect above drops it again when the list holds the sale.
-        setSaleSyncs(n => n + 1);
-        return true;
+      onRefresh={connector.getOrders ? ({ id, serverRefs }) => rereadSale(id, serverRefs!.orderId) : undefined}
+      edit={editOrders && openId && openSaleStore && saleEditable ? {
+        connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent }, editable: saleEditable,
+        onSaved: () => { void rereadSale(openId, openSaleStore.id); },
       } : undefined}
+      tillKinds={openSaleStore ? (store.paymentKinds.get(openSaleStore.id) ?? null) : undefined}
       thumbnails={openSaleStore ? store.thumbnails.get(openSaleStore.id) : undefined}
       receiptEmail={receiptEmail}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
       refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry} refundsUnread={sheetStore.order === openSaleStore}
       refundStamps={tillRefundStamps}
-      {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
-      phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
+      {...(saleRow && orderViewAddresses(saleRow, store.addresses))}
+      phone={saleRow ? orderPhone(saleRow, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onReceiptChange={onReceiptChange} onClose={onClose} formatDate={formatOrderDate}

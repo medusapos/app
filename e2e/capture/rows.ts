@@ -1867,6 +1867,15 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('store-order-detail-paid-in-full')).toHaveText('Paid in full');
     await expect(sheet.getByText(/^Captured /)).toBeVisible();
   } },
+  { id: '10.3.19', title: "Order sheet, Edit tab of this till's sale", state: "This till's own synced sale, Edit tab: the billing address with Edit, the store's address locked, Close in the ruled footer (v2 orders/edit/form.tsx)", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await page.getByTestId('order-detail-tab-edit').click();
+    await expect(page.getByTestId('order-detail-edit-form')).toBeVisible();
+    await expect(page.getByTestId('order-detail-edit-close')).toBeInViewport();
+  } },
   { id: '10.3.10.1', title: "Store order sheet, Edit tab of another till's sale", state: "Another till's cash sale, Edit tab: the Cashier row with Set at the sale above the form and Close in the ruled footer (v2 orders/edit/form.tsx)", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3.10')!.reach(page, size);
     await page.getByTestId('store-order-tab-edit').click();

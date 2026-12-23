@@ -74,3 +74,7 @@ overrule any of them.
 - **2026-12-22, the Customer column in Orders sorts by the name (AUDIT 18).**
   Different. v2 sorts it by the account number. A Medusa account ID means
   nothing to a cashier, so a list in that order would look unsorted.
+- **2026-12-23, a till sale shows the store's billing address (AUDIT 18).**
+  Once the store has answered, Orders shows the billing address the store
+  holds, not the one the till sent, because the address can now be changed
+  after the sale. While the store has not answered, the sent address shows.
