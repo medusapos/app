@@ -1509,6 +1509,82 @@ describe('The store copy of an open till sale', () => {
     expect(screen.queryByTestId('order-refunds')).toBeNull();
     expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
   });
+
+  const since: StoreOrder = { ...order, refunds: [...order.refunds, { id: 'refund_2', amountMinor: 200 }] };
+  const sync = async () => { fireEvent.click(screen.getByTestId('order-detail-sync')); await settle(); };
+  const refunded = () => screen.getByTestId('order-detail-refunded').textContent;
+  const minus = (amount: number) => `−${formatMoney({ amount, currency: 'EUR' })}`;
+
+  it.each([['on the listed page', order], ['outside it', storeOrder(1)]])('Sync shows a refund made since on a sale %s', async (_where, listed) => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+    listOrders.mockResolvedValue(page([listed]));
+    await mount();
+    expect(refunded()).toBe(minus(300));
+    const reads = vi.mocked(connector.getOrders!).mockClear().mockResolvedValue([since]).mock.calls;
+    await sync();
+    const kinds = reads.map(([context, ids]) => `${ids} ${(context as { signal?: AbortSignal }).signal ? 'refunds' : 'order'}`);
+    expect(new Set(kinds)).toEqual(new Set([`${order.id} order`, `${order.id} refunds`]));
+    expect(refunded()).toBe(minus(500));
+  });
+
+  it.each([['no answer', () => Promise.reject(new Error('offline'))], ['no order', async () => []],
+    ["another sale's order", async () => [{ ...since, clientOrderId: 'another-sale' }]]])('Sync with %s fails and keeps the copy', async (_name, answer) => {
+    await mount();
+    vi.mocked(connector.getOrders!).mockImplementation(answer);
+    await sync();
+    expect([!!screen.queryByTestId('order-sync-failed'), refunded()]).toEqual([true, minus(300)]);
+  });
+
+  it('the late answer of the opening read does not replace the copy Sync got', async () => {
+    let late!: (orders: StoreOrder[]) => void;
+    connector.getOrders = vi.fn().mockReturnValueOnce(new Promise(resolve => { late = resolve; })).mockResolvedValue([since]);
+    await mount().then(sync);
+    await act(async () => late([order]));
+    expect(refunded()).toBe(minus(500));
+  });
+
+  it('a late Sync answer leaves the sale the browser has moved on to its own read', async () => {
+    const next: PosOrder = { ...sale('Blue hat', 'applied'), serverRefs: { orderId: 'order_8', totalMinor: 1200 } };
+    const nextOrder = storeOrder(8, { clientOrderId: next.id, totalMinor: 1200, refunds: [{ id: 'refund_8', amountMinor: 100 }] });
+    withSales(mine, next);
+    const answers: Record<string, (orders: StoreOrder[]) => void> = {};
+    window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`);
+    try {
+      await mount();
+      vi.mocked(connector.getOrders!).mockImplementation((_context, ids) => new Promise(resolve => { answers[ids[0]] ??= resolve; }));
+      await sync();
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+      expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+      await act(async () => answers.order_9([since]));
+      await act(async () => answers.order_8([nextOrder]));
+      expect(refunded()).toBe(minus(100));
+    } finally { window.history.pushState(null, '', '/'); }
+  });
+
+  it.each(['applied', 'pending'] as const)('pictures follow the till line id, not the place in the store copy (%s)', async (syncStatus) => {
+    withSales({ ...mine, syncStatus, lines: [mine.lines[0], { ...mine.lines[0], id: 'cap' }] });
+    const lines = ['cap', mine.lines[0].id].map(clientLineId => ({ ...order.lines[0], id: `line_${clientLineId}`, clientLineId }));
+    listOrders.mockResolvedValue(page(syncStatus === 'applied' ? [{ ...order, lines }] : []));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: order.id, items: [{ id: 'line_cap', thumbnail: 'https://store.test/cap.jpg' }] }]));
+    await mount();
+    expect([0, 1].map(index => !!screen.queryByTestId(`order-detail-line-image-${index}`))).toEqual([false, syncStatus === 'applied']);
+  });
+
+  it('names Medusa Admin only once the copy with the sold figures is read', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, orderRefund: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT } as ServerCapabilities;
+    const pos_refunds = { find: () => ({ $: new BehaviorSubject([]) }), count: () => ({ $: new BehaviorSubject(0) }) };
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: { database: { collections: { pos_refunds } } } as never });
+    const plain = { ...order, refunds: [], lines: [{ ...order.lines[0], clientLineId: mine.lines[0].id }] };
+    listOrders.mockResolvedValue(page([plain]));
+    connector.getOrders = vi.fn().mockRejectedValue(new Error('offline'));
+    await mount();
+    expect(screen.queryByTestId('order-refund-admin')).toBeNull();
+    vi.mocked(connector.getOrders!).mockImplementation(async () => [{ ...plain }]);
+    await sync();
+    expect(screen.getByTestId('order-refund-admin').textContent).toBe('Refund it in Medusa Admin.');
+  });
 });
 
 describe('Sync a saved store order (AUDIT 18)', () => {

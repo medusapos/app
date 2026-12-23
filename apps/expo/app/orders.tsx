@@ -272,7 +272,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   }, [openId, saleOrderId, networkOnline, store.loading, listedSale, readSale, store.refresh]);
   const openSaleStore = useKeptWhileOpen(openId, listedSale ?? (readSale?.clientOrderId === openId ? readSale : null));
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
-  const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
+  const [saleSyncs, setSaleSyncs] = useState(0);
+  const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount + saleSyncs);
+  const currentSaleId = useRef(openId);
+  useEffect(() => { currentSaleId.current = openId; }, [openId]);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
   const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
   const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
@@ -409,10 +412,22 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose} onReopen={onReopen}
+      onRefresh={connector.getOrders ? async ({ id, serverRefs }) => {
+        const request = store.refresh(serverRefs!.orderId);
+        const order = await request;
+        if (order?.clientOrderId !== id) return false;
+        if (currentSaleId.current !== id) return true;
+        // The read on opening may still be out: its older answer must not replace this one.
+        saleRequest.current = request;
+        setReadSale(order); // The effect above drops it again when the list holds the sale.
+        setSaleSyncs(n => n + 1);
+        return true;
+      } : undefined}
+      thumbnails={openSaleStore ? store.thumbnails.get(openSaleStore.id) : undefined}
       receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
-      refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry}
+      refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry} refundsUnread={sheetStore.order === openSaleStore}
       refundStamps={tillRefundStamps}
       {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
