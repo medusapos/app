@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
+import { captureCommands, chipsSeed, chooseRefundQuantity, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, startTender, submitStoreClosure, tenderCash, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -1838,7 +1838,7 @@ export const rows: CaptureRow[] = [
     await expect(refund).toBeVisible({ timeout: 15_000 });
     await refund.click();
     const panel = page.getByTestId('refund-modal');
-    await panel.getByTestId(/^refund-qty-/).first().getByText('+').click();
+    await chooseRefundQuantity(panel.getByTestId(/^refund-qty-/).first(), 1);
     await expect(panel.getByTestId('refund-submit')).toBeInViewport({ ratio: 1 });
     const box = (await panel.boundingBox())!;
     const { width, height } = page.viewportSize()!;

@@ -107,11 +107,13 @@ function RereadSheet({ listed, appliedCount = 0 }: { listed: StoreOrder; applied
 const money = (amount: number) => formatMoney({ amount, currency: 'EUR' });
 const sent = (call = 0) => send.mock.calls[call][0][0];
 
-// Drives the form by test id: a stepper's "+" is its second Pressable, which shows "+".
+// Drives the form by test id: a line's quantity is a box that opens a keypad with + and Done.
 const modal = async () => within(await screen.findByTestId('refund-modal'));
 const openModal = async () => { fireEvent.click(await screen.findByTestId('order-detail-refund')); return modal(); };
 const plus = (form: Awaited<ReturnType<typeof modal>>, lineId: string, times = 1) => {
-  for (let press = 0; press < times; press++) fireEvent.click(within(form.getByTestId(`refund-qty-${lineId}`)).getByText('+'));
+  fireEvent.click(within(form.getByTestId(`refund-qty-${lineId}`)).getByRole('button'));
+  for (let press = 0; press < times; press++) fireEvent.click(screen.getByTestId('count-popover-step-up'));
+  fireEvent.click(screen.getByTestId('count-popover-done'));
 };
 const reason = (form: Awaited<ReturnType<typeof modal>>, value = ' Damaged ') => fireEvent.change(form.getByTestId('refund-reason'), { target: { value } });
 const submit = async (form: Awaited<ReturnType<typeof modal>>) => {

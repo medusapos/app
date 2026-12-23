@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, closeOrderDetail, completeSale, discount, addE2E1, expectSalesSynced, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, chooseRefundQuantity, closeOrderDetail, completeSale, discount, addE2E1, expectSalesSynced, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -221,7 +221,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     for (let index = 0; index < await steppers.count() && !offStep; index++) {
       const stepper = steppers.nth(index);
       const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
-      await stepper.getByText('+', { exact: true }).click();
+      await chooseRefundQuantity(stepper, 1);
       await expect(formTotalText).not.toHaveText(eur(0));
       const total = (await formTotalText.textContent()) ?? '';
       totalsSeen.push(`${lineId} ${total}`);
@@ -230,7 +230,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
         await expect(cashStep).toContainText('The smallest cash step is €0.05.');
         offStep = { lineId, total, notice: (await cashStep.textContent()) ?? '' };
       } else await expect(cashStep).toHaveCount(0);
-      await stepper.getByText('−', { exact: true }).click();
+      await chooseRefundQuantity(stepper, 0);
       await expect(formTotalText).toHaveText(eur(0));
     }
     expect(offStep, `no single line gives a refund total off the €0.05 step; totals seen: ${totalsSeen.join(', ')}`).toBeDefined();
@@ -240,7 +240,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
       const stepper = steppers.nth(index);
       const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
       const remaining = Number(await modal.getByTestId(`refund-remaining-${lineId}`).textContent());
-      for (let press = 0; press < remaining; press++) await stepper.getByText('+', { exact: true }).click();
+      await chooseRefundQuantity(stepper, remaining);
     }
     // The emptying total is the rounded sale, a multiple of €0.05: no notice.
     await expect(cashStep).toHaveCount(0);
