@@ -28,6 +28,12 @@ it('leaves the other groups of an order with a clash alone', () => {
   expect(withoutClashingTaxNames(raw)).toMatchObject({ items: [{ tax_lines: [{ description: null }, { description: 'Food' }] }, { tax_lines: [{ description: null }] }] });
 });
 
+it('counts a clash although the first name comes back', () => {
+  const raw = order(line('Danish VAT', 'VAT'), line('Books', 'VAT'));
+  raw.items[1].tax_lines.push({ id: 't3', total: 1, ...line('Danish VAT', 'VAT') });
+  expect(withoutClashingTaxNames(raw)).toMatchObject({ items: [{ tax_lines: [{ description: null }] }, { tax_lines: [{ description: null }, { description: null }] }] });
+});
+
 it.each([
   ['one name', order(line('Danish VAT', 'VAT'), line('Danish VAT', 'VAT'))],
   ['two codes', order(line('Danish VAT', 'A'), line('Books', 'B'))],

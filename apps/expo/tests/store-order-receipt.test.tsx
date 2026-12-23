@@ -94,7 +94,7 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('Danish VAT 25%');
   });
 
-  it.each([['25%', 250_000, 'Tax 25%'], ['', 250_000, 'Tax 25%'], ['6.66667%', 66_667, 'Tax 6.6667%']])('its sheet and its Standard and thermal reprints name a rate the store calls "%s"', async (label, ratePpm, shown) => {
+  it.each([['25%', 250_000, 'Tax 25%'], ['', 250_000, 'Tax 25%'], ['6.66667%', 66_667, 'Tax 6.6667%'], ['1001', 250_000, '1001 25%']])('its sheet and its Standard and thermal reprints name a rate the store calls "%s"', async (label, ratePpm, shown) => {
     const order = storeOrder({ taxLines: [{ label, ratePpm, amountMinor: 300 }], taxMinor: 300, totalMinor: 1500 });
     render(sheet(order));
     expect(await screen.findByText(shown)).toBeTruthy();
