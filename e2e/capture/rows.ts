@@ -1755,6 +1755,7 @@ export const rows: CaptureRow[] = [
     await page.route(/\/admin\/orders\/order_/, (route) => route.abort());
     await sheet.getByTestId('order-detail-sync').click();
     await expect(sheet.getByTestId('order-sync-failed')).toBeVisible();
+    await page.unroute(/\/admin\/orders\/order_/); // The rows after this one read orders too.
   } },
   { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
