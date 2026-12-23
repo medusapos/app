@@ -1757,6 +1757,14 @@ describe('ProductsScreen cart settings', () => {
     act(() => setWindowWidth(1280));
   });
 
+  it("opens the sale with the signed-in cashier's own cart settings, not the till's", async () => {
+    setWindowWidth(1024);
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, cartSide: 'left' }, 'admin@store.test');
+    await mount();
+    expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row-reverse');
+    act(() => setWindowWidth(1280));
+  });
+
   // v2's Divider (au3, AUDIT 2): drag to give the products or the cart more room, remembered on this device.
   describe('divider between products and cart', () => {
     const handle = () => screen.getByTestId('till-panels-handle');
@@ -2027,7 +2035,7 @@ describe('ProductsScreen cart settings', () => {
   const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
   const column = (id: string) => screen.getByTestId(`cart-settings-column-${id}`);
   const DEFAULT_SWITCHES = { quantity: 'true', 'quantity-split': 'false', image: 'false', name: 'true', 'name-sku': 'false',
-    sku: 'false', price: 'true', 'price-onSale': 'true', regularPrice: 'false', subtotal: 'false', total: 'true' };
+    sku: 'false', price: 'true', 'price-onSale': 'true', regularPrice: 'false', subtotal: 'false', total: 'true', 'total-onSale': 'true' };
   const defaultOrder = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'subtotal', 'total'];
   const gripOrder = () => screen.getAllByTestId(/^cart-settings-drag-/).map((grip) => grip.dataset.testid!.replace('cart-settings-drag-', ''));
   const switches = () => Object.fromEntries(Object.keys(DEFAULT_SWITCHES).map((id) => [id, column(id).getAttribute('aria-checked')]));
@@ -2084,6 +2092,26 @@ describe('ProductsScreen cart settings', () => {
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns.price).toEqual({ show: true, onSale: false });
   });
 
+  it('strikes the original total of a discounted line until On Sale under Total is switched off', async () => {
+    capabilities.mockResolvedValue({ orderCreate: 2 });
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, columns: { total: { show: true } } });
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+    fireEvent.click(screen.getByTestId('price-popover-action-discount'));
+    fireEvent.change(screen.getByLabelText('Discount value'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const struck = () => within(cartLine('Shirt')).queryByTestId('cart-line-original-total');
+    expect(struck()!.textContent).toBe('€12.00');
+    expect(struck()!.style.textDecoration).toContain('line-through');
+    expect(struck()!.nextElementSibling!.textContent).toBe('€10.80');
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(column('total-onSale').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(column('total-onSale'));
+    expect(struck()).toBeNull();
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns.total).toEqual({ show: true, onSale: false });
+  });
+
   it('shows a SKU column and hides the Total column, and saves both', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -2096,7 +2124,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(column('total'));
     expect(heads()).not.toContain('Total');
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').columns)
-      .toEqual({ ...DEFAULT_CART_SETTINGS.columns, sku: { show: true }, total: { show: false } });
+      .toEqual({ ...DEFAULT_CART_SETTINGS.columns, sku: { show: true }, total: { show: false, onSale: true } });
   });
 
   it('shows the SKU under the line name', async () => {

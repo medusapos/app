@@ -70,24 +70,36 @@ it.each(['thermal-58mm', 'gift'] as const)('keeps %s only for its document and f
 });
 
 it('uses the print dialog for missing or corrupt printer choices', () => {
-  expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+  expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBeNull();
   saveReceiptPrinter(null, baseUrl, 'thermal-80mm', 'counter');
-  expect(loadReceiptPrinter(null, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+  expect(loadReceiptPrinter(null, baseUrl, 'thermal-80mm')).toBeNull();
   for (const value of ['{', 'null', '{"thermal-80mm":42}']) {
     sessionStorage.setItem('medusapos.receipt-printer.' + baseUrl, value);
-    expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+    expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBeNull();
   }
+});
+
+it('keeps the print dialog as a choice, and saving null removes only that template’s', () => {
+  const reader = renderHook(() => useReceiptPrinterPick(sessionStorage, baseUrl, 'thermal-80mm'));
+  expect(reader.result.current).toMatchObject({ autoId: null, pick: null, printerId: null });
+  act(() => saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID));
+  expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+  expect(reader.result.current.printerId).toBe(SYSTEM_PRINTER_ID);
+  saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm', 'back');
+  act(() => saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', null));
+  expect(reader.result.current.printerId).toBeNull();
+  expect(sessionStorage.getItem('medusapos.receipt-printer.' + baseUrl)).toBe('{"thermal-58mm":"back"}');
 });
 
 it('keeps each template’s printer per store and notifies mounted readers', () => {
   const reader = renderHook(() => useReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm'));
   act(() => saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', 'counter'));
   expect(reader.result.current.printerId).toBe('counter');
-  expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm')).toBe(SYSTEM_PRINTER_ID);
+  expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm')).toBeNull();
   act(() => saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm', 'back'));
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe('counter');
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm')).toBe('back');
-  expect(loadReceiptPrinter(sessionStorage, 'https://other.test', 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+  expect(loadReceiptPrinter(sessionStorage, 'https://other.test', 'thermal-80mm')).toBeNull();
 });
 
 it('uses a printer pick for one template and document without saving it', () => {
@@ -100,7 +112,7 @@ it('uses a printer pick for one template and document without saving it', () => 
   expect(result.current).toMatchObject({ autoId: 'counter', pick: 'back', printerId: 'back' });
   expect(loadReceiptPrinter(sessionStorage, baseUrl, first.templateId)).toBe('counter');
   rerender({ ...first, templateId: 'thermal-58mm' });
-  expect(result.current).toMatchObject({ pick: null, printerId: SYSTEM_PRINTER_ID });
+  expect(result.current).toMatchObject({ pick: null, printerId: null });
   rerender(first);
   expect(result.current).toMatchObject({ pick: null, printerId: 'counter' });
   act(() => result.current.setPick('back'));

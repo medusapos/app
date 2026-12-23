@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { router } from 'expo-router';
@@ -256,4 +256,89 @@ it('closes the missing panel on a new search', () => {
   fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-1' } });
   expect(screen.queryByTestId('product-not-found')).toBeNull();
   expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
+});
+
+describe("the browser's Back and Forward", () => {
+  // jsdom moves through the history on timers, which are the fake ones here.
+  const travel = (go: () => void) => act(async () => { go(); await vi.advanceTimersByTimeAsync(20); });
+  const back = () => travel(() => window.history.back());
+  const forward = () => travel(() => window.history.forward());
+  const address = () => window.location.pathname + window.location.search;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.history.pushState({ id: 'sale' }, '', '/');
+    window.history.pushState({ id: 'products' }, '', '/products');
+    // As Expo Router does, a write replaces the step's address and keeps its id.
+    vi.mocked(router.setParams).mockImplementation((next) => {
+      const params = new URLSearchParams(window.location.search);
+      for (const [key, value] of Object.entries(next ?? {})) { if (value) params.set(key, String(value)); else params.delete(key); }
+      window.history.replaceState(window.history.state, '', `/products${params.size ? `?${params}` : ''}`);
+    });
+  });
+  afterEach(() => {
+    vi.mocked(router.setParams).mockReset();
+    window.history.replaceState(null, '', '/');
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { kind: 'product', row: 'v1', title: 'Edit E2E product 1', opened: '/products?productId=p1', cleared: { productId: undefined } },
+    { kind: 'variation', row: 'v4b', title: 'Edit E2E product 4 · B', opened: '/products?productId=p4&variantId=v4b',
+      cleared: { productId: undefined, variantId: undefined } },
+  ])('closes and shows again a $kind', async ({ row, title, opened, cleared }) => {
+    publish();
+    mount();
+    press('product-variations-p4');
+    press(`product-open-${row}`);
+    expect(address()).toBe(opened);
+    await back();
+    expect(screen.queryByTestId(sheetId)).toBeNull();
+    expect(vi.mocked(router.setParams).mock.lastCall).toStrictEqual([cleared]);
+    expect(address()).toBe('/products');
+    await forward();
+    expect(sheet().getByText(title)).toBeTruthy();
+    expect(address()).toBe(opened);
+  });
+
+  it('adds no second step for a second product opened over the first', async () => {
+    publish();
+    mount();
+    const steps = window.history.length;
+    const rows = ['p4', 'v1'].map((id) => screen.getByTestId(`product-open-${id}`));
+    for (const row of rows) fireEvent.click(row);
+    expect(sheet().getByText('Edit E2E product 1')).toBeTruthy();
+    expect([address(), window.history.length]).toStrictEqual(['/products?productId=p1', steps + 1]);
+    await back();
+    expect(screen.queryByTestId(sheetId)).toBeNull();
+    expect(address()).toBe('/products');
+  });
+
+  it('adds no step for a product opened while the one in the address is awaited', () => {
+    productId = 'p4';
+    window.history.replaceState(window.history.state, '', '/products?productId=p4');
+    publish([p1], 'syncing');
+    mount();
+    const push = vi.spyOn(window.history, 'pushState');
+    press('product-open-v1');
+    expect(push).not.toHaveBeenCalled();
+    expect(address()).toBe('/products?productId=p1');
+    push.mockRestore();
+  });
+
+  it.each([
+    { how: 'its close button', close: async () => press(`${sheetId}-close`) },
+    { how: 'its product leaving the till', close: async () => publish([p1]) },
+    { how: 'Forward to a product the till no longer has', close: async () => { await back(); publish([p1]); await forward(); } },
+  ])('takes the step back when closed by $how', async ({ close }) => {
+    publish();
+    mount();
+    press('product-open-p4');
+    await travel(() => {});
+    await close();
+    expect(screen.queryByTestId(sheetId)).toBeNull();
+    await travel(() => {});
+    expect(address()).toBe('/products');
+    await back();
+    expect(address()).toBe('/');
+  });
 });

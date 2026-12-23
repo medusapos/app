@@ -19,7 +19,7 @@ import { saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-template
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
-import { drawerPrinter, offersReceiptPickers, openCashDrawer } from '../lib/thermal-printing';
+import { drawerPrinter, offersReceiptPickers, openCashDrawer, openCashDrawerOrThrow } from '../lib/thermal-printing';
 import { capabilities } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { sessionFixture } from './session-fixture';
@@ -128,6 +128,36 @@ describe('on an iOS till', () => {
     await expect(openCashDrawer(orders)).resolves.toBeUndefined();
     expect(requests).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith('Could not open the cash drawer:', expect.anything());
+  });
+
+  it.each<[string, string, typeof requests | undefined, string]>([
+    ['that does not answer', '192.168.1.50', vi.fn((_url, init) => new Promise((_, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(new Error('Aborted')));
+    })), 'The printer did not answer. Check it is on and connected, then try again.'],
+    ['with its cover open', '192.168.1.50', vi.fn(async () => ({ ok: true, status: 200, text: async () => '<response success="false" code="EPTR_COVER_OPEN"/>' })),
+      'Check the paper and close the cover, then try again.'],
+    ['it cannot reach', '192.168.1.50', vi.fn(async () => { throw new TypeError('Failed to fetch'); }), "Check the printer's address and that it is on."],
+    ['on a public address', '8.8.8.8', undefined, "Check the printer's address and that it is on."],
+  ])('a No sale names the reason for a drawer printer %s; a sale only warns', async (_, address, answer, sentence) => {
+    await withPrinters({ ...counter, address });
+    if (answer) requests.mockImplementationOnce(answer).mockImplementationOnce(answer);
+    // The sink gives the printer 15 s; the test does not wait for it.
+    const later = globalThis.setTimeout;
+    vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => later(run, ms === 15_000 ? 0 : ms));
+    const failure = await openCashDrawerOrThrow(orders).catch((error: unknown) => error as Error);
+    expect(failure).toMatchObject({ message: sentence });
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Could not open the cash drawer:', (failure as Error).cause);
+    await expect(openCashDrawer(orders)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveBeenCalledTimes(answer ? 2 : 0);
+  });
+
+  it('a No sale without a drawer printer, or before the orders are ready, sends nothing', async () => {
+    await withPrinters({ ...counter, autoOpenDrawer: false });
+    await expect(openCashDrawerOrThrow(orders)).resolves.toBeUndefined();
+    await expect(openCashDrawerOrThrow(null)).resolves.toBeUndefined();
+    expect(requests).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('offers the receipt pickers only with a network printer', () => {

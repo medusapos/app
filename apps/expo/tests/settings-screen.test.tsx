@@ -320,6 +320,75 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 5 });
   });
 
+  describe('the mark beside a changed scanner field', () => {
+    const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    const marks = () => screen.queryAllByTestId(/^settings-barcode-.*-(saved|failed)$/).map((mark) => mark.getAttribute('data-testid'));
+    const THRESHOLD = 'Barcode Average Time Input Threshold (ms)', MIN_CHARS = 'Barcode Minimum Length';
+    beforeEach(async () => {
+      params.section = 'scanner';
+      await mount();
+      vi.useFakeTimers();
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('says Saved for 1200 ms, and a second change moves it for its own full 1200 ms', () => {
+      type(THRESHOLD, '60');
+      expect(marks()).toEqual(['settings-barcode-threshold-saved']);
+      wait(1199);
+      expect(marks()).toEqual(['settings-barcode-threshold-saved']);
+      wait(1);
+      expect(marks()).toEqual([]);
+      type(THRESHOLD, '70');
+      wait(1000);
+      type(MIN_CHARS, '5');
+      expect(marks()).toEqual(['settings-barcode-min-chars-saved']);
+      wait(1199);
+      expect(marks()).toEqual(['settings-barcode-min-chars-saved']);
+      wait(1);
+      expect(marks()).toEqual([]);
+    });
+
+    it('keeps Not saved until the next stored change, on any field', () => {
+      type(MIN_CHARS, '0');
+      wait(5000);
+      expect(marks()).toEqual(['settings-barcode-min-chars-failed']);
+      type(THRESHOLD, '60');
+      expect(marks()).toEqual(['settings-barcode-threshold-saved']);
+    });
+
+    it('gives no mark for the value already stored, and leaves a showing one alone', () => {
+      const retype = () => { type(MIN_CHARS, ''); type(MIN_CHARS, String(DEFAULT_SCANNER_SETTINGS.minChars)); };
+      retype();
+      expect(marks()).toEqual([]);
+      type(THRESHOLD, '60');
+      wait(1000);
+      retype();
+      type(THRESHOLD, '');
+      type(THRESHOLD, '60');
+      expect(marks()).toEqual(['settings-barcode-threshold-saved']);
+      wait(200);
+      expect(marks()).toEqual([]);
+    });
+
+    it('drops Not saved when the refused field gets its stored value back, not when another field does', () => {
+      type(THRESHOLD, '60');
+      type(MIN_CHARS, '0');
+      type(THRESHOLD, '');
+      type(THRESHOLD, '60');
+      expect(marks()).toEqual(['settings-barcode-min-chars-failed']);
+      type(MIN_CHARS, String(DEFAULT_SCANNER_SETTINGS.minChars));
+      expect(marks()).toEqual([]);
+    });
+
+    it('marks a refused prefix Not saved, and Reset to defaults removes it', () => {
+      type('Barcode Scanner Prefix', '##');
+      expect(marks()).toEqual(['settings-barcode-prefix-failed']);
+      fireEvent.click(screen.getByTestId('settings-scanner-reset'));
+      expect(marks()).toEqual([]);
+    });
+  });
+
   it('B2 a two-character prefix is refused and not saved', async () => {
     params.section = 'scanner';
     await mount();
@@ -751,6 +820,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 38ms/);
     fireEvent.click(screen.getByTestId('barcode-test-apply-raise-threshold'));
     expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(38);
+    expect(screen.getByTestId('settings-barcode-threshold-saved')).toBeTruthy();
     expect((screen.getByLabelText('Barcode Average Time Input Threshold (ms)') as HTMLInputElement).value).toBe('38');
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → 12345678');
     expect(screen.queryByTestId('barcode-test-suggestion-raise-threshold')).toBeNull();

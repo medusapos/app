@@ -76,6 +76,16 @@ export function useReplicatedProducts(
       if (stockRunner.current === runner) console.warn('Stock reconcile failed:', err);
     }
   }, []);
+  // Only these products' stock, beside any pass; lastStockCheckAt stays as it is.
+  const refreshStock = useCallback(async (productIds: string[]) => {
+    const runner = stockRunner.current;
+    if (!runner || !productIds.length) return;
+    try {
+      await runner.refreshStock(productIds);
+    } catch (err) {
+      if (stockRunner.current === runner) console.warn('Stock refresh failed:', err);
+    }
+  }, []);
   const syncNow = useCallback(() => {
     const replication = currentReplication.current;
     if (!replication) return;
@@ -312,9 +322,9 @@ export function useReplicatedProducts(
     };
   }, [connector, baseUrl, context, onUnauthorized, reconcileStock, refreshes]);
 
-  const idCheck: { reconcileIds?: typeof reconcileIds } = { reconcileIds };
+  const optional: { reconcileIds?: typeof reconcileIds; refreshStock?: typeof refreshStock } = { reconcileIds, refreshStock };
   return {
-    ...idCheck,
+    ...optional,
     products, state, error, lastSyncedAt, stockOverlay, lastStockCheckAt, reconcileStock, unlisted, pullNotice, resumePull, syncNow,
     clearAndRefresh,
   };

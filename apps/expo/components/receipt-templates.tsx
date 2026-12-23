@@ -13,7 +13,7 @@ import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, sa
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { PanelClose } from './panel-close';
-import { FittedReceiptFrame, printerLabel, receiptPrintersFor } from './receipt-pickers';
+import { FittedReceiptFrame, printerLabel, resolveReceiptPrinter } from './receipt-pickers';
 
 type Template = (typeof RECEIPT_TEMPLATES)[number];
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
@@ -23,14 +23,15 @@ const STACK_BREAKPOINT = 1024;
 
 function TemplatePrinterSelect({ session, template, printers, stacked }: { session: Session; template: Template; printers: PrinterProfile[]; stacked: boolean }) {
   const { printerId, save } = useReceiptPrinter(defaultStorage(), session.baseUrl, template.id);
-  const listed = receiptPrintersFor(template.id, printers);
-  const printer = listed.find((profile) => profile.id === printerId) ?? listed.find((profile) => profile.connectionType === 'system');
-  if (!printer) return null;
+  const { listed, printer: fits } = resolveReceiptPrinter(template.id, printers);
+  const auto = `Auto — ${printerLabel(fits)}`;
+  const chosen = listed.find((profile) => profile.id === printerId);
   const testID = `settings-receipt-template-${template.id}-printer`;
   return <View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
-    <Select value={{ value: printer.id, label: printerLabel(printer) }} onValueChange={(option) => { if (option) save(option.value); }}>
+    <Select value={{ value: chosen?.id ?? '', label: chosen ? printerLabel(chosen) : auto }} onValueChange={(option) => { if (option) save(option.value || null); }}>
       <SelectTrigger testID={testID} accessibilityLabel={`Printer for ${template.name}`}><SelectValue placeholder="Printer" /></SelectTrigger>
       <SelectContent>
+        <SelectItem testID={`${testID}-option-auto`} value="" label={auto}><Text>{auto}</Text></SelectItem>
         {listed.map((profile) => <SelectItem key={profile.id} testID={`${testID}-option-${profile.id}`} value={profile.id} label={printerLabel(profile)}>
           <Text>{printerLabel(profile)}</Text>
         </SelectItem>)}

@@ -12,9 +12,9 @@ export type CartSettings = {
 // WCPOS 2 Cart Settings defaults (cart right, open orders at the bottom, quick discounts 5/10/15).
 export const DEFAULT_CART_SETTINGS: CartSettings = {
   cartSide: 'right', openOrders: 'bottom', quickDiscounts: [5, 10, 15],
-  // Qty, Name, Price and Total show, with On Sale on; Image, SKU, Regular Price, Split and Name › SKU are off.
+  // Qty, Name, Price and Total show, with On Sale on under Price and Total; Image, SKU, Regular Price, Split and Name › SKU are off.
   columns: { quantity: { show: true, split: false }, image: { show: false }, name: { show: true, sku: false },
-    sku: { show: false }, price: { show: true, onSale: true }, regularPrice: { show: false }, total: { show: true } },
+    sku: { show: false }, price: { show: true, onSale: true }, regularPrice: { show: false }, total: { show: true, onSale: true } },
   // Desk ruling 22q (2026-12-21) keeps "Complete sale when paid" on by default.
   completeOnPaid: true,
   // v2's "Automatically show receipt after checkout": on by default.
@@ -56,7 +56,7 @@ export function cartColumnOrder(columns: CartColumnSettings): CartColumnId[] {
 
 // Each column's allowed flags; a missing column or flag is left for TallyUI to default.
 const COLUMN_FLAGS: Record<string, string[]> = {
-  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show', 'onSale'], regularPrice: ['show'], subtotal: ['show'], total: ['show'],
+  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show', 'onSale'], regularPrice: ['show'], subtotal: ['show'], total: ['show', 'onSale'],
 };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isValidColumns = (v: unknown): v is CartColumnSettings => isRecord(v) && Object.entries(v).every(([id, flags]) =>

@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { ScrollView, View } from 'react-native';
 import { CartColumnHeads, type CartColumnSettings, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text, useT } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
-import { buildReceiptData, capturedMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
+import { buildReceiptData, capturedMinor, displayLineOriginalMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { couponDiscountMinor, CouponRow } from './coupon-field';
 import { orderDiscountInRowMinor, orderDiscountLabel } from './order-discount-row';
 import { SummaryPayments } from './summary-payments';
@@ -55,15 +55,19 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
     </View>
     <CartColumnHeads columns={columns} />
     <ScrollView testID="paid-summary-scroll" className="min-h-0 flex-1" contentContainerClassName="gap-3">
-    {sortCartLines(order.lineItems, sortItems).map(line => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
+    {sortCartLines(order.lineItems, sortItems).map(line => {
+      const originalMinor = displayLineOriginalMinor(lineOrder, line.id);
+      return <View key={line.id} testID={`paid-summary-line-${line.id}`}>
       <CartLine columns={columns} name={line.name} attributes={line.attributes} quantity={line.quantity}
         unitPrice={{ amount: line.unitPriceMinor, currency: order.currency }}
         lineSubtotal={{ amount: order.display.lines.find(row => row.lineId === line.id)!.amountMinor, currency: order.currency }}
         regularUnitPrice={line.regularUnitPriceMinor === undefined ? undefined : { amount: line.regularUnitPriceMinor, currency: order.currency }}
         // TallyUI 6.45.1 reads only lineItems, taxRounding and pricesIncludeTax, so lineOrder can omit the customer.
         lineTotal={{ amount: displayLineTotalMinor(lineOrder, line.id), currency: order.currency }}
+        lineOriginalTotal={originalMinor === undefined ? undefined : { amount: originalMinor, currency: order.currency }}
         sku={line.sku} imageUrl={line.imageUrl} />
-    </View>)}
+      </View>;
+    })}
     {fees.map((fee, index) => <CartLine key={index} testID={`paid-summary-fee-${index}`}
       columns={columns} name={fee.name} quantity={1} quantitySlot={<></>}
       unitPrice={{ amount: order.fees?.[index]?.amountMinor ?? fee.amountMinor, currency: order.currency }}

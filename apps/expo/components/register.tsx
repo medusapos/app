@@ -11,7 +11,7 @@ import {
 import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
-import { openCashDrawer } from '../lib/thermal-printing';
+import { openCashDrawerOrThrow } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
@@ -177,7 +177,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
       notices={notice ?? undefined} refusedMovementIds={movementIds}
       movementKeypad
       movementInline
-      onOpenDrawer={() => void openCashDrawer(orders)}
+      onOpenDrawer={() => openCashDrawerOrThrow(orders)}
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
       onPrintXReport={canPrintHtml() && register.session?.status === 'open'
         ? () => printXReport({ session: register.session!, expected: register.expected,

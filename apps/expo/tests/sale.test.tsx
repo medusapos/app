@@ -536,6 +536,7 @@ describe('the paid screen network receipt', () => {
   });
 
   it('starts the next paid sale without the previous print or its late reprint', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID);
     let finish!: () => void;
     vi.spyOn(receiptTemplates, 'printSalePage').mockResolvedValueOnce(undefined)
       .mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
@@ -683,6 +684,7 @@ describe('the paid screen network receipt', () => {
     });
 
     it('shows no notice when printing succeeds', async () => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID);
       const print = vi.spyOn(receiptTemplates, 'printSalePage').mockResolvedValue(undefined);
       await completeSale('external');
       await screen.findByTestId('cart-empty');
@@ -691,6 +693,7 @@ describe('the paid screen network receipt', () => {
     });
 
     it.each(['succeeds', 'fails'])('opens the right receipt when the next auto-print %s', async (outcome) => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID);
       const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
       if (outcome === 'fails') print.mockRejectedValueOnce(new Error());
       await completeSale('external');
@@ -716,6 +719,7 @@ describe('the paid screen network receipt', () => {
     });
 
     it('shows no notice when the cashier cancels the iOS print dialog', async () => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID);
       const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValue({ code: 'ERR_PRINT_INCOMPLETE' });
       await completeSale('external');
       await screen.findByTestId('cart-empty');
@@ -749,7 +753,19 @@ describe('the paid screen network receipt', () => {
     expect(text).not.toContain(order.saleId!);
   });
 
+  it.each([['nothing', null, 1, 0], ['Print dialog', SYSTEM_PRINTER_ID, 0, 1]] as const)(
+    'with %s saved, an 80mm sale prints on the printer Auto names', async (_name, saved, sent, opened) => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', saved);
+      const dialog = vi.spyOn(receiptTemplates, 'printSalePage').mockResolvedValue(undefined);
+      await completeSale('external');
+      expect(screen.getByTestId('receipt-printer-select').textContent).toBe(saved ? 'Auto — Print dialog' : 'Auto — Counter');
+      await act(async () => { click('Print receipt'); });
+      expect(eposCalls()).toHaveLength(sent);
+      expect(dialog).toHaveBeenCalledTimes(opened);
+    });
+
   it('prints only this receipt to Counter and returns to Auto on the next sale', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', SYSTEM_PRINTER_ID);
     const dialog = vi.spyOn(window, 'print').mockImplementation(() => {});
     await completeSale('external');
     fireEvent.click(screen.getByTestId('receipt-printer-select'));

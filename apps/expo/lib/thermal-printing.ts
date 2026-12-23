@@ -7,7 +7,7 @@ import {
 } from '@tallyui/pos';
 import { lanPrinterFetch } from './lan-printer-fetch';
 import { nativePrintHtml } from './native-print';
-import { NetworkPrintError } from './print-failure';
+import { NETWORK_PRINT_FAILED, NetworkPrintError, testPrintFailureText } from './print-failure';
 import { printerTestPageBytes } from './printer-test-page';
 import { printerProfilesOf } from './printers';
 import { sampleReceipt } from './receipt-templates';
@@ -51,19 +51,34 @@ export function drawerPrinter(profiles: readonly PrinterProfile[]): PrinterProfi
   return able.find((profile) => profile.isDefault) ?? able[0];
 }
 
+/** Why the drawer stayed shut, for the cashier: nothing was being printed, so the fallback leaves out "Couldn't print". */
+const drawerFailureText = (error: unknown) => {
+  const text = testPrintFailureText(error);
+  return text === NETWORK_PRINT_FAILED ? "Check the printer's address and that it is on." : text;
+};
+
 /**
- * Kicks the drawer of this till's drawer printer, read from storage at call time. Without one it sends nothing. A
- * printer that does not answer only warns: a drawer must never block or fail a sale or a No sale, so this never throws.
+ * Kicks the drawer of this till's drawer printer, read from storage at call time. Without one it sends nothing. A failed
+ * kick warns with the original error and rejects with a sentence for the cashier: a No sale is for the drawer, so its
+ * sheet waits and offers another try, while a sale must never wait or fail on it and uses `openCashDrawer`.
  */
-export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<void> {
-  return (async () => {
+export async function openCashDrawerOrThrow(orders: RxCollection<PosOrder> | null): Promise<void> {
+  try {
     const collection = orders ? printerProfilesOf(orders) : undefined;
     if (!collection) return;
     const profiles = (await collection.find().exec()).map((doc) => doc.toJSON() as PrinterProfile)
       .sort((a, b) => a.name.localeCompare(b.name));
     const profile = drawerPrinter(profiles);
     if (profile) await printToNetwork(profile, openDrawerJob(profile, `drawer-${++jobCount}`));
-  })().catch((error: unknown) => { console.warn('Could not open the cash drawer:', error); });
+  } catch (error) {
+    console.warn('Could not open the cash drawer:', error);
+    throw new Error(drawerFailureText(error), { cause: error });
+  }
+}
+
+/** `openCashDrawerOrThrow` for a sale: a failure is only the warning it already logged, so this never rejects. */
+export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<void> {
+  return openCashDrawerOrThrow(orders).catch(() => {});
 }
 
 /** Opens this printer's drawer without printing and rejects if the kick fails. */

@@ -298,6 +298,8 @@ it('hides the thermal template note when a saved network printer is chosen', asy
   await payCash();
   await click('receipt-template-select');
   await click('receipt-template-option-thermal-80mm');
+  await click('receipt-printer-select');
+  await click('receipt-printer-option-system');
   expect(screen.getByTestId('receipt-printer-mismatch')).toBeTruthy();
   await click('receipt-printer-select');
   await click('receipt-printer-option-counter');

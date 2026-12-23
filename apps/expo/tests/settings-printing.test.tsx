@@ -696,35 +696,70 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(screen.getByTestId(thermal));
     await screen.findByTestId(`${thermal}-option-counter`);
     expect(screen.getAllByTestId(/^settings-receipt-template-thermal-80mm-printer-option-/).map((item) => item.textContent))
-      .toEqual(['Auto — Print dialog', 'Counter']);
+      .toEqual(['Auto — Counter', 'Print dialog', 'Counter']);
     fireEvent.click(screen.getByTestId(`${thermal}-option-counter`));
     expect(screen.getByTestId(thermal).textContent).toBe('Counter');
     expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBe('counter');
-    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-58mm')).toBe(SYSTEM_PRINTER_ID);
-    expect(loadReceiptPrinter(localStorage, baseUrl, 'standard')).toBe(SYSTEM_PRINTER_ID);
-    expect(loadReceiptPrinter(localStorage, 'https://other.test', 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-58mm')).toBeNull();
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'standard')).toBeNull();
+    expect(loadReceiptPrinter(localStorage, 'https://other.test', 'thermal-80mm')).toBeNull();
     fireEvent.click(screen.getByTestId('settings-receipt-template-standard-printer'));
     expect(screen.getAllByTestId(/^settings-receipt-template-standard-printer-option-/).map((item) => item.textContent))
-      .toEqual(['Auto — Print dialog']);
+      .toEqual(['Auto — Print dialog', 'Print dialog']);
   });
 
-  it('choosing Counter for the 58mm template leaves the 80mm template on the print dialog', async () => {
+  it('choosing Counter for the 58mm template leaves the 80mm template on Auto', async () => {
     await printers.insert(counter);
     await openPrinting();
     const thermal = 'settings-receipt-template-thermal-58mm-printer';
     fireEvent.click(screen.getByTestId(thermal));
     fireEvent.click(await screen.findByTestId(`${thermal}-option-counter`));
     expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-58mm')).toBe('counter');
-    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBeNull();
   });
 
-  it('shows a printer the paid screen saved, and the print dialog once that printer is deleted', async () => {
+  it('Auto names the printer that fits as printers are added, made default, edited and deleted', async () => {
+    await openPrinting();
+    const shows = (paper: string, label: string) => waitFor(() =>
+      expect(screen.getByTestId(`settings-receipt-template-thermal-${paper}-printer`).textContent).toBe(label));
+    await shows('80mm', 'Auto — Print dialog');
+    await act(async () => { await printers.bulkInsert([{ ...counter, isDefault: false }, { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false }]); });
+    await shows('80mm', 'Auto — Counter');
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Kitchen' }));
+    fireEvent.click(screen.getByTestId('settings-printer-kitchen-set-default'));
+    await shows('80mm', 'Auto — Kitchen');
+    await act(async () => { await (await printers.findOne('kitchen').exec())!.incrementalPatch({ columns: 32 }); });
+    await shows('80mm', 'Auto — Counter');
+    await shows('58mm', 'Auto — Kitchen');
+    await act(async () => { await (await printers.findOne('counter').exec())!.remove(); });
+    await shows('80mm', 'Auto — Print dialog');
+  });
+
+  it('keeps Print dialog over a printer that fits when the page reopens, until Auto removes it', async () => {
+    await printers.insert(counter);
+    const thermal = 'settings-receipt-template-thermal-80mm-printer';
+    await openPrinting();
+    await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Counter'));
+    fireEvent.click(screen.getByTestId(thermal));
+    fireEvent.click(screen.getByTestId(`${thermal}-option-system`));
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+    cleanup();
+    await openPrinting();
+    await screen.findByTestId('settings-printer-counter');
+    expect(screen.getByTestId(thermal).textContent).toBe('Print dialog');
+    fireEvent.click(screen.getByTestId(thermal));
+    fireEvent.click(screen.getByTestId(`${thermal}-option-auto`));
+    expect(screen.getByTestId(thermal).textContent).toBe('Auto — Counter');
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBeNull();
+  });
+
+  it('shows a printer the paid screen saved, and Auto once that printer is deleted', async () => {
     await printers.insert(counter);
     saveReceiptPrinter(localStorage, baseUrl, 'thermal-58mm', 'counter');
     await openPrinting();
     const thermal = 'settings-receipt-template-thermal-58mm-printer';
     await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Counter'));
-    expect(screen.getByTestId('settings-receipt-template-thermal-80mm-printer').textContent).toBe('Auto — Print dialog');
+    expect(screen.getByTestId('settings-receipt-template-thermal-80mm-printer').textContent).toBe('Auto — Counter');
     await act(async () => { await (await printers.findOne('counter').exec())!.remove(); });
     await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Print dialog'));
   });
@@ -738,7 +773,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(follows(notice, dialog.getByTestId('printer-form-name'))).toBe(true);
   });
 
-  it('Add printer omits the browser notice on iOS', async () => {
+  it('Add printer omits the browser notice and web address on iOS', async () => {
     const original = Platform.OS;
     Platform.OS = 'ios';
     try {
@@ -746,6 +781,9 @@ describe('Settings › Printing › Printers, network printers', () => {
       fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
       const dialog = within(await screen.findByTestId('printer-dialog'));
       expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
+      fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
+      fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+      expect(dialog.queryByTestId('printer-form-endpoint')).toBeNull();
     } finally { Platform.OS = original; }
   });
 
@@ -852,16 +890,45 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(group.getByTestId('settings-printer-system')).queryByRole('button', { name: /^More actions/ })).toBeNull();
   });
 
-  it("the sheet's X closes it and saves nothing", async () => {
+  async function editCounter() {
     await printers.insert(counter);
-    const group = within(await openPrinting());
-    const row = within(await group.findByTestId('settings-printer-counter'));
-    fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
-    const sheet = within(await screen.findByTestId('printer-dialog'));
+    await openPrinting();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Counter' }));
+    return within(await screen.findByTestId('printer-dialog'));
+  }
+
+  it("the sheet's X keeps the edit already made and a name typed just before it", async () => {
+    const sheet = await editCounter();
     choose('drawer-connector', 'pin5');
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]));
+    expect(screen.getByTestId('printer-dialog')).toBeTruthy();
+    fireEvent.change(sheet.getByTestId('printer-form-name'), { target: { value: 'Front' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Close panel' }));
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, name: 'Front', drawerConnector: 'pin5' }]));
+  });
+
+  it('a refused edit says why in the open sheet and leaves the stored printer', async () => {
+    const kitchen = { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false };
+    await printers.insert(kitchen);
+    const sheet = await editCounter();
+    fireEvent.change(sheet.getByTestId('printer-form-name'), { target: { value: 'Kitchen' } });
+    await act(async () => { fireEvent.click(sheet.getByTestId('printer-form-close')); });
+    expect((await sheet.findByTestId('printer-form-error')).textContent).toBe(PRINTER_REFUSALS.name);
+    expect(screen.getByTestId('printer-dialog')).toBeTruthy();
+    expect(await saved()).toEqual([counter, kitchen]);
+  });
+
+  it('the edit sheet has Close and no Save or Cancel; the add sheet has both and no Close', async () => {
+    const buttons = () => within(screen.getByTestId('printer-form-footer')).getAllByRole('button').map((button) => button.textContent);
+    const sheet = await editCounter();
+    expect(buttons()).toEqual(['Open drawer', 'Test Print', 'Close']);
+    fireEvent.click(sheet.getByTestId('printer-form-close'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     expect(await saved()).toEqual([counter]);
+    fireEvent.click(screen.getByTestId('settings-add-printer'));
+    await screen.findByTestId('printer-dialog');
+    expect(buttons()).toEqual(['Cancel', 'Open drawer', 'Test Print', 'Save']);
   });
 
   it('Edit saves the printer whole, and Delete asks first', async () => {
@@ -876,9 +943,9 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();
     choose('drawer-connector', 'pin5');
-    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-close')); });
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]);
 
     fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
     const deleteItem = screen.getByTestId('settings-printer-counter-delete');
@@ -886,7 +953,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(deleteItem);
     const ask = within(await screen.findByTestId('printer-delete-dialog'));
     expect(ask.getByText('Delete Counter?')).toBeTruthy();
-    expect(ask.getByTestId('printer-delete-description').textContent).toBe('Receipts routed to it print with the print dialog instead.');
+    expect(ask.getByTestId('printer-delete-description').textContent).toBe('Receipts routed to it print with Auto instead.');
     await act(async () => { fireEvent.click(ask.getByTestId('printer-delete-cancel')); });
     expect(await saved()).toHaveLength(1);
     fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
@@ -1022,6 +1089,17 @@ describe('Settings › Printing › Printers, network printers', () => {
     return dialog;
   }
 
+  it('shows the address the browser prints to for an Epson printer, added or edited, and none for a generic one', async () => {
+    const dialog = await addPrinterForm();
+    expect(dialog.getByTestId('printer-form-endpoint').textContent).toContain('http://10.0.0.5:8008/cgi-bin/epos/service.cgi');
+    expect(dialog.getByTestId('printer-form-endpoint-explanation').textContent)
+      .toBe('Using Epson ePOS over HTTP. Chrome or Edge may ask for permission to access your local network.');
+    fireEvent.click(dialog.getByTestId('printer-form-vendor-generic'));
+    expect(dialog.queryByTestId('printer-form-endpoint')).toBeNull();
+    cleanup();
+    expect((await editCounter()).getByTestId('printer-form-endpoint')).toBeTruthy();
+  });
+
   it("the form's Test Print sends the draft and says how it went, saving nothing", async () => {
     const dialog = await addPrinterForm();
     vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
@@ -1099,6 +1177,32 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', drawerConnector: 'pin5' }));
   });
 
+  it('Test Print and Open drawer are each busy until their own answer, and the answer shows under the buttons', async () => {
+    const dialog = await addPrinterForm();
+    let printed!: () => void;
+    let opened!: () => void;
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((resolve) => { printed = resolve; }));
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { opened = resolve; }));
+    const busy = () => ['printer-form-test', 'printer-form-drawer-kick'].map((id) => {
+      const button = dialog.getByTestId(id);
+      expect(button.getAttribute('aria-disabled') === 'true').toBe(button.getAttribute('aria-busy') === 'true');
+      return button.getAttribute('aria-busy') === 'true';
+    });
+    expect(busy()).toEqual([false, false]);
+    fireEvent.click(dialog.getByTestId('printer-form-test'));
+    expect(busy()).toEqual([true, false]);
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-kick'));
+    expect(busy()).toEqual([true, true]);
+    await act(async () => { printed(); });
+    expect(busy()).toEqual([false, true]);
+    await act(async () => { opened(); });
+    expect(busy()).toEqual([false, false]);
+    const page = dialog.getByTestId('printer-form-page');
+    expect(classes(page)).toEqual(expect.arrayContaining(['min-h-0', 'shrink', 'px-4']));
+    expect(within(page).getByTestId('printer-form-body').contains(dialog.getByTestId('printer-form-name'))).toBe(true);
+    expect(follows(dialog.getByTestId('printer-form-footer'), dialog.getByTestId('printer-form-test-status'))).toBe(true);
+  });
+
   it('a second Test Print while the first is pending sends nothing, and the form says it is sending', async () => {
     const dialog = await addPrinterForm();
     let settle!: () => void;
@@ -1148,6 +1252,18 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
   });
 
+  it('a drawer answer arriving after a Test Print shows no toast', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-kick'));
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    await act(async () => { settle(); });
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toContain('Sent to Counter');
+  });
+
   it('Test Print in the form clears the drawer toast and shows no toast on success', async () => {
     const dialog = await addPrinterForm();
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
@@ -1172,6 +1288,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     const reopened = within(await screen.findByTestId('printer-dialog'));
+    expect(reopened.getByTestId('printer-form-test').getAttribute('aria-busy')).not.toBe('true');
+    expect(reopened.getByTestId('printer-form-test').getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(reopened.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(reopened.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });

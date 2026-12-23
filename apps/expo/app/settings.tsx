@@ -512,6 +512,7 @@ function keyGlyph(key: string) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
+const SAVED_HOLD_MS = 1200; // v2's saved-mark.tsx: Saved holds this long; Not saved stays until the next change.
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);
@@ -519,17 +520,30 @@ function ScannerSection({ session }: { session: Session }) {
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [cameraSupported] = useState(cameraScanSupported);
   const refusedKeys = useRef(new Set<string>());
+  const values: BarcodeScanningValues = { threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix };
+  const [fieldMark, setFieldMark] = useState<ComponentProps<typeof BarcodeScanningSettings>['fieldMark']>(null);
+  useEffect(() => {
+    if (fieldMark?.outcome !== 'saved') return;
+    const hold = setTimeout(() => setFieldMark(null), SAVED_HOLD_MS);
+    return () => clearTimeout(hold);
+  }, [fieldMark]);
   function onChange(changes: Partial<BarcodeScanningValues>) {
     const { threshold = settings.avgKeyMs, ...patch } = changes;
+    // As v2's savedKeys: a value the till already holds is not a change, so it neither sets nor moves the mark.
+    const field = (Object.keys(changes) as (keyof BarcodeScanningValues)[]).filter((key) => changes[key] !== values[key]).pop();
     try { save({ ...settings, ...patch, avgKeyMs: threshold }); }
     catch (err) {
       for (const key of Object.keys(changes)) {
         if (DRAFT_KEEPING_FIELDS.has(key)) refusedKeys.current.add(key);
       }
+      if (field) setFieldMark({ field, outcome: 'failed' });
       setError(err instanceof Error ? err.message : 'Could not save.'); return;
     }
     for (const key of Object.keys(changes)) refusedKeys.current.delete(key);
     if (!refusedKeys.current.size) setError(null);
+    if (field) setFieldMark({ field, outcome: 'saved' });
+    // The refused field is back at its stored value: nothing is unsaved any more.
+    else if (fieldMark?.outcome === 'failed' && fieldMark.field in changes) setFieldMark(null);
   }
   const trace = useRef<TraceKey[]>([]), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef(settings); latest.current = settings;
@@ -599,7 +613,7 @@ function ScannerSection({ session }: { session: Session }) {
     return () => window.removeEventListener('keydown', handler, true);
   }, [isWeb]);
   return <View testID="settings-scanner" className="gap-6">
-    <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
+    <BarcodeScanningSettings key={resetCount} values={values} fieldMark={fieldMark}
       sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
         success: settings.soundSuccess, failure: settings.soundFailure, ...(Platform.OS !== 'web' && { haptic: settings.soundHaptic }) },
         onChange: (change) => {
@@ -622,6 +636,7 @@ function ScannerSection({ session }: { session: Session }) {
         prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
       refusedKeys.current.clear();
       setError(null);
+      setFieldMark(null);
       setResetCount(count => count + 1);
     }}><TallyText>Reset to defaults</TallyText></Button>
     {cameraSupported ? <SettingsGroup title="Camera" divider>

@@ -59,20 +59,22 @@ function receiptPrinters(storage: SessionStorage | null, baseUrl: string): Recor
   } catch { return {}; }
 }
 
-export function loadReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId): string {
+/** The printer saved for this template, the print dialog's id included; null is Auto, nothing usable saved. */
+export function loadReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId): string | null {
   const id = receiptPrinters(storage, baseUrl)[templateId];
-  return typeof id === 'string' && id ? id : SYSTEM_PRINTER_ID;
+  return typeof id === 'string' && id ? id : null;
 }
 
-export function saveReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, printerId: string): void {
+export function saveReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, printerId: string | null): void {
   if (!storage) return;
-  storage.setItem(PRINTER_PREFIX + baseUrl, JSON.stringify({ ...receiptPrinters(storage, baseUrl), [templateId]: printerId }));
+  const { [templateId]: _replaced, ...others } = receiptPrinters(storage, baseUrl);
+  storage.setItem(PRINTER_PREFIX + baseUrl, JSON.stringify(printerId === null ? others : { ...others, [templateId]: printerId }));
   listeners.forEach((listener) => listener());
 }
 
 export function useReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId) {
   const read = () => loadReceiptPrinter(storage, baseUrl, templateId);
-  return { printerId: useSyncExternalStore(subscribe, read, read), save: (id: string) => saveReceiptPrinter(storage, baseUrl, templateId, id) };
+  return { printerId: useSyncExternalStore(subscribe, read, read), save: (id: string | null) => saveReceiptPrinter(storage, baseUrl, templateId, id) };
 }
 
 export function useReceiptPrinterPick(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, documentKey?: string) {
