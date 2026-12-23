@@ -2312,6 +2312,21 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     });
 
   it.each([
+    ['no answer yet', () => new Promise<Response>(() => {})],
+    ['a failed read', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', async () => billingAnswer([], 500)],
+    ['an answer without the order', async () => billingAnswer([])],
+  ])('%s keeps the address a sale was sent with', async (_, outcome) => {
+    const own: PosOrder = { ...sale('Red hat', 'applied'), sentVersion: 11, customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
+    withSales(own);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: own.id })]));
+    billingFetch.mockImplementation(outcome);
+    await mount();
+    await settle();
+    expect(cell(own.id, 'billing')).toBe('Main St 5, Berlin, DE');
+  });
+
+  it.each([
     ['a failed read', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a server error', async () => billingAnswer([], 500)],
     ['a 403', async () => billingAnswer([], 403)],
