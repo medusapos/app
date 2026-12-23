@@ -348,9 +348,12 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
       const code = nonEmpty(line.code)
       const key = `${code ?? ''}\u0000${line.rate}`
       const share = MathBN.eq(rates, 0) ? MathBN.convert(0) : MathBN.div(MathBN.mult(charged.raw_tax_total.value, line.rate), rates)
-      const entry = taxes.get(key) ?? { label: line.description ?? code ?? '', ...(code ? { code } : {}),
+      const unnamed = code ?? `${Number(line.rate)}%`
+      const label = nonEmpty(line.description) ?? unnamed
+      const entry = taxes.get(key) ?? { label, ...(code ? { code } : {}),
         ratePpm: Math.round(Number(line.rate) * 10000), amount: MathBN.convert(0) }
-      taxes.set(key, { ...entry, amount: MathBN.add(entry.amount, share) })
+      // Rates of two names are summed under neither name, but under what a rate without a name gets.
+      taxes.set(key, { ...entry, label: entry.label === label ? label : unnamed, amount: MathBN.add(entry.amount, share) })
     }
     // Medusa's own split (calculateAdjustmentTotal): a tax-inclusive adjustment's amount is gross, and its tax is the part
     // above amount / (1 + rate); a tax-exclusive adjustment's amount is net, and its tax is amount × rate. The code's gross
