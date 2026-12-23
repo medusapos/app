@@ -980,8 +980,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return () => clearTimeout(timer);
   }, [queuedToast, saleId, pathname]);
   usePaidHaptic(saleId);
-  // The paid screen and Orders share this till's saved template for the store.
-  const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
+  // Each sale opens on this till's saved template (Settings › Printing); a pick here lasts until New sale.
+  const { templateId: receiptTemplateId, setPick: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
   const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session.baseUrl, receiptTemplateId, saleId);
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const currentSaleId = useRef(saleId);

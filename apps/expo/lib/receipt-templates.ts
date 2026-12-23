@@ -41,20 +41,13 @@ export function saveReceiptTemplate(storage: SessionStorage | null, baseUrl: str
   listeners.forEach((listener) => listener());
 }
 
-export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string, documentKey?: string, { persist = true } = {}) {
+// The template a document shows: the till's saved default until one is picked. v2: "The pick lasts for that sale only."
+export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string, documentKey?: string) {
   const read = () => loadReceiptTemplate(storage, baseUrl);
   const saved = useSyncExternalStore(subscribe, read, read);
   const [pick, setPick] = useState<{ documentKey?: string; id: ReceiptTemplateId } | null>(null);
   if (pick && pick.documentKey !== documentKey) setPick(null);
-  const templateId = pick?.id ?? saved;
-  return { templateId, save: (id: ReceiptTemplateId) => {
-    if (!persist || id === 'gift') {
-      setPick({ documentKey, id });
-      return;
-    }
-    setPick(null);
-    saveReceiptTemplate(storage, baseUrl, id);
-  } };
+  return { templateId: pick?.id ?? saved, setPick: (id: ReceiptTemplateId) => setPick({ documentKey, id }) };
 }
 
 const PRINTER_PREFIX = 'medusapos.receipt-printer.';

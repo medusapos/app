@@ -14,7 +14,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { NETWORK_PRINT_FAILED } from '../lib/print-failure';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
 import { openDrawerOn, printDiagnosticPage, printTestReceipt } from '../lib/thermal-printing';
-import { loadReceiptPrinter, printReceiptPage, saveReceiptPrinter } from '../lib/receipt-templates';
+import { loadReceiptPrinter, loadReceiptTemplate, printReceiptPage, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
@@ -56,7 +56,8 @@ vi.mock('../lib/thermal-printing', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/thermal-printing')>(), printDiagnosticPage: vi.fn(), printTestReceipt: vi.fn(), openDrawerOn: vi.fn(),
 }));
 // Metro's choice of native-print: the OS print dialog on a native till, none on the web.
-vi.mock('../lib/native-print', () => ({ get nativePrintHtml() { return Platform.OS === 'web' ? undefined : async () => {}; } }));
+const { native } = vi.hoisted(() => ({ native: { dialog: true } }));
+vi.mock('../lib/native-print', () => ({ get nativePrintHtml() { return Platform.OS === 'web' || !native.dialog ? undefined : async () => {}; } }));
 // Test print goes to the print dialog; the rest of the module (templates, sample, page) stays real.
 vi.mock('../lib/receipt-templates', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/receipt-templates')>(),
@@ -189,7 +190,14 @@ describe('Settings › Printing › Receipt templates', () => {
     ];
     const rows = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}`));
     const actions = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}-actions`));
-    expect(screen.queryByTestId('settings-receipt-template-standard-rule')).toBeNull();
+    const select = screen.getByTestId('settings-receipt-default-template');
+    const defaultActions = screen.getByTestId('settings-receipt-default-template-actions');
+    expect(defaultActions.contains(select)).toBe(true);
+    expect(classes(defaultActions)).toEqual(classes(actions[0]!));
+    expect(classes(select.parentElement!)).toContain('w-56');
+    const firstRule = screen.getByTestId('settings-receipt-template-standard-rule');
+    expect(defaultActions.nextElementSibling).toBe(firstRule);
+    expect(firstRule.nextElementSibling).toBe(rows[0]);
     templateIds.forEach((id, i) => {
       const [name, tag] = expected[i]!;
       const badge = within(rows[i]!).getByTestId(`settings-receipt-template-${id}-format`);
@@ -212,6 +220,42 @@ describe('Settings › Printing › Receipt templates', () => {
       if (id === 'standard') expect(preview).toBeNull();
       else expect(preview?.textContent).toBe('Preview');
     });
+  });
+
+  it('the default template row shows the saved template and saves another at once, never Gift', async () => {
+    saveReceiptTemplate(localStorage, baseUrl, 'thermal-80mm');
+    setWindowWidth(1280, 800);
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('settings-nav-printing'));
+    const row = screen.getByTestId('settings-receipt-default-template-row');
+    expect(follows(row, screen.getByTestId('settings-receipt-template-standard'))).toBe(true);
+    expect(within(row).getByText('Each sale opens on this one. A template picked on the paid screen lasts for that sale.')).toBeTruthy();
+    const select = within(row).getByLabelText('Default template');
+    expect(select).toBe(screen.getByTestId('settings-receipt-default-template'));
+    expect(classes(select.parentElement!)).toContain('w-64');
+    expect(select.textContent).toBe('Thermal Receipt (80mm)');
+    fireEvent.click(select);
+    const option = await screen.findByTestId('settings-receipt-default-template-option-thermal-58mm');
+    expect(screen.getAllByTestId(/^settings-receipt-default-template-option-/).map((item) => item.textContent))
+      .toEqual(['Standard Receipt', 'Thermal Receipt (80mm)', 'Thermal Receipt (58mm)']);
+    fireEvent.click(option);
+    expect(screen.getByTestId('settings-receipt-default-template').textContent).toBe('Thermal Receipt (58mm)');
+    expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-58mm');
+  });
+
+  it('a till that cannot print has no default template row', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    native.dialog = false;
+    try {
+      setWindowWidth(390, 844);
+      params.section = 'printing';
+      await mount();
+      expect(screen.getByTestId('settings-receipt-template-standard-printer').textContent).toBe('Not available on this device');
+      expect(screen.queryByTestId('settings-receipt-default-template-row')).toBeNull();
+      expect(screen.queryByTestId('settings-receipt-default-template')).toBeNull();
+      expect(screen.queryByTestId('settings-receipt-template-standard-rule')).toBeNull();
+    } finally { Platform.OS = original; native.dialog = true; }
   });
 
   it('previews the Gift Receipt without prices', async () => {
