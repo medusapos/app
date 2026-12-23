@@ -91,8 +91,8 @@ export function orderRefundedCell(row: OrdersRow): string {
   return refunded > 0 ? `−${formatMoney({ amount: refunded, currency: row.order.currency })}` : '';
 }
 
-// The Billing Address cell, the same rule in both tables: a till's sale reads its own stored address (as its receipt
-// does), else its store order's as the store answered: "—" when it has none, empty while the answer is out. An unsent
+// The Billing Address cell, the same rule in both tables: a till's sale reads the address on its row (orders.tsx puts
+// the store's there once it has answered), else its store order's as the store answered: "—" when it has none, empty while the answer is out. An unsent
 // sale, or one in the offline list, has no store order to read: "—".
 export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, string | null>): string {
   const own = row.kind === 'local' ? formatOrderAddress(row.order.customer?.billing) : null;
