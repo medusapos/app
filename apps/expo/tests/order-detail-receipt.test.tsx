@@ -104,7 +104,7 @@ describe('order detail Receipt (row 10.3)', () => {
   it.each<[string, string | undefined, string | undefined, string]>([
     ['the name the sale was stored with', 'Danish VAT 25%', undefined, 'Danish VAT 25%'],
     ["the stored name before the store copy's", 'Danish VAT 25%', 'Momsen', 'Danish VAT 25%'],
-    // The store's copy shows two rates that share a code as one, so its name need not be the sale's.
+    // The store's copy shows two taxes that share a code and a rate as one, so its name need not be the sale's.
     ['a sale stored without a name, whatever the store copy says', undefined, 'Danish VAT', 'Tax 25%'],
     ['an old sale with no store copy', undefined, undefined, 'Tax 25%'],
   ])('the sheet, the Standard reprint and a thermal reprint read %s', async (_, stored, copied, expected) => {
