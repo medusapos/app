@@ -345,6 +345,8 @@ describe('the names of the taxes on a sale', () => {
     ['two names at one percentage', books, [line(), line('override:txr_book')], ['Tax 25%']],
     ['only the override at the default\'s percentage', books, [line('override:txr_book')], ['Book VAT 25%']],
     ['a fee beside an override', books, [line('override:txr_book'), (b) => { b.addFee({ name: 'Bag', amountMinor: 100 }); }], ['Tax 25%']],
+    ['a fee on a known default beside a 12% line', { ...province({ tax_country_default: 'txr_std' }, books.allTaxRates, 250_000), taxRatesPpm: books.taxRatesPpm },
+      [line('override:txr_food'), (b) => { b.addFee({ name: 'Bag', amountMinor: 100 }); }], ['Food VAT 12%', 'Danish VAT 25%']],
     ['shipping on the override', books, [line('override:txr_book'), (b) => { b.addShipping({ name: 'Post', methodId: 'post', amountMinor: 100, taxClass: 'override:txr_book' }); }], ['Book VAT 25%']],
     ['no tax region', store({ taxRatesPpm: { default: 0 }, allTaxRates: [rate('txr_zero', 'Zero', 0)] }), [line()], ['Tax 0%']],
     ['a class the store no longer keys', store(), [line('override:gone')], ['Tax 25%']],
@@ -387,6 +389,8 @@ describe('the names of the taxes on a sale', () => {
     expect(saleTaxLabels(sell(store(), line()).plain, store())).toEqual({ 250_000: 'Danish VAT 25%' });
     const { plain } = sell(books, line('override:txr_book'), line('override:txr_food'));
     expect(saleTaxLabels(plain, books)).toEqual({ 120_000: 'Food VAT 12%' });
+    const overrides = { ...books, taxRatesPpm: { default: 0, 'override:txr_std': 250_000, 'override:txr_book': 250_000 } };
+    expect(saleTaxLabels(sell(overrides, line('override:txr_book')).plain, overrides)).toEqual({});
   });
 
   it('a sale stored without a name reads the store\'s copy, then Tax n%', () => {
