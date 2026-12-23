@@ -93,7 +93,7 @@ describe('Direct scanner connection', () => {
     expect(screen.queryByTestId('serial-connect-button')).toBeNull();
     await press('hid-connect-button');
     expect(hid.requestDevice).toHaveBeenCalledWith({ filters: [{ usagePage: 140 }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByTestId('scanner-advanced-content-footer-close'));
     expect(screen.getByText('Test HID Scanner')).toBeTruthy();
     expect(screen.queryByTestId('scanner-no-setup-needed')).toBeNull();
     const profiles = loadScannerProfiles(localStorage);

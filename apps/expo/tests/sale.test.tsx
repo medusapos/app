@@ -191,7 +191,8 @@ describe('sale', () => {
     await act(async () => { click('Complete sale'); });
     expect(sale.stage.kind).toBe('receipt');
     expect(screen.getByLabelText(`Change: ${money(625)}`)).toBeTruthy();
-    expect(screen.getByLabelText(`Cash tendered: ${money(5000)}`)).toBeTruthy();
+    expect(screen.getByLabelText(`Cash: ${money(4375)}`)).toBeTruthy();
+    expect(screen.getByLabelText(`Tendered: ${money(5000)}`)).toBeTruthy();
     expect(screen.getAllByLabelText(`VAT 25%: ${money(before.taxMinor)}`)).toHaveLength(1);
     expect(screen.getByText('Test shop')).toBeTruthy();
     expect(screen.getByText('1 High Street')).toBeTruthy();

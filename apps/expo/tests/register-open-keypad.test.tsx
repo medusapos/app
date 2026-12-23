@@ -62,7 +62,7 @@ describe("v2's opening keypad (row 09b)", () => {
     const openSession = mount();
     expect(screen.getByTestId('open-register-keypad')).toBeTruthy();
     await open();
-    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 10000, heldCashMinor: 0 });
+    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 10000, heldCashMinor: 0, lastCountHeldCashMinor: 0 });
   });
 
   it('replaces the suggestion with the first key and records the typed float', async () => {
@@ -73,7 +73,7 @@ describe("v2's opening keypad (row 09b)", () => {
     pressKey('0');
     expect(amount()).toBe('50');
     await open();
-    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 5000, heldCashMinor: 0 });
+    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 5000, heldCashMinor: 0, lastCountHeldCashMinor: 0 });
   });
 
   it('deletes the last digit with ⌫ and records the edited float', async () => {
@@ -83,6 +83,6 @@ describe("v2's opening keypad (row 09b)", () => {
     pressKey('backspace');
     expect(amount()).toBe('5');
     await open();
-    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 500, heldCashMinor: 0 });
+    expect(openSession).toHaveBeenCalledWith({ expectedFloatMinor: 10000, countedFloatMinor: 500, heldCashMinor: 0, lastCountHeldCashMinor: 0 });
   });
 });

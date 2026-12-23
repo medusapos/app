@@ -224,7 +224,8 @@ it('takes a card part and a cash remainder, shows change from cash only, and rec
     expect.objectContaining({ method: 'cash', amountMinor: 1400, tenderedMinor: 2000, changeMinor: 600 }),
   ]);
   expect(screen.getByLabelText('Card terminal: €10.00')).toBeTruthy();
-  expect(screen.getByLabelText('Cash tendered: €20.00')).toBeTruthy();
+  expect(screen.getByLabelText('Cash: €14.00')).toBeTruthy();
+  expect(screen.getByLabelText('Tendered: €20.00')).toBeTruthy();
   expect(screen.getByLabelText('Change: €6.00')).toBeTruthy();
   expect(screen.getByTestId('paid-change-figure').textContent).toBe('Change €6.00');
   expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Paid €24.00 · tendered €20.00 in cash · 2 payments');

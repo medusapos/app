@@ -46,7 +46,7 @@ async function addPrinter(page: Page, before?: () => Promise<void>) {
   await form.getByTestId('printer-form-address').fill('127.0.0.1');
   await expect(form.getByTestId('printer-form-port')).toHaveValue('9100');
   await form.getByRole('switch', { name: 'Auto-open cash drawer' }).click();
-  await expect(form.getByTestId('printer-form-drawer-pin2')).toBeVisible();
+  await expect(form.getByTestId('printer-form-drawer-connector')).toHaveText('Pin 2 / Drawer 1');
   await before?.();
   await form.getByTestId('printer-form-save').click();
   await page.getByTestId('printer-saved-done').click();
@@ -105,7 +105,8 @@ test('a cash sale opens the drawer once, an external sale never, and No sale onc
 
     await openPrinters(page);
     await row.getByRole('button', { name: 'Edit Counter', exact: true }).click();
-    await page.getByTestId('printer-form-drawer-pin5').click();
+    await page.getByTestId('printer-form-drawer-connector').click();
+    await page.getByTestId('printer-form-drawer-connector-pin5').click();
     await shot(page, 'printer-edit-sheet');
     await page.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-dialog')).toHaveCount(0);
