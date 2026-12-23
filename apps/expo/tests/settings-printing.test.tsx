@@ -775,7 +775,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(follows(notice, dialog.getByTestId('printer-form-name'))).toBe(true);
   });
 
-  it('Add printer omits the browser notice and web address on iOS', async () => {
+  it('Add printer offers all three makes on iOS, without the browser notice and web address', async () => {
     const original = Platform.OS;
     Platform.OS = 'ios';
     try {
@@ -783,6 +783,8 @@ describe('Settings › Printing › Printers, network printers', () => {
       fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
       const dialog = within(await screen.findByTestId('printer-dialog'));
       expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
+      expect(makes()).toEqual(['Epson', 'Star', 'Generic *']);
+      expect(defaultSwitch()).toBe('true');
       expect(dialog.queryByTestId('printer-form-discover')).toBeNull();
       fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
       fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
@@ -804,7 +806,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     vi.mocked(findPrinters).mockResolvedValueOnce({ printers: [{ name: 'Star printer (192.168.1.60)', address: '192.168.1.60', vendor: 'star', port: 80 }] });
     await press('printer-form-discover');
     expect(findPrinters).toHaveBeenCalledExactlyOnceWith(
-      { secure: false, fetch: globalThis.fetch, permission: localNetworkPermission, signal: expect.any(AbortSignal) });
+      { secure: false, fetch: globalThis.fetch, permission: localNetworkPermission, signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
     fireEvent.click(await dialog.findByTestId('printer-form-found-0'));
     const value = (id: string) => (dialog.getByTestId(`printer-form-${id}`) as HTMLInputElement).value;
     expect([value('name'), value('address'), value('port')]).toEqual(['Star printer (192.168.1.60)', '192.168.1.60', '80']);
@@ -857,14 +859,61 @@ describe('Settings › Printing › Printers, network printers', () => {
 
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+    choose('language', 'star-prnt');
     await press('printer-form-discover');
     await press('printer-form-save');
     expect(await dialog.findByTestId('printer-form-error')).toBeTruthy();
     expect(searchSignal().aborted).toBe(false);
-    fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
+    choose('language', 'esc-pos');
     await press('printer-form-save');
     expect(await dialog.findByTestId('printer-saved')).toBeTruthy();
     expect(searchSignal().aborted).toBe(true);
+  });
+
+  it('a running search shows its count, and Stop keeps what it found without a notice, also after a new search', async () => {
+    const star = { name: 'Star printer (192.168.1.60)', address: '192.168.1.60', vendor: 'star', port: 80 } as const;
+    const settles: ((search: PrinterSearch) => void)[] = [];
+    vi.mocked(findPrinters).mockImplementation(() => new Promise((resolve) => { settles.push(resolve); }));
+    await openPrinting();
+    const dialog = await openAddForm();
+    await press('printer-form-discover');
+    act(() => vi.mocked(findPrinters).mock.lastCall![0].onProgress!({ tested: 12, total: 66, addresses: ['192.168.0.1'] }));
+    expect(dialog.getByText(/12.*66/)).toBeTruthy();
+    await press('printer-form-discover-stop');
+    expect(searchSignal().aborted).toBe(true);
+    await act(async () => { settles[0]!({ printers: [star], reason: 'denied' }); });
+    expect(dialog.getByTestId('printer-form-found-0').textContent).toContain('192.168.1.60');
+    expect(dialog.queryByTestId('printer-form-discover-notice')).toBeNull();
+    await press('printer-form-discover');
+    await press('printer-form-discover-stop');
+    await press('printer-form-discover');
+    await act(async () => { settles[1]!({ printers: [], reason: 'denied' }); });
+    expect(dialog.queryByTestId('printer-form-discover-notice')).toBeNull();
+    vi.mocked(findPrinters).mockReset();
+  });
+
+  const makes = () => screen.getAllByTestId(/^printer-form-vendor-/).map((make) => `${make.textContent}${make.getAttribute('aria-pressed') === 'true' ? ' *' : ''}`);
+  const defaultSwitch = () => screen.getByTestId('printer-form-default').getAttribute('aria-checked');
+
+  it('a new printer on the web starts on Epson with Star beside it, and a saved Generic one keeps its make', async () => {
+    await openPrinting();
+    await openAddForm();
+    expect(makes()).toEqual(['Epson *', 'Star']);
+    cleanup();
+    await editSaved(generic);
+    expect(makes()).toEqual(['Epson', 'Star', 'Generic *']);
+  });
+
+  it('a second printer does not start as the default, and saving it leaves the first one the default', async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    const dialog = await openAddForm();
+    expect(defaultSwitch()).toBe('false');
+    fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Kitchen' } });
+    fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.6' } });
+    await press('printer-form-save');
+    expect((await dialog.findByTestId('printer-saved')).textContent).not.toContain('It is your default printer.');
+    expect((await saved()).map(({ name, isDefault }) => [name, isDefault])).toEqual(expect.arrayContaining([['Counter', true], ['Kitchen', false]]));
   });
 
   it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {
@@ -891,7 +940,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
     const confirmation = within(await dialog.findByTestId('printer-saved'));
     expect(confirmation.getByText('Counter is set up')).toBeTruthy();
-    expect(confirmation.queryByText('It is your default printer.')).toBeNull();
+    expect(confirmation.getByText('It is your default printer.')).toBeTruthy();
     expect(confirmation.getByText('Name, address and cash drawer are under the printer’s row in Settings.')).toBeTruthy();
     expect(dialog.queryByTestId('printer-form')).toBeNull();
     const done = confirmation.getByTestId('printer-saved-done');
@@ -900,7 +949,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     const [profile] = await saved();
     expect(profile).toMatchObject({ name: 'Counter', connectionType: 'network', vendor: 'epson', address: '10.0.0.5', port: 9100,
-      language: 'esc-pos', autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: false });
+      language: 'esc-pos', autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: true });
     const row = within(await screen.findByTestId(`settings-printer-${profile!.id}`));
     expect(screen.queryByTestId('settings-printers-empty')).toBeNull();
     expect(classes(screen.getByTestId('settings-add-printer'))).not.toContain('bg-primary');
@@ -928,7 +977,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('adding a default printer confirms it is the default and clears the test print message', async () => {
     const dialog = await addPrinterForm();
-    fireEvent.click(dialog.getByTestId('printer-form-default'));
+    expect(defaultSwitch()).toBe('true');
     vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     expect(await dialog.findByTestId('printer-form-test-status')).toBeTruthy();
@@ -956,8 +1005,9 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Back' } });
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.9' } });
+    choose('language', 'star-prnt');
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
-    expect((await dialog.findByTestId('printer-form-error')).textContent).toBe(PRINTER_REFUSALS.vendor);
+    expect((await dialog.findByTestId('printer-form-error')).textContent).toBe(PRINTER_REFUSALS.language);
     expect(screen.getByTestId('printer-dialog')).toBeTruthy();
     expect(await saved()).toEqual([]);
   });
@@ -970,12 +1020,14 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(group.getByTestId('settings-printer-system')).queryByRole('button', { name: /^More actions/ })).toBeNull();
   });
 
-  async function editCounter() {
-    await printers.insert(counter);
+  async function editSaved(printer: PrinterProfile) {
+    await printers.insert(printer);
     await openPrinting();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Counter' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Edit ${printer.name}` }));
     return within(await screen.findByTestId('printer-dialog'));
   }
+  const editCounter = () => editSaved(counter);
+  const generic: PrinterProfile = { ...counter, id: 'generic', name: 'Back', vendor: 'generic', isDefault: false };
 
   it("the sheet's X keeps the edit already made and a name typed just before it", async () => {
     const sheet = await editCounter();
@@ -1174,10 +1226,10 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByTestId('printer-form-endpoint').textContent).toContain('http://10.0.0.5:8008/cgi-bin/epos/service.cgi');
     expect(dialog.getByTestId('printer-form-endpoint-explanation').textContent)
       .toBe('Using Epson ePOS over HTTP. Chrome or Edge may ask for permission to access your local network.');
-    fireEvent.click(dialog.getByTestId('printer-form-vendor-generic'));
-    expect(dialog.queryByTestId('printer-form-endpoint')).toBeNull();
     cleanup();
     expect((await editCounter()).getByTestId('printer-form-endpoint')).toBeTruthy();
+    cleanup();
+    expect((await editSaved(generic)).queryByTestId('printer-form-endpoint')).toBeNull();
   });
 
   it("the form's Test Print sends the draft and says how it went, saving nothing", async () => {
@@ -1241,8 +1293,7 @@ describe('Settings › Printing › Printers, network printers', () => {
   });
 
   it('refuses to open a Generic printer drawer', async () => {
-    const dialog = await addPrinterForm();
-    fireEvent.click(dialog.getByTestId('printer-form-vendor-generic'));
+    const dialog = await editSaved(generic);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
     expect(openDrawerOn).not.toHaveBeenCalled();
     expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(PRINTER_REFUSALS.vendor);
@@ -1402,11 +1453,10 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   // The #597 review: a draft no browser can print to says why, not "is it on?"; any other failure keeps that text.
   it.each([
-    ['a Generic vendor', () => fireEvent.click(screen.getByTestId('printer-form-vendor-generic')), PRINTER_REFUSALS.vendor],
-    ['an Epson using StarPRNT', () => choose('language', 'star-prnt'), PRINTER_REFUSALS.language],
-  ])("the form's Test Print to %s says what to choose without sending the draft", async (_, pick, text) => {
-    const dialog = await addPrinterForm();
-    pick();
+    ['a Generic vendor', () => editSaved(generic), PRINTER_REFUSALS.vendor],
+    ['an Epson using StarPRNT', async () => { const dialog = await addPrinterForm(); choose('language', 'star-prnt'); return dialog; }, PRINTER_REFUSALS.language],
+  ])("the form's Test Print to %s says what to choose without sending the draft", async (_, open, text) => {
+    const dialog = await open();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(text));
     expect(printDiagnosticPage).not.toHaveBeenCalled();

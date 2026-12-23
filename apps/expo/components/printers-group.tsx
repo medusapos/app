@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, usePointer, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, FeaturedIcon, I18nProvider, IconButton, InfoCircleIcon, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, ToneDisc, TrashIcon, usePointer, type PrinterFormDraft, type PrinterFormProps,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -98,10 +98,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // What formPending holds, for the buttons' loaders.
   const [formBusy, setFormBusy] = useState({ test: false, drawer: false });
-  const searching = useRef<AbortController | null>(null);
   const [searchReason, setSearchReason] = useState<PrinterSearch['reason']>();
-  // `editing` changes when the form closes, saves or opens another printer; leaving the page ends a search too.
-  useEffect(() => () => searching.current?.abort(), [editing]);
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
@@ -180,11 +177,10 @@ export function PrintersGroup({ session }: { session: Session }) {
       : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const discover = async () => {
-    searching.current?.abort();
-    const { signal } = searching.current = new AbortController();
+  // The form aborts `signal` on Stop, on a new search and when it goes: closed, saved or the page left.
+  const discover: PrinterFormProps['onDiscover'] = async (_connection, { signal, onProgress }) => {
     setSearchReason(undefined);
-    const { printers, reason } = await findPrinters({ secure: window.location.protocol === 'https:', fetch, permission: localNetworkPermission, signal });
+    const { printers, reason } = await findPrinters({ secure: window.location.protocol === 'https:', fetch, permission: localNetworkPermission, signal, onProgress });
     if (!signal.aborted) setSearchReason(reason);
     return printers;
   };
@@ -321,6 +317,9 @@ export function PrintersGroup({ session }: { session: Session }) {
           <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
             {/* Its fields scroll and its buttons stay, so nothing around it scrolls. */}
             <PrinterForm layout="dialog" printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm}
+              // A browser cannot print to a Generic printer. The first printer added starts as the default, as in v2.
+              vendors={web ? ['epson', 'star'] : undefined}
+              initialIsDefault={profiles.every((profile) => profile.isBuiltIn)}
               webEndpoint={web ? (draft) => printerWebEndpoint(draft, window.location.protocol === 'https:') : undefined}
               onDiscover={web ? discover : undefined}
               onAutosave={editing.printer && autosaveTo(editing.printer)}

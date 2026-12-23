@@ -4,9 +4,12 @@ import type { DiscoveredPrinter } from '@tallyui/components';
 export type LocalNetworkState = 'granted' | 'prompt' | 'denied' | null;
 /** `reason` says why a search could not really look. */
 export interface PrinterSearch { printers: DiscoveredPrinter[]; reason?: 'denied' | 'unsupported' }
+/** `addresses` is every host of the search, listed under the count once it ends, as in v2. */
+export interface PrinterSearchProgress { tested: number; total: number; addresses: readonly string[] }
 export interface PrinterSearchOptions {
   /** The page is https. */
   secure: boolean; fetch: typeof fetch; permission: () => Promise<LocalNetworkState>; signal: AbortSignal;
+  onProgress?: (progress: PrinterSearchProgress) => void;
 }
 
 // WCPOS v2's network-sweep.ts, less `localhost`, which is no network printer.
@@ -68,9 +71,9 @@ async function liveNetworks(send: Send, signal: AbortSignal): Promise<string[]> 
   return NETWORKS.filter((_, index) => live[index]).slice(0, MAX_LIVE_NETWORKS);
 }
 
-/** The Epson or Star printer at `host`; Epson when both answer. Without `plain`, only over https. */
-const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal) =>
-  within(ANSWER_MS, signal, async (limit): Promise<DiscoveredPrinter | null> => {
+/** Hands `found` the printer at `host` once it answers; an Epson replaces a quicker Star. Without `plain`, only over https. */
+const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal, found: (printer: DiscoveredPrinter) => void) =>
+  within(ANSWER_MS, signal, async (limit) => {
     const firstPort = async (path: string, ports: number[]) => {
       for (const port of ports) {
         if (limit.aborted) return null;
@@ -83,14 +86,20 @@ const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal) =>
       }
       return null;
     };
-    const star = firstPort(STAR_PATH, plain ? [443, 80, 8008] : [443]);
-    const epsonPort = await firstPort(EPSON_PATH, [plain ? 8008 : 8043]);
-    if (epsonPort !== null) return { name: `Epson printer (${host})`, address: host, vendor: 'epson', port: epsonPort };
-    const starPort = await star;
-    return starPort === null ? null : { name: `Star printer (${host})`, address: host, vendor: 'star', port: starPort };
+    let epsonPort: number | null = null;
+    const star = firstPort(STAR_PATH, plain ? [443, 80, 8008] : [443]).then((port) => {
+      if (port !== null && epsonPort === null) found({ name: `Star printer (${host})`, address: host, vendor: 'star', port });
+    });
+    epsonPort = await firstPort(EPSON_PATH, [plain ? 8008 : 8043]);
+    if (epsonPort === null) await star;
+    else found({ name: `Epson printer (${host})`, address: host, vendor: 'epson', port: epsonPort });
   });
 
-async function search({ secure, fetch, permission, signal }: PrinterSearchOptions): Promise<PrinterSearch> {
+/** What each host answered so far, in the order of the hosts. */
+type Found = (DiscoveredPrinter | undefined)[];
+const printersOf = (found: Found) => found.filter((printer) => printer !== undefined);
+
+async function search({ secure, fetch, permission, signal, onProgress }: PrinterSearchOptions, found: Found): Promise<PrinterSearch> {
   // As TallyUI's network-sinks.ts: a plain-http request says it is for the local network. No request follows a
   // redirect: a gateway may send one to a port or an address the policy refuses.
   const send: Send = async (url, limit) =>
@@ -107,25 +116,33 @@ async function search({ secure, fetch, permission, signal }: PrinterSearchOption
     ...NETWORKS.flatMap((network) => COMMON_HOSTS.map((host) => `${network}.${host}`)),
     ...live.flatMap((network) => Array.from({ length: 254 }, (_, index) => `${network}.${index + 1}`)),
   ])];
-  const found: (DiscoveredPrinter | null)[] = hosts.map(() => null);
+  let tested = 0;
   let next = 0;
-  await Promise.all(Array.from({ length: HOSTS_AT_ONCE }, async () => {
-    while (next < hosts.length && !signal.aborted) {
-      const index = next++;
-      found[index] = await probe(hosts[index]!, plain, send, signal);
-    }
-  }));
-  const printers = found.filter((printer) => printer !== null);
+  const report = () => { if (!signal.aborted) onProgress?.({ tested, total: hosts.length, addresses: hosts }); };
+  const tryNext = async (): Promise<void> => {
+    const index = next++;
+    const host = hosts[index];
+    if (host === undefined || signal.aborted) return;
+    await probe(host, plain, send, signal, (printer) => { found[index] = printer; });
+    tested += 1;
+    report();
+    await tryNext();
+  };
+  const searching = Array.from({ length: HOSTS_AT_ONCE }, tryNext);
+  report();
+  await Promise.all(searching);
+  const printers = printersOf(found);
   return plain || printers.length > 0 ? { printers } : { printers, reason: 'unsupported' };
 }
 
 /**
  * Looks for Epson (ePOS-Print) and Star (WebPRNT) printers on the shop's network from a browser, as WCPOS v2 does.
- * Aborting `signal` ends every request and settles with no printers.
+ * Aborting `signal` ends every request and settles at once with the printers found so far and no `reason`.
  */
 export function findPrinters(options: PrinterSearchOptions): Promise<PrinterSearch> {
+  const found: Found = [];
   const aborted = new Promise<PrinterSearch>((resolve) => {
-    options.signal.addEventListener('abort', () => resolve({ printers: [] }), { once: true });
+    options.signal.addEventListener('abort', () => resolve({ printers: printersOf(found) }), { once: true });
   });
-  return Promise.race([search(options), aborted]);
+  return Promise.race([search(options, found), aborted]);
 }
