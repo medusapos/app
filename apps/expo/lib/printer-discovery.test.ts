@@ -30,7 +30,8 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => ne
 }));
 const isProbe = (url: string) => url.endsWith(EPSON) || url.endsWith(STAR);
 const hostOf = (url: string) => new URL(url).hostname;
-const probedHosts = () => [...new Set(requests.map(({ url }) => url).filter(isProbe).map(hostOf))];
+// Asking for access and looking for live networks use a printer's path too, but in no-cors mode.
+const probedHosts = () => [...new Set(requests.filter(({ init }) => init.mode !== 'no-cors').map(({ url }) => url).filter(isProbe).map(hostOf))];
 const plainRequests = () => requests.filter(({ url }) => url.startsWith('http:'));
 
 beforeEach(() => {
@@ -92,7 +93,7 @@ describe('findPrinters', () => {
   });
 
   it.each([['answers', 200], ['refuses', 'refuse']] as const)('searches all 254 hosts of a network whose gateway %s', async (_, answer) => {
-    answers = { 'http://192.168.4.254/': answer, [`http://192.168.4.77:8008${EPSON}`]: 200 };
+    answers = { [`http://192.168.4.254${STAR}`]: answer, [`http://192.168.4.77:8008${EPSON}`]: 200 };
     expect((await find()).printers).toMatchObject([{ address: '192.168.4.77' }]);
     expect(probedHosts()).toHaveLength(COMMON + 254 - 9);
     expect(probedHosts().filter((host) => host.startsWith('192.168.4.'))).toHaveLength(254);
@@ -136,11 +137,11 @@ describe('findPrinters on an https page', () => {
   it.each([
     ['granted', 'silent'], ['granted', 'refuse'], ['denied', 'silent'],
   ] as const)('asks with one request without a time limit, and goes on once %s (gateway: %s)', async (answer, gateway) => {
-    answers = { 'http://192.168.0.1/': gateway };
+    answers = { [`http://192.168.0.1${STAR}`]: gateway };
     const permission = asked('prompt');
     const { state } = start(true, permission);
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(requests.map(({ url }) => url)).toEqual(['http://192.168.0.1/']);
+    expect(requests.map(({ url }) => url)).toEqual([`http://192.168.0.1${STAR}`]);
     expect(requests[0]!.init.signal!.aborted).toBe(false);
     answers = { [`http://10.0.0.1:8008${EPSON}`]: 200 };
     permission.mockResolvedValue(answer);

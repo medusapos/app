@@ -105,21 +105,24 @@ for (const allowed of [true, false]) {
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       if (allowed) await context.grantPermissions(['local-network-access'], { origin });
       const page = await context.newPage();
-      // Refused outright: a question nobody answers is waited on for a minute (lib/printer-discovery.test.ts).
-      if (!allowed) await (await context.newCDPSession(page)).send('Browser.setPermission',
-        { origin, permission: { name: 'local-network-access' }, setting: 'denied' });
+      // Refused outright, as granting nothing refuses the rest: a question nobody answers is waited on for a minute.
+      if (!allowed) await context.grantPermissions([], { origin });
       await page.goto(origin);
       const answer = await page.evaluate(async () => {
         const refused: string[] = [];
         addEventListener('securitypolicyviolation', event => { refused.push(event.blockedURI); });
         const { findPrinters, localNetworkPermission } = await import(`${location.origin}/printer-discovery.js`);
-        const search = await findPrinters({ secure: location.protocol === 'https:', fetch, permission: localNetworkPermission, signal: new AbortController().signal });
+        const state = await localNetworkPermission();
+        // The first answer is "prompt" where access is allowed, so the request that asks for it meets the policy too.
+        let asks = state === 'granted';
+        const permission = async () => { if (!asks) return localNetworkPermission(); asks = false; return 'prompt'; };
+        const search = await findPrinters({ secure: location.protocol === 'https:', fetch, permission, signal: new AbortController().signal });
         // The violation event comes after the fetch has failed.
         await new Promise(resolve => setTimeout(resolve, 200));
-        return { search, refused };
+        return { state, search, refused };
       });
       // 77 is not a common address, so finding it also proves the sweep of a network that answers.
-      expect(answer).toEqual({ refused: [], search: allowed ? { printers: [
+      expect(answer).toEqual({ state: allowed ? 'granted' : 'denied', refused: [], search: allowed ? { printers: [
         { name: 'Star printer (10.0.0.20)', address: '10.0.0.20', vendor: 'star', port: 80 },
         { name: 'Epson printer (192.168.1.77)', address: '192.168.1.77', vendor: 'epson', port: 8008 },
       ] } : { printers: [], reason: 'denied' } });

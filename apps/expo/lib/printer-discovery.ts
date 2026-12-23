@@ -13,6 +13,9 @@ export interface PrinterSearchOptions {
 const NAMES = ['printer.local', 'epson.local', 'star.local'];
 const NETWORKS = ['192.168.0', '192.168.1', '192.168.4', '192.168.10', '10.0.0', '10.0.1', '172.16.0'];
 const COMMON_HOSTS = [1, 2, 10, 20, 50, 100, 101, 200, 254];
+// The hosted app's policy (vercel.json) lets plain http reach these two paths only, so every request uses one of them.
+const EPSON_PATH = '/cgi-bin/epos/service.cgi';
+const STAR_PATH = '/StarWebPRNT/SendMessage';
 const MAX_LIVE_NETWORKS = 2;
 const HOSTS_AT_ONCE = 32;
 /** What a gateway, and a host with all its ports together, gets to answer in. */
@@ -47,7 +50,7 @@ async function within<T>(ms: number, outer: AbortSignal, work: (limit: AbortSign
 /** Makes the browser ask for local network access with one request, and waits for the answer. */
 const askForAccess = (send: Send, permission: PrinterSearchOptions['permission'], signal: AbortSignal) =>
   within(PROMPT_MS, signal, async (limit) => {
-    send(`http://${NETWORKS[0]}.1/`, { mode: 'no-cors' }, limit).catch(() => undefined);
+    send(`http://${NETWORKS[0]}.1${STAR_PATH}`, { mode: 'no-cors' }, limit).catch(() => undefined);
     let state: LocalNetworkState = 'prompt';
     while (state === 'prompt' && !limit.aborted) {
       await new Promise((resolve) => { setTimeout(resolve, PROMPT_POLL_MS); });
@@ -60,7 +63,7 @@ const askForAccess = (send: Send, permission: PrinterSearchOptions['permission']
 async function liveNetworks(send: Send, signal: AbortSignal): Promise<string[]> {
   const live = await Promise.all(NETWORKS.map((network) => within(ANSWER_MS, signal, (limit) =>
     Promise.any([1, 254].map(async (host) => {
-      try { await send(`http://${network}.${host}/`, { mode: 'no-cors' }, limit); } catch (error) { if (limit.aborted) throw error; }
+      try { await send(`http://${network}.${host}${STAR_PATH}`, { mode: 'no-cors' }, limit); } catch (error) { if (limit.aborted) throw error; }
     })).then(() => true, () => false))));
   return NETWORKS.filter((_, index) => live[index]).slice(0, MAX_LIVE_NETWORKS);
 }
@@ -80,8 +83,8 @@ const probe = (host: string, plain: boolean, send: Send, signal: AbortSignal) =>
       }
       return null;
     };
-    const star = firstPort('/StarWebPRNT/SendMessage', plain ? [443, 80, 8008] : [443]);
-    const epsonPort = await firstPort('/cgi-bin/epos/service.cgi', [plain ? 8008 : 8043]);
+    const star = firstPort(STAR_PATH, plain ? [443, 80, 8008] : [443]);
+    const epsonPort = await firstPort(EPSON_PATH, [plain ? 8008 : 8043]);
     if (epsonPort !== null) return { name: `Epson printer (${host})`, address: host, vendor: 'epson', port: epsonPort };
     const starPort = await star;
     return starPort === null ? null : { name: `Star printer (${host})`, address: host, vendor: 'star', port: starPort };
