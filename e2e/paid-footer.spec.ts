@@ -315,8 +315,11 @@ async function thermalFrame(page: Page, templateId: string, size: { width: numbe
   const outer = await frame.evaluate((el) => {
     const drawn = el.getBoundingClientRect();
     const clip = el.parentElement!;
+    // A grown preview scales the clip too, so its layout width is turned into its drawn width.
+    const zoom = clip.getBoundingClientRect().width / clip.offsetWidth;
     return { left: drawn.left, right: drawn.right, scale: drawn.width / el.offsetWidth,
-      visible: Math.min(drawn.width, clip.clientWidth), height: Math.min(drawn.height, clip.clientHeight) };
+      paneRight: el.closest('[data-print="scroll"]')!.getBoundingClientRect().right,
+      visible: Math.min(drawn.width, clip.clientWidth * zoom), height: Math.min(drawn.height, clip.clientHeight) };
   });
   // Also the page's height, the frame's own vertical scrollbar now (0 when it does not scroll, or the scrollbar
   // overlays), and the width a classic scrollbar takes in this frame, read off a scrolling probe added and removed.
@@ -351,6 +354,7 @@ test('the 80mm thermal page grows to fill its pane on a desktop', async ({ page 
   expect(fit.scale).toBeGreaterThan(1.2);
   // Grown, but never past the pane.
   expect(fit.pageRight * fit.scale).toBeLessThanOrEqual(fit.visible + 0.5);
+  expect(fit.right).toBeLessThanOrEqual(fit.paneRight);
 });
 
 test('the 58mm thermal page fits a phone frame unscaled', async ({ page }) => {

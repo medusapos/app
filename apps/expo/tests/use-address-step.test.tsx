@@ -107,6 +107,7 @@ it('leaves only after the step is taken back', async () => {
   const seen: string[] = [];
   await arrive(() => { step.leave(() => seen.push(address())); expect(seen).toHaveLength(0); });
   expect(seen).toStrictEqual(['/things']);
+  expect(onStep).not.toHaveBeenCalled();
   expect(router).not.toHaveBeenCalled();
 });
 

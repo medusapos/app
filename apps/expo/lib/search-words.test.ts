@@ -22,7 +22,7 @@ describe('matchesWords', () => {
   });
 
   it('ignores punctuation around a word', () => {
-    for (const query of ['(shirt)', '"blue shirt"', 'shirt,', 'shirt!']) {
+    for (const query of ['(shirt)', '"blue shirt"', 'shirt,', 'shirt!', '+shirt', '€shirt']) {
       expect(matchesWords(query, ['Blue shirt']), query).toBe(true);
     }
     expect(matchesWords('(0.4)', ['0.4 mm nib'])).toBe(true);
