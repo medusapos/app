@@ -20,7 +20,7 @@ import type { RefundFormInput } from '../lib/refund';
 import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { loadCachedSettings, recordedTaxLabels } from '../lib/store-settings';
+import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
@@ -172,9 +172,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const taxLabels = recordedTaxLabels(order, storeOrder);
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
-  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS, taxLabels }) : null;
+  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
   const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, order) : null;
   // The receipt builder and formatter keep one item per order line, in order; the store may return its lines in another.
   if (thumbnails) figures?.lineItems.forEach((item, index) => {
@@ -188,7 +187,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
     registerName: resolved && resolved.orderId === order.id && resolved.sessionId === sessionId ? resolved.name : undefined,
-    storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, taxLabels,
+    storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
     ...(order.cashierRef ? { cashier } : {}),
     // WCPOS v2 receipt/use-receipt-document.ts uses useAwaitsStore(order.uuid) until the store applies the sale.
     ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),

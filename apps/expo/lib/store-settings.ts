@@ -1,5 +1,5 @@
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
-import { parseTaxRounding, type StoreOrder, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
+import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
 import { NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
@@ -94,21 +94,13 @@ export function saleTaxLabels(sale: TaxedSale, pricing: PricingSettings): Record
 const namedRates = (rows: readonly { ratePpm: number; label: string }[]): Record<number, string> =>
   Object.fromEntries(Object.entries(taxLabelsByRate(rows)).filter(([, label]) => label));
 
-/** The order with each tax row's name on it, for its receipts to read once the store's rates have changed. */
+/**
+ * The order with each tax row's name on it. The receipt builder reads it from there, so the sheet and every reprint show
+ * the sale's own names: never today's settings, nor the store's copy, which adds up rates that share a code under the
+ * first one's name.
+ */
 export function withTaxNames(order: PosOrder, labels: Record<number, string>): PosOrder {
   return order.taxByRate ? { ...order, taxByRate: order.taxByRate.map((row) => labels[row.ratePpm] ? { ...row, label: labels[row.ratePpm] } : row) } : order;
-}
-
-/** The tax names a finished sale was recorded with, then those on the store's copy of it; never today's settings. */
-export function recordedTaxLabels(order: Pick<PosOrder, 'taxByRate'> | null, storeOrder?: Pick<StoreOrder, 'taxLines'> | null): Record<number, string> {
-  return {
-    ...namedRates((storeOrder?.taxLines ?? []).map(({ ratePpm, label }) => {
-      const name = label.trim();
-      // connector-medusa writes the bare percentage for a rate the store saved without a name.
-      return { ratePpm, label: !name || /^[\d.]+%$/.test(name) ? '' : taxNameWithPercent(name, ratePpm) };
-    })),
-    ...namedRates((order?.taxByRate ?? []).map(({ ratePpm, label }) => ({ ratePpm, label: label ?? '' }))),
-  };
 }
 
 export class StoreSettingsError extends Error {

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_POS_ACCESS_MESSAGE, type SessionStorage } from './session';
-import type { StoreOrder, StoreSettings as PricingSettings } from '@tallyui/core';
+import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   buildReceiptDataFromPosOrder, createOrderBuilder, createTaxContext, finalizeOrder, sameSale, toOrderCreateEnvelope, type OrderBuilder, type PosOrder,
 } from '@tallyui/pos';
 import {
-  clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice, recordedTaxLabels,
+  clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
   saleTaxLabels, saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, withTaxNames,
 } from './store-settings';
 
@@ -331,10 +331,8 @@ describe('the names of the taxes on a sale', () => {
     const plain = finalizeOrder(live, { capabilities: { orderCreate: 6, taxExempt: true } });
     return { live, plain, named: withTaxNames(plain, saleTaxLabels(live, at)) };
   }
-  const receiptOf = (order: PosOrder, storeOrder?: Pick<StoreOrder, 'taxLines'>) =>
-    buildReceiptDataFromPosOrder(order, { storeName: '', taxLabels: recordedTaxLabels(order, storeOrder) });
-  const words = (order: PosOrder, storeOrder?: Pick<StoreOrder, 'taxLines'>) => receiptOf(order, storeOrder).totals.taxLines.map(({ label }) => label);
-  const copy = (...labels: string[]) => ({ taxLines: labels.map((label) => ({ label, ratePpm: 250_000, amountMinor: 300 })) as StoreOrder['taxLines'] });
+  const receiptOf = (order: PosOrder) => buildReceiptDataFromPosOrder(order, { storeName: '' });
+  const words = (order: PosOrder) => receiptOf(order).totals.taxLines.map(({ label }) => label);
   const exempt = (builder: OrderBuilder) => { builder.setTaxExempt(true); };
 
   it.each<[string, PricingSettings, ((builder: OrderBuilder) => void)[], string[]]>([
@@ -393,14 +391,15 @@ describe('the names of the taxes on a sale', () => {
     expect(saleTaxLabels(sell(overrides, line('override:txr_book')).plain, overrides)).toEqual({});
   });
 
-  it('a sale stored without a name reads the store\'s copy, then Tax n%', () => {
-    const { plain, named } = sell(store(), line());
-    expect(words(plain, copy('Moms'))).toEqual(['Moms 25%']);
-    expect(words(named, copy('Moms'))).toEqual(['Danish VAT 25%']);
-    expect(words(plain, copy('Moms', 'VAT'))).toEqual(['Tax 25%']);
-    expect(words(plain, copy('25%'))).toEqual(['Tax 25%']);
-    expect(words(plain)).toEqual(['Tax 25%']);
-    expect(recordedTaxLabels(null)).toEqual({});
+  it('a sale stored without a name reads Tax n%', () => {
+    expect(words(sell(store(), line()).plain)).toEqual(['Tax 25%']);
+  });
+
+  it('an untaxed line never takes the name of a 0% rate', () => {
+    const zero = store({ taxRatesPpm: { default: 250_000, 'override:zero': 0 }, allTaxRates: [rate('zero', 'Zero rated', 0)] });
+    const row = { taxClass: 'override:zero', taxLines: [{ ratePpm: 0 }] };
+    expect(saleTaxLabels({ lines: [row] }, zero)).toEqual({ 0: 'Zero rated 0%' });
+    expect(saleTaxLabels({ lines: [{ ...row, taxStatus: 'none' }] }, zero)).toEqual({});
   });
 
   it('never throws, and leaves an order without taxByRate as it is', () => {
