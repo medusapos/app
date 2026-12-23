@@ -4,9 +4,11 @@ import { RECEIPT_EMAIL_FAILED } from './receipt-email';
 import type { SessionStorage } from './session';
 
 export type QueuedReceiptEmail = {
-  // saleId is the outbox PosOrder.id of the paid sale.
+  // saleId is the outbox PosOrder.id of the paid sale, which its store order carries as clientOrderId.
   saleId: string; email: string; queuedAt: number; attempts: number; nextAttemptAt: number;
   status: 'pending' | 'failed'; lastError?: string;
+  /** The store's order, for a sale this till's outbox does not hold. */
+  orderId?: string;
 };
 export type PaidEmailNotice = { kind: 'sent' | 'queued' | 'failed'; email: string; reason?: string };
 export function paidEmailNotice(rows: readonly QueuedReceiptEmail[], saleId: string | undefined,
@@ -35,7 +37,8 @@ export function loadReceiptEmailQueue(storage: SessionStorage | null, baseUrl: s
       && typeof row.email === 'string' && row.email.length > 0 && row.email === row.email.trim()
       && Number.isFinite(row.queuedAt) && row.queuedAt >= 0 && Number.isFinite(row.nextAttemptAt) && row.nextAttemptAt >= 0
       && Number.isSafeInteger(row.attempts) && row.attempts >= 0 && (row.status === 'pending' || row.status === 'failed')
-      && (row.lastError === undefined || typeof row.lastError === 'string')) : [];
+      && (row.lastError === undefined || typeof row.lastError === 'string')
+      && (row.orderId === undefined || (typeof row.orderId === 'string' && row.orderId.length > 0))) : [];
   } catch { return []; }
 }
 
@@ -57,13 +60,14 @@ export function useReceiptEmailQueue(storage: SessionStorage | null, baseUrl: st
 }
 
 export function enqueueReceiptEmail(storage: SessionStorage | null, baseUrl: string, saleId: string, email: string,
-  now: number, attempted = false): QueuedReceiptEmail[] {
+  now: number, attempted = false, orderId?: string): QueuedReceiptEmail[] {
   const rows = loadReceiptEmailQueue(storage, baseUrl);
   email = email.trim();
-  if (!rows.some(row => row.status === 'pending' && row.saleId === saleId && row.email === email)) {
+  const waiting = rows.find(row => row.status === 'pending' && row.saleId === saleId && row.email === email);
+  if (!waiting) {
     rows.push({ saleId, email, queuedAt: now, status: 'pending', attempts: attempted ? 1 : 0,
-      nextAttemptAt: attempted ? now + RECEIPT_EMAIL_BACKOFF_MS : 0 });
-  }
+      nextAttemptAt: attempted ? now + RECEIPT_EMAIL_BACKOFF_MS : 0, ...(orderId && { orderId }) });
+  } else if (orderId) waiting.orderId = orderId; // The outbox may have dropped the sale since the email was queued.
   const excess = Math.max(0, rows.length - RECEIPT_EMAIL_QUEUE_LIMIT);
   const oldest = rows.filter(row => row.status === 'failed').sort((first, second) => first.queuedAt - second.queuedAt);
   const drop = new Set(oldest.slice(0, excess));
@@ -128,7 +132,7 @@ async function drainPass({ storage, baseUrl, now, resolveOrderId, send, onSent, 
     const key = rowKey(baseUrl, row);
     inFlight.add(key);
     try {
-      const orderId = await resolveOrderId(row.saleId);
+      const orderId = row.orderId ?? await resolveOrderId(row.saleId);
       if (orderId === undefined) continue;
       try {
         await send(orderId, row.email);

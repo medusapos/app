@@ -4,7 +4,9 @@ import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, I
 import { CustomerServiceError } from '@tallyui/core';
 import { EMAIL_SHAPE } from '../lib/email-shape';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
-import { retryableReceiptEmailError } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, retryableReceiptEmailError, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
+import { defaultStorage } from '../lib/session';
+import { useSession } from '../lib/session-context';
 
 /** Full-width “Receipt sent to …” confirmation for the paid footer's `notice` row. */
 export function EmailReceiptSent({ email }: { email: string }) {
@@ -137,4 +139,45 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
       </DialogContent>
     </Dialog>
   </View>;
+}
+
+export type SheetReceiptEmail = { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
+
+/** The Email Receipt button and its sent / queued / failed line for an order sheet's receipt. */
+export function useSheetReceiptEmail({ receiptEmail, saleId, orderId, queueOrderId, defaultEmail, initialView }: {
+  receiptEmail: SheetReceiptEmail | undefined;
+  /** The till's id of the sale (clientOrderId on a store order), which keys the queue. Without one nothing is offered. */
+  saleId: string | undefined;
+  orderId: string | undefined;
+  /** Kept on a queued row when this till's outbox can't name the store order. */
+  queueOrderId?: string;
+  defaultEmail?: string;
+  initialView?: string;
+}): { emailReceipt?: JSX.Element; notice?: JSX.Element } {
+  const { session } = useSession();
+  const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
+  const baseUrl = session?.baseUrl ?? '';
+  const emailQueue = useReceiptEmailQueue(defaultStorage(), baseUrl);
+  useReceiptEmailSent(baseUrl, row => {
+    if (receiptEmail && row.saleId === saleId) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
+  });
+  useEffect(() => { setSent(null); }, [saleId, initialView]);
+  if (!receiptEmail || !saleId) return {};
+  const outcome = paidEmailNotice(emailQueue, saleId, sent);
+  const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
+    : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
+    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
+  const emailReceipt = session ? <EmailReceipt key={saleId} orderId={orderId} defaultEmail={defaultEmail}
+    online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
+    queue={(email, attempted) => {
+      const storage = defaultStorage();
+      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted, queueOrderId);
+      const queued = receiptEmailQueued(storage, session.baseUrl, saleId, email);
+      if (queued) receiptEmail.drain();
+      return queued;
+    }} onSentChange={result => {
+      if (result === null) setSent(null);
+      else if (!result.queued) setSent({ saleId, email: result.email, at: Date.now() });
+    }} /> : undefined;
+  return { emailReceipt, notice };
 }

@@ -1065,6 +1065,35 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
+  it.each(['synced', 'offline'] as const)("another till's order dates its payment and emails its receipt (%s)", async (pullState) => {
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl: context.baseUrl, pullState, status: 'ready',
+      products: [], traits: medusaProductTraits, currency: 'EUR' };
+    publishCatalogue(snapshot);
+    const captured_at = '2026-11-26T14:15:00Z';
+    billingFetch.mockImplementation(async () => billingAnswer([{ id: 'order_1', payment_collections: [{ payments: [{ captured_at }] }] }]));
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(screen.getByTestId('store-order-detail-payment-pay_1-time').textContent).toBe(`Captured ${formatOrderDate(captured_at)}`);
+    fireEvent.click(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-receipt'));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    await settle();
+    if (pullState === 'offline') {
+      expect(emailReceipt).not.toHaveBeenCalled();
+      expect(screen.getByTestId('receipt-email-queued')).toBeTruthy();
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+      await settle();
+    }
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, 'order_1', 'buyer@example.com');
+    expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
+    expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
+  });
+
   it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
     listOrders.mockResolvedValue(page([storeOrder(1)]));

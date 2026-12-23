@@ -63,7 +63,8 @@ function fixture() {
   const onSent = vi.fn();
   const onUnauthorized = vi.fn();
   return { storage, now, send, resolveOrderId, onSent, onUnauthorized,
-    enqueue: (id = 'one', email = address, attempted = false) => enqueueReceiptEmail(storage, baseUrl, id, email, now(), attempted),
+    enqueue: (id = 'one', email = address, attempted = false, orderId?: string) =>
+      enqueueReceiptEmail(storage, baseUrl, id, email, now(), attempted, orderId),
     load: () => loadReceiptEmailQueue(storage, baseUrl),
     drain: () => drainReceiptEmailQueue({ baseUrl, storage, now, send, resolveOrderId, onSent, onUnauthorized }) };
 }
@@ -203,6 +204,41 @@ it('D1: sends resolved rows oldest first, removes them and reports each sent row
   expect(send.mock.calls).toEqual([['store-earlier', address], ['store-later', address]]);
   expect(load()).toEqual([]);
   expect(onSent.mock.calls).toEqual([[earlier], [later]]);
+});
+
+it('O1: sends a row with a store order id to it without asking the outbox, and still asks for one without', async () => {
+  const { enqueue, load, drain, send, resolveOrderId } = fixture();
+  enqueue('elsewhere', address, false, 'order_9');
+  enqueue('two');
+  await drain();
+  expect(send.mock.calls).toEqual([['order_9', address], ['store-two', address]]);
+  expect(resolveOrderId.mock.calls).toEqual([['two']]);
+  expect(load()).toEqual([]);
+});
+
+it('O2: drops a row whose store order id is malformed', () => {
+  const { storage, load } = fixture();
+  const kept = { ...pending, orderId: 'order_9' };
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([kept, ...['', 9, null].map(orderId => ({ ...pending, orderId }))]));
+  expect(load()).toEqual([kept]);
+});
+
+it('O3: a refused row keeps its store order id through Send again', async () => {
+  const { enqueue, storage, load, drain, send, resolveOrderId } = fixture();
+  enqueue('elsewhere', address, false, 'order_9');
+  send.mockRejectedValueOnce(new CustomerServiceError('invalid', failed.lastError, { status: 400 }));
+  await drain();
+  expect(retryQueuedReceiptEmail(storage, baseUrl, load()[0])).toBe(true);
+  expect(load()).toMatchObject([{ status: 'pending', orderId: 'order_9' }]);
+  await drain();
+  expect(send).toHaveBeenLastCalledWith('order_9', address);
+  expect(resolveOrderId).not.toHaveBeenCalled();
+});
+
+it('O4: an email already waiting without a store order id takes the one given later', () => {
+  const { enqueue } = fixture();
+  const [row] = enqueue();
+  expect(enqueue('one', address, false, 'order_9')).toEqual([{ ...row, orderId: 'order_9' }]);
 });
 
 it('D2: skips an unresolved sale without spending an attempt and sends the next one', async () => {

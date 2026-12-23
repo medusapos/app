@@ -1864,6 +1864,7 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: /^Open order / }).first().click();
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('store-order-detail-paid-in-full')).toHaveText('Paid in full');
+    await expect(sheet.getByText(/^Captured /)).toBeVisible();
   } },
   { id: '10.3.10.1', title: "Store order sheet, Edit tab of another till's sale", state: "Another till's cash sale, Edit tab: the Cashier row with Set at the sale above the form and Close in the ruled footer (v2 orders/edit/form.tsx)", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3.10')!.reach(page, size);
@@ -1877,6 +1878,14 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('store-order-tab-edit').click();
     await page.getByTestId('store-order-edit-payment').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('store-order-edit-payment')).toContainText('Set at checkout');
+  } },
+  { id: '10.3.10.3', title: 'Store order reprint, Email Receipt', state: "The reprint of another till's cash sale offers Email Receipt beside Print, and its dialog opens (v2 orders/edit/order-actions.tsx)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.10')!.reach(page, size);
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('store-order-receipt-view')).toBeVisible();
+    await sheet.getByTestId('receipt-email-open').click();
+    await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
