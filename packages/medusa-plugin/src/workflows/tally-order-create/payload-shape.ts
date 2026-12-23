@@ -27,7 +27,7 @@ const COUPON_LINE_FIELDS = since<OrderCreateCouponLine>({ clientLineId: 9, disco
 const LINE_FIELDS = since<OrderCreateLine & { custom?: OrderCreateCustomLine }>({ clientLineId: 1, variantId: 1, title: 1, quantity: 1, unitPriceMinor: 1,
   taxInclusive: 1, discountMinor: 2, custom: 5, regularUnitPriceMinor: 6, attributes: 6, anyAttributes: 6, sku: 12 })
 // @tallyui/core's ORDER_NOTE_MAX (TallyUI ADR-083), in UTF-16 units; kept here because the plugin imports core as types only.
-const ORDER_NOTE_MAX = 1000
+export const ORDER_NOTE_MAX = 1000
 // @tallyui/core ORDER_META_MAX, in entries.
 const ORDER_META_MAX = 50
 // @tallyui/core ORDER_META_KEY_MAX, in UTF-16 units.
@@ -45,7 +45,7 @@ const TAX_ID_FIELDS = since<OrderCreateTaxId>({ type: 12, value: 12, country: 12
 // Mirrors @tallyui/core's server shape check; the plugin imports core as types only.
 const MAX_CASH_ROUNDINGS = 16
 // In u mode a valid surrogate pair is one code point, so only an unpaired surrogate matches.
-const LONE_SURROGATE = /\p{Cs}/u
+export const LONE_SURROGATE = /\p{Cs}/u
 // Like cashRoundings, TallyUI gates amountIncludesTax on a capability (chargeTaxMode), not the order.create version.
 const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5 })
 const SHIPPING_FIELDS = since<OrderCreateShipping>({ clientShippingId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5, methodId: 5 })

@@ -536,6 +536,12 @@ Template `data` contains `order` (money in minor units; `order.customerTaxIds` l
 Responses: 202 accepted; 400 `invalid_payload`; 404 `order_not_found`; 502 `receipt_email_failed`; 503 `receipt_email_unavailable`.
 A store needs a Notification Module provider on channel `email`. For a dev store, add this to `defineConfig` (the local provider logs instead of sending): `modules: [{ resolve: '@medusajs/medusa/notification', options: { providers: [{ resolve: '@medusajs/medusa/notification-local', id: 'local', options: { name: 'Local Notification Provider', channels: ['email'] } }] } }]`
 
+## Order note
+
+`GET /tally/v1/orders/:id/note` and `POST /tally/v1/orders/:id/note` (plugin contract 35) read and change the note of a finished order, kept in the order's `metadata.tally_note`. Any order that is not a draft is accepted, a web order too. Same staff authentication, `tally_pos:use` policy and CORS as the routes above; the login must also be allowed to edit orders in Medusa (`permissions.editOrders`).
+GET answers `{ orderId, note }`, with `null` for no note. POST takes `{ note, expectedNote }`, each text or `null`: `expectedNote` is the note the till last read. The new note is trimmed, and a blank or `null` note removes the key. Only that key and the order's `updated_at` change.
+Responses: 200 `{ orderId, note }`, also when the order already has this note; 400 `invalid` (a missing field, over 1000 characters, or text Postgres can't store); 403 `forbidden`; 404 `order_not_found`; 409 `order_canceled`; 409 `note_changed` with the stored `note` when it is not `expectedNote`.
+
 ## Customer display
 
 These routes implement TallyUI's customer-display signalling seam (`DisplaySignalling`, TallyUI ADR-085): a second device shows the sale to the customer, paired to one till, with WebRTC signalling and a snapshot fallback carried through the store. TallyUI's `displaySignallingContract` runs against them in `integration-tests/http/display-signalling.spec.ts`. The `tally_display` module keeps the devices, codes, pending pairings, displays, signals, snapshots, failed-claim windows and adoptions; it prunes lazily on every call.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { MedusaContainer } from '@medusajs/framework/types'
+import type { CreateOrderDTO, MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { createProductsWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -52,7 +52,7 @@ medusaIntegrationTestRunner({
         '/tally/v1/promotions', '/tally/v1/permissions', '/tally/v1/stock-levels?variantId=x',
         '/tally/v1/terminal/readers', '/tally/v1/terminal/status?clientPaymentId=x&paymentIntentId=y',
         '/tally/v1/terminal/find?clientPaymentId=x',
-        '/tally/v1/refund-checks',
+        '/tally/v1/refund-checks', '/tally/v1/orders/order_x/note',
       ]) {
         const response = await api.get(url, { headers, validateStatus: () => true })
         expect(response.status).toBe(403)
@@ -151,7 +151,7 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(34)
+      expect(response.data.pluginContract).toBe(35)
     })
 
     it.each([
@@ -183,6 +183,26 @@ medusaIntegrationTestRunner({
       expect(response.status).toBe(200)
       expect(response.data.permissions.editOrders).toBe(editOrders)
       expect(response.data.permissions.editVariants).toBe(editVariants)
+    })
+
+    it.each([
+      [['order:read'], 403], [['order:update'], 403], [['order:read', 'order:update'], 200],
+    ] as const)('the order note route answers tally_pos:use with %j: %i', async (keys, status) => {
+      const { id } = await container.resolve(Modules.ORDER).createOrders({ currency_code: 'eur', metadata: { tally_note: 'Old' } } as CreateOrderDTO)
+      const rbac = container.resolve(Modules.RBAC)
+      const [role] = await rbac.createRbacRoles([{ name: 'POS note ' + keys.join(' ') }])
+      const policies = await rbac.listRbacPolicies({ key: ['tally_pos:use', ...keys] })
+      await rbac.createRbacRolePolicies(policies.map(policy => ({ role_id: role.id, policy_id: policy.id })))
+      const options = { headers: await loginWithRoles([role.id]), validateStatus: () => true }
+      const url = `/tally/v1/orders/${id}/note`
+      const answers = [await api.get(url, options), await api.post(url, { note: 'New', expectedNote: 'Old' }, options)]
+      if (status === 403) answers.push(await api.get('/tally/v1/orders/order_unknown/note', options))
+      for (const answer of answers) {
+        expect(answer.status).toBe(status)
+        if (status === 403) expect(answer.data.code).toBe('forbidden')
+      }
+      const { metadata } = await container.resolve(Modules.ORDER).retrieveOrder(id)
+      expect(metadata).toEqual({ tally_note: status === 200 ? 'New' : 'Old' })
     })
 
     it('a signed-in POS cashier gets editOrders and editVariants with RBAC off', async () => {
