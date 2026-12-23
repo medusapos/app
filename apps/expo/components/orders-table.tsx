@@ -134,7 +134,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const storeId = item.kind === 'store' ? item.order.id : item.storeId;
     const stored = storeId === undefined ? undefined : addresses.get(storeId);
     return item.kind === 'local'
-      ? { ...ordersTableCells(item.order, cashierNames, stored), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
+      ? { ...ordersTableCells(item.order, cashierNames, stored), status: orderStatusBadge(item.order, item.storeStatus), number: orderReference(item.order), date: item.order.createdAt }
       : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames, stored), retryable: false };
   }, [cashierNames, paymentKinds, cashiers, addresses]);
   // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.

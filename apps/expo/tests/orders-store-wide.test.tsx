@@ -1495,6 +1495,27 @@ describe("This till's sale past its latest 50", () => {
     await settle();
     expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(old));
   });
+
+  it.each([['canceled', 'Cancelled', 'canceled'], ['completed', 'Completed', 'completed']])(
+    "reads the store's %s as %s in the row and the sheet, and its badge filters by it", async (status, label, filter) => {
+      connector.orderFilters = ['status'];
+      listOrders.mockResolvedValue(page([storeOrder(2, { clientOrderId: recent[0].id, status }), { ...copy, status }]));
+      await mount();
+      await settle();
+      for (const { id } of [recent[0], old]) {
+        expect(screen.getByTestId(`orders-row-${id}-status-chip`).textContent).toBe(label);
+        fireEvent.click(within(screen.getByTestId(`orders-row-${id}`)).getByRole('button', { name: /^Open order / }));
+        await settle();
+        const sheet = within(screen.getByTestId('order-detail-sheet'));
+        expect(sheet.getByText(/^(Cancelled|Completed)$/).textContent).toBe(label);
+        fireEvent.click(sheet.getByTestId('order-detail-dismiss'));
+        await settle();
+      }
+      listOrders.mockClear();
+      fireEvent.click(screen.getByTestId(`orders-row-${old.id}-status-chip`));
+      await settle();
+      expect(listOrders).toHaveBeenNthCalledWith(1, context, { page: 1, perPage: 25, status: filter });
+    });
 });
 
 describe('The store copy of an open till sale', () => {
