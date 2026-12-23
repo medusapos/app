@@ -9,6 +9,14 @@ type StepOptions = {
   onStep: (params: Record<string, string> | null) => void; // The browser moved to the other step; null: it names no record.
 };
 
+// The hooks mounted now; each returns true when the step was its own.
+const mounted = new Set<(event: PopStateEvent) => boolean>();
+// The browser runs popstate listeners in the order they were added, capture or not. The router adds its own in an effect
+// at app start, so this one is added when the module loads, which app/_layout.tsx makes happen before that.
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.addEventListener('popstate', event => { [...mounted].some(handle => handle(event)); });
+}
+
 // On the web, gives a record named in its screen's own address a step in the browser's history, so Back closes it.
 // Expo Router (createMemoryHistory.js) knows a step by `history.state.id`, and on a popstate resets the whole navigation
 // when the address differs from the one it remembers for that id. So both steps carry the one id, and a move between
@@ -25,18 +33,19 @@ export function useAddressStep(options: StepOptions) {
     if (window.location.pathname === latest.current.path) ownId.current = window.history.state?.id;
     const onPopState = (event: PopStateEvent) => {
       const { path, active, keys, onStep } = latest.current;
-      if (!active || !ownId.current || window.history.state?.id !== ownId.current || window.location.pathname !== path) return;
+      if (!active || !ownId.current || window.history.state?.id !== ownId.current || window.location.pathname !== path) return false;
       event.stopImmediatePropagation();
       const params = Object.fromEntries(new URLSearchParams(window.location.search));
       const named = keys.some(key => params[key]);
       added.current = named;
-      if (!leaving.current) return onStep(named ? params : null);
-      leaving.current();
-      leaving.current = null;
+      if (leaving.current) {
+        leaving.current();
+        leaving.current = null;
+      } else onStep(named ? params : null);
+      return true;
     };
-    // Capture runs before the router's own listener, which was added first.
-    window.addEventListener('popstate', onPopState, true);
-    return () => window.removeEventListener('popstate', onPopState, true);
+    mounted.add(onPopState);
+    return () => { mounted.delete(onPopState); };
   }, []);
   return {
     // Call just before a record is written into the address: opening from the closed list adds the step.
