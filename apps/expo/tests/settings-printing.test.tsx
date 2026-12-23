@@ -12,6 +12,7 @@ import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { addPrinterProfileCollection, PrintError, SYSTEM_PRINTER_ID, type PosOrder, type PrinterProfile, type PrinterProfileCollection } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { NETWORK_PRINT_FAILED } from '../lib/print-failure';
+import { findPrinters, localNetworkPermission, type PrinterSearch } from '../lib/printer-discovery';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
 import { openDrawerOn, printDiagnosticPage, printTestReceipt } from '../lib/thermal-printing';
 import { loadReceiptPrinter, loadReceiptTemplate, printReceiptPage, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
@@ -51,6 +52,7 @@ vi.mock('../lib/printers', async (importOriginal) => ({
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
 }));
+vi.mock('../lib/printer-discovery', () => ({ findPrinters: vi.fn(), localNetworkPermission: vi.fn() }));
 // Observe the printer form actions; the queue stays real.
 vi.mock('../lib/thermal-printing', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/thermal-printing')>(), printDiagnosticPage: vi.fn(), printTestReceipt: vi.fn(), openDrawerOn: vi.fn(),
@@ -781,10 +783,88 @@ describe('Settings › Printing › Printers, network printers', () => {
       fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
       const dialog = within(await screen.findByTestId('printer-dialog'));
       expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
+      expect(dialog.queryByTestId('printer-form-discover')).toBeNull();
       fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
       fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
       expect(dialog.queryByTestId('printer-form-endpoint')).toBeNull();
     } finally { Platform.OS = original; }
+  });
+
+  async function openAddForm() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
+    return within(await screen.findByTestId('printer-dialog'));
+  }
+  const press = async (id: string) => { await act(async () => { fireEvent.click(screen.getByTestId(id)); }); };
+  const searchSignal = () => vi.mocked(findPrinters).mock.lastCall![0].signal;
+
+  it('Find Printers searches once pressed, and choosing a result fills the form without saving', async () => {
+    await openPrinting();
+    const dialog = await openAddForm();
+    expect(findPrinters).not.toHaveBeenCalled();
+    vi.mocked(findPrinters).mockResolvedValueOnce({ printers: [{ name: 'Star printer (192.168.1.60)', address: '192.168.1.60', vendor: 'star', port: 80 }] });
+    await press('printer-form-discover');
+    expect(findPrinters).toHaveBeenCalledExactlyOnceWith(
+      { secure: false, fetch: globalThis.fetch, permission: localNetworkPermission, signal: expect.any(AbortSignal) });
+    fireEvent.click(await dialog.findByTestId('printer-form-found-0'));
+    const value = (id: string) => (dialog.getByTestId(`printer-form-${id}`) as HTMLInputElement).value;
+    expect([value('name'), value('address'), value('port')]).toEqual(['Star printer (192.168.1.60)', '192.168.1.60', '80']);
+    expect(dialog.getByTestId('printer-form-endpoint').textContent).toContain('http://192.168.1.60:80/StarWebPRNT/SendMessage');
+    expect(await saved()).toEqual([]);
+  });
+
+  it('Find Printers says when nothing was found and why it could not look, until a new search', async () => {
+    await openPrinting();
+    const dialog = await openAddForm();
+    const notice = () => dialog.queryByTestId('printer-form-discover-notice');
+    for (const [reason, text] of [
+      ['denied', "This browser can't reach your network. Allow local network access for this site in the browser's settings, then search again."],
+      ['unsupported', "This browser can't search the network from a secure page. Use Chrome or Edge, or enter the printer's IP address."],
+    ] as const) {
+      vi.mocked(findPrinters).mockResolvedValueOnce({ printers: [], reason });
+      await press('printer-form-discover');
+      expect(notice()?.textContent).toBe(text);
+      expect(follows(dialog.getByTestId('printer-form'), notice()!)).toBe(true);
+    }
+    let settle!: (search: PrinterSearch) => void;
+    vi.mocked(findPrinters).mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    await press('printer-form-discover');
+    expect(notice()).toBeNull();
+    expect(dialog.getByTestId('printer-form-discover').getAttribute('aria-busy')).toBe('true');
+    await act(async () => { settle({ printers: [] }); });
+    expect(dialog.getByTestId('printer-form-found-empty').textContent)
+      .toBe('No network printers found. Make sure the printer is on the same network, or enter its IP address manually.');
+    // A form opened after one that was denied starts without the reason.
+    vi.mocked(findPrinters).mockResolvedValueOnce({ printers: [], reason: 'denied' });
+    await press('printer-form-discover');
+    expect(notice()).toBeTruthy();
+    await press('printer-dialog-close');
+    expect((await openAddForm()).queryByTestId('printer-form-discover-notice')).toBeNull();
+  });
+
+  it('closing the form or saving it aborts a running search, and its reason never shows later', async () => {
+    let settle!: (search: PrinterSearch) => void;
+    const pending = () => new Promise<PrinterSearch>((resolve) => { settle = resolve; });
+    vi.mocked(findPrinters).mockImplementationOnce(pending).mockImplementationOnce(pending);
+    await openPrinting();
+    await openAddForm();
+    await press('printer-form-discover');
+    expect(searchSignal().aborted).toBe(false);
+    await press('printer-dialog-close');
+    expect(searchSignal().aborted).toBe(true);
+    const dialog = await openAddForm();
+    await act(async () => { settle({ printers: [], reason: 'denied' }); });
+    expect(dialog.queryByTestId('printer-form-discover-notice')).toBeNull();
+
+    fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
+    fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+    await press('printer-form-discover');
+    await press('printer-form-save');
+    expect(await dialog.findByTestId('printer-form-error')).toBeTruthy();
+    expect(searchSignal().aborted).toBe(false);
+    fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
+    await press('printer-form-save');
+    expect(await dialog.findByTestId('printer-saved')).toBeTruthy();
+    expect(searchSignal().aborted).toBe(true);
   });
 
   it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {

@@ -121,6 +121,15 @@ export async function finishClose(page: Page, done = true) {
 
 const closeRegister = finishClose;
 
+// Find printers asks the shop's network: nothing there leaves the page, and at most one address answers.
+const onShopNetwork = (url: URL) => /^(192\.168|10\.0|172\.16)\./.test(url.hostname) || url.hostname.endsWith('.local');
+const printerSearch = (page: Page, epson: string | null) => page.route(onShopNetwork, (route) => {
+  const url = new URL(route.request().url());
+  return url.hostname === epson && url.port === '8008'
+    ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }) : route.abort();
+});
+const clearPrinterSearch = (page: Page) => page.unroute(onShopNetwork);
+
 async function settings(page: Page, size: Size, id: string) {
   await openArea(page, 'Settings');
   if (phone(size)) {
@@ -3358,6 +3367,21 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-saved')).toBeVisible();
   } },
+  // Every address a search asks fails at once, except the one that answers as an Epson printer.
+  { id: '15c.13', title: 'Settings, printing: Find printers', state: 'Find printers pressed in the printer form: the Epson that answered is listed under the button', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await printerSearch(page, '192.168.1.77');
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    await page.getByTestId('printer-form-discover').click();
+    await expect(page.getByTestId('printer-form-found-0')).toBeVisible({ timeout: 30_000 });
+  }, after: clearPrinterSearch },
+  { id: '15c.14', title: 'Settings, printing: Find printers, none found', state: 'Find printers pressed and nothing on the network answered', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await printerSearch(page, null);
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    await page.getByTestId('printer-form-discover').click();
+    await expect(page.getByTestId('printer-form-found-empty')).toBeVisible({ timeout: 30_000 });
+  }, after: clearPrinterSearch },
   { id: '15t', title: 'Settings, tax', state: 'Settings › Tax: Calculation and Tax Rates (v2 settings/tax)', reach: (page, size) => settings(page, size, 'tax') },
   { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');

@@ -46,7 +46,7 @@ const POLICY = {
 };
 
 // The local backend in dev and e2e (http://localhost:9100 and the per-checkout ports): the only
-// plain-http sources, and only for images and API calls.
+// plain-http sources besides the printers above, and only for images and API calls.
 const DEV_HOSTS = ['http://localhost:*', 'http://127.0.0.1:*'];
 const DEV_HOST_DIRECTIVES = ['img-src', 'connect-src'];
 
