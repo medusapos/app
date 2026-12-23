@@ -18,7 +18,7 @@ import { savePrintingSettings } from '../lib/printing-settings';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry, tenderLegRows } from './tender-pane';
+import { confirmOfflineTake, keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry, tenderLegRows } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
@@ -125,6 +125,7 @@ it.each([false, true])('uses the device clock in the checkout title (uses24hourC
 it('takes half the sale in cash with the 50% chip', async () => {
   await startSplit();
   percentCash('50');
+  expect(screen.queryByTestId(`${tenderLegRows()[0].dataset.testid}-note`)).toBeNull();
   expect(screen.getByTestId('tender-caption').textContent).toContain('Remaining');
   expect(tenderBalance()).toBe('€12.00');
   tender('card', '12.00');
@@ -596,13 +597,13 @@ function stockHat() {
   vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, products: [...replicated.products, { id: 'hat', title: 'Hat',
     status: 'published', variants: [{ id: 'red', title: 'Red', sku: 'RED', prices: [{ amount: 8, currency_code: 'eur' }] }] }] });
 }
-/** Shirt and a €10.00 Hat (or a second Shirt), checked out, then Split pressed. */
-async function startPick(second: 'Hat' | 'Shirt') {
+/** Shirt and the other items, checked out, then Split pressed. */
+async function startPick(...others: ('Hat' | 'Shirt')[]) {
   stockHat();
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
   await screen.findByTestId('product-tile-Shirt');
   add();
-  fireEvent.click(screen.getByTestId(`product-tile-${second}`));
+  for (const name of others) fireEvent.click(screen.getByTestId(`product-tile-${name}`));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   expect(steppers()).toHaveLength(0);
   fireEvent.click(screen.getByTestId('tender-split-chip'));
@@ -633,8 +634,30 @@ it('takes 1 of 2 picked units in cash above its money and shows the change (as7 
   expect(screen.getByTestId('tender-entry-hint').textContent).toBe('Change €6.00');
   const shown = takeShown();
   expect(shown).toBe('€24.00');
+  expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('1 Shirt');
   expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
   expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('lists the picked items in sale order under the payment', async () => {
+  await startPick('Shirt', 'Hat');
+  pickMethod('cash');
+  pickOne('Hat');
+  pickOne('Shirt');
+  take();
+  expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('1 Shirt, 1 Hat');
+}, 15000);
+
+it('keeps Recorded offline alongside the picked items', async () => {
+  const replicated = vi.mocked(useReplicatedProducts).getMockImplementation()!(...([] as unknown as Parameters<typeof useReplicatedProducts>));
+  vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, state: 'offline' });
+  await startPick('Hat');
+  pickMethod('cash');
+  pickOne('Hat');
+  await act(async () => { take(); });
+  await confirmOfflineTake();
+  await waitFor(() => expect(tenderLegRows()).toHaveLength(1));
+  expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('1 Hat · Recorded offline');
 }, 15000);
 
 it('completes a picked leg and the rest, recording both legs in order at the order total (as7 row 3)', async () => {
@@ -664,6 +687,7 @@ it('voiding a picked leg returns its balance and its units to unpaid (as7 row 4)
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   confirmVoid();
   expect(tenderBalance()).toBe('€48.00');
+  expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('1 Shirt');
   // The void changes the payments, so the pane's "tender-recorded" closes Split again while nothing is picked.
   expect(steppers()).toHaveLength(0);
   fireEvent.click(screen.getByTestId('tender-split-chip'));
@@ -760,6 +784,7 @@ it('phone: takes 1 of 2 picked units in cash above its money and shows the chang
   expect(screen.getByTestId('tender-entry-hint').textContent).toBe('Change €6.00');
   const shown = takeShown();
   expect(shown).toBe('€24.00');
+  expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('1 Shirt');
   expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
   expect(tenderBalance()).toBe('€24.00');
 }, 15000);

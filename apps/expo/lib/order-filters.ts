@@ -18,6 +18,8 @@ export function ordersScreenFilterFields(supported: readonly OrderFilterField[] 
 export type MedusaOrderStatus = 'completed' | 'pending' | 'canceled';
 type MedusaOrderFilterStatus = MedusaOrderStatus | 'requires_action';
 
+export const GUEST_CUSTOMER = { value: 'guest', label: 'Guest' } as const;
+
 export const MEDUSA_ORDER_STATUS_OPTIONS: (OrderFilterOption & { value: MedusaOrderFilterStatus })[] = [
   { value: 'completed', label: 'Completed' },
   { value: 'pending', label: 'Pending' },
@@ -81,7 +83,9 @@ export function filterOrders(orders: PosOrder[], search: string, value: OrderFil
     ])) return false;
     if (value.status && medusaOrderStatus(order) !== value.status) return false;
     if (value.paymentMethod && !order.payments.some((payment) => payment.method === value.paymentMethod)) return false;
-    if (value.customerId && order.customer?.id !== value.customerId) return false;
+    if (value.customerId === GUEST_CUSTOMER.value) {
+      if (order.customer?.id || order.customer?.email) return false;
+    } else if (value.customerId && order.customer?.id !== value.customerId) return false;
     if (value.registerId && order.registerId !== value.registerId) return false;
     if (value.dateRange && !inRange(order.createdAt, value.dateRange, timezone)) return false;
     return true;

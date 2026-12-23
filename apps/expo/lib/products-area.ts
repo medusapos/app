@@ -215,8 +215,8 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
 }
 
 // v2's Expanded rows: a product with several sellable variants has a row of its own, its variants open as rows under it.
-export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'salePrice' | 'onSale' | 'attributes'> & {
-  sku: ''; barcode: ''; salePrice: ''; onSale: false; attributes: '';
+export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'onSale' | 'attributes'> & {
+  sku: ''; barcode: ''; onSale: false; attributes: '';
   // One "<group>: <value>, <value>" line per option group, as v2's "Size: XS, S, M".
   options: { name: string; values: string[] }[];
   optionFilters: ProductOptionFilter[];
@@ -266,20 +266,23 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
     // TallyUI's getVariantOptions when it gives groups; else the cached document's own options.
     const groups = traits.getVariantOptions?.(product) ?? [];
     const range = resolvePriceRange(variants, currency);
-    const regular = variants.map((variant) => resolvePrice(variant.prices, currency)).flatMap((resolved) =>
+    const prices = variants.map((variant) => resolvePrice(variant.prices, currency));
+    const regular = prices.flatMap((resolved) =>
       resolved ? [{ prices: [{ ...(resolved.was ?? resolved.current), kind: 'base' as const }] }] : []);
+    const sale = resolvePriceRange(variants.filter((_, index) => prices[index]?.was), currency);
     return {
       id: traits.getId ? traits.getId(product) : (product as { id: string }).id,
       name: traits.getName(product),
       optionFilters, variantOptions: Object.fromEntries(variants.map(({ id }, index) => [id, Object.fromEntries(resolved[index])])),
       options: groups.length ? groups.map(({ name, values }) => ({ name, values })) : productOptionLines(product),
       variants: variants.map((variant) => ({ id: variant.id, title: variant.title || variant.id })),
-      sku: '', barcode: '', salePrice: '', onSale: false, attributes: '', type: productTypeValue(product, types),
+      sku: '', barcode: '', onSale: false, attributes: '', type: productTypeValue(product, types),
       createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',
       updatedAt: typeof updated_at === 'string' && Number.isFinite(Date.parse(updated_at)) ? updated_at : '',
       price: rangeLabel(range),
       priceValue: range?.min.amount,
       regularPrice: rangeLabel(resolvePriceRange(regular, currency)),
+      salePrice: sale ? rangeLabel(sale) : '',
       variantStock, ...stockSummary(variants.map(({ stock }) => stock)),
       categories: categories.map((category) => category.name).join(', '),
       categoryIds: categories.map((category) => category.id),

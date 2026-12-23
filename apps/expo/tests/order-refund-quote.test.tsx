@@ -14,7 +14,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_FIGURE_CHANGED } from '../components/order-refund-modal';
 import { quoteTaxOf, refundFormInput, refundQuoteOffered, refundRequest } from '../lib/refund';
-import { REFUND_QUOTE_DEBOUNCE_MS } from '../lib/refund-quote';
+import { REFUND_QUOTE_DEBOUNCE_MS, REFUND_QUOTE_DENIED } from '../lib/refund-quote';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { passConfirmGuard } from './refund-confirm-guard';
@@ -150,6 +150,14 @@ describe('Till refund quotes', () => {
     post.mockResolvedValueOnce(Response.json({ ok: false, message: 'No units left.' }, { status: 400 }));
     const form = await select();
     expect(form.getByTestId('refund-quote-refused').textContent).toBe('No units left.');
+    expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('U5 shows the refund permission message for HTTP 403 and prevents confirmation', async () => {
+    post.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const form = await select();
+    expect(form.getByTestId('refund-quote-refused').textContent).toBe(REFUND_QUOTE_DENIED);
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
     expect(send).not.toHaveBeenCalled();
   });

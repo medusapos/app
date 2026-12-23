@@ -586,7 +586,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
   const [offlineLegs, setOfflineLegs] = useState<Record<string, ReadonlySet<string>>>({});
-  const legNote = (leg: Payment) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null;
+  const legNote = (leg: Payment) => {
+    const offline = offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null;
+    const { units } = leg;
+    if (!units) return offline;
+    const items = sale.order.lineItems.flatMap((line) => {
+      const count = units[String(line.id)];
+      return count > 0 ? [`${count} ${line.name}`] : [];
+    }).join(', ');
+    return [items, offline].filter(Boolean).join(' · ') || null;
+  };
   const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
   const settleOfflineTake = (take: boolean) => {
     const resolve = offlineTakeResolve.current;

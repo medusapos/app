@@ -8,11 +8,13 @@ import { formatMoney } from '@tallyui/core';
 import {
   formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
+import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
 import { openCashDrawer } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
+import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
@@ -135,6 +137,8 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
 }) {
   const { register, registerName } = useRegister();
   const { session: signedIn } = useSession();
+  const names = useMemo(() => signedIn && register.session?.id ? loadCashierNames(defaultStorage(), signedIn.baseUrl) : undefined,
+    [signedIn?.baseUrl, signedIn?.email, register.session?.id]);
   // Desk, 2026-11-23: the re-approval lists the refused sales behind the store's variance.
   const refused = useRefusedSales(register.approvalNeeded?.sessionId);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online, refused);
@@ -164,7 +168,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   };
   // v2's opener in the header and the "opened … by" line: the session's own opener, named as the user sheet names it
   // (the signed-in cashier by the sale screen's display name). None without one: the header then reads "Cashier".
-  const opener = signedIn ? openerName(register.session?.opened_by, signedIn.email, signedIn.name || signedIn.email) : null;
+  const opener = signedIn ? openerName(register.session?.opened_by, signedIn.email, signedIn.name || signedIn.email, names) : null;
   return <>
     {/* v2's Pay in / Pay out take the amount on a keypad at every size (DEMO 09d.2). */}
     {/* v2 keeps its refused-update notice in the register panel (cart LEDGER 57).
@@ -229,6 +233,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   }, [focus.key, focus.handled]);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online);
   const session = register.session;
+  const names = useMemo(() => signedIn && session?.id ? loadCashierNames(defaultStorage(), signedIn.baseUrl) : undefined,
+    [signedIn?.baseUrl, signedIn?.email, session?.id]);
   const countShows = !!session && (session.status === 'counting' || register.closing);
   // The unsent-sales count subscribes only while the count shows.
   const unsentNote = unsentSalesNote(useUnsentSaleCount(countShows ? session.id : undefined));
@@ -238,7 +244,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     if (!countShows) return;
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
     return [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, nowMs),
-      signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
+      signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email, names)].filter(Boolean).join(' · ');
   };
   // ADR 0023: store-verified at register contract 3 with the store's registerApproval while the store holds the
   // session; otherwise ADR 0018's second login, with no proof.

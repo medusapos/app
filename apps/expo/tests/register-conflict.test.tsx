@@ -4,6 +4,7 @@ import type { RegisterCommandEnvelope } from '@tallyui/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WideHeaderRegister } from '../components/header-register-state';
 import { RegisterGate } from '../components/register';
+import { rememberCashierName } from '../lib/cashiers';
 import { closeOrderStores, registerCollections } from '../lib/order-store';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { getDeviceName, useRegister } from '../lib/register-context';
@@ -101,6 +102,14 @@ it('shows a v2 conflict above the cart, refuses payment and routes the register 
   fireEvent.click(screen.getByTestId('register-bar-open-panel'));
   expect(onGate).toHaveBeenCalledOnce();
   expect(onPanel).not.toHaveBeenCalled();
+});
+
+it('shows the remembered name of the cashier who opened the conflicting register', async () => {
+  rememberCashierName(localStorage, baseUrl, 'other@store.test', 'Ana Silva');
+  await mount();
+  const card = screen.getByTestId('register-conflict-card');
+  expect(card.textContent).toContain('Ana Silva');
+  expect(card.textContent).not.toContain('other@store.test');
 });
 
 it('offers only Choose another register when the store advertises register 1', async () => {
