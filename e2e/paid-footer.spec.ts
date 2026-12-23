@@ -345,11 +345,12 @@ test('the 80mm thermal page fits a phone frame whole, scaled down', async ({ pag
   expect(fit.scale).toBeLessThan(1);
 });
 
-test('the 80mm thermal page shows unscaled on a desktop', async ({ page }) => {
+test('the 80mm thermal page grows to fill its pane on a desktop', async ({ page }) => {
   const fit = await thermalFrame(page, 'thermal-80mm', { width: 1280, height: 720 });
   expect(Math.abs(fit.height - 520)).toBeLessThanOrEqual(1);
-  expect(fit.scale).toBeCloseTo(1, 3);
-  expect(fit.pageRight).toBeLessThanOrEqual(fit.visible + 0.5);
+  expect(fit.scale).toBeGreaterThan(1.2);
+  // Grown, but never past the pane.
+  expect(fit.pageRight * fit.scale).toBeLessThanOrEqual(fit.visible + 0.5);
 });
 
 test('the 58mm thermal page fits a phone frame unscaled', async ({ page }) => {
