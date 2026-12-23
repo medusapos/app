@@ -25,8 +25,10 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
     && (pricesIncludeTax === undefined || pricesIncludeTax === receipt.totals.taxInclusive);
   const feesMinor = receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0);
   return {
-    lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor }) => {
-      const discounted = canShowDiscount && quantity !== 0 && Math.abs(lineTotalMinor) < Math.abs(displayAmountMinor)
+    lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor, discountMinor = 0, displayDiscounts }) => {
+      // In a sale that mixes tax modes, rounding alone can put a line without a discount one minor unit below its display amount.
+      const gap = Math.abs(displayAmountMinor) - Math.abs(lineTotalMinor);
+      const discounted = canShowDiscount && quantity !== 0 && gap > (discountMinor > 0 || displayDiscounts.length > 0 ? 0 : 1)
         && (lineTotalMinor === 0 || Math.sign(lineTotalMinor) === Math.sign(displayAmountMinor));
       const amount = discounted ? lineTotalMinor : displayAmountMinor;
       return {
