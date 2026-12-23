@@ -190,16 +190,18 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const options = useMemo(() => {
     const local = orderFilterOptions(recent, store.orders);
     const id = filters.customerId;
-    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
-      ?? (customer?.value === id ? customer.label : id) } : undefined;
+    const known = id ? [local.customer.find(option => option.value === id), customerSearch.optionOf(id), customer?.value === id ? customer : undefined] : [];
+    const picked = id ? { value: id, label: known.find(Boolean)?.label ?? id, email: known.find(option => option?.email)?.email } : undefined;
     const ids = new Set([registerId, ...seenRegisters]);
     if (filters.registerId) ids.add(filters.registerId);
     const register = [...ids].map(value => ({ value, label: registerLabel(value) }));
-    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked), register };
-  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf,
+    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked, customerSearch.more), register };
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.more, customerSearch.optionOf,
     registerId, seenRegisters, registerLabel, filters.registerId]);
   const selected = options.customer.find(option => option.value === filters.customerId);
-  if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
+  if (selected?.value !== customer?.value || selected?.label !== customer?.label || selected?.secondaryLabel !== customer?.email) {
+    setCustomer(selected && { value: selected.value, label: selected.label, email: selected.secondaryLabel });
+  }
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
   const attention = useMemo(() => needsAttention(mergeSales(recent, outstanding), { stuckCommandIds: state.stuck?.commandIds }), [recent, outstanding, state.stuck]);
@@ -283,6 +285,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <View className="px-4 pb-2">
       <OrderFilterBar value={filters} onChange={setFilters} fields={store.filterFields}
         onCustomerSearch={customerSearch.onSearch}
+        onCustomerEndReached={customerSearch.onEndReached}
         pillIcon={orderPillIcon}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>

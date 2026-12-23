@@ -153,6 +153,8 @@ describe('Orders Customer pill search', () => {
   const grace = { id: 'cus_grace', name: 'Grace Hopper' };
   const typeQuery = (text: string) => fireEvent.change(screen.getByTestId('order-filter-customer-search'), { target: { value: text } });
   const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  const rows = () => within(screen.getByTestId('order-filter-customer-list')).getAllByRole('option')
+    .map(row => row.getAttribute('data-testid')!.replace('order-filter-customer-', ''));
   async function openPill() {
     connector.orderFilters = ['customerId'];
     const view = await mount();
@@ -279,6 +281,102 @@ describe('Orders Customer pill search', () => {
     expect(searchCustomersPage).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, 'lovelace ada', { limit: 20, page: 1 });
+  });
+
+  it('tells two customers with one name apart by their emails', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: ['a', 'b'].map(id => ({ id, name: 'Anna Smith', email: `${id}@example.test` })) });
+    await openPill();
+    typeQuery('anna');
+    await debounce();
+    expect(rows()).toEqual(['a', 'b']);
+    for (const id of ['a', 'b']) expect(screen.getByTestId(`order-filter-customer-${id}`).textContent).toBe(`Anna Smith${id}@example.test`);
+  });
+
+  describe('scrolled to the end', () => {
+    const people = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `c${from + i}`, name: `Person ${from + i}` }));
+    const ids = (from: number, to: number) => people(from, to).map(({ id }) => id);
+    // As TallyUI's list reports it: React Native Web reads the sizes from the element.
+    async function reachEnd() {
+      const list = screen.getByTestId('order-filter-customer-list');
+      Object.defineProperties(list, { offsetHeight: { value: 300, configurable: true }, scrollHeight: { value: 900, configurable: true } });
+      fireEvent.scroll(list, { target: { scrollTop: 600 } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    }
+    let answer!: { resolve: (page: { customers: { id: string; name: string }[] }) => void; reject: (error: Error) => void };
+    const hold = () => new Promise((resolve, reject) => { answer = { resolve, reject }; });
+    const asked = () => searchCustomersPage.mock.calls.map(([, text, { page: number }]) => [text, number]);
+
+    it('asks for page 2 once, lists both pages without repeats and stops at a short page', async () => {
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockImplementationOnce(hold)
+        .mockResolvedValueOnce({ customers: people(40, 41) });
+      await openPill();
+      typeQuery('person');
+      await reachEnd();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await debounce();
+      await reachEnd();
+      await reachEnd();
+      expect(asked()).toEqual([['person', 1], ['person', 2]]);
+      await act(async () => answer.resolve({ customers: people(20, 39) }));
+      expect(rows()).toEqual(ids(1, 39));
+      await reachEnd();
+      await reachEnd();
+      expect(asked().slice(2)).toEqual([['person', 3]]);
+      expect(rows()).toEqual(ids(1, 41));
+      fireEvent.click(screen.getByTestId('order-filter-customer-c41'));
+      await settle();
+      expect(screen.getByTestId('order-filter-customer').textContent).toContain('Person 41');
+    });
+
+    it('drops a page 2 that arrives after the text changed', async () => {
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockImplementationOnce(hold)
+        .mockResolvedValueOnce({ customers: [grace] });
+      await openPill();
+      typeQuery('person');
+      await debounce();
+      await reachEnd();
+      typeQuery('grace');
+      await act(async () => answer.resolve({ customers: people(21, 40) }));
+      await reachEnd();
+      expect(rows()).toEqual(ids(1, 20));
+      await debounce();
+      expect(rows()).toEqual(['cus_grace']);
+      expect(asked()).toEqual([['person', 1], ['person', 2], ['grace', 1]]);
+    });
+
+    it('keeps the rows when page 2 fails and asks for it again; unauthorized signs out', async () => {
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockImplementation(hold);
+      await openPill();
+      typeQuery('person');
+      await debounce();
+      await reachEnd();
+      await act(async () => answer.reject(new Error('Search failed')));
+      expect(rows()).toEqual(ids(1, 20));
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+      await reachEnd();
+      await act(async () => answer.reject(new ConnectorUnauthorizedError('unauthorized', 401)));
+      expect(rows()).toEqual(ids(1, 20));
+      expect(asked()).toEqual([['person', 1], ['person', 2], ['person', 2]]);
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it("lists the store's total after the loaded orders' customers with an empty field, and asks nothing offline", async () => {
+      listOrders.mockResolvedValue(page([storeOrder(1)]));
+      searchCustomersPage.mockResolvedValueOnce({ customers: [...people(1, 19), { id: 'ada', name: 'Ada' }], total: 40 })
+        .mockResolvedValueOnce({ customers: people(20, 39), total: 40 });
+      const view = await openPill();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await reachEnd();
+      // One scroll reports the end at its start and at its stop, so it reads both pages; the total stops a third.
+      await reachEnd();
+      expect(rows()).toEqual(['ada', ...ids(1, 39)]);
+      expect(asked()).toEqual([['', 1], ['', 2]]);
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      expect(rows()).toEqual(['ada']);
+      await reachEnd();
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    });
   });
 });
 

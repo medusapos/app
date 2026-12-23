@@ -20,12 +20,22 @@ describe('customerPillOptions', () => {
   it('shows only local matches without a store answer', () => {
     expect(customerPillOptions(local, 'ada', undefined, undefined)).toEqual([ada]);
   });
-  it('matches name fragments in any order and email without returning the email key', () => {
+  it('matches name fragments in any order and email, and shows the email as the second line', () => {
     const loaded = [{ ...ada, email: 'ada@example.test' }, bob];
-    expect(customerPillOptions(loaded, 'love ada', undefined, undefined)).toEqual([ada]);
-    expect(customerPillOptions(loaded, '@example', undefined, undefined)).toStrictEqual([ada]);
+    const listed = { ...ada, secondaryLabel: 'ada@example.test' };
+    expect(customerPillOptions(loaded, 'love ada', undefined, undefined)).toEqual([listed]);
+    expect(customerPillOptions(loaded, '@example', undefined, undefined)).toStrictEqual([listed]);
     const remote = { ...ada, label: 'Countess of Lovelace' };
-    expect(customerPillOptions(loaded, '@example', [remote], undefined)).toEqual([remote]);
+    expect(customerPillOptions(loaded, '@example', [remote], undefined)).toEqual([{ ...listed, label: remote.label }]);
+    expect(customerPillOptions(loaded, 'ada', [{ ...remote, email: 'c@example.test' }], undefined)).toEqual([{ ...remote, secondaryLabel: 'c@example.test' }]);
+  });
+  it('has no second line without an email or when the label is the email', () => {
+    const nameless = { value: 'x', label: 'x@example.test' };
+    expect(customerPillOptions([{ ...nameless, email: nameless.label }, bob], '', undefined, undefined)).toStrictEqual([nameless, bob]);
+  });
+  it('adds later pages after the listed customers without repeats', () => {
+    expect(customerPillOptions(local, '', undefined, grace, [bob, grace])).toEqual([ada, bob, grace]);
+    expect(customerPillOptions(local, 'ada', [grace], undefined, [ada, bob, grace])).toEqual([grace, ada, bob]);
   });
   it('appends a missing selection but never duplicates a listed one', () => {
     expect(customerPillOptions(local, '', undefined, grace)).toEqual([...local, grace]);
