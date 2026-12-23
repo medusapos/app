@@ -1,6 +1,8 @@
-import { SignInError } from '@tallyui/core';
+import { createMedusaAdminUserConnector } from '@tallyui/connector-medusa';
+import { SignInError, type SyncContext } from '@tallyui/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authHeaders, createPosConnector, POS_CONNECTOR_ID } from './pos-connector';
+import { storeOrderDetailFigures } from './store-orders';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -157,5 +159,88 @@ describe('Till stock location tax (TU#2343)', () => {
     expect(settings.taxRatesPpm.default).toBe(50000);
     expect(settings.pricingContext).not.toHaveProperty('tax_province');
     expect(urls.filter(url => url.includes('/admin/stock-locations/'))).toEqual([]);
+  });
+});
+
+describe('Two tax names in one code and rate (issue 1936)', () => {
+  type Tax = [description: string | null, code?: string, rate?: number];
+  const owner = (id: string, net: number, [description, code, rate = 25]: Tax) => {
+    const tax_total = net * rate / 100, total = net + tax_total;
+    return { id, title: id, name: id, quantity: 1, total, tax_total, original_total: total, original_tax_total: tax_total,
+      tax_lines: [{ description, code, rate, total: tax_total }] };
+  };
+  const rawOrder = (first: Tax, second: Tax, shipped = false) => {
+    const shirt = owner('Shirt', 10, first), book = owner('Book', 10.35, second);
+    return { id: 'o1', display_id: 7, status: 'pending', created_at: '2026-12-23T10:00:00.000Z', currency_code: 'eur', metadata: {},
+      total: shirt.total + book.total, tax_total: shirt.tax_total + book.tax_total, discount_total: 0, discount_tax_total: 0,
+      items: shipped ? [shirt] : [shirt, book], shipping_methods: shipped ? [book] : [] };
+  };
+  const clash = rawOrder(['Danish VAT', 'VAT'], ['Books', 'VAT']);
+  const contextWith = (fetch?: typeof globalThis.fetch, pluginContract?: number): SyncContext => ({
+    connectorId: POS_CONNECTOR_ID, baseUrl: 'https://shop.test', headers: authHeaders('jwt'), signal: new AbortController().signal,
+    ...(fetch ? { fetch } : {}), ...(pluginContract ? { capabilities: { orderCreate: 1, pluginContract } } : {}),
+  });
+  const store = (raw: unknown) => vi.fn<typeof fetch>(async (input) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/tally/v1/orders') return Response.json({ orders: [{ id: 'o1' }], hasMore: false });
+    return Response.json(pathname === '/admin/orders' ? { orders: [raw], count: 1 } : { order: raw });
+  });
+
+  it.each([
+    ['one name', rawOrder(['Danish VAT', 'VAT'], ['Danish VAT', 'VAT']), [['Danish VAT 25%', 509]]],
+    ['two names, one code', clash, [['VAT 25%', 509]]],
+    ['two names, no code', rawOrder(['Danish VAT'], ['Books']), [['Tax 25%', 509]]],
+    ['a name and none', rawOrder(['Danish VAT', 'VAT'], [null, 'VAT']), [['VAT 25%', 509]]],
+    ['two codes', rawOrder(['Danish VAT', 'A'], ['Books', 'B']), [['Danish VAT 25%', 250], ['Books 25%', 259]]],
+    ['an item and a shipping method', rawOrder(['Danish VAT', 'VAT'], ['Books', 'VAT'], true), [['VAT 25%', 509]]],
+    ['two rates', rawOrder(['Danish VAT', 'VAT', 25], ['Food', 'VAT', 12]), [['Danish VAT 25%', 250], ['Food 12%', 124]]],
+  ] as const)('names the tax rows of every read: %s', async (_, raw, expected) => {
+    const connector = createPosConnector(), request = store(raw);
+    const reads = [
+      (await connector.listOrders!(contextWith(request))).orders,
+      (await connector.listOrders!(contextWith(request, 4), { registerId: 'reg_1' })).orders,
+      await connector.getOrders!(contextWith(request), ['o1']),
+    ];
+    expect(request.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/admin/orders', '/tally/v1/orders', '/admin/orders', '/admin/orders/o1']);
+    for (const orders of reads) {
+      expect(orders).toHaveLength(1);
+      expect(orders[0].taxLines.map((line) => line.amountMinor)).toEqual(expected.map(([, amount]) => amount));
+      expect(storeOrderDetailFigures(orders[0]).taxLines).toEqual(expected.map(([label, amount]) => ({ label, amount: `€${(amount / 100).toFixed(2)}` })));
+    }
+  });
+
+  const read = (connector: ReturnType<typeof createPosConnector>, context: SyncContext) => Promise.allSettled([
+    connector.listOrders!(context, { status: 'pending', page: 2 }), connector.getOrders!(context, ['o1', 'o/2'])]);
+
+  it('sends the requests of the bare connector', async () => {
+    const ours = store(clash), bare = store(clash), context = contextWith(undefined, 7);
+    await read(createPosConnector(), { ...context, fetch: ours });
+    await read(createMedusaAdminUserConnector(), { ...context, fetch: bare });
+    expect(ours.mock.calls.length).toBeGreaterThan(3);
+    expect(ours.mock.calls).toEqual(bare.mock.calls);
+    for (const [, init] of ours.mock.calls) expect(init!.signal).toBe(context.signal);
+  });
+
+  it.each([
+    ['401', async () => new Response('{}', { status: 401 })], ['500', async () => new Response('{}', { status: 500 })],
+    ['network', async () => { throw new TypeError('offline'); }], ['not JSON', async () => new Response('<html>')],
+    ['an order without a date', async () => Response.json({ order: { ...clash, created_at: null } })],
+  ])('fails as the bare connector does: %s', async (_, answer) => {
+    const ours = await read(createPosConnector(), contextWith(answer)), bare = await read(createMedusaAdminUserConnector(), contextWith(answer));
+    expect(ours.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    ours.forEach((result, index) => {
+      const [error, expected] = [result, bare[index]].map((settled) => (settled as PromiseRejectedResult).reason);
+      expect(error.constructor).toBe(expected.constructor);
+      expect({ ...error, message: error.message }).toEqual({ ...expected, message: expected.message });
+    });
+  });
+
+  it('uses the global fetch of the moment of each request', async () => {
+    const early = store(clash), late = store(clash), connector = createPosConnector(), context = contextWith();
+    vi.stubGlobal('fetch', early);
+    early.mockImplementationOnce(async () => { vi.stubGlobal('fetch', late); return Response.json({ order: clash }); });
+    const orders = await connector.getOrders!(context, ['o1', 'o2']);
+    expect([early.mock.calls.length, late.mock.calls.length]).toEqual([1, 1]);
+    expect(orders.map((order) => order.taxLines[0].label)).toEqual(['VAT', 'VAT']);
   });
 });
