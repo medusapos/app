@@ -20,3 +20,8 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 ## Register figures
 
 - **Expected cash now includes cash taken on a sale in progress.** When the register is viewed with the sale screen closed, the drawer's expected cash includes cash already taken on an unfinished sale. That cash is in the drawer; before this release it was left out of the figure. With the sale on screen it's counted once, as before. (#1415)
+
+## Known limits
+
+- **Sales today and Reports can differ on the same day.** Sales today leaves out sales the store refused. Reports still counts them under All orders.
+- **The Guest filter in Orders means "no customer record".** Someone who checked out on your storefront without an account but gave an email has a customer record in Medusa, so their order isn't listed under Guest. The same goes for a till sale with an email on it.
