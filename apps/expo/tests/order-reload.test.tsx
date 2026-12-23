@@ -102,6 +102,61 @@ it('writes just the sale id on row press and clears both ids on dismiss', async 
   expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
 });
 
+describe("the browser's Back and Forward", () => {
+  // jsdom moves through the history on timers, which are the fake ones here.
+  const travel = (go: () => void) => act(async () => { go(); await vi.advanceTimersByTimeAsync(10); });
+  const address = () => window.location.pathname + window.location.search;
+  beforeEach(() => {
+    window.history.pushState({ id: 'orders' }, '', '/orders');
+    // As Expo Router does, a write replaces the step's address and keeps its id.
+    setParams.mockImplementation((next: Record<string, string | undefined>) => {
+      const params = new URLSearchParams(window.location.search);
+      for (const [key, value] of Object.entries(next)) { if (value) params.set(key, value); else params.delete(key); }
+      window.history.replaceState(window.history.state, '', `/orders${params.size ? `?${params}` : ''}`);
+    });
+  });
+  afterEach(() => { setParams.mockReset(); window.history.replaceState(null, '', '/'); });
+
+  it.each([
+    { kind: 'till sale', name: `Open order ${orderReference(sale)}`, sheet: 'order-detail-sheet', opened: `/orders?saleId=${sale.id}` },
+    { kind: 'store order', name: 'Open order #1001', sheet: 'store-order-detail-sheet', opened: `/orders?orderId=${order.id}` },
+  ])('closes and shows again a $kind', async ({ name, sheet, opened }) => {
+    outbox.recent = [sale];
+    listOrders.mockResolvedValue({ orders: [order], hasMore: false });
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name }));
+    await settle();
+    await travel(() => window.history.back());
+    expect(screen.queryByTestId(sheet)).toBeNull();
+    expect(setParams.mock.lastCall).toStrictEqual([cleared]);
+    expect(address()).toBe('/orders');
+    await travel(() => window.history.forward());
+    expect(screen.getByTestId(sheet)).toBeTruthy();
+    expect(address()).toBe(opened);
+    expect(getOrders).not.toHaveBeenCalled();
+  });
+
+  it('reads an order the list has dropped since', async () => {
+    listOrders.mockResolvedValue({ orders: [other], hasMore: false });
+    getOrders.mockResolvedValue([order]);
+    window.history.pushState({ id: 'orders' }, '', `/orders?orderId=${order.id}&view=receipt`);
+    await travel(() => window.history.back());
+    await mount();
+    await travel(() => window.history.forward());
+    expect(getOrders).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('store-order-receipt-view')).toBeTruthy();
+  });
+
+  it('adds no second step for a second order opened over the first', async () => {
+    listOrders.mockResolvedValue({ orders: [order, other], hasMore: false });
+    await mount();
+    const steps = window.history.length + 1;
+    const rows = ['#1001', '#1002'].map(reference => screen.getByRole('button', { name: `Open order ${reference}` }));
+    for (const row of rows) { fireEvent.click(row); await settle(); }
+    expect([address(), window.history.length]).toStrictEqual([`/orders?orderId=${other.id}`, steps]);
+  });
+});
+
 describe.each([
   { kind: 'till sale', ids: { saleId: sale.id } as Record<string, string>, opened: { saleId: sale.id, orderId: undefined }, id: sale.id, sheet: 'order-detail' },
   { kind: 'store order', ids: { orderId: order.id } as Record<string, string>, opened: { orderId: order.id, saleId: undefined }, id: order.id, sheet: 'store-order' },
