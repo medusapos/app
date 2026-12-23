@@ -852,16 +852,45 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(group.getByTestId('settings-printer-system')).queryByRole('button', { name: /^More actions/ })).toBeNull();
   });
 
-  it("the sheet's X closes it and saves nothing", async () => {
+  async function editCounter() {
     await printers.insert(counter);
-    const group = within(await openPrinting());
-    const row = within(await group.findByTestId('settings-printer-counter'));
-    fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
-    const sheet = within(await screen.findByTestId('printer-dialog'));
+    await openPrinting();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Counter' }));
+    return within(await screen.findByTestId('printer-dialog'));
+  }
+
+  it("the sheet's X keeps the edit already made and a name typed just before it", async () => {
+    const sheet = await editCounter();
     choose('drawer-connector', 'pin5');
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]));
+    expect(screen.getByTestId('printer-dialog')).toBeTruthy();
+    fireEvent.change(sheet.getByTestId('printer-form-name'), { target: { value: 'Front' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Close panel' }));
+    expect(screen.queryByTestId('printer-dialog')).toBeNull();
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, name: 'Front', drawerConnector: 'pin5' }]));
+  });
+
+  it('a refused edit says why in the open sheet and leaves the stored printer', async () => {
+    const kitchen = { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false };
+    await printers.insert(kitchen);
+    const sheet = await editCounter();
+    fireEvent.change(sheet.getByTestId('printer-form-name'), { target: { value: 'Kitchen' } });
+    await act(async () => { fireEvent.click(sheet.getByTestId('printer-form-close')); });
+    expect((await sheet.findByTestId('printer-form-error')).textContent).toBe(PRINTER_REFUSALS.name);
+    expect(screen.getByTestId('printer-dialog')).toBeTruthy();
+    expect(await saved()).toEqual([counter, kitchen]);
+  });
+
+  it('the edit sheet has Close and no Save or Cancel; the add sheet has both and no Close', async () => {
+    const buttons = () => within(screen.getByTestId('printer-form-footer')).getAllByRole('button').map((button) => button.textContent);
+    const sheet = await editCounter();
+    expect(buttons()).toEqual(['Open drawer', 'Test Print', 'Close']);
+    fireEvent.click(sheet.getByTestId('printer-form-close'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     expect(await saved()).toEqual([counter]);
+    fireEvent.click(screen.getByTestId('settings-add-printer'));
+    await screen.findByTestId('printer-dialog');
+    expect(buttons()).toEqual(['Cancel', 'Open drawer', 'Test Print', 'Save']);
   });
 
   it('Edit saves the printer whole, and Delete asks first', async () => {
@@ -876,9 +905,9 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();
     choose('drawer-connector', 'pin5');
-    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    await waitFor(async () => expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-close')); });
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]);
 
     fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
     const deleteItem = screen.getByTestId('settings-printer-counter-delete');
@@ -1099,6 +1128,32 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', drawerConnector: 'pin5' }));
   });
 
+  it('Test Print and Open drawer are each busy until their own answer, and the answer shows under the buttons', async () => {
+    const dialog = await addPrinterForm();
+    let printed!: () => void;
+    let opened!: () => void;
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((resolve) => { printed = resolve; }));
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { opened = resolve; }));
+    const busy = () => ['printer-form-test', 'printer-form-drawer-kick'].map((id) => {
+      const button = dialog.getByTestId(id);
+      expect(button.getAttribute('aria-disabled') === 'true').toBe(button.getAttribute('aria-busy') === 'true');
+      return button.getAttribute('aria-busy') === 'true';
+    });
+    expect(busy()).toEqual([false, false]);
+    fireEvent.click(dialog.getByTestId('printer-form-test'));
+    expect(busy()).toEqual([true, false]);
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-kick'));
+    expect(busy()).toEqual([true, true]);
+    await act(async () => { printed(); });
+    expect(busy()).toEqual([false, true]);
+    await act(async () => { opened(); });
+    expect(busy()).toEqual([false, false]);
+    const page = dialog.getByTestId('printer-form-page');
+    expect(classes(page)).toEqual(expect.arrayContaining(['min-h-0', 'shrink', 'px-4']));
+    expect(within(page).getByTestId('printer-form-body').contains(dialog.getByTestId('printer-form-name'))).toBe(true);
+    expect(follows(dialog.getByTestId('printer-form-footer'), dialog.getByTestId('printer-form-test-status'))).toBe(true);
+  });
+
   it('a second Test Print while the first is pending sends nothing, and the form says it is sending', async () => {
     const dialog = await addPrinterForm();
     let settle!: () => void;
@@ -1184,6 +1239,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     const reopened = within(await screen.findByTestId('printer-dialog'));
+    expect(reopened.getByTestId('printer-form-test').getAttribute('aria-busy')).not.toBe('true');
+    expect(reopened.getByTestId('printer-form-test').getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(reopened.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(reopened.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });

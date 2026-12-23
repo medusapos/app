@@ -108,7 +108,7 @@ test('a cash sale opens the drawer once, an external sale never, and No sale onc
     await page.getByTestId('printer-form-drawer-connector').click();
     await page.getByTestId('printer-form-drawer-connector-pin5').click();
     await shot(page, 'printer-edit-sheet');
-    await page.getByTestId('printer-form-save').click();
+    await page.getByTestId('printer-form-close').click();
     await expect(page.getByTestId('printer-dialog')).toHaveCount(0);
     await openArea(page, 'POS');
     await noSale(page);
