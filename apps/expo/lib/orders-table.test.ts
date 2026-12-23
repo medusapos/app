@@ -380,8 +380,16 @@ describe('orderRegisterCell', () => {
 
 describe('orderNoteCell', () => {
   const notes = new Map<string, string | null>([['one', 'Ring the bell'], ['two', null]]);
-  it('prefers the trimmed sale note, then the store note when linked', () => {
-    expect(orderNoteCell(local(sale(['cash'], { note: ' Side door ' }), 'one'), notes)).toBe('Side door');
+  it('shows the store note once it has answered, and the trimmed sale note until then', () => {
+    const own = sale(['cash'], { note: ' Side door ' });
+    expect(orderNoteCell(local(own, 'one'), notes)).toBe('Ring the bell');
+    expect(orderNoteCell(local(own, 'two'), notes)).toBe('—');
+    expect(orderNoteCell(local(own, 'three'), notes)).toBe('Side door');
+    expect(orderNoteCell(local(own), notes)).toBe('Side door');
+    // Sent at a version without notes: the store's "none" doesn't hide it, a note written there since does.
+    expect(orderNoteCell(local({ ...own, sentVersion: 6 }, 'two'), notes)).toBe('Side door');
+    expect(orderNoteCell(local({ ...own, sentVersion: 7 }, 'two'), notes)).toBe('—');
+    expect(orderNoteCell(local({ ...own, sentVersion: 6 }, 'one'), notes)).toBe('Ring the bell');
     expect(orderNoteCell(local(sale(['cash'], { note: ' ' }), 'one'), notes)).toBe('Ring the bell');
     expect(orderNoteCell(local(sale(['cash'], { note: '' })), notes)).toBe('—');
     expect(orderNoteCell(local(sale()), notes)).toBe('—');

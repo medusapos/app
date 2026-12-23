@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
+
 ### Fixed
 
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.

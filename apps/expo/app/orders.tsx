@@ -33,10 +33,11 @@ import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { DEFAULT_ORDER_SORT, useOrderSort } from '../lib/order-sort';
 import { filterOrders, GUEST_CUSTOMER, orderFilterOptions } from '../lib/order-filters';
-import { GUEST_ORDERS_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { GUEST_ORDERS_PLUGIN_CONTRACT, ORDER_NOTE_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { withNoteEdit } from '../lib/order-note';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
-import { orderPhone, orderViewAddresses, storeOrderTableCells } from '../lib/orders-table';
+import { orderPhone, orderViewAddresses, storeNoteOf, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks, type RefundCheck } from '../lib/refund-checks';
@@ -88,6 +89,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
+  // One object per session: the Edit tab reads the order again whenever its connector changes.
+  const editsNote = (session.capabilities?.pluginContract ?? 0) >= ORDER_NOTE_PLUGIN_CONTRACT;
+  const editConnector = useMemo(() => editsNote && connector.orderEdit
+    ? { ...connector, orderEdit: withNoteEdit(connector.orderEdit, { baseUrl: session.baseUrl, token: session.token }) } : connector,
+    [connector, editsNote, session.baseUrl, session.token]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
@@ -439,13 +445,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose} onReopen={onReopen}
       onRefresh={connector.getOrders ? ({ id, serverRefs }) => rereadSale(id, serverRefs!.orderId) : undefined}
       edit={editOrders && openId && openSaleStore && saleEditable ? {
-        connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent }, editable: saleEditable,
+        connector: editConnector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent }, editable: saleEditable,
         onSaved: () => { void rereadSale(openId, openSaleStore.id); },
       } : undefined}
       tillKinds={openSaleStore ? (store.paymentKinds.get(openSaleStore.id) ?? null) : undefined}
       thumbnails={openSaleStore ? store.thumbnails.get(openSaleStore.id) : undefined}
       receiptEmail={receiptEmail}
       cashierNames={cashierNames}
+      note={openSale && openSaleStore ? storeNoteOf(openSale, store.notes.get(openSaleStore.id)) : undefined}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
       refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry} refundsUnread={sheetStore.order === openSaleStore}
       refundStamps={tillRefundStamps}
@@ -464,9 +471,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         return true;
       } : undefined}
       edit={editOrders && openStore ? {
-        connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent },
+        connector: editConnector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent },
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
-        onSaved: () => setOrderEdits(n => n + 1),
+        // The list's first page may not hold this order, so a saved note reads the order itself.
+        onSaved: field => { if (field === 'customerNote') void store.refresh(openStore.id); else setOrderEdits(n => n + 1); },
       } : undefined}
       receiptEmail={receiptEmail}
       refundOrder={storeSheetRefund.order} refunds={refundsCollection(localOrders)}
