@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
-import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text } from '@tallyui/components';
-import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
-import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
+import { ScrollView, View } from 'react-native';
+import { Dialog, DialogContent, DialogTitle, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text } from '@tallyui/components';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
+import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
-import { storeOrderPaymentLabel, storeOrderTableCells } from '../lib/orders-table';
+import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -14,6 +14,7 @@ import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
+import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -22,69 +23,6 @@ import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
-
-type StoreOrderEdit = {
-  connector: Pick<TallyConnector, 'orderEdit' | 'getOrders'>; context: SyncContext;
-  lock: { online: boolean; storageDegraded: boolean; rows: readonly PosOrder[] };
-  editable: { billing: boolean; shipping: boolean };
-  onSaved: () => void;
-};
-
-function EditView({ order, edit, cashier, tillKinds }: {
-  order: StoreOrder; edit: StoreOrderEdit; cashier?: string;
-  tillKinds?: readonly PaymentMethodKind[] | null;
-}) {
-  const phone = useWindowDimensions().width < 600;
-  const { connector, context, lock, editable } = edit;
-  const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
-  if (view.kind === 'none') return null;
-  const footer = <DialogFooter bordered className="px-4 pb-4">
-    <DialogClose asChild>
-      <Button variant="outline" testID="store-order-edit-close"><Text>Close</Text></Button>
-    </DialogClose>
-  </DialogFooter>;
-  if (view.kind !== 'open') return <><Text className="flex-1 px-4 py-3 text-sm text-muted-foreground">
-    {view.kind === 'reading' ? 'Reading the order…' : view.kind === 'read_failed'
-      ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
-  </Text>{footer}</>;
-  const { billingAddress, shippingAddress, locked } = view.form;
-  const payment = storeOrderTableCells(order, tillKinds).payment;
-  const paymentDetails = <>
-    <Text className="min-w-0 flex-1 text-sm text-foreground">{payment}</Text>
-    <Text className="shrink-0 text-xs text-muted-foreground">Set at checkout</Text>
-  </>;
-  type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
-  const wrap = (save: Save): Save => save && (async change => {
-    const result = await save(change);
-    if (result.kind === 'saved') edit.onSaved();
-    return result;
-  });
-  return <><ScrollView className="flex-1">
-    {cashier && cashier !== '—' ? <View testID="store-order-edit-cashier"
-      className={phone ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-4 px-4 py-3'}>
-      <Text className="w-[128px] shrink-0 text-sm text-muted-foreground">Cashier</Text>
-      <View className={phone ? 'flex-row items-center gap-2' : 'min-w-0 flex-1 flex-row items-center gap-2'}>
-        <Text className="min-w-0 flex-1 text-sm text-foreground">{cashier}</Text>
-        <Text className="shrink-0 text-xs text-muted-foreground">Set at the sale</Text>
-      </View>
-    </View> : null}
-    <OrderEditForm testID="store-order-edit-form" locked={locked}
-      billingAddress={billingAddress && (editable.billing
-        ? { ...billingAddress, showEmail: false, onSave: wrap(billingAddress.onSave) }
-        : { value: billingAddress.value, showEmail: false,
-          reason: "This sale keeps the customer's billing address in the order's metadata. Change it in Medusa Admin." })}
-      shippingAddress={shippingAddress && (editable.shipping
-        ? { ...shippingAddress, onSave: wrap(shippingAddress.onSave) }
-        : { value: shippingAddress.value, reason: order.clientOrderId
-          ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
-          : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />
-    {payment ? <View testID="store-order-edit-payment"
-      className={phone ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-4 px-4 py-3'}>
-      <Text className={phone ? 'text-sm text-muted-foreground' : 'w-[128px] shrink-0 text-sm text-muted-foreground'}>Payment</Text>
-      {phone ? <View className="flex-row items-center gap-4">{paymentDetails}</View> : paymentDetails}
-    </View> : null}
-  </ScrollView>{footer}</>;
-}
 
 // An order only the store has, in the same right-hand sheet as the till's own sales.
 // Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
@@ -220,7 +158,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} />
+        <EditView testIDPrefix="store-order-edit" order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">

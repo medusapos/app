@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import {
   Avatar, Dialog, DialogContent, DialogTitle, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
 } from '@tallyui/components';
-import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
@@ -22,6 +22,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
+import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -123,7 +124,9 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds }: {
+  /** The store's order edit, for a sent sale whose store copy is known; `tillKinds` names its payment as on the store order's sheet. */
+  edit?: StoreOrderEdit; tillKinds?: readonly PaymentMethodKind[] | null;
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   refundsUnread?: boolean; // `storeOrder` is still the list's copy, without the figures a refund needs: too early to say why there is none.
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -161,7 +164,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     });
     return () => { active = false; };
   }, [reprint, orderId, sessionId, sessions, registers]);
-  const [tab, setTab] = useState<'view' | 'json'>('view');
+  const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
+  const editOrder = edit && order?.syncStatus === 'applied' && storeOrder ? storeOrder : null;
+  if (tab === 'edit' && !editOrder) setTab('view');
   const [syncing, setSyncing] = useState(false);
   const sync = useSheetSync(order?.id, order?.syncStatus === 'applied' && order.serverRefs?.orderId && onRefresh ? () => onRefresh(order) : undefined);
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
@@ -202,13 +207,14 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync.state === 'failed' && <SheetSyncFailed testID="order-sync-failed" />}
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
         <PanelClose testID="order-detail-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
           <TabsTrigger value="view" testID="order-detail-tab-view" className={recordTabTriggerClasses(tab === 'view')}><Text>View</Text></TabsTrigger>
+          {editOrder && <TabsTrigger value="edit" testID="order-detail-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
           <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
@@ -272,6 +278,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         onClose={onClose}
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
+      {edit && editOrder && <TabsContent value="edit" className="mt-0 flex-1">
+        <EditView testIDPrefix="order-detail-edit" order={editOrder} edit={edit} cashier={cashier} tillKinds={tillKinds} />
+      </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <RecordJsonView record={order} testID="order-detail-json" />
