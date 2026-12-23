@@ -589,6 +589,7 @@ describe('order detail Receipt (row 10.3)', () => {
 
     it("the reprint's Printer select sends this 80mm receipt to Counter without saving the choice", async () => {
       saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+      saveReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm', SYSTEM_PRINTER_ID);
       const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
       vi.stubGlobal('fetch', requests);
       render(sheet(sale()));
@@ -600,7 +601,7 @@ describe('order detail Receipt (row 10.3)', () => {
       expect(screen.getAllByTestId(/^receipt-printer-option-/).map((option) => option.textContent)).toEqual(['Print dialog', 'Counter']);
       fireEvent.click(screen.getByTestId('receipt-printer-option-counter'));
       expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
-      expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-58mm')).toBe(SYSTEM_PRINTER_ID);
+      expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-58mm')).toBeNull();
       expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter');
       expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
       requests.mockClear();
@@ -608,9 +609,23 @@ describe('order detail Receipt (row 10.3)', () => {
       await waitFor(() => expect(requests).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('10.0.0.5:8008/cgi-bin/epos/'), expect.anything()));
     });
 
-    it('a reprint whose saved printer was deleted prints the page through the print dialog', async () => {
+    it('a reprint whose saved printer was deleted goes to a printer that fits', async () => {
       saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
       saveReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm', 'gone');
+      const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
+      vi.stubGlobal('fetch', requests);
+      render(sheet(sale()));
+      fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+      await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Counter'));
+      requests.mockClear();
+      fireEvent.click(screen.getByTestId('paid-print'));
+      await waitFor(() => expect(requests).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('10.0.0.5:8008/cgi-bin/epos/'), expect.anything()));
+      expect(printSalePage).not.toHaveBeenCalled();
+    });
+
+    it('a reprint whose saved printer was deleted, with none that fits, prints the page through the print dialog', async () => {
+      saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-58mm');
+      saveReceiptPrinter(localStorage, 'https://store.test', 'thermal-58mm', 'gone');
       const requests = vi.fn(async (_url: string) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
       vi.stubGlobal('fetch', requests);
       render(sheet(sale()));

@@ -5,10 +5,10 @@ import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import type { PrinterFormDraft } from '@tallyui/components';
-import { addPrinterProfileCollection, PrintError, type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport } from '@tallyui/pos';
+import { addPrinterProfileCollection, createEpsonEposSink, createStarWebPrntSink, PrintError, type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
+  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printerWebEndpoint, printTestPage, savePrinter, usePrinterProfiles,
   usePrinterProfilesRead,
 } from './printers';
 
@@ -36,6 +36,38 @@ describe('printers', () => {
   it('does not expect acknowledgement on port 9100 or without a port', () => {
     expect(printerAcknowledgesJob({ ...counter, vendor: 'epson' })).toBe(false);
     expect(printerAcknowledgesJob({ ...counter, vendor: 'star', port: undefined })).toBe(false);
+  });
+
+  it.each([
+    ['epson', undefined, 'http://10.0.0.5:8008', 'https://10.0.0.5:8043'],
+    ['epson', 9100, 'http://10.0.0.5:8008', 'https://10.0.0.5:8043'],
+    ['epson', 443, 'https://10.0.0.5:443', 'https://10.0.0.5:443'],
+    ['epson', 8043, 'https://10.0.0.5:8043', 'https://10.0.0.5:8043'],
+    ['epson', 8123, 'http://10.0.0.5:8123', 'http://10.0.0.5:8123'],
+    ['star', undefined, 'http://10.0.0.5:80', 'https://10.0.0.5:443'],
+    ['star', 9100, 'http://10.0.0.5:80', 'https://10.0.0.5:443'],
+    ['star', 443, 'https://10.0.0.5:443', 'https://10.0.0.5:443'],
+    ['star', 8043, 'http://10.0.0.5:8043', 'http://10.0.0.5:8043'],
+    ['star', 8123, 'http://10.0.0.5:8123', 'http://10.0.0.5:8123'],
+  ] as const)('gives the web address and its reason for %s on port %s', async (vendor, port, onHttp, onHttps) => {
+    const name = vendor === 'epson' ? 'Epson ePOS' : 'Star WebPRNT';
+    const path = vendor === 'epson' ? '/cgi-bin/epos/service.cgi' : '/StarWebPRNT/SendMessage';
+    for (const [https, origin] of [[false, onHttp], [true, onHttps]] as const) {
+      const answer = printerWebEndpoint({ vendor, address: ' 10.0.0.5 ', port }, https);
+      expect(answer).toEqual({ url: origin + path, explanation: origin.startsWith('https')
+        ? `Using ${name} over HTTPS because ${https ? 'this page is secure and ' : ''}port ${origin.split(':')[2]} is selected. The printer needs an SSL certificate this browser trusts.`
+        : `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.` });
+      // The till's own sink posts to the same address.
+      const fetch = vi.fn().mockRejectedValue(new Error('off'));
+      const sink = (vendor === 'epson' ? createEpsonEposSink : createStarWebPrntSink)({ address: '10.0.0.5', port, https, fetch });
+      await expect(sink.write(new Uint8Array())).rejects.toThrow();
+      expect(String(fetch.mock.calls[0]![0]).split('?')[0]).toBe(answer!.url);
+    }
+  });
+
+  it('gives no web address for a generic printer or an empty address', () => {
+    expect(printerWebEndpoint({ vendor: 'generic', address: '10.0.0.5' }, true)).toBeUndefined();
+    expect(printerWebEndpoint({ vendor: 'epson', address: ' ' }, true)).toBeUndefined();
   });
 
   it('ensureBuiltInPrinter inserts exactly the built-in printer, and a second call leaves one doc', async () => {

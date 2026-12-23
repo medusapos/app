@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { RxCollection } from 'rxdb';
-import type { PrinterFormDraft } from '@tallyui/components';
+import type { PrinterFormDraft, PrinterWebEndpoint } from '@tallyui/components';
 import {
   mintUuid, PRINTER_PROFILES_COLLECTION, PrintError, SYSTEM_PRINTER_ID,
   type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport,
@@ -16,6 +16,24 @@ export const BUILT_IN_PRINTER: PrinterProfile = {
 export function printerAcknowledgesJob({ connectionType, vendor, port }: PrinterProfile): boolean {
   return connectionType === 'network' && (vendor === 'epson' || vendor === 'star')
     && port !== undefined && [443, 8043, 80, 8008].includes(port);
+}
+
+/** The address a browser prints to and why, for the printer form. The scheme, port and path are those of
+ * `@tallyui/pos` network-sinks.ts; the words are v2's (web-network-defaults.ts). */
+export function printerWebEndpoint({ vendor, address, port }: Pick<PrinterProfile, 'vendor' | 'address' | 'port'>, https: boolean): PrinterWebEndpoint | undefined {
+  const host = address?.trim();
+  if (!host || (vendor !== 'epson' && vendor !== 'star')) return undefined;
+  const { name, path, secure, plain } = vendor === 'epson'
+    ? { name: 'Epson ePOS', path: '/cgi-bin/epos/service.cgi', secure: [8043, 443], plain: 8008 }
+    : { name: 'Star WebPRNT', path: '/StarWebPRNT/SendMessage', secure: [443], plain: 80 };
+  const webPort = port === undefined || port === 9100 ? (https ? secure[0]! : plain) : port;
+  const overHttps = secure.includes(webPort);
+  return {
+    url: `${overHttps ? 'https' : 'http'}://${host}:${webPort}${path}`,
+    explanation: overHttps
+      ? `Using ${name} over HTTPS because ${https ? 'this page is secure and ' : ''}port ${webPort} is selected. The printer needs an SSL certificate this browser trusts.`
+      : `Using ${name} over HTTP. Chrome or Edge may ask for permission to access your local network.`,
+  };
 }
 
 /** Adds the built-in printer when absent. A doc already there (even renamed) is kept as it is: a conflict is no error. */
