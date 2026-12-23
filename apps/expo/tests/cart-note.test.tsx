@@ -352,6 +352,17 @@ it.each([450, 1200])('shows only the remaining balance on a receipt with %i cent
   else expect(warning?.textContent).toBe(`Not paid · ${formatMoney({ amount: 750, currency: 'USD' })} due`);
 });
 
+it("the draft receipt reads the store's name for the tax rate", async () => {
+  vi.stubGlobal('print', vi.fn());
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1', tax_country: 'dk' },
+    allTaxRates: [{ id: 'txr_std', name: 'Danish VAT', rate: '25', location: { country: 'dk' } }] });
+  await mount();
+  openOrderDetails();
+  fireEvent.click(screen.getByTestId('cart-note-print'));
+  expect(within(screen.getByTestId('cart-note-receipt-view')).getByLabelText('Danish VAT 25%: €3.00')).toBeTruthy();
+});
+
 it('omits the register line from the draft receipt when the till is unbound', async () => {
   vi.stubGlobal('print', vi.fn());
   vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), boundRegisterId: null, registerName: null });

@@ -14,7 +14,7 @@ import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
-  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Payment, type PosOrder, type ProductSort,
+  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Order, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
@@ -86,7 +86,8 @@ import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
 import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
-import { receiptTaxLabel } from '../lib/order-detail';
+import { taxLabelFor } from '../lib/order-detail';
+import { saleTaxLabels, withTaxNames } from '../lib/store-settings';
 import { useOutboxContext } from '../lib/outbox-context';
 import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
@@ -145,9 +146,6 @@ const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 
 // Both panes fit beside the rail at 768 px.
 const MIN_PANE_WIDTH = 320;
-
-// The rate arrives in parts per million (10 000 ppm = 1%).
-const taxLabel = receiptTaxLabel;
 
 export default function ProductsScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
@@ -306,12 +304,30 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueLoaded = !(!entries.length || pullState === 'syncing' || pullState === 'connecting');
   const variantGone = useMemo(() => saleVariantGone({ loaded: catalogueLoaded,
     sells: (id) => entries.some(({ variant }) => variant.id === id) }), [entries, catalogueLoaded]);
-  const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
+  // The tax names a completed sale was stored with. The order handed over keeps no class on its lines, so they come from
+  // the sale on screen; a retried save has the same commandId and keeps the first attempt's names.
+  const completing = useRef<Order | null>(null);
+  const recordedNames = useRef<{ commandId: string; labels: Record<number, string> } | null>(null);
+  const recordOrder = isDemoAccount(session.email) ? withDemoSaleEvent(record) : record;
+  const recordNamed = (posOrder: PosOrder) => {
+    if (recordedNames.current?.commandId !== posOrder.commandId) {
+      const live = completing.current;
+      recordedNames.current = { commandId: posOrder.commandId, labels: saleTaxLabels(live && live.id === posOrder.saleId ? live : posOrder, pricing) };
+    }
+    return recordOrder(withTaxNames(posOrder, recordedNames.current.labels));
+  };
+  const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: recordNamed,
     restartLookup,
     paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
+  completing.current = sale.order;
+  // Every tax row of the till names the tax of the sale on screen; the paid screen keeps the names it was stored with.
+  const paidCommandId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.commandId : undefined;
+  const taxLabels = useMemo(() => paidCommandId !== undefined && recordedNames.current?.commandId === paidCommandId
+    ? recordedNames.current.labels : saleTaxLabels(sale.order, pricing), [paidCommandId, sale.order, pricing]);
+  const taxLabel = useCallback((ppm: number) => taxLabelFor(taxLabels, ppm), [taxLabels]);
   const savedId = !cashierCustomer && cashierStatus !== 'resolving' ? savedDefaultCustomer?.id : undefined;
   const liveSale = useRef<typeof sale | null>(null);
   const currentCustomer = useRef(sale.order.customer);
@@ -346,7 +362,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);
   // customerSafeSale already replaced each method ID with its customer-facing label.
-  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method,
+  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName, taxLabels }, methodTitle: (method) => method,
     declinedMessage: 'Payment declined — please try another payment method.' });
   // v2's cart foot: one "Checkout {total}" opens the tender on Cash through the register gate, where the cashier picks
   // the method (Card terminal included), and a ⋮ menu holds Order details (v2's sheet, holding the note) and Void,
@@ -1038,7 +1054,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
   const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order, awaitingStore: awaiting,
     registerName: registerName ?? undefined,
-    posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
+    posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId, taxLabels } : undefined;
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
@@ -1223,7 +1239,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         } : undefined}
         onChangeText={(text) => sale.setNote(clampNote(text))} cartSide={cartSettings.settings.cartSide} phone={phone}
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
-        registerName={registerName ?? undefined}
+        registerName={registerName ?? undefined} taxLabels={taxLabels}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
       {/* No navigation header during a wide tender, so the notes below and both columns clear the strip here. */}
       {!phone && sale.stage.kind === 'tender' ? <View testID="tender-strip-inset" style={{ height: topInset }} /> : null}

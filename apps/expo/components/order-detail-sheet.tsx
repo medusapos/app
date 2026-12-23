@@ -9,7 +9,7 @@ import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import {
-  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
+  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { customerInitials } from '../lib/guest-initials';
 import { registerCollections } from '../lib/order-store';
@@ -174,7 +174,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
-  const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, receiptTaxLabel, order) : null;
+  const figures = order && detailReceipt ? receiptDetailFigures(detailReceipt, order) : null;
   // The receipt builder and formatter keep one item per order line, in order; the store may return its lines in another.
   if (thumbnails) figures?.lineItems.forEach((item, index) => {
     const storeLine = storeOrder?.lines.find(line => line.clientLineId === order?.lines[index].id);

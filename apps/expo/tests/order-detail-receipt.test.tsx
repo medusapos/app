@@ -8,7 +8,7 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { orderReference } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
-import { formatMoney } from '@tallyui/core';
+import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { addPrinterProfileCollection, bindRegister, createOrderBuilder, finalizeOrder, openSession, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
 import { openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxOrders } from '../lib/outbox-context';
@@ -67,18 +67,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('order detail Receipt (row 10.3)', () => {
-  function sale(cashierRef?: string): PosOrder {
-    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  function sale(cashierRef?: string, ratePpm = 0): PosOrder {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => ratePpm } });
     builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
-    builder.addPayment({ method: 'cash', amountMinor: 1200 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     return { ...finalizeOrder(builder.getSnapshot()), cashierRef, syncStatus: 'applied' };
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
   function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail'],
-    initialView?: 'detail' | 'receipt', onClose = vi.fn()) {
+    initialView?: 'detail' | 'receipt', onClose = vi.fn(), storeOrder?: StoreOrder) {
     return <SessionProvider><OrderDetailSheet order={order} onClose={onClose} formatDate={formatDate} onRetry={vi.fn()}
-      onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} /><PortalHost /></SessionProvider>;
+      onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} storeOrder={storeOrder} /><PortalHost /></SessionProvider>;
   }
 
   it('L6: shows the SKU chip and unit price on the order sheet', async () => {
@@ -98,6 +98,34 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     expect(screen.queryByTestId('receipt-email-open')).toBeNull();
+  });
+
+  // The till's settings say "Moms" today, whatever each sale below was sold with.
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ['the name the sale was stored with', 'Danish VAT 25%', undefined, 'Danish VAT 25%'],
+    ["the stored name before the store copy's", 'Danish VAT 25%', 'Momsen', 'Danish VAT 25%'],
+    // The store's copy shows two rates that share a code as one, under the first one's name.
+    ['a sale stored without a name, whatever the store copy says', undefined, 'Danish VAT', 'Tax 25%'],
+    ['an old sale with no store copy', undefined, undefined, 'Tax 25%'],
+  ])('the sheet, the Standard reprint and a thermal reprint read %s', async (_, stored, copied, expected) => {
+    // The rate was 25% at the sale; it is renamed, then changed to 20%, in the settings.
+    for (const rate of [25, 20]) {
+      saveCachedSettings(localStorage, 'https://store.test', { ...settings, taxRates: [{ name: 'Moms', rate, isDefault: true }] });
+      saveReceiptTemplate(localStorage, 'https://store.test', 'standard');
+      const plain = sale(undefined, 250_000);
+      const order: PosOrder = { ...plain, taxByRate: [{ ratePpm: 250_000, ...(stored ? { label: stored } : {}), netMinor: 1200, amountMinor: 300, grossMinor: 1500 }] };
+      const storeOrder = copied ? { taxLines: [{ label: copied, ratePpm: 250_000, amountMinor: 300 }], refunds: [], payments: [] } as unknown as StoreOrder : undefined;
+      render(sheet(order, undefined, undefined, undefined, undefined, storeOrder));
+      const receipt = await screen.findByTestId('order-detail-receipt');
+      expect(screen.getByText(expected)).toBeTruthy();
+      fireEvent.click(receipt);
+      expect(screen.getByLabelText(`${expected}: €3.00`)).toBeTruthy();
+      cleanup();
+      saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+      render(sheet(order, undefined, undefined, 'receipt', undefined, storeOrder));
+      expect((await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc')).toContain(expected);
+      cleanup();
+    }
   });
 
   const warning = 'Awaiting store · not yet confirmed';

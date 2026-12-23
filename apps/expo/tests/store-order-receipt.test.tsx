@@ -82,6 +82,24 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(screen.queryByTestId('order-detail-receipt')).toBeNull();
   });
 
+  it("its sheet and its Standard and thermal reprints add the percent to the store's tax name", async () => {
+    const order = storeOrder({ taxLines: [{ label: 'Danish VAT', ratePpm: 250_000, amountMinor: 300 }], taxMinor: 300, totalMinor: 1500 });
+    render(sheet(order));
+    expect(await screen.findByText('Danish VAT 25%')).toBeTruthy();
+    expect((await openReceipt()).getByLabelText('Danish VAT 25%: €3.00')).toBeTruthy();
+    cleanup();
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(order));
+    await openReceipt();
+    expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('Danish VAT 25%');
+  });
+
+  it('two tax names at one percent both read Tax n% on the Standard reprint', async () => {
+    render(sheet(storeOrder({ taxLines: [{ label: 'State', ratePpm: 50_000, amountMinor: 60 }, { label: 'City', ratePpm: 50_000, amountMinor: 60 }],
+      taxMinor: 120, totalMinor: 1320 })));
+    expect((await openReceipt()).getAllByLabelText('Tax 5%: €0.60')).toHaveLength(2);
+  });
+
   it('keeps the footer and Print outside the scrolling receipt', async () => {
     render(sheet(storeOrder()));
     const receipt = await openReceipt();

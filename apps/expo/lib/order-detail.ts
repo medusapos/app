@@ -15,7 +15,7 @@ export function orderStatusBadge(order: PosOrder): OrderStatus {
 }
 
 // Every figure comes from TallyUI's receipt builder; only shipping and fees are summed for their single rows.
-export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string, order?: PosOrder): {
+export function receiptDetailFigures(receipt: ReceiptData, order?: PosOrder): {
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string;
   discount?: string; shipping?: string; fees?: string; taxLines: OrderDetailTaxLine[];
 } {
@@ -51,18 +51,18 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
     taxLines: receipt.totals.taxExempt && receipt.totals.taxMinor === 0
       ? [{ label: 'Tax exempt', amount: money(0) }]
       : receipt.totals.taxLines.map((line) => ({
-        label: (receipt.totals.taxInclusive ? 'incl. ' : '') + (taxLabel ? taxLabel(line.ratePpm) : line.label),
+        label: (receipt.totals.taxInclusive ? 'incl. ' : '') + line.label,
         amount: money(line.amountMinor),
       })),
   };
 }
 
-export function orderDetailFigures(order: PosOrder, methods?: readonly PaymentMethodDescriptor[]) {
-  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel, order);
+export function orderDetailFigures(order: PosOrder, methods?: readonly PaymentMethodDescriptor[], taxLabels?: Record<number, string>) {
+  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods, taxLabels }), order);
 }
 
-// The receipts' tax row; the rate arrives in parts per million (10 000 ppm = 1%).
-export const receiptTaxLabel = (ppm: number) => `VAT ${ppm / 10000}%`;
+// A tax row's label from a `taxLabels` map, else TallyUI's own words; the rate arrives in parts per million (10 000 ppm = 1%).
+export const taxLabelFor = (taxLabels: Record<number, string>, ppm: number) => taxLabels[ppm] ?? `Tax ${ppm / 10000}%`;
 
 // The words TallyUI's OrdersList uses for a payment.
 export function paymentLabel(method: PosOrderPayment['method']): string {

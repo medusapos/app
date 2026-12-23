@@ -38,11 +38,12 @@ export function CartNoteRow({ note, onPress }: { note: string; onPress: () => vo
  * As in v2 it opens over the products, away from the cart. Form also holds Custom fields on stores that accept order.create 12.
  * Sync order, Currency and Tax exempt are not offered here.
  */
-export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, registerName, onVoid, customFields }: {
+export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, registerName, taxLabels, onVoid, customFields }: {
   open: boolean; onOpenChange: (open: boolean) => void; value: string; onChangeText: (text: string) => void;
   cartSide: 'left' | 'right'; phone: boolean; order: SentOrder; store: { name: string; address?: string };
   cashier: string; registerId: string; onVoid?: () => void;
   registerName?: string;
+  taxLabels?: Record<number, string>;
   customFields?: OrderNoteSheetProps['customFields'];
 }) {
   const edge = sheetEdge(cartSide, phone);
@@ -67,7 +68,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   const formLayout = { layout: phone ? 'stacked' : 'columns' };
   const formRowClass = phone ? 'flex-col gap-2' : 'flex-row items-start gap-2';
   // An open sale has no order number yet: the end of its id marked as a draft, as TallyUI's Receipt shows for a live order.
-  const receiptData = receipt && paidReceiptData({ order, store, cashier, registerId, registerName });
+  const receiptData = receipt && paidReceiptData({ order, store, cashier, registerId, registerName, taxLabels });
   const draftReceipt = receiptData && { ...receiptData, header: { ...receiptData.header, orderNumber: `${order.id.slice(-8)} (draft)` } };
   const printButton = canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className={phone ? 'w-full flex-row gap-2' : 'flex-row gap-2'} onPress={() => setReceipt(true)}>
     <View className="text-foreground"><PrinterIcon size={16} /></View><Text>Print</Text>
