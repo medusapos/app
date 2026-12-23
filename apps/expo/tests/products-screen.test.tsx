@@ -1365,6 +1365,31 @@ describe('Product settings sheet', () => {
     }
   });
 
+  it('previews a new quick filter as the grid will show it: In Stock, then its Order by or the grid\'s own', async () => {
+    const item = (title: string, stock: number, price: number, allow_backorder = false) => ({ id: title, title, status: 'published',
+      variants: [{ id: `${title}-one`, title: 'One size', manage_inventory: true, allow_backorder, inventory_quantity: stock, prices: [{ amount: price, currency_code: 'eur' }] }] });
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({
+      products: [item('Pear', 9, 2), item('Zebra', 0, 9), item('Apple', 5, 3), item('Fig', -1, 8, true), item('Mango', 2, 1)] }));
+    localStorage.setItem('medusapos.sale-in-stock.https://store.test', 'true');
+    localStorage.setItem(viewKey, JSON.stringify({ sort: { field: 'name', dir: 'desc' } }));
+    localStorage.setItem('medusapos.saved-filter-buttons.https://store.test',
+      JSON.stringify([{ id: 'one', name: 'By price', filters: {}, sort: { field: 'price', dir: 'asc' } }]));
+    const preview = (start: string) => {
+      click('button'); click('customise-filter-bar'); click('add-quick-filter'); fireEvent.click(screen.getByTestId(start));
+      const names = Array.from(screen.getByTestId('add-quick-filter-matches').parentElement!.children).slice(1).map((line) => line.textContent);
+      fireEvent.click(screen.getByTestId('add-quick-filter-cancel')); fireEvent.click(screen.getByTestId('filter-bar-close'));
+      return names;
+    };
+    await mount();
+    expect(preview('quick-filter-starter-low-stock')).toEqual(['Mango', 'Apple', 'Pear']);
+    expect(preview('quick-filter-start-scratch')).toEqual(['Pear', 'Mango', 'Apple']);
+    click('button'); click('out-of-stock'); click('close');
+    expect(preview('quick-filter-starter-low-stock')).toEqual(['Fig', 'Zebra', 'Mango', 'Apple', 'Pear']);
+    fireEvent.click(screen.getByTestId('saved-filter-0'));
+    expect(tiles()[0]).toBe('product-tile-Mango');
+    expect(preview('quick-filter-start-scratch')).toEqual(['Zebra', 'Pear', 'Mango', 'Fig', 'Apple']);
+  });
+
   describe('a quick filter with an Order by', () => {
     const tap = () => fireEvent.click(screen.getByTestId('saved-filter-0'));
     const storedSort = () => JSON.parse(localStorage.getItem(viewKey)!).sort;

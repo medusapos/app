@@ -454,11 +454,14 @@ async function chooseTemplate(id: 'standard' | 'thermal-80mm' | 'thermal-58mm') 
 }
 const printButton = () => screen.getByTestId('paid-print');
 
-it('a template chosen on the paid screen is saved, and the next app load opens on it', async () => {
+it('a template chosen on the paid screen lasts for that sale, and the next opens on the saved one', async () => {
+  const { baseUrl } = useSession().session!;
+  saveReceiptTemplate(localStorage, baseUrl, 'thermal-80mm');
   vi.mocked(printSalePage).mockResolvedValue();
   await paidCash();
-  await chooseTemplate('thermal-80mm');
-  expect(loadReceiptTemplate(localStorage, useSession().session!.baseUrl)).toBe('thermal-80mm');
+  await chooseTemplate('thermal-58mm');
+  expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
+  expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-80mm');
   // The record mock writes no pos_orders row, so without New sale TallyUI 6.43.0 would restore the completed sale; the app finds the order and removes the draft.
   await act(async () => { fireEvent.click(screen.getByTestId('paid-new-sale')); });
   cleanup();
@@ -482,15 +485,17 @@ it('auto-prints a Standard sale through the window, once', async () => {
   expect(printSalePage).not.toHaveBeenCalled();
 }, 15000);
 
-it.each(['thermal-80mm', 'thermal-58mm'] as const)('auto-prints the next sale through the %s template the paid screen chose', async (template) => {
-  savePrintingSettings(localStorage, useSession().session!.baseUrl, { autoPrintReceipt: true });
+it.each([['thermal-80mm', 'thermal-58mm', '48ch'], ['thermal-58mm', 'thermal-80mm', '32ch']] as const)('auto-prints the next sale through the saved %s template, not the %s one picked for the last', async (saved, picked, width) => {
+  const { baseUrl } = useSession().session!;
+  savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
+  saveReceiptTemplate(localStorage, baseUrl, saved);
   const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   vi.mocked(printSalePage).mockResolvedValue();
   await paidCash();
-  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
-  await chooseTemplate(template);
-  const firstPage = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
-  print.mockClear();
+  await waitFor(() => expect(printSalePage).toHaveBeenCalledTimes(1));
+  await chooseTemplate(picked);
+  expect(screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).not.toContain(`width: ${width}`);
+  vi.mocked(printSalePage).mockClear();
   const done = screen.getByTestId('paid-new-sale');
   expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
   // The button is off until the automatic print settles, which is after print() was called; a tap before that does nothing.
@@ -502,7 +507,7 @@ it.each(['thermal-80mm', 'thermal-58mm'] as const)('auto-prints the next sale th
   tender('cash', '48.00');
   const secondPage = (await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc');
   expect(secondPage).toContain('Shirt');
-  expect(secondPage).not.toBe(firstPage);
+  expect(secondPage).toContain(`width: ${width}`);
   await waitFor(() => expect(printSalePage).toHaveBeenCalledTimes(1));
   expect(printSalePage).toHaveBeenCalledWith(secondPage);
   expect(print).not.toHaveBeenCalled();

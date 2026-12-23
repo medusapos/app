@@ -1623,6 +1623,25 @@ describe('Reopen a store order (row 10.3)', () => {
     expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
   });
 
+  it("takes the order's own step back before Reopen leaves for the Sale screen", async () => {
+    window.history.pushState({ id: 'sale' }, '', '/');
+    window.history.pushState({ id: 'orders' }, '', '/orders');
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    try {
+      listOrders.mockResolvedValue(page([storeOrder(3)]));
+      await mount();
+      fireEvent.click(screen.getByRole('button', { name: 'Open order #1003' }));
+      await settle();
+      fireEvent.click(within(screen.getByTestId('store-order-detail-sheet')).getByRole('button', { name: 'Re-open' }));
+      await settle();
+      expect(back).toHaveBeenCalledOnce();
+      expect(router.dismissTo).not.toHaveBeenCalled();
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
+      takeReopen(sessionState.session!.baseUrl);
+    } finally { back.mockRestore(); window.history.pushState(null, '', '/'); }
+  });
+
   it('Reopen on a store order closes the sheet and asks the Sale screen to reopen it', async () => {
     const placed = storeOrder(3);
     listOrders.mockResolvedValue(page([placed]));

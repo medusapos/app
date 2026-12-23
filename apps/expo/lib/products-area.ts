@@ -149,6 +149,10 @@ export const PRODUCTS_STOCK_FILTER_OPTIONS = [
   { value: 'in_stock', label: 'In Stock' }, { value: 'out_of_stock', label: 'Out of Stock' }, { value: 'backorder', label: 'On Backorder' },
 ] as const;
 export const PRODUCTS_ON_SALE_LABEL = 'On Sale';
+export const PRODUCTS_CATEGORIES_LABEL = 'Category';
+export const PRODUCTS_CATEGORIES_SEARCH = 'Search categories';
+export const PRODUCTS_CATEGORIES_REMOVE = 'Remove category';
+export const PRODUCTS_CATEGORIES_NONE = 'No category found';
 export const PRODUCTS_TAGS_LABEL = 'Tags';
 export const PRODUCTS_TAGS_SEARCH = 'Search Tags';
 export const PRODUCTS_TAGS_NONE = 'No tags match.';
@@ -367,10 +371,10 @@ export function productAreaPlaceItems(shown: ProductAreaRow[], product: ProductA
 export const PRODUCTS_VARIATIONS = (shown: number, total: number) =>
   `${shown === total ? '' : `${shown} of `}${total} ${total === 1 ? 'variation' : 'variations'}`;
 
-/** Rows of products in the category; no category (null or '') keeps them all. */
-export function filterProductAreaRowsByCategory(rows: ProductAreaRow[], categoryId: string | null): ProductAreaRow[] {
-  if (!categoryId) return rows;
-  return rows.filter((row) => row.categoryIds.includes(categoryId));
+/** Rows of products in any of the categories; an empty list keeps them all. */
+export function filterProductAreaRowsByCategory(rows: ProductAreaRow[], categoryIds: readonly string[]): ProductAreaRow[] {
+  if (!categoryIds.length) return rows;
+  return rows.filter((row) => row.categoryIds.some((id) => categoryIds.includes(id)));
 }
 
 /** Rows of products carrying the tag; no tag (null or '') keeps them all. */
@@ -385,16 +389,16 @@ export function filterProductAreaRowsByCollection(rows: ProductAreaRow[], collec
   return rows.filter((row) => row.collectionId === collectionId);
 }
 
+/** Whether a search opens the product's row: only when its own name lacks one of the words, so a variation supplied it. */
+export function searchOpensProduct(name: string, query: string): boolean {
+  return !matchesWords(query, [name]);
+}
+
 /** Rows whose name, SKU or barcode holds every term of the query, ignoring case (v2: "finds products by name, SKU or
  * barcode"); an empty query keeps them all. */
 export function filterProductAreaRows(rows: ProductAreaRow[], query: string): ProductAreaRow[] {
   if (!query.trim()) return rows;
-  const terms = query.split(/[\p{Z}\p{C}]+/u)
-    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
-    .filter(Boolean)
-    .join(' ');
-  if (!terms) return [];
-  return rows.filter((row) => matchesWords(terms, [row.name, row.sku, row.barcode]));
+  return rows.filter((row) => matchesWords(query, [row.name, row.sku, row.barcode]));
 }
 
 /** Only rows with the picked stock status; off returns the same array. */

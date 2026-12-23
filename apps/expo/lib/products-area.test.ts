@@ -4,7 +4,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
-  filterPlaceRowsByOptions, PRODUCTS_SHOWING, variantAttributes, variationsFooterAt,
+  filterPlaceRowsByOptions, PRODUCTS_SHOWING, searchOpensProduct, variantAttributes, variationsFooterAt,
   STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
 
@@ -131,6 +131,16 @@ describe('productAreaStockLine', () => {
   });
 });
 
+describe('searchOpensProduct', () => {
+  it.each([
+    ['an empty search', '  ', false], ['the full name', 'Crème Shirt', false], ['part of the name', 'shi', false],
+    ['another case and no accent', 'CREME', false], ['an accent the name lacks', 'shírt', false],
+    ['punctuation around a word', '"shirt",', false],    ['a SKU', 'CS-BLUE', true], ['the name plus a variation', 'shirt blue', true],
+  ])('%s', (_, query, opens) => {
+    expect(searchOpensProduct('Crème Shirt', query)).toBe(opens);
+  });
+});
+
 describe('filterProductAreaRows', () => {
   const row = (id: string, name: string, sku: string): ProductAreaRow => ({ id, name, sku, barcode: '', price: '€1.00', stock: '1',
     stockValue: 1, priceValue: 100,
@@ -196,14 +206,17 @@ describe('filterProductAreaRowsByCategory', () => {
   const rows = [row('1', ['drinks']), row('2', ['drinks', 'food']), row('3', ['food']), row('4', [])];
 
   it('keeps only rows in the category', () => {
-    expect(filterProductAreaRowsByCategory(rows, 'food').map((r) => r.id)).toEqual(['2', '3']);
-    expect(filterProductAreaRowsByCategory(rows, 'drinks').map((r) => r.id)).toEqual(['1', '2']);
-    expect(filterProductAreaRowsByCategory(rows, 'hats')).toEqual([]);
+    expect(filterProductAreaRowsByCategory(rows, ['food']).map((r) => r.id)).toEqual(['2', '3']);
+    expect(filterProductAreaRowsByCategory(rows, ['drinks']).map((r) => r.id)).toEqual(['1', '2']);
+    expect(filterProductAreaRowsByCategory(rows, ['hats'])).toEqual([]);
+  });
+
+  it('keeps rows in any of the categories, a row in both once', () => {
+    expect(filterProductAreaRowsByCategory(rows, ['food', 'drinks']).map((r) => r.id)).toEqual(['1', '2', '3']);
   });
 
   it('returns the same array for no category', () => {
-    expect(filterProductAreaRowsByCategory(rows, null)).toBe(rows);
-    expect(filterProductAreaRowsByCategory(rows, '')).toBe(rows);
+    expect(filterProductAreaRowsByCategory(rows, [])).toBe(rows);
   });
 });
 

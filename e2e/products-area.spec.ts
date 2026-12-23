@@ -96,8 +96,8 @@ test('the Products area narrows by the Category pill and shows each row\'s stock
   await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
-  const category = area(page).getByTestId('filter-chip-category');
-  const option = (name: string) => page.getByTestId('filter-chip-category-menu').getByText(name, { exact: true });
+  const category = area(page).getByTestId('products-categories');
+  const option = (name: string) => page.getByTestId('products-categories-menu').getByText(name, { exact: true });
   await expect(category).toHaveText('Category');
   const rows = page.locator('[data-testid^="product-row-"]');
   const first = rows.filter({ hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
@@ -106,11 +106,12 @@ test('the Products area narrows by the Category pill and shows each row\'s stock
   await category.click();
   for (const name of ['Drinks', 'Food']) await expect(option(name)).toBeVisible();
   await option('Food').click();
+  await page.keyboard.press('Escape');
   await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   for (const row of await rows.all()) await expect(row).toContainText('E2E product 3');
-  await area(page).getByTestId('filter-chip-category-remove').click();
+  await area(page).getByTestId('products-categories-remove').click();
   await expect(category).toHaveText('Category');
   await expect(first).toBeVisible();
 });
@@ -132,17 +133,18 @@ test('the Products area loads the catalogue itself when opened without the Sale'
 test('the Products area clears its category on page load and narrows by category and In stock together', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
-  const category = area(page).getByTestId('filter-chip-category');
+  const category = area(page).getByTestId('products-categories');
   const rows = page.locator('[data-testid^="product-row-"]');
   await category.click();
-  await page.getByTestId('filter-chip-category-menu').getByText('Food', { exact: true }).click();
+  await page.getByTestId('products-categories-menu').getByText('Food', { exact: true }).click();
   await expect(category).toHaveText('Food');
   await page.goto('/orders');
   await openArea(page, 'Products');
   await expect(category).toHaveText('Category');
   await expect(rows).toHaveCount(5);
   await category.click();
-  await page.getByTestId('filter-chip-category-menu').getByText('Food', { exact: true }).click();
+  await page.getByTestId('products-categories-menu').getByText('Food', { exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
@@ -155,7 +157,7 @@ test('the Products area clears its category on page load and narrows by category
   await expect(inStock).toHaveText('In Stock');
   await expect(area(page).getByTestId('filter-chip-group-stock-remove')).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
-  await area(page).getByTestId('filter-chip-category-remove').click();
+  await area(page).getByTestId('products-categories-remove').click();
   await expect(category).toHaveText('Category');
 });
 

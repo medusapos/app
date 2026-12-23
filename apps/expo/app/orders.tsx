@@ -44,6 +44,7 @@ import { requestReopen } from '../lib/reopen-order';
 import { requestTillReopen, resumeTillSale } from '../lib/till-reopen';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
+import { useAddressStep } from '../lib/use-address-step';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
@@ -107,45 +108,65 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const filters = !canFilterGuests && savedFilters.customerId === GUEST_CUSTOMER.value
     ? { ...savedFilters, customerId: undefined } : savedFilters;
   if (filters !== savedFilters) setFilters(filters);
-  const { saleId, orderId } = useLocalSearchParams();
+  const { saleId, orderId, view: addressView } = useLocalSearchParams();
   const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
-  const restoring = useRef(false);
+  const restoring = useRef<string | null>(null);
   const openingCheck = useRef<Promise<StoreOrder | null | undefined> | null>(null);
   const [restoreMiss, setRestoreMiss] = useState<'missing' | 'failed' | null>(connector.getOrders ? null : 'failed');
-  const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
+  // As in WCPOS v2, a receipt has its own address, so a reload shows it again. Read once, on load: a change of view inside
+  // the sheet writes the address only, since a new initialView resets the sheet.
+  const [initialView, setInitialView] = useState<'detail' | 'receipt'>(openId && addressView === 'receipt' ? 'receipt' : 'detail');
+  // As in v2, the browser's Back closes an order opened from the list, and Forward shows it again.
+  const step = useAddressStep({ path: '/orders', active: pathname === '/orders', keys: ['saleId', 'orderId'],
+    open: !!(openId || openStoreId), onStep: params => {
+      const view = params?.view === 'receipt' ? 'receipt' : 'detail';
+      if (params?.saleId) onOpen(params.saleId, view);
+      else if (params?.orderId) {
+        showStoreOrder(params.orderId, view);
+        // A search since may have dropped it from the list, so it is read as after a reload.
+        if (checkedOrder?.id !== params.orderId && !store.orders.some(order => order.id === params.orderId)) restore(params.orderId);
+      } else if (openId || openStoreId) onClose();
+    } });
+  const onReceiptChange = (showing: boolean) => router.setParams({ view: showing ? 'receipt' : undefined });
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
-    restoring.current = false;
+    restoring.current = null;
     openingCheck.current = null;
     setOpenStoreId(null);
     setInitialView(view);
     setOpenId(id);
-    router.setParams({ saleId: id, orderId: undefined });
+    step.open();
+    router.setParams({ saleId: id, orderId: undefined, view: view === 'receipt' ? view : undefined });
   };
-  const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
+  const showSale = () => step.leave(() => { const to = frameStep('orders', 'sale'); if (to) router[to.method](to.href as Href); });
   const onReceipt = (id: string) => onOpen(id, 'receipt');
   const [checkedOrder, setCheckedOrder] = useState<StoreOrder | null>(null);
-  const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
-  const onOpenStore = (order: StoreOrder, view: 'detail' | 'receipt' = 'detail') => {
-    restoring.current = false;
+  const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>(openStoreId && addressView === 'receipt' ? 'receipt' : 'detail');
+  const showStoreOrder = (id: string, view: 'detail' | 'receipt') => {
+    restoring.current = null;
     openingCheck.current = null;
     setOpenId(null);
     setStoreInitialView(view);
-    setOpenStoreId(order.id);
-    router.setParams({ orderId: order.id, saleId: undefined });
+    setOpenStoreId(id);
+    step.open();
+    router.setParams({ orderId: id, saleId: undefined, view: view === 'receipt' ? view : undefined });
   };
+  const onOpenStore = (order: StoreOrder, view: 'detail' | 'receipt' = 'detail') => showStoreOrder(order.id, view);
   const onReceiptStore = (order: StoreOrder) => onOpenStore(order, 'receipt');
   const onClose = () => {
-    restoring.current = false;
+    restoring.current = null;
     openingCheck.current = null;
     setOpenId(null);
     setOpenStoreId(null);
-    router.setParams({ saleId: undefined, orderId: undefined });
+    router.setParams({ saleId: undefined, orderId: undefined, view: undefined });
+    step.close();
   };
   const onReopen = (order: StoreOrder) => {
     // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
     requestReopen(order, session.baseUrl);
-    onClose();
+    openingCheck.current = null;
+    setOpenId(null);
+    setOpenStoreId(null);
     showSale();
   };
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
@@ -256,21 +277,22 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
   useDeviceScans(scansActive, onScan);
-  // Only the id from mount starts a read. The list can supply the order first.
-  useEffect(() => {
-    if (!openStoreId || restoring.current) return;
-    restoring.current = true;
+  // Only an id from the address starts a read: on mount, or the browser's Forward. The list can supply the order first.
+  const restore = (id: string) => {
+    restoring.current = id;
+    setRestoreMiss(connector.getOrders ? null : 'failed');
     if (!connector.getOrders) return;
-    store.refresh(openStoreId).then(order => {
-      if (!restoring.current) return;
+    store.refresh(id).then(order => {
+      if (restoring.current !== id) return;
       if (order) setCheckedOrder(order);
       else setRestoreMiss(order === undefined ? 'missing' : 'failed');
     });
-  }, []);
+  };
+  useEffect(() => { if (openStoreId && !restoring.current) restore(openStoreId); }, []);
   useEffect(() => {
-    if (openStore) restoring.current = false;
+    if (openStore) restoring.current = null;
     else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
-  }, [openStore, restoreMiss, store.loading, showNotFound]);
+  }, [openStoreId, openStore, restoreMiss, store.loading, showNotFound]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore.order);
   const [storeSyncs, setStoreSyncs] = useState(0);
   const currentStoreId = useRef(openStoreId);
@@ -384,7 +406,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
-    <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose} onReopen={onReopen}
+    <OrderDetailSheet order={openSale} initialView={initialView} onReceiptChange={onReceiptChange} onClose={onClose} onReopen={onReopen}
       receiptEmail={connector.emailReceipt ? { online: storeOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
@@ -394,7 +416,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
-    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatOrderDate}
+    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onReceiptChange={onReceiptChange} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
         if (!order) return false;

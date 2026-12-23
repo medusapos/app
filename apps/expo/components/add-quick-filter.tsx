@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
   Button, ChevronRightIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, ListRow, PlusIcon,
+  ChevronDownIcon, Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, WarehouseIcon, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
+import { matchesWords } from '../lib/search-words';
 import { CoinIcon, FolderIcon } from './filter-chip-icons';
-import { chip } from './saved-filter-buttons';
+import { chip, QuickFilterMatches, SearchTermRow, type MatchNames } from './saved-filter-buttons';
 
 export type QuickFilterOptions = Record<'category' | 'tag' | 'collection', readonly { id: string; name: string }[]>;
 
@@ -20,22 +22,60 @@ const starters = [
 ] as const;
 const conditions = [['category', 'In category'], ['onSale', 'On sale'], ['tag', 'Tagged'], ['collection', 'In collection']] as const;
 
+/** v2's searchable category list, composed as the customer editor's CountryPicker. Values are positions in `items`,
+ * whose first is Any; `index` is -1 while a starter waits for a category. */
+function CategoryPicker({ items, index, waiting, label, testID, onPick }: { items: readonly { id: string | null; name: string }[];
+  index: number; waiting: boolean; label: string; testID: string; onPick: (index: number) => void }) {
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch('');
+  };
+  const typed = search.trim();
+  const rows = items.map((item, i) => ({ ...item, i })).filter(({ id, name }) => !typed || (id !== null && matchesWords(typed, [name])));
+  const picked = { value: String(index), label: items[index]?.name ?? 'Choose…' };
+  return <Combobox open={open} onOpenChange={onOpenChange} value={picked}
+    onValueChange={(next) => { if (next) onPick(Number(next.value)); }} searchValue={search} onSearchValueChange={setSearch}>
+    <ComboboxTrigger testID={testID} accessibilityLabel={label}>
+      <Text className={`text-sm ${waiting ? 'text-primary' : 'text-foreground'}`}>{picked.label}</Text>
+      <View aria-hidden className="ml-2 shrink-0 opacity-50"><ChevronDownIcon size={16} /></View>
+    </ComboboxTrigger>
+    <ComboboxContent>
+      <View className="border-b border-border px-2 py-1.5"><ComboboxInput testID={`${testID}-search`}
+        accessibilityLabel="Search categories" placeholder="Search categories" onSubmitEditing={() => {
+          if (!typed || !rows[0]) return;
+          onPick(rows[0].i);
+          onOpenChange(false);
+        }} /></View>
+      <ComboboxList>
+        {rows.map(({ id, name, i }) => <ComboboxItem key={i} testID={`${testID}-${id ?? 'any'}`} value={String(i)} label={name}>
+          <Text className="text-sm text-popover-foreground">{name}</Text></ComboboxItem>)}
+        {!rows.length && <View testID={`${testID}-none`} className="items-center py-6">
+          <Text className="text-sm text-muted-foreground">No category found</Text></View>}
+      </ComboboxList>
+    </ComboboxContent>
+  </Combobox>;
+}
+
 export function AddQuickFilter({ options, matchNames, onAdd }: {
   options: () => QuickFilterOptions;
-  matchNames: (filters: SavedFilters) => string[];
+  matchNames: MatchNames;
   onAdd: (name: string, filters: SavedFilters, search?: string, sort?: ProductSort) => void;
 }) {
   const [step, setStep] = useState<'starters' | 'editor' | null>(null);
   const [name, setName] = useState('');
   const [filters, setFilters] = useState(NO_SAVED_FILTERS);
+  const [text, setText] = useState('');
+  const search = text.trim() || undefined;
   const [waiting, setWaiting] = useState<keyof QuickFilterOptions | null>(null);
   const [order, setOrder] = useState(QUICK_FILTER_ORDERS[0]);
   const lists = step && options();
-  const names = step === 'editor' ? matchNames(filters) : [];
   const start = (id: string, pending: keyof QuickFilterOptions | null) => {
     setName(id === 'low-stock' ? 'Low stock' : '');
     setOrder(id === 'low-stock' ? QUICK_FILTER_ORDERS.find((entry) => entry.id === 'stock-asc')! : QUICK_FILTER_ORDERS[0]);
     setFilters({ ...NO_SAVED_FILTERS, onSale: id === 'sale-in-category' });
+    setText('');
     setWaiting(pending);
     setStep('editor');
   };
@@ -88,13 +128,15 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
               // Use positions for Select values so a term named by the id "any" stays distinct from Any.
               const index = field === waiting ? -1 : field === 'onSale' ? Number(filters.onSale) : items.findIndex(({ id }) => id === filters[key]);
               const testID = `add-quick-filter-${field}`;
+              const pick = (i: number) => {
+                const { id } = items[i];
+                setFilters({ ...filters, [key]: field === 'onSale' ? id === 'yes' : id });
+                if (field === waiting) setWaiting(null);
+              };
               return <View key={field} className="gap-1.5">
                 <Text className="text-sm text-muted-foreground">{label}</Text>
-                <Select value={{ value: String(index), label: items[index]?.name ?? 'Choose…' }} onValueChange={({ value }) => {
-                  const { id } = items[Number(value)];
-                  setFilters({ ...filters, [key]: field === 'onSale' ? id === 'yes' : id });
-                  if (field === waiting) setWaiting(null);
-                }}>
+                {field === 'category' ? <CategoryPicker items={items} index={index} waiting={field === waiting} label={label} testID={testID} onPick={pick} />
+                : <Select value={{ value: String(index), label: items[index]?.name ?? 'Choose…' }} onValueChange={({ value }) => pick(Number(value))}>
                   <SelectTrigger testID={testID} accessibilityLabel={label}>
                     <SelectValue className={field === waiting ? 'text-primary' : undefined} placeholder={label} />
                   </SelectTrigger>
@@ -103,13 +145,11 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
                       <Text>{name}</Text>
                     </SelectItem>)}
                   </SelectContent>
-                </Select>
+                </Select>}
               </View>;
             })}
-            <View>
-              <Text testID="add-quick-filter-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
-              {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
-            </View>
+            <SearchTermRow testID="add-quick-filter-search" value={text} onChangeText={setText} />
+            <QuickFilterMatches testID="add-quick-filter-matches" matchNames={matchNames} filters={filters} search={search} sort={order.sort} />
             <View className="gap-1.5">
               <Text className="text-sm font-medium">Then</Text>
               <Text className="text-sm text-muted-foreground">Order by</Text>
@@ -128,8 +168,8 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
         </ScrollView>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="add-quick-filter-cancel" onPress={() => setStep(null)}><Text>Cancel</Text></Button>
-          <Button testID="add-quick-filter-add" disabled={step !== 'editor' || !name.trim() || !!waiting || (!anyFilter(filters) && !order.sort)} onPress={() => {
-            onAdd(name.trim(), filters, undefined, order.sort ?? undefined);
+          <Button testID="add-quick-filter-add" disabled={step !== 'editor' || !name.trim() || !!waiting || (!anyFilter(filters) && !search && !order.sort)} onPress={() => {
+            onAdd(name.trim(), filters, search, order.sort ?? undefined);
             setStep(null);
           }}><Text>Add to bar</Text></Button>
         </View>

@@ -49,7 +49,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
 }) {
   const { session } = useSession();
   useEffect(() => { injectReceiptPrintStyle(); }, []);
-  const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber, { persist: false });
+  const { templateId, setPick: setTemplatePick } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber);
   const printers = usePrinterProfiles(useOutboxOrders());
   const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session?.baseUrl ?? '', templateId, receipt.header.orderNumber);
   const pickers = offersReceiptPickers(printers);
@@ -68,11 +68,11 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
       : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
   return <View testID={testID} className="flex-1 min-h-0">
-    {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers}
+    {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={setTemplatePick} printers={printers}
       autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View dataSet={{ print: 'receipt' }} className={`min-h-0 flex-1 px-3 pb-3${pickers ? '' : ' pt-3'}`}>
-      <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }}>{page ? <ThermalPaidReceipt page={page} />
+      <ReceiptZoom frame={{ scrollTestID: `${testID}-scroll` }} enlarge={!!paper}>{page ? <ThermalPaidReceipt page={page} />
         : Platform.OS !== 'web' && templateId === 'gift' ? <GiftReceiptPreview receipt={receipt} />
         : Platform.OS !== 'web' && paper ? <NativeThermalReceipt receipt={receipt} paper={paper} />
         : <View ref={receiptRef}>

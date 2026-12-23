@@ -72,14 +72,8 @@ function phoneSearchFields(customer: PosOrder['customer']) {
 
 export function filterOrders(orders: PosOrder[], search: string, value: OrderFilterValue, timezone: string): PosOrder[] {
   const byOrderNumber = /^#\d+$/.test(search.trim());
-  // WCPOS v2 strips punctuation and symbols from each word's ends and keeps them inside.
-  const query = search.split(/[\p{Z}\p{C}]+/u)
-    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
-    .filter(Boolean)
-    .join(' ');
-  if (!query && search.trim()) return [];
   return orders.filter((order) => {
-    if (query && !matchesWords(query, [
+    if (!matchesWords(search, [
       order.id, order.serverRefs?.displayId, order.customer?.name, order.customer?.email,
       ...(byOrderNumber ? [] : phoneSearchFields(order.customer)),
       // These are v2's order search fields for billing and shipping addresses.
