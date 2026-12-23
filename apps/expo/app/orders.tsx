@@ -89,11 +89,6 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
-  // One object per session: the Edit tab reads the order again whenever its connector changes.
-  const editsNote = (session.capabilities?.pluginContract ?? 0) >= ORDER_NOTE_PLUGIN_CONTRACT;
-  const editConnector = useMemo(() => editsNote && connector.orderEdit
-    ? { ...connector, orderEdit: withNoteEdit(connector.orderEdit, { baseUrl: session.baseUrl, token: session.token }) } : connector,
-    [connector, editsNote, session.baseUrl, session.token]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
@@ -183,6 +178,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
   const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized, pathname === '/orders');
+  // One object per session: the Edit tab reads the order again whenever its connector changes.
+  const editsNote = (session.capabilities?.pluginContract ?? 0) >= ORDER_NOTE_PLUGIN_CONTRACT;
+  const { showSavedNote } = store;
+  const editConnector = useMemo(() => editsNote && connector.orderEdit
+    ? { ...connector, orderEdit: withNoteEdit(connector.orderEdit,
+      { baseUrl: session.baseUrl, token: session.token }, undefined, showSavedNote) } : connector,
+    [connector, editsNote, session.baseUrl, session.token, showSavedNote]);
   const onOpenCheck = (check: RefundCheck) => {
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
