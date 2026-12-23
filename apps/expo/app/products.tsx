@@ -39,7 +39,7 @@ import {
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
-  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, variationsFooterAt,
+  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, searchOpensProduct, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
@@ -593,12 +593,16 @@ export default function ProductsAreaScreen() {
   // On web, v2's Esc goes back as the Products link does.
   useEscapeBack(pathname === '/products' && place !== null, () => openPlace(null));
   useHardwareBack(pathname === '/products' && place !== null, () => openPlace(null));
-  // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
-  // shows its sub-row); otherwise it starts closed, as v2's. Kept for this visit only.
+  // In Expanded rows a product row opens on an explicit choice, else while the search needs one of its variations (a typed or
+  // scanned SKU shows its sub-row); a search its own name matches leaves it closed, as v2's. Kept for this visit only.
+  // Open in place has no choices: its list shows the found variations whenever the search has text.
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
   const [expandedOptions, setExpandedOptions] = useState<Record<string, OptionChoices>>({});
   const searching = search.trim() !== '';
-  const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
+  const searchOpened = useMemo(() => new Set(products.filter(({ name }) => searchOpensProduct(name, search)).map(({ id }) => id)),
+    [products, search]);
+  const isOpen = useCallback((id: string) => inPlace ? searching : openChoices[id] ?? searchOpened.has(id),
+    [inPlace, openChoices, searching, searchOpened]);
   // A row can close by toggle or when the search clears. A row option opens it in the same step.
   if (!inPlace && Object.keys(expandedOptions).some((id) => !isOpen(id))) {
     setExpandedOptions(Object.fromEntries(Object.entries(expandedOptions).filter(([id]) => isOpen(id))));
