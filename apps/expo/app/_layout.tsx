@@ -4,8 +4,9 @@ import '../lib/app-store-dump';
 import '../lib/use-address-step';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SheetInsetProvider } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable } from 'uniwind';
 import { AppFrame, sessionAccount } from '../components/app-frame';
 import { AppScale } from '../components/app-scale';
@@ -62,6 +63,8 @@ function GatedApp() {
 }
 
 export default function RootLayout() {
+  // Phone sheets end above the device's home indicator.
+  const { bottom } = useSafeAreaInsets();
   // The display device has no login, so it renders outside the till's session and gates.
   if (usePathname() === '/display') return (
     <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate>
@@ -70,12 +73,12 @@ export default function RootLayout() {
   );
   // Above PortalHost so dialogs and sheets get the chosen font and icons too.
   return (
-    <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate><SessionProvider>
+    <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate><SheetInsetProvider bottom={bottom}><SessionProvider>
       <StatusBar style="auto" />
       <GatedApp />
       {/* One root host, after navigation and outside every gate (TallyUI's integration doc at 451a0ca): the
           register panel and movement sheet (Dialog) render here, above the screen's header. */}
       <PortalHost />
-    </SessionProvider></ClearLocalDataGate></AppIconSetProvider></AppFontProvider></AppScale>
+    </SessionProvider></SheetInsetProvider></ClearLocalDataGate></AppIconSetProvider></AppFontProvider></AppScale>
   );
 }
