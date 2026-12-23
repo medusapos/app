@@ -364,6 +364,8 @@ describe('SettingsScreen', () => {
       type(THRESHOLD, '60');
       wait(1000);
       retype();
+      type(THRESHOLD, '');
+      type(THRESHOLD, '60');
       expect(marks()).toEqual(['settings-barcode-threshold-saved']);
       wait(200);
       expect(marks()).toEqual([]);

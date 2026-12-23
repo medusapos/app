@@ -344,6 +344,19 @@ describe('Orders Customer pill search', () => {
       expect(asked()).toEqual([['person', 1], ['person', 2], ['grace', 1]]);
     });
 
+    it('drops the scrolled pages when the text changes', async () => {
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockResolvedValueOnce({ customers: people(21, 25) })
+        .mockResolvedValueOnce({ customers: [grace] });
+      await openPill();
+      typeQuery('person');
+      await debounce();
+      await reachEnd();
+      expect(rows()).toEqual(ids(1, 25));
+      typeQuery('grace');
+      await debounce();
+      expect(rows()).toEqual(['cus_grace']);
+    });
+
     it('keeps the rows when page 2 fails and asks for it again; unauthorized signs out', async () => {
       searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockImplementation(hold);
       await openPill();
