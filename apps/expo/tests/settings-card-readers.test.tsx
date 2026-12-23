@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
-import { saveSession } from '../lib/session';
+import { useStoreTerminal } from '../lib/card-reader';
+import { loadSession, saveSession } from '../lib/session';
 import { saveCachedPricing } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
 import SettingsScreen from '../app/settings';
@@ -192,6 +193,8 @@ const terminalStore = (readers: unknown, terminal: unknown = { provider: 'stripe
     : url.includes('/tally/v1/info') ? ok({ contracts: {}, pluginContract: 22, terminal })
       : url.includes('/tally/v1/payment-providers') ? ok({ providers: [manual, stripe] }) : new Response(null, { status: 404 }));
 
+const readersReads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/tally/v1/terminal/readers')).length;
+
 async function openCardReaders() {
   setWindowWidth(1280, 800);
   await mount();
@@ -235,6 +238,35 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(localStorage.getItem(`medusapos.card-reader.${baseUrl}`)).toBe('tmr_back');
     await waitFor(() => expect(screen.getByTestId('settings-card-reader-tmr_back-state').textContent).toBe('Selected'));
     expect(screen.getByTestId('settings-card-reader-tmr_front-use').textContent).toBe('Use this reader');
+  });
+
+  it('opening it reads the readers the till already holds once more, and choosing one reads once', async () => {
+    const answer = (...readers: object[]) => ({ readers, defaultReader: 'tmr_front', lockToDefault: false });
+    vi.stubGlobal('fetch', terminalStore(answer(front, back, patio)));
+    const session = loadSession(localStorage)!;
+    const till = renderHook((choice: string | null) => useStoreTerminal(session, 'EUR', choice), { initialProps: null as string | null });
+    await waitFor(() => expect(till.result.current?.readers?.readers).toHaveLength(3));
+    expect(readersReads()).toBe(1);
+    vi.stubGlobal('fetch', terminalStore(answer(front, back, { ...patio, status: 'online' })));
+    await openCardReaders();
+    // The last list stays while it reads.
+    expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Offline');
+    await waitFor(() => expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Online'));
+    expect(readersReads()).toBe(1);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('settings-card-reader-tmr_back-use'));
+      till.rerender('tmr_back');
+    });
+    await act(async () => {});
+    expect(readersReads()).toBe(2);
+  });
+
+  it('opened with nothing read yet, sends one readers request in all', async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false }));
+    await openCardReaders();
+    await screen.findByTestId('settings-card-reader-tmr_front');
+    await act(async () => {});
+    expect(readersReads()).toBe(1);
   });
 
   it("shows Selected when the store's only reader is offline", async () => {
@@ -294,6 +326,22 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
     expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
+  });
+
+  it('Retry reads a failed list again, is disabled while it reads, and works again after a second failure', async () => {
+    vi.stubGlobal('fetch', terminalStore(null));
+    await openCardReaders();
+    const retry = await screen.findByTestId<HTMLButtonElement>('settings-card-readers-retry');
+    expect(retry.textContent).toBe('Retry');
+    fireEvent.click(retry);
+    expect(retry.disabled).toBe(true);
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    expect(readersReads()).toBe(2);
+    expect(screen.getByTestId('settings-card-readers-failed')).toBeTruthy();
+    vi.stubGlobal('fetch', terminalStore({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false }));
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('settings-card-reader-tmr_front')).toBeTruthy();
+    expect(screen.queryByTestId(/^settings-card-readers-(failed|retry)$/)).toBeNull();
   });
 
   it("flag off for the till's currency: today's group, and the readers route is never called", async () => {

@@ -240,7 +240,7 @@ async function undoHandOpenCarts(page: Page) {
 
 // Row 15d.1: /info advertises the terminal (contract 22) and the store has two readers, so Settings lists them.
 // The till reads /info once at load, so the stubs only count after a reload.
-async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] = [
+async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] | null = [
   { id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
   { id: 'tmr_back', label: 'Back counter', status: 'online', default: false },
   { id: 'tmr_patio', label: 'Patio', status: 'offline', default: false }]): Promise<() => Promise<void>> {
@@ -256,7 +256,7 @@ async function storeReaders(page: Page, list: { id: string; label: string; statu
     }
   });
   await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
-    ? { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
+    ? !list ? { status: 500 } : { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
     : { json: { ok: false, code: 'reader_offline' } }));
   await page.reload();
   return async () => { await page.unroute(info); await page.unroute(terminal); };
@@ -3405,6 +3405,18 @@ export const rows: CaptureRow[] = [
     try {
       await settings(page, size, 'card-readers');
       await expect(page.getByTestId('settings-card-readers-empty')).toBeVisible();
+    } finally {
+      await undo();
+    }
+  } },
+  { id: '15d.3', title: 'Settings, card readers (could not load)', state: "Settings › Card readers, the readers request refused: Couldn't load the store's card readers, with Retry", reach: async (page, size) => {
+    const undo = await storeReaders(page, null);
+    try {
+      await settings(page, size, 'card-readers');
+      await expect(page.getByTestId('settings-card-readers-retry')).toBeEnabled();
+      await page.getByTestId('settings-card-readers-retry').click();
+      await expect(page.getByTestId('settings-card-readers-retry')).toBeEnabled();
+      await expect(page.getByTestId('settings-card-readers-failed')).toBeVisible();
     } finally {
       await undo();
     }
