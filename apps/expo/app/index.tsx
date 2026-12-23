@@ -13,7 +13,7 @@ import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMo
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
-  normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
+  normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
@@ -134,6 +134,8 @@ const STATE_LABEL: Record<SyncState, string> = {
 
 // Merchant-facing name of @medusapos/medusa-plugin (#129).
 const PLUGIN_NAME = 'the Medusa POS plugin';
+// What Catalogue's In Stock filter hides (TallyUI's IN_STOCK_HIDES, not exported) while inStockKeepsBackorder is off, as here.
+const IN_STOCK_HIDES: readonly string[] = ['out_of_stock', 'backorder'];
 
 // v2's offline-take question (docs getting-started/offline, off-3), word for word.
 const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when the store is back. If the store refuses it, the sale appears under Needs attention in Orders.';
@@ -719,14 +721,19 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
   const activeFilterCount = [onSale, labels.tag, labels.collection, productSettings.browse === 'chips' && viewState.categoryId,
     filters.inStock && !initialInStock.current].filter(Boolean).length;
-  const matchNames = (filters: SavedFilters, search?: string) => {
-    const matches = matchingProducts(sorted, filters, catalogueTraits, pricing.currency);
-    const hits = search ? new Set(searchProducts(sorted, search, catalogueTraits)) : null;
-    return (hits ? matches.filter((doc) => hits.has(doc)) : matches).map((doc) => catalogueTraits.getName(doc));
-  };
   // A quick filter's Order by (as24): turning it on remembers the sort before it; turning it off, or applying a
   // button with no Order by, puts that back unless the cashier has changed the sort since.
   const quickSort = useRef<{ before: ProductSort; applied: ProductSort } | null>(null);
+  // The grid's sort with no quick filter on.
+  const usualSort = () => quickSort.current && sameSort(viewState.sort, quickSort.current.applied) ? quickSort.current.before : viewState.sort;
+  // A quick filter's preview: what the grid would show and in what order. Kept stable, so typing a name does not sort again.
+  const matchNames = useCallback((picks: SavedFilters, search?: string, sort?: ProductSort | null) => {
+    const hits = search ? new Set(searchProducts(sorted, search, catalogueTraits)) : null;
+    const matches = matchingProducts(sorted, picks, catalogueTraits, pricing.currency).filter((doc) => (!hits || hits.has(doc))
+      && !(filters.inStock && IN_STOCK_HIDES.includes(catalogueTraits.getStock(doc).status)));
+    return sortProducts(matches, sort ?? usualSort(), (doc, field) => productSortValue(doc, field, catalogueTraits, { currency: pricing.currency }))
+      .map((doc) => catalogueTraits.getName(doc));
+  }, [sorted, catalogueTraits, pricing.currency, filters.inStock, viewState.sort]);
   const onApply = (next: SavedFilters, sort?: ProductSort | null, search?: string) => {
     if (search !== undefined) setCatalogueQuery(search);
     changeSaleFilters({ onSale: next.onSale, tag: next.tag, collection: next.collection });
@@ -734,8 +741,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sort) {
       quickSort.current = { before: quickSort.current?.before ?? viewState.sort ?? DEFAULT_CATALOGUE_SORT, applied: sort };
       nextSort = sort;
-    } else if (quickSort.current) {
-      if (sameSort(viewState.sort, quickSort.current.applied)) nextSort = quickSort.current.before;
+    } else {
+      nextSort = usualSort();
       quickSort.current = null;
     }
     if (next.categoryId !== viewState.categoryId || !sameSort(nextSort, viewState.sort)) {

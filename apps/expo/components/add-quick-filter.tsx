@@ -7,7 +7,7 @@ import {
 import type { ProductSort } from '@tallyui/pos';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
 import { CoinIcon, FolderIcon } from './filter-chip-icons';
-import { chip } from './saved-filter-buttons';
+import { chip, QuickFilterMatches, type MatchNames } from './saved-filter-buttons';
 
 export type QuickFilterOptions = Record<'category' | 'tag' | 'collection', readonly { id: string; name: string }[]>;
 
@@ -22,7 +22,7 @@ const conditions = [['category', 'In category'], ['onSale', 'On sale'], ['tag', 
 
 export function AddQuickFilter({ options, matchNames, onAdd }: {
   options: () => QuickFilterOptions;
-  matchNames: (filters: SavedFilters) => string[];
+  matchNames: MatchNames;
   onAdd: (name: string, filters: SavedFilters, search?: string, sort?: ProductSort) => void;
 }) {
   const [step, setStep] = useState<'starters' | 'editor' | null>(null);
@@ -31,7 +31,6 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
   const [waiting, setWaiting] = useState<keyof QuickFilterOptions | null>(null);
   const [order, setOrder] = useState(QUICK_FILTER_ORDERS[0]);
   const lists = step && options();
-  const names = step === 'editor' ? matchNames(filters) : [];
   const start = (id: string, pending: keyof QuickFilterOptions | null) => {
     setName(id === 'low-stock' ? 'Low stock' : '');
     setOrder(id === 'low-stock' ? QUICK_FILTER_ORDERS.find((entry) => entry.id === 'stock-asc')! : QUICK_FILTER_ORDERS[0]);
@@ -106,10 +105,7 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
                 </Select>
               </View>;
             })}
-            <View>
-              <Text testID="add-quick-filter-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
-              {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
-            </View>
+            <QuickFilterMatches testID="add-quick-filter-matches" matchNames={matchNames} filters={filters} sort={order.sort} />
             <View className="gap-1.5">
               <Text className="text-sm font-medium">Then</Text>
               <Text className="text-sm text-muted-foreground">Order by</Text>

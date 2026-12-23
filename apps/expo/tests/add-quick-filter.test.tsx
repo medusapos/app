@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AddQuickFilter, type QuickFilterOptions } from '../components/add-quick-filter';
+import type { MatchNames } from '../components/saved-filter-buttons';
 import { NO_SAVED_FILTERS } from '../lib/saved-filter-buttons';
 
 const lists: QuickFilterOptions = {
@@ -14,12 +15,33 @@ const click = (id: string) => fireEvent.click(get(id));
 const open = () => click('product-settings-add-quick-filter');
 const typeName = (value: string) => fireEvent.change(get('add-quick-filter-name'), { target: { value } });
 const disabled = () => get('add-quick-filter-add').getAttribute('aria-disabled') === 'true';
+const matchNames = vi.fn<MatchNames>();
 const mount = (options = () => lists) => render(<>
-  <AddQuickFilter options={options} onAdd={onAdd} matchNames={(filters) => filters.collection === 'any'
-    ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']} /><PortalHost />
+  <AddQuickFilter options={options} onAdd={onAdd} matchNames={matchNames} /><PortalHost />
 </>);
 
+beforeEach(() => { matchNames.mockImplementation((filters) => filters.collection === 'any' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it('previews in the chosen Order by, and in the usual order with none', () => {
+  mount(); open();
+  expect(matchNames).not.toHaveBeenCalled();
+  click('quick-filter-starter-low-stock');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, { field: 'stock', dir: 'asc' });
+  click('add-quick-filter-order'); click('add-quick-filter-order-price-desc');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, { field: 'price', dir: 'desc' });
+  click('add-quick-filter-order'); click('add-quick-filter-order-default');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, null);
+});
+
+it.each([[199, '199 products match on this device', 5], [200, '200+ products match on this device', 5],
+  [0, '0 products match on this device', 0]])('words a preview of %i names', (count, line, listed) => {
+  matchNames.mockReturnValue(Array.from({ length: count }, (_, index) => `Item ${index}`));
+  mount(); open(); click('quick-filter-start-scratch');
+  expect(get('add-quick-filter-matches').textContent).toBe(line);
+  expect(screen.queryAllByText(/^Item /)).toHaveLength(listed);
+  expect(screen.queryAllByText('No products match right now. You can still save this button.')).toHaveLength(count ? 0 : 1);
+});
 
 it('reads options only on opening and offers starters for available lists plus scratch', () => {
   const options = vi.fn(() => ({ ...lists, tag: [] } as QuickFilterOptions));

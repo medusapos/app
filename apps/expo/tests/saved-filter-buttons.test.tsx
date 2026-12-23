@@ -2,13 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SavedFilterBar } from '../components/saved-filter-buttons';
+import { SavedFilterBar, type MatchNames } from '../components/saved-filter-buttons';
 import { NO_SAVED_FILTERS, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
 import type { ProductSort } from '@tallyui/pos';
 
 const current = { ...NO_SAVED_FILTERS, categoryId: 'drinks', onSale: true };
 const button = { id: 'one', name: 'Sale drinks', filters: current };
 const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn(), onUpdate = vi.fn(), onCustomise = vi.fn();
+const matchNames = vi.fn<MatchNames>((filters, search) => filters.onSale || search === 'wine' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']);
 const get = (id: string) => screen.getByTestId(id);
 const click = (id: string) => fireEvent.click(get(id));
 const typeName = (value: string) => fireEvent.change(get('save-as-name'), { target: { value } });
@@ -19,7 +20,7 @@ type Options = { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => S
 const bar = (picks: SavedFilters = current, buttons: SavedFilterButton[] = [], options: Options = {}) => <>
   <SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
     labelsOf={(filters) => ({ category: filters.categoryId && 'Drinks', tag: filters.tag && 'Red', collection: null })}
-    matchNames={(filters, search) => filters.onSale || search === 'wine' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
+    matchNames={matchNames}
     onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} onCustomise={onCustomise} /><PortalHost /></>;
 const mount = (...args: Parameters<typeof bar>) => render(bar(...args));
 
@@ -226,6 +227,16 @@ it('saves the picked Order by, and the usual order as no sort', async () => {
   expect(get('edit-quick-filter-order').textContent).toBe('Price, high to low');
   click('edit-quick-filter-order'); click('edit-quick-filter-order-default');
   expect(onUpdate).toHaveBeenLastCalledWith('one', { sort: null });
+});
+
+it('Edit previews in the button\'s Order by as it changes, and Save as button in no order of its own', async () => {
+  const view = await openEditor(sorted);
+  expect(matchNames).toHaveBeenLastCalledWith(current, undefined, sorted.sort);
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...sorted, sort: { field: 'stock', dir: 'asc' } }]));
+  expect(matchNames).toHaveBeenLastCalledWith(current, undefined, { field: 'stock', dir: 'asc' });
+  cleanup();
+  mount(current, [sorted], { sort: sorted.sort }); click('save-as-button');
+  expect(matchNames).toHaveBeenLastCalledWith(current, undefined, undefined);
 });
 
 it('lights a button with an Order by only once the grid\'s sort matches it', () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
@@ -15,7 +15,23 @@ type Labels = { category: string | null; tag: string | null; collection: string 
 type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null };
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
+export type MatchNames = (filters: SavedFilters, search?: string, sort?: ProductSort | null) => string[];
 export const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
+
+// v2's preview under a quick filter's conditions: how many products it would show (v2 stops at 200+), and the first five.
+export function QuickFilterMatches({ testID, matchNames, filters, search, sort }: {
+  testID: string; matchNames: MatchNames; filters: SavedFilters; search?: string; sort?: ProductSort | null;
+}) {
+  const { categoryId, onSale, tag, collection } = filters;
+  const names = useMemo(() => matchNames({ categoryId, onSale, tag, collection }, search, sort),
+    [matchNames, categoryId, onSale, tag, collection, search, sort]);
+  const count = names.length >= 200 ? '200+' : names.length;
+  const lines = names.length ? names.slice(0, 5) : ['No products match right now. You can still save this button.'];
+  return <View>
+    <Text testID={testID} className="text-sm font-medium">{`${count} ${count === 1 ? 'product' : 'products'} match on this device`}</Text>
+    {lines.map((line, index) => <Text key={index} className="text-sm text-muted-foreground">{line}</Text>)}
+  </View>;
+}
 
 function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemove }: {
   button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
@@ -54,10 +70,9 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
 // v2's Edit sheet: each change saves as it is made. The rows are the conditions the button held when the sheet opened.
 function EditQuickFilter({ button, original, originalSearch, labels, matchNames, onUpdate, onClose }: {
   button: SavedFilterButton; original: SavedFilters; originalSearch?: string; labels: Labels;
-  matchNames: (filters: SavedFilters, search?: string) => string[]; onUpdate: (patch: Patch) => void; onClose: () => void;
+  matchNames: MatchNames; onUpdate: (patch: Patch) => void; onClose: () => void;
 }) {
   const [name, setName] = useState(button.name);
-  const names = matchNames(button.filters, button.search);
   const rows = ([
     ['categoryId', `In category: ${labels.category ?? original.categoryId}`], ['onSale', 'On Sale'],
     ['tag', `Tag: ${labels.tag ?? original.tag}`], ['collection', `Collection: ${labels.collection ?? original.collection}`],
@@ -94,10 +109,7 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
         <Text>{`Search: ${originalSearch}`}</Text>
       </View>}
     </View>
-    <View>
-      <Text testID="edit-quick-filter-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
-      {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
-    </View>
+    <QuickFilterMatches testID="edit-quick-filter-matches" matchNames={matchNames} filters={button.filters} search={button.search} sort={button.sort} />
     <View className="gap-1.5">
       <Text className="text-sm font-medium">Then</Text>
       <Text className="text-sm text-muted-foreground">Order by</Text>
@@ -126,7 +138,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null;
   labels: Labels; labelsOf: (filters: SavedFilters) => Labels;
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
-  matchNames: (filters: SavedFilters, search?: string) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
+  matchNames: MatchNames; onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
   onAdd: (name: string, filters: SavedFilters, search?: string) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
   // v2's Customise filter bar in each saved button's menu opens the Filter bar sheet.
   onCustomise?: () => void;
@@ -142,7 +154,6 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   const kept = { categoryId: unchecked.includes('categoryId') ? null : active.categoryId,
     onSale: active.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : active.tag,
     collection: unchecked.includes('collection') ? null : active.collection };
-  const names = open ? matchNames(kept, searchTicked ? term : undefined) : [];
   const namePlaceholder = 'e.g. Sale wines';
   const rows = [
     ['categoryId', `In category: ${labels.category ?? active.categoryId}`, FolderIcon], ['onSale', 'On Sale', CoinIcon],
@@ -193,10 +204,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
             <Text>{`Search: ${term}`}</Text>
           </View>}
         </View>
-        <View>
-          <Text testID="save-as-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
-          {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
-        </View>
+        <QuickFilterMatches testID="save-as-matches" matchNames={matchNames} filters={kept} search={searchTicked ? term : undefined} />
         </ScrollView>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="save-as-cancel" onPress={() => setOpen(false)}><Text>Cancel</Text></Button>
