@@ -1745,6 +1745,17 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail-sync').click();
     await expect(sheet.getByTestId('store-order-sync-failed')).toBeVisible();
   } },
+  { id: '10.3.15s', title: 'Order sheet Sync on this till\'s own sale, store out of reach', state: "A synced till sale keeps v2's Sync beside Refund; pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText(/ · #\d+/).first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForLoadState('networkidle');
+    await page.route(/\/admin\/orders\/order_/, (route) => route.abort());
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('order-sync-failed')).toBeVisible();
+  } },
   { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
     await openArea(page, 'Orders');

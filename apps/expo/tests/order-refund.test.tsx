@@ -97,9 +97,9 @@ const applied = (batch: OrderRefundEnvelope[], refundId = 'tref_1:0'): Transport
 };
 const rejected = (code: string) => (batch: OrderRefundEnvelope[]): TransportOutcome => ({ kind: 'results',
   results: [{ id: batch[0].id, status: 'rejected', error: { code, message: `The store refused: ${code}` } }] });
-const sheet = ({ open = true, store = storeOrder, local = order }: { open?: boolean; store?: StoreOrder; local?: PosOrder } = {}) => <>
+const sheet = ({ open = true, store = storeOrder, local = order, details }: { open?: boolean; store?: StoreOrder; local?: PosOrder; details?: 'loading' | 'failed' } = {}) => <>
   <OrderDetailSheet order={open ? local : null} onClose={vi.fn()} formatDate={(iso) => iso.slice(0, 10)}
-    onRetry={vi.fn()} onFlush={vi.fn()} storeOrder={store} refunds={refunds} /><PortalHost /></>;
+    onRetry={vi.fn()} onFlush={vi.fn()} storeOrder={store} refunds={refunds} refundDetails={details} /><PortalHost /></>;
 function RereadSheet({ listed, appliedCount = 0 }: { listed: StoreOrder; appliedCount?: number }) {
   const store = useStoreOrderWithRefundLines(sessionState.session!, listed, appliedCount).order;
   return store && sheet({ store });
@@ -634,6 +634,17 @@ describe('Refund in the Orders sheet (#569)', () => {
     render(sheet({ store: { ...storeOrder, refunds: [{ id: 'r1', amountMinor: 200 }] } }));
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(200)}`);
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
+    expect((await screen.findByTestId('order-refund-admin')).textContent).toBe('Refund it in Medusa Admin.');
+  });
+
+  it.each<[string, StoreOrderRefund[], ('loading' | 'failed')?]>([
+    ['a fully refunded sale', [unitRefund('r1')]], ['an offered refund', []],
+    ['refunds being read', [{ id: 'r1', amountMinor: 200 }], 'loading'], ['refunds not read', [{ id: 'r1', amountMinor: 200 }], 'failed'],
+  ])('C9b: %s has no Medusa Admin line', async (_name, earlier, details) => {
+    render(sheet({ store: { ...storeOrder, refunds: earlier }, details }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); }); // This till's refund records load.
+    expect(!!screen.queryByTestId('order-detail-refund')).toBe(!earlier.length);
+    expect(screen.queryByTestId('order-refund-admin')).toBeNull();
   });
 
   it('C10: earlier goodwill of 2.00 caps the whole line at 10.00; adjustment −2.00 sends 1000 with adjustment −200', async () => {

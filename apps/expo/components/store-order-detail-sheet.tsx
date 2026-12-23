@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
@@ -12,14 +12,13 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
-import { OrderCustomerBlock } from './order-detail-sheet';
+import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
-import { RefreshFailedToast } from './refresh-failed-toast';
 import { recordTabListClasses, recordTabTriggerClasses } from './record-tab-classes';
 import { SummaryPaymentRow } from './summary-payments';
 
@@ -121,26 +120,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(false);
   const showReceipt = (showing: boolean) => { setReprint(showing ? 'fromOrder' : false); onReceiptChange?.(showing); };
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt' ? 'direct' : false); }, [order?.id, initialView]);
-  const [sync, setSync] = useState<'idle' | 'pending' | 'failed'>('idle');
-  const pending = useRef<Promise<boolean> | null>(null);
-  useEffect(() => {
-    setSync('idle');
-    return () => { pending.current = null; };
-  }, [order?.id, session?.baseUrl, session?.token]);
-  useEffect(() => {
-    if (sync !== 'failed') return;
-    const timer = setTimeout(() => setSync('idle'), 6_000);
-    return () => clearTimeout(timer);
-  }, [sync]);
-  const refresh = order && onSync ? async () => {
-    setSync('pending');
-    const read = onSync(order);
-    pending.current = read;
-    const refreshed = await read;
-    if (pending.current !== read) return;
-    pending.current = null;
-    setSync(refreshed ? 'idle' : 'failed');
-  } : undefined;
+  const sync = useSheetSync(order?.id, order && onSync ? () => onSync(order) : undefined);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const ownPayment = !!order && !order.clientOrderId && (session?.capabilities?.pluginContract ?? 0) >= OWN_PAYMENT_REFUND_PLUGIN_CONTRACT;
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
@@ -163,19 +143,15 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
     tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
   const paidMinor = order ? order.payments.reduce((total, payment) => total + payment.amountMinor, 0) : 0;
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
-    : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? 'Refund it in Medusa Admin.'
-    : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
-    : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
+    : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? REFUND_ADMIN_TEXT.lines_unknown
+    : refusal === 'own_payment_remainder' || refusal === 'rounding_unknown' ? REFUND_ADMIN_TEXT[refusal] : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
     else onClose();
   }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
-      {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2">
-        <RefreshFailedToast testID="store-order-sync-failed" title="Couldn't refresh this order."
-          description="The copy on this device is unchanged. Check your connection and try again." />
-      </View>}
+      {sync.state === 'failed' && <SheetSyncFailed testID="store-order-sync-failed" />}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
@@ -230,7 +206,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         footerSlot={<OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={taxIds} note={note} />}
         onRefund={onRefund}
-        onSync={refresh} syncDisabled={sync === 'pending'}
+        onSync={sync.refresh} syncDisabled={sync.state === 'pending'}
         onClose={onClose}
         onReceipt={() => showReceipt(true)} />
       </TabsContent>

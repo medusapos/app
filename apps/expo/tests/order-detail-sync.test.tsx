@@ -36,9 +36,9 @@ describe('order detail Sync (row 10.3)', () => {
     return code ? { ...order, error: { code, message: 'Refused' } } : order;
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
-  function sheet(order: PosOrder | null, onRetry = vi.fn(async () => 1), onFlush = vi.fn(async () => {})) {
+  function sheet(order: PosOrder | null, onRetry = vi.fn(async () => 1), onFlush = vi.fn(async () => {}), onRefresh?: (order: PosOrder) => Promise<boolean>) {
     return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={onRetry}
-      onFlush={onFlush} /><PortalHost /></SessionProvider>;
+      onFlush={onFlush} onRefresh={onRefresh} /><PortalHost /></SessionProvider>;
   }
   const disabled = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true';
 
@@ -143,6 +143,49 @@ describe('order detail Sync (row 10.3)', () => {
     expect(actions.getByTestId('order-detail-close')).toBeTruthy();
     expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-sync')).toBeNull();
+  });
+
+  describe('with a refresh handler', () => {
+    const stored = (syncStatus: PosOrderSyncStatus = 'applied'): PosOrder => ({ ...sale(syncStatus), serverRefs: { orderId: 'order_1', totalMinor: 1200 } });
+    let answer!: (refreshed: boolean) => void;
+    const onRefresh = vi.fn((_order: PosOrder) => new Promise<boolean>(resolve => { answer = resolve; }));
+    afterEach(() => { vi.useRealTimers(); onRefresh.mockClear(); });
+
+    it('Sync reads an applied sale, waits for the answer and shows a failure for six seconds', async () => {
+      const [onRetry, onFlush, order] = [vi.fn(async () => 1), vi.fn(async () => {}), stored()];
+      render(sheet(order, onRetry, onFlush, onRefresh));
+      const sync = await screen.findByTestId('order-detail-sync');
+      vi.useFakeTimers();
+      fireEvent.click(sync);
+      expect(onRefresh).toHaveBeenCalledExactlyOnceWith(order);
+      expect(disabled(sync)).toBe(true);
+      await act(async () => answer(false));
+      expect(disabled(sync)).toBe(false);
+      act(() => { vi.advanceTimersByTime(5_999); });
+      expect(screen.getByTestId('order-sync-failed').textContent)
+        .toBe("Couldn't refresh this order.The copy on this device is unchanged. Check your connection and try again.");
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByTestId('order-sync-failed')).toBeNull();
+      for (const send of [onRetry, onFlush]) expect(send).not.toHaveBeenCalled();
+    });
+
+    it.each([['another sale is open', stored()], ['the sheet is closed', null]])('drops an answer that arrives when %s', async (_name, next) => {
+      const order = stored();
+      const { rerender } = render(sheet(order, undefined, undefined, onRefresh));
+      fireEvent.click(await screen.findByTestId('order-detail-sync'));
+      rerender(sheet(next, undefined, undefined, onRefresh));
+      await act(async () => answer(false));
+      rerender(sheet(next ?? order, undefined, undefined, onRefresh));
+      expect(screen.queryByTestId('order-sync-failed')).toBeNull();
+      expect(disabled(screen.getByTestId('order-detail-sync'))).toBe(false);
+    });
+
+    it('a pending sale still sends and does not refresh', async () => {
+      const onFlush = vi.fn(async () => {});
+      render(sheet(stored('pending'), undefined, onFlush, onRefresh));
+      await act(async () => { fireEvent.click(await screen.findByTestId('order-detail-sync')); });
+      expect([onFlush, onRefresh].map(fn => fn.mock.calls.length)).toEqual([1, 0]);
+    });
   });
 
   it('Sync is disabled while the send is in flight, and enabled again after it', async () => {
