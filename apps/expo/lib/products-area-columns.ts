@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCashierColumnStorage } from './cashier-storage-key';
 import { columnDropIndex, loadColumnOrder, moveColumn } from './column-order';
 import type { SessionStorage } from './session';
 
 // The Products table's optional columns, in v2's order (Image first, Actions last).
-export type ProductsAreaColumn = 'image' | 'id' | 'name' | 'type' | 'sku' | 'barcode' | 'stock' | 'stockStatus' | 'category' | 'tags' | 'price'
+export type ProductsAreaColumn = 'image' | 'id' | 'name' | 'type' | 'sku' | 'barcode' | 'stock' | 'stockStatus' | 'category' | 'tags' | 'collection' | 'price'
   | 'regularPrice' | 'salePrice' | 'dateCreated' | 'dateModified' | 'actions';
 export const PRODUCTS_AREA_COLUMNS: { id: ProductsAreaColumn; label: string }[] = [
   { id: 'image', label: 'Image' }, { id: 'id', label: 'ID' }, { id: 'name', label: 'Product' }, { id: 'type', label: 'Type' }, { id: 'sku', label: 'SKU' },
   { id: 'barcode', label: 'Barcode' }, { id: 'stock', label: 'Stock' },
-  { id: 'stockStatus', label: 'Stock Status' }, { id: 'category', label: 'Categories' }, { id: 'tags', label: 'Tags' }, { id: 'price', label: 'Price' },
+  { id: 'stockStatus', label: 'Stock Status' }, { id: 'category', label: 'Categories' }, { id: 'tags', label: 'Tags' },
+  { id: 'collection', label: 'Collection' }, { id: 'price', label: 'Price' },
   { id: 'regularPrice', label: 'Regular Price' }, { id: 'salePrice', label: 'Sale Price' },
   { id: 'dateCreated', label: 'Date Created' }, { id: 'dateModified', label: 'Date Modified' },
   { id: 'actions', label: 'Actions' },
@@ -19,9 +21,9 @@ export const PRODUCTS_AREA_PRODUCT_LINES: { id: ProductsAreaProductLine; label: 
   { id: 'productSku', label: 'SKU' }, { id: 'productBarcode', label: 'Barcode' }, { id: 'productAttributes', label: 'Attributes' },
 ];
 export type ProductsAreaColumnSettings = Record<ProductsAreaColumn | ProductsAreaProductLine, boolean>;
-// v2's Products table (initial-settings.json, products/index.mdx) starts with ID, Type, SKU, Barcode, Tags, dates and the Product lines off.
+// v2's Products table (initial-settings.json, products/index.mdx) starts with ID, Type, SKU, Barcode, Tags, Collection, dates and the Product lines off.
 export const DEFAULT_PRODUCTS_AREA_COLUMNS: ProductsAreaColumnSettings = {
-  image: true, id: false, name: true, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, price: true,
+  image: true, id: false, name: true, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, collection: false, price: true,
   regularPrice: true, salePrice: true, productSku: false, productBarcode: false, productAttributes: false,
   dateCreated: false, dateModified: false, actions: true,
 };
@@ -44,7 +46,7 @@ export function saveProductsAreaColumns(storage: SessionStorage | null, baseUrl:
 
 // The table's column order is kept apart from the switches.
 export const DEFAULT_PRODUCTS_AREA_COLUMN_ORDER: ProductsAreaColumn[] = [
-  'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice',
+  'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'collection', 'price', 'regularPrice', 'salePrice',
   'dateCreated', 'dateModified', 'actions',
 ];
 const ORDER_PREFIX = 'medusapos.products-area-column-order.';
@@ -60,10 +62,11 @@ export const moveProductsAreaColumn = moveColumn<ProductsAreaColumn>;
 export const productsAreaDropIndex = columnDropIndex;
 
 const listeners = new Set<() => void>();
-export function useProductsAreaColumns(storage: SessionStorage | null, baseUrl: string): {
+export function useProductsAreaColumns(storeStorage: SessionStorage | null, baseUrl: string, email = ''): {
   settings: ProductsAreaColumnSettings; save: (next: ProductsAreaColumnSettings) => void; reset: () => void;
   order: ProductsAreaColumn[]; saveOrder: (next: ProductsAreaColumn[]) => void;
 } {
+  const storage = useCashierColumnStorage(storeStorage, email);
   const [settings, setSettings] = useState(() => loadProductsAreaColumns(storage, baseUrl));
   const [order, setOrder] = useState(() => loadProductsAreaColumnOrder(storage, baseUrl));
   useEffect(() => {

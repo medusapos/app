@@ -8,7 +8,7 @@ import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useOrderColumns>) {
   const [open, setOpen] = useState(false);
-  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
+  const { boxes, drag, gripProps } = useColumnDrag(open, order, saveOrder);
   return <>
     <Tooltip>
       <TooltipTrigger asChild>
@@ -37,7 +37,7 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
                 return <View key={id} className={`flex-row items-center gap-3${parent ? ' pl-[46px]' : ''}`}>
                   {!parent && <View testID={`orders-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                     className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                    onPointerDown={(event) => { event.preventDefault(); startDrag(unit, event.nativeEvent.clientY); }}>
+                    {...gripProps(unit)}>
                     <GripVerticalIcon size={16} />
                   </View>}
                   <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]}

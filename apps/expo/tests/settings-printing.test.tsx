@@ -13,7 +13,7 @@ import { addPrinterProfileCollection, PrintError, SYSTEM_PRINTER_ID, type PosOrd
 import { useOutboxOrders } from '../lib/outbox-context';
 import { NETWORK_PRINT_FAILED } from '../lib/print-failure';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
-import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
+import { openDrawerOn, printDiagnosticPage, printTestReceipt } from '../lib/thermal-printing';
 import { loadReceiptPrinter, printReceiptPage, saveReceiptPrinter } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -53,7 +53,7 @@ vi.mock('../lib/outbox-context', async (importOriginal) => ({
 }));
 // Observe the printer form actions; the queue stays real.
 vi.mock('../lib/thermal-printing', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../lib/thermal-printing')>(), printTestReceipt: vi.fn(), openDrawerOn: vi.fn(),
+  ...await importOriginal<typeof import('../lib/thermal-printing')>(), printDiagnosticPage: vi.fn(), printTestReceipt: vi.fn(), openDrawerOn: vi.fn(),
 }));
 // Metro's choice of native-print: the OS print dialog on a native till, none on the web.
 vi.mock('../lib/native-print', () => ({ get nativePrintHtml() { return Platform.OS === 'web' ? undefined : async () => {}; } }));
@@ -507,6 +507,31 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(seen).not.toContain(true);
   });
 
+  it('keeps the Printers heading and help link while waiting to show the saved default and Add printer', async () => {
+    await printers.insert(counter);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const query = printers.storageInstance.query.bind(printers.storageInstance);
+    const read = vi.spyOn(printers.storageInstance, 'query').mockImplementation(async (request) => {
+      await pending;
+      return query(request);
+    });
+    try {
+      const group = within(await openPrinting());
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      expect(group.getByText('Printers')).toBeTruthy();
+      expect(group.getByText('Devices receipts can be sent to.')).toBeTruthy();
+      expect(group.getByTestId('printing-having-trouble')).toBeTruthy();
+      expect(group.queryAllByTestId(/^settings-printer-/)).toHaveLength(0);
+      expect(group.queryByText('Default')).toBeNull();
+      expect(group.queryByTestId('settings-printers-empty')).toBeNull();
+      expect(group.queryByTestId('settings-add-printer')).toBeNull();
+    } finally { release(); read.mockRestore(); }
+    const row = within(await screen.findByTestId('settings-printer-counter'));
+    expect(row.getByTestId('settings-printer-counter-default').textContent).toBe('Default');
+    expect(screen.getByTestId('settings-add-printer')).toBeTruthy();
+  });
+
   it('opens the receipt printer guide in a new tab from the empty state', async () => {
     const empty = await within(await openPrinting()).findByTestId('settings-printers-empty');
     const link = within(empty).getByRole('link', { name: 'Open the printer guide' });
@@ -657,7 +682,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer explains browser support before Name on the web', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     const notice = dialog.getByTestId('printer-form-web-notice');
     expect(notice.textContent).toBe('Web browsers can print directly to Epson and Star Micronics printers over the network.');
@@ -669,7 +694,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     Platform.OS = 'ios';
     try {
       const group = await openPrinting();
-      fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+      fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
       const dialog = within(await screen.findByTestId('printer-dialog'));
       expect(dialog.queryByTestId('printer-form-web-notice')).toBeNull();
     } finally { Platform.OS = original; }
@@ -677,8 +702,9 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer saves an Epson printer with Auto-open cash drawer on, and lists it', async () => {
     const group = await openPrinting();
+    const add = await within(group).findByRole('button', { name: 'Add printer' });
     expect(screen.queryByTestId('settings-printers-note')).toBeNull();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(add);
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Add printer')).toBeTruthy();
     expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-[800px]');
@@ -719,7 +745,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('Add printer saves a Star printer in Star Line Mode with Auto-open cash drawer on', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
@@ -736,7 +762,7 @@ describe('Settings › Printing › Printers, network printers', () => {
   it('adding a default printer confirms it is the default and clears the test print message', async () => {
     const dialog = await addPrinterForm();
     fireEvent.click(dialog.getByTestId('printer-form-default'));
-    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     expect(await dialog.findByTestId('printer-form-test-status')).toBeTruthy();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
@@ -759,7 +785,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it('shows a refusal in the form and saves nothing', async () => {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Back' } });
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.9' } });
@@ -939,7 +965,7 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   async function addPrinterForm() {
     const group = await openPrinting();
-    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await within(group).findByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
@@ -949,16 +975,19 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it("the form's Test Print sends the draft and says how it went, saving nothing", async () => {
     const dialog = await addPrinterForm();
-    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
-    expect(printTestReceipt).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5' }), { name: 'Your store', currency: 'USD' });
+    expect(printDiagnosticPage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5', columns: 42 }), expect.any(String));
+    expect(printTestReceipt).not.toHaveBeenCalled();
     expect((await dialog.findByTestId('printer-form-test-status')).textContent).toBe('Sent to Counter');
+    expect(dialog.getByTestId('printer-form-test-page').textContent).toBe('Test page 1 · 42 characters per line');
     expect(dialog.queryByTestId('printer-form-test-status-help')).toBeNull();
-    vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('unreachable'));
+    vi.mocked(printDiagnosticPage).mockRejectedValueOnce(new Error('unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
+    expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
     const notice = dialog.getByTestId('printer-form-test-status');
     expect(notice.getAttribute('role')).toBe('alert');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -973,7 +1002,7 @@ describe('Settings › Printing › Printers, network printers', () => {
   it('shows cover advice and help for a failed Test Print but keeps the drawer failure message', async () => {
     const dialog = await addPrinterForm();
     const error = new PrintError('failed', 'Epson print failed (code: EPTR_COVER_OPEN)');
-    vi.mocked(printTestReceipt).mockRejectedValueOnce(error);
+    vi.mocked(printDiagnosticPage).mockRejectedValueOnce(error);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe('Check the paper and close the cover, then try again.');
     expect(within(dialog.getByTestId('printer-form-test-status')).getByTestId('printer-form-test-status-help').textContent).toBe('Having trouble?');
@@ -990,6 +1019,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5' }));
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
     expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Cash drawer opened');
+    expect(printDiagnosticPage).not.toHaveBeenCalled();
     expect(printTestReceipt).not.toHaveBeenCalled();
     expect(await saved()).toEqual([]);
   });
@@ -1023,16 +1053,23 @@ describe('Settings › Printing › Printers, network printers', () => {
   it('a second Test Print while the first is pending sends nothing, and the form says it is sending', async () => {
     const dialog = await addPrinterForm();
     let settle!: () => void;
-    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
     const button = dialog.getByTestId('printer-form-test');
     fireEvent.click(button);
     await act(async () => { fireEvent.click(button); });
-    expect(printTestReceipt).toHaveBeenCalledTimes(1);
+    expect(printDiagnosticPage).toHaveBeenCalledTimes(1);
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sending to Counter…');
+    expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
+    fireEvent.click(dialog.getByTestId('printer-form-paper-58'));
     await act(async () => { settle(); });
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
+    expect(dialog.getByTestId('printer-form-test-page').textContent).toBe('Test page 1 · 42 characters per line');
     await act(async () => { fireEvent.click(button); });
-    expect(printTestReceipt).toHaveBeenCalledTimes(2);
+    expect(printDiagnosticPage).toHaveBeenCalledTimes(2);
+    expect(dialog.getByTestId('printer-form-test-page').textContent).toBe('Test page 2 · 32 characters per line');
+    vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
   });
 
   it('a second Open drawer while the first is pending kicks once', async () => {
@@ -1067,7 +1104,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
     expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Cash drawer opened');
-    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
     expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
@@ -1076,24 +1113,32 @@ describe('Settings › Printing › Printers, network printers', () => {
   it('a send still pending from a closed form does not hold the reopened form', async () => {
     const dialog = await addPrinterForm();
     let settle!: () => void;
-    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    expect(dialog.getByTestId('printer-form-test-page')).toBeTruthy();
     fireEvent.click(dialog.getByTestId('printer-form-test'));
+    expect(dialog.queryByTestId('printer-form-test-page')).toBeNull();
     fireEvent.click(dialog.getByTestId('printer-dialog-close'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     const reopened = within(await screen.findByTestId('printer-dialog'));
     fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(reopened.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(reopened.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
     await act(async () => { fireEvent.click(reopened.getByTestId('printer-form-test')); });
-    expect(printTestReceipt).toHaveBeenCalledTimes(2);
+    expect(printDiagnosticPage).toHaveBeenCalledTimes(3);
+    expect(reopened.getByTestId('printer-form-test-page').textContent).toBe('Test page 1 · 42 characters per line');
     await act(async () => { settle(); });
+    vi.mocked(printDiagnosticPage).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(reopened.getByTestId('printer-form-test')); });
+    expect(reopened.getByTestId('printer-form-test-page').textContent).toBe('Test page 2 · 42 characters per line');
   });
 
   it("a slower earlier Test Print never overwrites a later Open drawer's status", async () => {
     const dialog = await addPrinterForm();
     let fail!: (error: unknown) => void;
-    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((_, reject) => { fail = reject; }));
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((_, reject) => { fail = reject; }));
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
@@ -1118,12 +1163,13 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(dialog.getByTestId(pick));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(text));
+    expect(printDiagnosticPage).not.toHaveBeenCalled();
     expect(printTestReceipt).not.toHaveBeenCalled();
   });
 
   it("the form's Test Print to an unreachable Epson ESC/POS printer reports a network failure", async () => {
     const dialog = await addPrinterForm();
-    vi.mocked(printTestReceipt).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
+    vi.mocked(printDiagnosticPage).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
@@ -1131,12 +1177,12 @@ describe('Settings › Printing › Printers, network printers', () => {
 
   it("an earlier opening's pending form Test Print never shows its outcome in a later opening", async () => {
     let settle!: () => void;
-    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
     let dialog = await addPrinterForm();
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     fireEvent.click(dialog.getByTestId('printer-form-cancel'));
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Add printer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
     dialog = within(await screen.findByTestId('printer-dialog'));
     await act(async () => { settle(); });
     expect(dialog.queryByTestId('printer-form-test-status')).toBeNull();

@@ -13,7 +13,7 @@ import { NetworkPrintError } from './print-failure';
 import { useAutoPrintReceipt } from './printing-settings';
 import { BUILT_IN_PRINTER } from './printers';
 import { sampleReceipt } from './receipt-templates';
-import { drawerPrinter, isStoredOpensDrawer, openCashDrawer, openDrawerOn, printReceiptToNetwork, printTestReceipt, printToNetwork, useCashDrawerOnSale } from './thermal-printing';
+import { drawerPrinter, isStoredOpensDrawer, openCashDrawer, openDrawerOn, printDiagnosticPage, printReceiptToNetwork, printTestReceipt, printToNetwork, useCashDrawerOnSale } from './thermal-printing';
 
 addRxPlugin(RxDBDevModePlugin);
 
@@ -211,6 +211,24 @@ describe('openCashDrawer', () => {
     await expect(openCashDrawer(await ordersWith(epson))).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('printDiagnosticPage', () => {
+  it('sends one diagnostic page without pulsing the automatic drawer', async () => {
+    await printDiagnosticPage(epson, '2026-12-22');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const hex = sentHex()[0]!;
+    expect(hex).toContain('343220636f6c756d6e73'); // 42 columns
+    expect(hex).not.toContain('101401');
+    expect(hex).not.toContain('1b7000');
+  });
+
+  it('refuses an unsupported printer without sending anything', async () => {
+    await expect(printDiagnosticPage({ ...epson, vendor: 'generic' }, '2026-12-22')).rejects.toMatchObject({
+      code: 'unsupported', message: 'Counter is not an Epson or Star network printer',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

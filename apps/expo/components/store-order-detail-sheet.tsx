@@ -157,7 +157,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2">
         <RefreshFailedToast testID="store-order-sync-failed" title="Couldn't refresh this order."
-          description="The copy on this device is unchanged." />
+          description="The copy on this device is unchanged. Check your connection and try again." />
       </View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">

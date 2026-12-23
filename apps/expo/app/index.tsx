@@ -59,7 +59,8 @@ import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegist
 import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { GiftReceiptPreview } from '../components/gift-receipt-preview';
-import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { NativeThermalReceipt } from '../components/native-thermal-receipt';
+import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, resolveReceiptPrinter, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton, type ProductSettingsSheet } from '../components/product-settings';
 import {
@@ -87,6 +88,7 @@ import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
 import { useOutboxContext } from '../lib/outbox-context';
+import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
 import { usePrinterProfiles } from '../lib/printers';
 import { isStoredOpensDrawer, offersReceiptPickers, printReceiptToNetwork, useCashDrawerOnSale } from '../lib/thermal-printing';
@@ -97,10 +99,12 @@ import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, sameSort, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { nativePrintHtml } from '../lib/native-print';
-import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinterPick, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
+import { useCameraHeight } from '../lib/camera-height';
+import { cameraDecoder } from '../lib/camera-decoder';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
@@ -216,7 +220,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (fresh.length) void reconcileStock();
   }, [recent, reconcileStock]);
   // The Orders badge counts sales needing attention and card refunds to check.
-  const attentionCount = needsAttention(recent, { stuckCommandIds: outboxState.stuck?.commandIds }).length;
+  const outstanding = useOutstandingSales();
+  const attentionCount = needsAttention(mergeSales(recent, outstanding), { stuckCommandIds: outboxState.stuck?.commandIds }).length;
   const refundChecks = useRefundChecks(session);
   useFrameBadge('orders', attentionCount + refundChecks.length);
   // The session's capability, not the held sync context's: a sale checks what the store accepts now (ADR-062).
@@ -339,7 +344,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);
   // customerSafeSale already replaced each method ID with its customer-facing label.
-  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method });
+  useSaleDisplay(display.service, displaySale, { receipt: { storeName: settings.storeName }, methodTitle: (method) => method,
+    declinedMessage: 'Payment declined — please try another payment method.' });
   // v2's cart foot: one "Checkout {total}" opens the tender on Cash through the register gate, where the cashier picks
   // the method (Card terminal included), and a ⋮ menu holds Order details (v2's sheet, holding the note) and Void,
   // which asks first: the open sale has no copy to restore.
@@ -502,7 +508,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
-  const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
+  const cameraHeight = useCameraHeight(defaultStorage(), session.baseUrl, session.email, scannerSettings.cameraHeight);
   const onTooShort = (code: string) => {
     if (counting) return scanToast.show({ kind: 'counting' });
     if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
@@ -512,16 +519,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // subscription. Short camera reads warn on every decode.
   const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
+  const decoder = useMemo(cameraDecoder, []);
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
-  // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
+  // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const onCameraHeightChange = (height: number) => {
-    const cameraHeight = Math.round(height);
-    if (cameraHeight === scannerSettings.cameraHeight) return;
-    try { saveScannerSettings({ ...scannerSettings, cameraHeight }); } catch { /* keep the saved height */ }
-  };
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
+  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
+  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
@@ -553,7 +556,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
     if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
       playScanFeedback(scannerSettings, 'failure');
-      scanToast.show({ kind: 'out-of-stock', name: traits.getName(entry.product), code });
+      scanToast.show({ kind: 'out-of-stock', name: scanName(entry), code });
       return;
     }
     playScanFeedback(scannerSettings, 'success');
@@ -561,9 +564,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (typeof added === 'object') clearCatalogueQuery();
     showAdded(entry, added);
   };
+  const scanName = (entry: Parameters<typeof add>[0]) =>
+    scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1);
   const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
-    if (typeof added === 'object') scanToast.show({ kind: 'added',
-      description: scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1) });
+    if (typeof added === 'object') scanToast.show({ kind: 'added', description: scanName(entry) });
     else scanToast.clear();
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
@@ -835,10 +839,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={cameraActive && cameraOn && !counting}
-      cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
+      cameraScanner={{ decoder, viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         readiness: !online ? 'Offline — only products already on this device will scan.'
           : catalogueState === 'loading' ? 'Sync is still starting — some products may not be found yet.' : undefined,
-        scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
+        scanCount: camera.scanCount, height: cameraHeight.height, onHeightChange: cameraHeight.save }} />
     </View>
     {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
     {quiet ? <View testID="sync-status-quiet" />
@@ -978,7 +982,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
-  const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
+  const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session.baseUrl, receiptTemplateId, saleId);
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
@@ -1022,14 +1026,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
-  const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
+  const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers,
+    resolveReceiptPrinter(receiptTemplateId, printers, printerId, autoId).printer.id) : undefined;
   const [lastPrint, setLastPrint] = useState<{ saleId: string; label: string }>();
   const printedLabel = lastPrint?.saleId === saleId ? lastPrint?.label : undefined;
   const onPrintDone = () => {
     const label = paidPrintedLabel(networkPrinter, Platform.OS);
     if (saleId && saleId === currentSaleId.current && label) setLastPrint({ saleId, label });
   };
-  // A native till sends the chosen template's page to the OS print dialog (at2b).
+  // A native till draws thermal templates directly and sends the chosen template's page to the OS print dialog.
   const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
     : nativeArgs ? () => printSalePage(receiptPrintPage(receiptTemplateId, paidReceiptData(nativeArgs)))
@@ -1070,11 +1075,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {printedLabel ? <Text testID="paid-print-done" className="mt-2 text-center text-muted-foreground">{printedLabel}</Text> : null}
     </View>}
     {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
-      printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
+      autoPrinterId={autoId} printerPick={pick} onPrinterChange={setPick} topInset={paidHeadline ? 0 : leadInset} />}
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className={`min-h-0 flex-1 px-3 pb-3${pickers && (!paper || networkPrinter) ? ' pt-3' : ''}`}>
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : Platform.OS !== 'web' && receiptTemplateId === 'gift' && paidArgs ? <GiftReceiptPreview receipt={paidReceiptData(paidArgs)} />
+        : Platform.OS !== 'web' && thermalArgs ? <NativeThermalReceipt receipt={paidReceiptData(thermalArgs)} paper={thermalArgs.paper} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
@@ -1164,7 +1170,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
-        online={online} openCarts={openCarts} paying={sale.order.payments.some(isInMotion)}
+        online={online} openCarts={openCarts} cashierParked={cashierParked.length} paying={sale.order.payments.some(isInMotion)}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
         open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
         onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}

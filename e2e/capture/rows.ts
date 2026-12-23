@@ -66,6 +66,12 @@ async function clearOrderColumns(page: Page) {
     .forEach(key => localStorage.removeItem(key)));
 }
 
+// The thermal template outlasts its row; the sales of later rows read the standard receipt's Total.
+async function clearReceiptTemplate(page: Page) {
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('medusapos.receipt-template.'))
+    .forEach(key => localStorage.removeItem(key)));
+}
+
 // Signs out from the user sheet, past "Sign out anyway" while the register is open; ends on the Sign in screen.
 async function signOut(page: Page) {
   await page.getByTestId('user-menu').click();
@@ -141,7 +147,11 @@ async function healthArea(page: Page, size: Size, id: string) {
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
-export function cameraStub({ code, denied }: { code: string; denied: boolean }) {
+export function cameraStub({ code, denied, prompt }: { code: string; denied: boolean; prompt?: boolean }) {
+  const query = navigator.permissions.query.bind(navigator.permissions);
+  const state: PermissionState = prompt ? 'prompt' : denied ? 'denied' : 'granted';
+  const status = Object.assign(new EventTarget(), { name: 'camera', state, onchange: null });
+  navigator.permissions.query = (descriptor) => descriptor.name === 'camera' ? Promise.resolve(status) : query(descriptor);
   const w = window as unknown as { BarcodeDetector: unknown; __cameraCode?: boolean; __cameraStream?: MediaStream };
   navigator.mediaDevices.getUserMedia = async () => denied ? Promise.reject(new DOMException('denied', 'NotAllowedError'))
     : (w.__cameraStream = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).captureStream());
@@ -151,7 +161,8 @@ export function cameraStub({ code, denied }: { code: string; denied: boolean }) 
 // Stubs the camera before Settings draws the switch, so the host browser's BarcodeDetector never matters, and turns Use
 // camera on by clicking only if a stored choice turned it off. It's on by default, as in v2, so nothing needs restoring.
 async function cameraOn(page: Page, size: Size) {
-  await page.evaluate(cameraStub, { code: '', denied: false });
+  const stub = await page.addInitScript(cameraStub, { code: '', denied: false });
+  try { await page.reload(); } finally { await stub.dispose(); }
   await settings(page, size, 'scanner');
   const camera = page.getByRole('switch', { name: 'Use camera to scan barcodes' });
   if (await camera.getAttribute('aria-checked') === 'false') await camera.click();
@@ -435,6 +446,26 @@ export const rows: CaptureRow[] = [
       });
     }
   } },
+  { id: '02a.8', title: 'Save as button, no name yet', state: 'Save as button just opened over On Sale + Drinks: the name field focused, its placeholder on the chip, an icon per condition', reach: async (page) => {
+    const undo = await saleOn('E2E-2');
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await page.getByTestId('filter-chip-onSale').click();
+      await page.getByRole('radiogroup', { name: 'Categories' }).getByRole('radio', { name: 'Drinks', exact: true }).click();
+      await page.getByTestId('save-as-button').click();
+      await expect(page.getByTestId('save-as-name')).toBeFocused();
+      await expect(page.getByTestId('save-as-preview')).toHaveText('e.g. Sale wines');
+    } finally {
+      await undo();
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('capture-02a.8-dropped')) return;
+        sessionStorage.setItem('capture-02a.8-dropped', '1');
+        for (const key of Object.keys(localStorage)) {
+          if (['medusapos.sale-filters.', 'medusapos.saved-filter-buttons.', 'medusapos.catalogue.'].some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+        }
+      });
+    }
+  } },
   { id: '02a.5', title: 'Saved filter button', state: 'Phone filter bar with the saved "Sale drinks" button lit after the pills', only: ['phone'], reach: async (page) => {
     const undo = await saleOn('E2E-2');
     try {
@@ -595,6 +626,12 @@ export const rows: CaptureRow[] = [
     await cameraOn(page, size);
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
     await expect(page.getByTestId('camera-scanner-panel')).toBeVisible();
+  } },
+  { id: '02.20.2', title: 'Camera scanner, first use', state: 'The camera scanner before the browser was asked: the explanation and Allow camera (v2 bs-3-allow-camera)', only: ['desktop', 'phone'], reach: async (page) => {
+    const stub = await page.addInitScript(cameraStub, { code: '', denied: false, prompt: true });
+    try { await page.reload(); } finally { await stub.dispose(); }
+    await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
+    await expect(page.getByTestId('camera-permission-request')).toBeVisible();
   } },
   { id: '03a', title: 'Cart with items', state: 'Three lines in the cart', reach: async (page, size) => {
     await add(page, 'E2E-1', 'E2E-2', 'E2E-3');
@@ -834,6 +871,13 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-note-print').click();
     await expect(page.getByTestId('cart-receipt-not-paid')).toHaveText(/^Not paid · €\d+\.\d{2} due$/);
   } },
+  { id: '05a.5.2', title: 'Order details, thermal draft receipt', state: "The open cart's receipt with Thermal 80 mm chosen: the amount due, both lists and the zoom (v2 rc-5-receipt-view)", reach: async (page, size) => {
+    await rows.find(row => row.id === '05a.5')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-thermal-80mm').click();
+    await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+    await expect(page.getByTestId('cart-receipt-not-paid')).toBeVisible();
+  } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
@@ -884,6 +928,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
+  { id: '07p', title: 'Paid receipt, Printer list', state: 'Paid screen after a cash sale, the Printer list open: Auto first, then the print dialog', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-printer-select').click();
+    await expect(page.getByTestId('receipt-printer-auto')).toBeVisible();
+    await expect(page.getByTestId('receipt-printer-option-system')).toHaveText('Print dialog');
+  } },
   { id: '07z', title: 'Paid receipt zoom', state: 'Paid screen after a cash sale, the preview zoomed out to 80% (v2 j2-6)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
     const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
@@ -897,6 +947,11 @@ export const rows: CaptureRow[] = [
     for (let i = 0; i < 12 && await zoomOut.isEnabled(); i++) await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('10%');
     await expect(zoomOut).toBeDisabled();
+  } },
+  { id: '07z.2', title: 'Paid receipt zoom, pointed at', state: 'Paid screen after a cash sale, the pointer on the minus button: its tooltip says Zoom out (v2 receipt-preview-viewport.web.tsx)', only: ['tablet'], keepPointer: true, reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Zoom out');
   } },
   { id: '07p', title: 'Orders in print, paid sale waiting', state: 'Orders printed (print media) while a cash sale waits on the paid screen (r2)', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
@@ -1067,7 +1122,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-template-option-thermal-80mm').click();
     await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
     await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
-  } },
+  }, after: clearReceiptTemplate },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1415,6 +1470,16 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '10.3z.1', title: 'Orders reprint, thermal template and the print dialog', state: "A till sale's Orders Receipt with the thermal 80mm template and only the print dialog to print on: the note under the pickers (v2 mismatch-badge.tsx)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await page.getByTestId('order-detail-receipt').click();
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-thermal-80mm').click();
+    await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
+    await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+  }, after: clearReceiptTemplate },
   { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Back, Email Receipt, Download PDF and Print receipt as the main button, last (v2 print-sheet.tsx)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
@@ -1725,6 +1790,13 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('store-order-detail-paid-in-full')).toHaveText('Paid in full');
   } },
+  { id: '10.3.10.1', title: "Store order sheet, Edit tab of another till's sale", state: "Another till's cash sale, Edit tab: the Cashier row with Set at the sale above the form and Close in the ruled footer (v2 orders/edit/form.tsx)", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.10')!.reach(page, size);
+    await page.getByTestId('store-order-tab-edit').click();
+    await expect(page.getByTestId('store-order-edit-form')).toBeVisible();
+    await expect(page.getByTestId('store-order-edit-cashier')).toBeVisible();
+    await expect(page.getByTestId('store-order-edit-close')).toBeInViewport();
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
@@ -1761,6 +1833,32 @@ export const rows: CaptureRow[] = [
     expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   } },
   // AUDIT 18: v2's orders/cells/actions.tsx makes the chevron the Open button for a mouse.
+  { id: '10.17', title: 'Orders, one match', state: 'Orders searched down to one order: the table card still reaches the footer (v2 data-table surface)', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    const first = page.getByTestId(/^orders-row-(?!day-)/).filter({ hasText: /#\d+/ }).first();
+    await expect(first).toBeVisible();
+    const reference = (await first.innerText()).match(/#(\d+)/)![1]!;
+    await page.getByTestId('orders-search').fill(reference);
+    await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of/);
+  } },
+  { id: '10.18', title: 'Orders, next page loading', state: 'Load more pressed with the next page held: a spinner under the last row, above Load more (v2 list-footer)', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    // The store says there is another page, and that page never answers.
+    await page.route('**/admin/orders?**', async (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() !== 'GET' || !url.searchParams.has('offset')) return route.continue();
+      if (Number(url.searchParams.get('offset')) > 0) return;
+      const response = await route.fetch();
+      const body = await response.json() as { orders: unknown[]; count: number };
+      await route.fulfill({ response, json: { ...body, count: body.orders.length + 15 } });
+    });
+    await openArea(page, 'Orders');
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
+    await page.getByTestId('orders-load-more').click();
+    await expect(page.getByTestId('orders-loading-more')).toBeVisible();
+    await page.getByTestId('orders-load-more').scrollIntoViewIfNeeded();
+  } },
   { id: '10.15', title: 'Orders chevron opens on a mouse', state: 'Orders on a desktop with Actions shown: the pointer over the till sale\'s chevron, a button named Open order; the row itself is not a button (v2 cells/actions.tsx)', only: ['desktop'], reach: async (page, size) => {
     await sell(page, size, 'E2E-3');
     await openArea(page, 'Orders');
@@ -1902,6 +2000,11 @@ export const rows: CaptureRow[] = [
     await page.keyboard.press('ArrowDown');
     await expect(rows.nth(1)).toBeFocused();
   } },
+  { id: '10.12.1', title: 'Orders, Status picker', state: 'The Status pill open: On hold listed among the statuses (v2 orders status filter)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('order-filter-status').click();
+    await expect(page.getByText('On hold', { exact: true })).toBeVisible();
+  } },
   { id: '10.13', title: 'Order Settings, Receipt', state: 'Order Settings scrolled to its end: Receipt listed after Payment Method, off (v2 or-3, Receipt off at first)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
@@ -1970,6 +2073,20 @@ export const rows: CaptureRow[] = [
     await toggle.click();
     await page.getByTestId('orders-settings-close').click();
     await expect(page.getByTestId(`orders-row-${order.id}-dateModified`)).not.toHaveText('');
+  }, after: clearOrderColumns },
+  { id: '10.13.14', title: 'Orders, Date paid column on', state: 'Date paid turned on in Order Settings: a till sale shows its capture time, an unpaid web order is empty (v2 orders date_paid_gmt)', only: ['tablet'], reach: async (page, size) => {
+    const commands = captureCommands<{ clientOrderId: string }>(page);
+    await sell(page, size, 'E2E-3');
+    await expect.poll(() => commands.length > 0 && commands.every(({ status }) => status === 'applied'), { timeout: 30_000 }).toBe(true);
+    const web = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `unpaid-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-datePaid');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId(`orders-row-${commands[0]!.payload.clientOrderId}-datePaid`)).not.toHaveText('');
+    await expect(page.getByTestId(`orders-row-${web.id}-datePaid`)).toHaveText('');
   }, after: clearOrderColumns },
   // 23e: v2 lists Actions, the arrow that opens the order, among the columns; with it off a row press still opens it.
   { id: '10.13.9', title: 'Orders, Actions column off', state: 'Actions turned off in Order Settings: the rows end at Total with no arrow (v2 orders Actions column)', only: ['tablet'], reach: async (page, size) => {
@@ -2112,10 +2229,10 @@ export const rows: CaptureRow[] = [
       await page.reload();
       await openArea(page, 'Customers');
       await page.getByTestId('customers-search').fill(tag);
-      await expect(page.getByTestId(/^customer-row-/)).toHaveCount(3);
+      await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(3);
       await page.getByTestId('customers-sort-id').click();
       await expect(page.getByTestId('customers-sort-id-asc')).toBeVisible();
-      await expect(page.getByTestId(/^customer-row-/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
+      await expect(page.getByTestId(/^customer-row-(?!.*-open$)/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
     } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
   } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
@@ -2161,7 +2278,7 @@ export const rows: CaptureRow[] = [
     await sixtyCustomers();
     await page.route(customersPage(url => Number(url.searchParams.get('offset')) > 0), () => {});
     await openArea(page, 'Customers');
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
     await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     const list = page.getByTestId('customers-list');
     await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
@@ -2174,11 +2291,11 @@ export const rows: CaptureRow[] = [
     await sixtyCustomers();
     await page.route(customersPage(url => !!url.searchParams.get('q')), () => {});
     await openArea(page, 'Customers');
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
     await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     await page.getByTestId('customers-search').fill('ada');
     await expect(page.getByTestId('customers-searching-line')).toBeVisible();
-    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await expect(page.getByTestId(/^customer-row-(?!.*-open$)/)).toHaveCount(50);
   }, after: dropSixty },
   { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
@@ -2248,6 +2365,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('products-settings-button')).toBeVisible();
   } },
   // AUDIT 30: v2's phone row opens the product from a press anywhere on it, not only the chevron.
+  { id: '12.45', title: 'Products, Tags picker', state: 'Products area with the Tags picker open: 320 px wide, the search box focused (v2 combobox)', only: ['desktop', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-tags').click();
+    await expect(page.getByTestId('products-tags-menu').getByRole('radio', { name: 'Organic', exact: true })).toBeVisible();
+    await expect(page.getByTestId('products-tags-search')).toBeFocused();
+  } },
   { id: '12.42', title: 'Products, phone row press', state: 'Products area on a phone: E2E product 1 pressed on its name, its product sheet open (v2 p1-2)', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-list').getByText('E2E product 1', { exact: true }).click();
@@ -2257,6 +2380,16 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
     await expect(page.getByTestId('products-settings-column-image')).toBeVisible();
+  } },
+  { id: '12.22.2', title: 'Products, Barcode column', state: 'Products area with the Barcode column on: a 13-digit code readable in its input, and a resize handle', only: ['desktop', 'tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-barcode').click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('product-table-resize-barcode')).toBeAttached();
+  }, after: async (page) => {
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-restore').click();
   } },
   { id: '12.23', title: 'Products, phone Image off', state: 'Products area on a phone with Image off: rows without thumbnails', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -2269,11 +2402,24 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('products-settings-sheet')).toBeHidden();
   } },
+  { id: '12.24.9', title: 'Products, a variable product opened', state: 'Products area: E2E product 4, which has two variations, opened: Regular Price is a dash (v2 p1-3-edit-variable-product).', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-search').fill('E2E product 4');
+    await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
+    await expect(page.getByTestId('product-edit-sheet-row-basePrice')).toContainText('—');
+  } },
   { id: '12.24', title: 'Products, option chips in place', state: 'Products area, E2E product 4 open in place: the Variant chip with its check icon, Tags and Collections with folders appear in a band under the column heads on the tablet and above the list on the phone.',
     only: ['tablet', 'phone'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
     await expect(page.getByTestId('products-place-options')).toBeVisible();
+  } },
+  { id: '12.24.10', title: 'Products, a search inside the open product', state: 'Products area searched for E2E-4B, then its product opened in place: the search is the first chip of a 48 px band, with a cross; the other variation is hidden until the cross is pressed (v2 variations/filters.tsx).',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-search').fill('E2E-4B');
+    await page.getByRole('button', { name: /variations?, E2E product 4$/ }).click();
+    await expect(page.getByTestId('products-place-search')).toBeVisible();
   } },
   // 22a: v2 closes the product in place when the search changes (products.tsx drill.search); restoring it does not reopen.
   { id: '12.24.1', title: 'Products, search closes the product in place', state: 'Products area: E2E product 4 opened in place, then E2E-1 typed in the search: the list of matching products shows, with no Products back link or option chips (v2 p1-1).',
@@ -2911,6 +3057,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cashier-sheet-sign-out').click();
     await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
   } },
+  { id: '14b.signin', title: 'Sign in, store address with its clear button', state: 'The sign-in screen after a sign-out: the store address is kept, with a clear button in the field (v2 url-input)', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-sign-out').click();
+    await page.getByTestId('switch-confirm-confirm').click();
+    await expect(page.getByTestId('login-url-clear')).toBeVisible();
+  } },
+  { id: '14b.short', title: 'Sign in on a phone on its side', state: 'The sign-in screen at 844 x 390 scrolled to its last links; the form scrolls (v2 auth/connect.tsx)', only: ['phone'], reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-sign-out').click();
+    await page.getByTestId('switch-confirm-confirm').click();
+    await expect(page.getByTestId('login-url-clear')).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole('link', { name: 'Send feedback' }).scrollIntoViewIfNeeded();
+  } },
   { id: '14b.awaiting', title: 'User menu, awaiting store', state: 'User sheet offline with one sale waiting in the outbox', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
@@ -2966,6 +3126,22 @@ export const rows: CaptureRow[] = [
   } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
+  { id: '15c.12', title: 'Settings, printing: test page sent', state: 'Test Print pressed in the printer form: Sent to Counter, then the test page number and its width (v2 printer dialog)', only: ['desktop', 'phone'], reach: async (page, size) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+    await page.route('**/cgi-bin/epos/service.cgi*', (route) => route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers })
+      : route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'text/xml' }, body: '<response success="true" code="" status="0" battery="0"/>' }));
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    const form = page.getByTestId('printer-form');
+    await form.getByTestId('printer-form-name').fill('Counter');
+    await form.getByTestId('printer-form-vendor-epson').click();
+    await form.getByTestId('printer-form-address').fill('127.0.0.1');
+    await form.getByTestId('printer-form-test').click();
+    const line = page.getByTestId('printer-form-test-page');
+    await expect(line).toHaveText('Test page 1 · 42 characters per line');
+    await line.scrollIntoViewIfNeeded();
+  } },
   { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Auto-open cash drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');
     await page.getByTestId('settings-add-printer').click();
@@ -2977,6 +3153,17 @@ export const rows: CaptureRow[] = [
     // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
+  } },
+  { id: '15c.10', title: 'Settings, printing: a printer is set up', state: 'A printer just added as the default: its name is set up, it is the default, Done (v2 add-printer)', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    const form = page.getByTestId('printer-form');
+    await form.getByTestId('printer-form-name').fill('Counter');
+    await form.getByTestId('printer-form-vendor-epson').click();
+    await form.getByTestId('printer-form-address').fill('192.168.1.50');
+    await form.getByTestId('printer-form-default').click();
+    await form.getByTestId('printer-form-save').click();
+    await expect(page.getByTestId('printer-saved')).toBeVisible();
   } },
   { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');
@@ -3070,7 +3257,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('barcode-sound').scrollIntoViewIfNeeded();
     await page.addInitScript(flag => {
       if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
-      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.scanner.'))
+      for (const key of Object.keys(localStorage)) if (/^medusapos\.scanner(-sounds)?\./.test(key))
         localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), playSound: false }));
     }, 'capture-15f.1-sound-off');
   } },
@@ -3127,6 +3314,16 @@ export const rows: CaptureRow[] = [
     await healthArea(page, size, 'database');
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
   } },
+  { id: '15h.11', title: 'Health area: database, nothing to cover', state: 'Health, Database with no products in the store or on the till: a dash for coverage', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const empty = (key: string) => (route: import('@playwright/test').Route) => route.fulfill({ json: { [key]: [], count: 0, offset: 0, limit: 50 } });
+    await page.route('**/admin/products?**', empty('products'));
+    await page.route('**/admin/product-variants?**', empty('variants'));
+    await healthArea(page, size, 'database');
+    await page.getByTestId('health-collection-products-menu').click();
+    await page.getByTestId('health-collection-products-clear').click();
+    await page.getByTestId('health-collection-products-clear-confirm').click();
+    await expect(page.getByTestId('health-collection-products-coverage')).toHaveText('—');
+  }, after: async (page) => { await page.unroute('**/admin/products?**'); await page.unroute('**/admin/product-variants?**'); } },
   { id: '15h.5', title: 'Health area: logs', state: 'Health rail area after one sale, Logs chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await healthArea(page, size, 'logs');
@@ -3234,6 +3431,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('add-discount-kind-coupon').click();
     await page.getByTestId('add-coupon-combobox').click();
     await page.getByTestId('add-coupon-search-input').fill('SAVE5');
+  } },
+  { id: '18b.1', title: 'Coupons, Coupon tab, the list', state: "Add Discount's Coupon tab with the list open: Percentage discount under an unnamed percentage coupon", reach: async (page, size) => {
+    // The e2e store starts without coupons; this one has no campaign name.
+    await admin('POST', '/admin/promotions', { code: `E2E-TEN-${Date.now()}`, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+      application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10, currency_code: 'eur' } });
+    await signOut(page);
+    await signIn(page, 'Europe', false);
+    await add(page, 'E2E-1', 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    await page.getByTestId('add-coupon-combobox').click();
+    await expect(page.getByText('Percentage discount').first()).toBeVisible();
   } },
   { id: '19', title: 'Sale, offline', state: 'The Sale offline with one unsent sale', reach: async (page, size) => {
     await page.context().setOffline(true);

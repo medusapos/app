@@ -363,6 +363,7 @@ describe('productAreaProducts', () => {
     { id: 'size', title: 'Size', values: ['S', 'M', 'L'].map((value) => ({ value })) },
     { id: 'color', title: 'Color', values: [{ value: 'Blue' }, { id: 'red', value: 'Red' }] },
     { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] },
+    { id: 'material', title: 'Material', values: [{ value: 'Cotton' }] },
   ], variants: [['M', 'Red'], ['S', 'Blue'], ['M', 'Blue']].map(([size, color]) => ({
     id: `${size}-${color}`, prices: eur(500), stock: { status: 'in_stock' }, options: [
       { option_id: 'size', value: size }, color === 'Red' ? { id: 'red', value: color } : { option_id: 'color', value: color },
@@ -370,11 +371,12 @@ describe('productAreaProducts', () => {
     ],
   })) };
 
-  it('gives a product its option filters: options with two or more carried values, in option order', () => {
+  it('gives a product its option filters: options with at least one carried value, in option order', () => {
     const [product] = productAreaProducts([hoodie], traits, 'EUR');
     expect(product.optionFilters).toEqual([
       { id: 'size', title: 'Size', values: [{ id: 'S', value: 'S' }, { id: 'M', value: 'M' }] },
       { id: 'color', title: 'Color', values: [{ id: 'Blue', value: 'Blue' }, { id: 'Red', value: 'Red' }] },
+      { id: 'fit', title: 'Fit', values: [{ id: 'Regular', value: 'Regular' }] },
     ]);
     expect(product.variantOptions).toEqual({
       'S-Blue': { size: 'S', color: 'Blue', fit: 'Regular' }, 'M-Red': { size: 'M', color: 'Red', fit: 'Regular' },
@@ -513,9 +515,20 @@ describe('productAreaItems', () => {
       .toMatchObject({ kind: 'product', stockStatus: 'in_stock', stock: '3' });
   });
 
-  it("sorts name descending with each product's sub-rows directly under it, descending among themselves", () => {
+  it('sorts by name descending and keeps sub-rows in catalogue order', () => {
     expect(ids(productAreaItems(rows, products, { field: 'name', dir: 'desc' }, open, valueOf)))
-      .toEqual(['shirt-one', 'mug', 'mug-b', 'mug-a']);
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
+  });
+
+  it('keeps sub-rows in catalogue order when shown lists them in reverse', () => {
+    const shown = [rows[2], rows[0], rows[1]];
+    expect(ids(productAreaItems(shown, products, null, open, valueOf))).toEqual(['mug', 'mug-a', 'mug-b', 'shirt-one']);
+  });
+
+  it('sorts by price descending and keeps sub-rows in catalogue order', () => {
+    const shown = [rows[1], rows[2], rows[0]];
+    expect(ids(productAreaItems(shown, products, { field: 'price', dir: 'desc' }, open, (item) => item.priceValue)))
+      .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });
 
   it.each(['sku', 'barcode'] as const)('sorts %s as text with missing codes first ascending and last descending', (field) => {
@@ -536,11 +549,11 @@ describe('productAreaItems', () => {
     expect(ids(productAreaItems(shown, [], { field, dir: 'desc' }, open, codeOf))).toEqual(['0', '1', '2']);
   });
 
-  it.each(['sku', 'barcode'] as const)('sorts a product as blank with its variants sorted by %s directly below', (field) => {
+  it.each(['sku', 'barcode'] as const)('sorts a product as blank by %s with its variants in catalogue order below', (field) => {
     const shown = rows.map((row, i) => ({ ...row, [field]: ['001', 'A2', 'A10'][i] }));
     const codeOf = (item: ProductAreaItem) => item[field];
     expect(ids(productAreaItems(shown, products, { field, dir: 'asc' }, open, codeOf)))
-      .toEqual(['mug', 'mug-b', 'mug-a', 'shirt-one']);
+      .toEqual(['mug', 'mug-a', 'mug-b', 'shirt-one']);
     expect(ids(productAreaItems(shown, products, { field, dir: 'desc' }, open, codeOf)))
       .toEqual(['shirt-one', 'mug', 'mug-a', 'mug-b']);
   });

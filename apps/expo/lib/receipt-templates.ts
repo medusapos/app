@@ -81,6 +81,15 @@ export function useReceiptPrinter(storage: SessionStorage | null, baseUrl: strin
   return { printerId: useSyncExternalStore(subscribe, read, read), save: (id: string) => saveReceiptPrinter(storage, baseUrl, templateId, id) };
 }
 
+export function useReceiptPrinterPick(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, documentKey?: string) {
+  const { printerId: autoId } = useReceiptPrinter(storage, baseUrl, templateId);
+  const [selection, setSelection] = useState<{ templateId: ReceiptTemplateId; documentKey?: string; id: string } | null>(null);
+  const pick = selection && selection.templateId === templateId && selection.documentKey === documentKey ? selection.id : null;
+  if (selection && pick === null) setSelection(null);
+  return { autoId, pick, printerId: pick ?? autoId,
+    setPick: (id: string | null) => setSelection(id === null ? null : { templateId, documentKey, id }) };
+}
+
 // A fixed sale for previews and test prints: two lines, paid in cash with change, no tax.
 export function sampleReceipt(store: { name: string; address?: string; currency: string }, now: Date = new Date()): ReceiptData {
   return {
@@ -149,7 +158,8 @@ export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing:
 export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
   return {
     storeName: header.storeName, addressLines: (header.storeAddress ?? '').split('\n').map(line => line.trim()).filter(Boolean),
-    orderNumber: header.orderNumber, date: formatReceiptDate(header.date), cashier: header.cashier,
+    // The template writes the #; a store order's number already has one.
+    orderNumber: header.orderNumber.replace(/^#/, ''), date: formatReceiptDate(header.date), cashier: header.cashier,
     cashierLabel: header.cashierKind === 'till' ? 'Till' : 'Cashier', customer: header.customer,
     lines: lineItems.map(({ name, sku, quantity, attributes }) => ({ name, sku, qty: quantity,
       options: Object.entries(attributes ?? {}).map(([key, value]) => ({ text: `${key}: ${value}` })) })),

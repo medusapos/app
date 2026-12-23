@@ -115,3 +115,11 @@ it('SD-6: a split of cash and card terminal names both legs', async () => {
   act(() => { observed.sale!.addTender({ method: 'external', methodId: 'external', amountMinor: observed.sale!.order.balanceDueMinor }); });
   expect(service.showPayment.mock.lastCall?.[1]).toMatchObject({ legs: [{ method: 'Cash' }, { method: 'Card terminal' }] });
 });
+
+it('SD-7: a payment that does not go through asks the customer for another method, in v2\'s words', async () => {
+  await addShirt();
+  act(() => { observed.sale!.startTender('cash'); });
+  act(() => { observed.sale!.addTender({ method: 'cash', amountMinor: 500 }); });
+  act(() => { observed.sale!.voidTender(observed.sale!.order.payments[0]!.id); });
+  expect(service.showPayment.mock.lastCall?.[1]).toMatchObject({ state: 'declined', message: 'Payment declined — please try another payment method.' });
+});

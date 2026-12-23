@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CartColumnId, CartColumnSettings } from '@tallyui/components';
+import { cashierSettingsKey } from './cashier-settings-key';
 import type { SessionStorage } from './session';
 
 export type CartSortItems = 'newest-bottom' | 'newest-top' | 'name' | 'price';
@@ -65,20 +66,27 @@ const isValidColumns = (v: unknown): v is CartColumnSettings => isRecord(v) && O
 const SORT_ITEMS: readonly unknown[] = ['newest-bottom', 'newest-top', 'name', 'price'] satisfies CartSortItems[];
 const isValidSortItems = (v: unknown): v is CartSortItems => SORT_ITEMS.includes(v);
 
-export function loadCartSettings(storage: SessionStorage | null, baseUrl: string): CartSettings {
+function readCartSettings(storage: SessionStorage | null, key: string): CartSettings | null {
   try {
-    const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
-    if (!isValidBase(value)) return DEFAULT_CART_SETTINGS;
+    const value: unknown = JSON.parse(storage?.getItem(key) ?? 'null');
+    if (!isValidBase(value)) return null;
     // Older settings keep their other choices when a column section, switch or sort setting is missing.
     const { columns, completeOnPaid, autoShowReceipt, sortItems } = value as Partial<CartSettings>;
     return { ...value, columns: isValidColumns(columns) ? columns : DEFAULT_CART_SETTINGS.columns,
       completeOnPaid: typeof completeOnPaid === 'boolean' ? completeOnPaid : DEFAULT_CART_SETTINGS.completeOnPaid,
       autoShowReceipt: typeof autoShowReceipt === 'boolean' ? autoShowReceipt : DEFAULT_CART_SETTINGS.autoShowReceipt,
       sortItems: isValidSortItems(sortItems) ? sortItems : DEFAULT_CART_SETTINGS.sortItems };
-  } catch { return DEFAULT_CART_SETTINGS; }
+  } catch { return null; }
 }
 
-export function saveCartSettings(storage: SessionStorage | null, baseUrl: string, settings: CartSettings): void {
+export function loadCartSettings(storage: SessionStorage | null, baseUrl: string, email = ''): CartSettings {
+  const tillKey = PREFIX + baseUrl;
+  const key = cashierSettingsKey(tillKey, email);
+  const cashierSettings = key === tillKey ? null : readCartSettings(storage, key);
+  return cashierSettings ?? readCartSettings(storage, tillKey) ?? DEFAULT_CART_SETTINGS;
+}
+
+export function saveCartSettings(storage: SessionStorage | null, baseUrl: string, settings: CartSettings, email = ''): void {
   if (!isValidCartSide(settings?.cartSide)) throw new Error('Panel position is not valid.');
   if (!isValidOpenOrders(settings.openOrders)) throw new Error('Open orders position is not valid.');
   if (!isValidQuickDiscounts(settings.quickDiscounts)) throw new Error('Enter a whole percentage above 0 and up to 100');
@@ -86,7 +94,7 @@ export function saveCartSettings(storage: SessionStorage | null, baseUrl: string
   if (typeof settings.completeOnPaid !== 'boolean') throw new Error('Complete sale when paid must be on or off.');
   if (typeof settings.autoShowReceipt !== 'boolean') throw new Error('Auto show receipt must be on or off.');
   if (!isValidSortItems(settings.sortItems)) throw new Error('Sort items is not valid.');
-  storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
+  storage?.setItem(cashierSettingsKey(PREFIX + baseUrl, email), JSON.stringify(settings));
 }
 
 // The cart's display order (v2's Sort items); a copy, never the sale's stored order. Array sort is stable, so ties keep
@@ -111,17 +119,18 @@ export function sortCartOrder<T extends {
 }
 
 const listeners = new Set<() => void>();
-export function useCartSettings(storage: SessionStorage | null, baseUrl: string): {
+export function useCartSettings(storage: SessionStorage | null, baseUrl: string, email: string): {
   settings: CartSettings; save: (next: CartSettings) => void; reset: () => void;
 } {
-  const [settings, setSettings] = useState(() => loadCartSettings(storage, baseUrl));
+  const [revision, setRevision] = useState(0);
+  const settings = useMemo(() => loadCartSettings(storage, baseUrl, email), [storage, baseUrl, email, revision]);
   useEffect(() => {
-    const reload = () => setSettings(loadCartSettings(storage, baseUrl));
+    const reload = () => setRevision((value) => value + 1);
     reload(); listeners.add(reload);
     return () => { listeners.delete(reload); };
-  }, [storage, baseUrl]);
+  }, []);
   const save = useCallback((next: CartSettings) => {
-    saveCartSettings(storage, baseUrl, next); listeners.forEach((listener) => listener());
-  }, [storage, baseUrl]);
+    saveCartSettings(storage, baseUrl, next, email); listeners.forEach((listener) => listener());
+  }, [storage, baseUrl, email]);
   return { settings, save, reset: useCallback(() => save(DEFAULT_CART_SETTINGS), [save]) };
 }

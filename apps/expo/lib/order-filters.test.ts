@@ -18,7 +18,7 @@ describe('orderRowFilterStatus', () => {
     });
 
   it.each([['completed', 'completed'], ['pending', 'pending'], ['canceled', 'canceled'],
-    ['archived', undefined], ['requires_action', undefined]] as const)('maps store status %s to %s', (status, expected) => {
+    ['archived', undefined], ['requires_action', 'requires_action']] as const)('maps store status %s to %s', (status, expected) => {
     expect(orderRowFilterStatus({ kind: 'store', key: 'store', order: { status } as StoreOrder })).toBe(expected);
   });
 });
@@ -30,13 +30,14 @@ describe('order filters', () => {
     expect(medusaOrderStatus(order({ syncStatus: 'rejected' }))).toBe('canceled');
   });
 
-  it('filters completed and canceled orders by their sync status', () => {
+  it('filters till sales by sync status and matches none for On hold', () => {
     const applied = order();
     const pending = order({ id: 'pending', syncStatus: 'pending' });
     const rejected = order({ id: 'rejected', syncStatus: 'rejected' });
     const orders = [pending, applied, rejected];
     expect(filterOrders(orders, '', { status: 'completed' }, 'UTC')).toEqual([applied]);
     expect(filterOrders(orders, '', { status: 'canceled' }, 'UTC')).toEqual([rejected]);
+    expect(filterOrders(orders, '', { status: 'requires_action' }, 'UTC')).toEqual([]);
   });
 
   it('keeps card payments including split cash and card orders', () => {
@@ -170,20 +171,30 @@ describe('order filters', () => {
     const status = [
       { value: 'completed', label: 'Completed' },
       { value: 'pending', label: 'Pending' },
+      { value: 'requires_action', label: 'On hold' },
       { value: 'canceled', label: 'Cancelled' },
     ];
     expect(orderFilterOptions([emailed, named, idOnly, named, noId, order()])).toEqual({
       status,
       paymentMethod: [cashOption, cardOption],
       customer: [
-        { value: 'emailed', label: 'amy@example.test' },
+        { value: 'emailed', label: 'amy@example.test', email: 'amy@example.test' },
         { value: 'customer-b', label: 'customer-b' },
-        { value: 'named', label: 'Zoe' },
+        { value: 'named', label: 'Zoe', email: 'unused@example.test' },
       ],
     });
     expect(orderFilterOptions([named]).paymentMethod).toEqual([cashOption]);
     expect(orderFilterOptions([emailed]).paymentMethod).toEqual([cardOption]);
     expect(orderFilterOptions([])).toEqual({ status, paymentMethod: [], customer: [] });
+  });
+
+  it('keeps the first label and takes the first available email from later orders', () => {
+    const first = order({ customer: { id: 'ada', name: 'Ada' } });
+    const later = order({ customer: { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' } });
+    const last = order({ customer: { id: 'ada', email: 'other@example.test' } });
+    expect(orderFilterOptions([first, later, last]).customer).toEqual([
+      { value: 'ada', label: 'Ada', email: 'ada@example.test' },
+    ]);
   });
 });
 

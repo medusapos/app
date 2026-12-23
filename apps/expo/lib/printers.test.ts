@@ -9,6 +9,7 @@ import { addPrinterProfileCollection, PrintError, type PosOrder, type PrinterPro
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
+  usePrinterProfilesRead,
 } from './printers';
 
 addRxPlugin(RxDBDevModePlugin);
@@ -102,6 +103,24 @@ describe('printers', () => {
     expect(result.current).toEqual([BUILT_IN_PRINTER]);
     await printers.insert(counter);
     await waitFor(() => expect(result.current).toEqual([counter]));
+    unmount();
+  });
+
+  it('marks each open printer collection as reading until its first list arrives', async () => {
+    const { db, printers } = await database();
+    const next = await database();
+    const { result, rerender, unmount } = renderHook((orders) => usePrinterProfilesRead(orders), {
+      initialProps: null as RxCollection<PosOrder> | null,
+    });
+    expect(result.current.reading).toBe(false);
+    rerender({ database: db } as unknown as RxCollection<PosOrder>);
+    expect(result.current.reading).toBe(true);
+    await waitFor(() => expect(result.current).toEqual({ profiles: [BUILT_IN_PRINTER], reading: false }));
+    await printers.insert(counter);
+    await waitFor(() => expect(result.current).toEqual({ profiles: [counter], reading: false }));
+    rerender({ database: next.db } as unknown as RxCollection<PosOrder>);
+    expect(result.current.reading).toBe(true);
+    await waitFor(() => expect(result.current).toEqual({ profiles: [BUILT_IN_PRINTER], reading: false }));
     unmount();
   });
 });

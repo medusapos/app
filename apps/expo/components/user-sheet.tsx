@@ -13,12 +13,12 @@ import { localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
 
-export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, openCarts, paidMinor }: {
+export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, cashierParked, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
   online: boolean; paying: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
-  outbox: SwitchWarningInput['outbox']; parkedSales: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
+  outbox: SwitchWarningInput['outbox']; parkedSales: number; cashierParked: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
 }) {
   const { register, registerPending, registerName, registers, boundRegisterId, unbind } = useRegister();
   const signOutDisabled = signOutLocked || paying || (registerPending && !!boundRegisterId);
@@ -111,7 +111,8 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         // As v2: the confirm opens over the sheet, so Cancel returns to it.
         else setConfirm({ kind: 'signOut' });
       }} />}
-    {confirm && !signOutLocked && <SwitchConfirm layout="footer" kind={confirm.kind} warnings={switchWarnings({ kind: confirm.kind, ...warningInput })}
+    {confirm && !signOutLocked && <SwitchConfirm layout="footer" kind={confirm.kind}
+      warnings={switchWarnings({ kind: confirm.kind, ...warningInput, parkedSales: confirm.kind === 'cashier' ? cashierParked : parkedSales })}
       targetName={confirm.targetName}
       // As v2's switch-confirm.tsx:139: a hand-over names the drawer that stays open only while one is open.
       registerName={confirm.kind === 'cashier' && !drawerOpen ? undefined : registerName || undefined}

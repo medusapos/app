@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { SYSTEM_PRINTER_ID } from '@tallyui/pos';
-import { loadReceiptPrinter, loadReceiptTemplate, saveReceiptPrinter, saveReceiptTemplate, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { loadReceiptPrinter, loadReceiptTemplate, saveReceiptPrinter, saveReceiptTemplate, useReceiptPrinter, useReceiptPrinterPick, useReceiptTemplate, type ReceiptTemplateId } from '../lib/receipt-templates';
 
 const baseUrl = 'https://store.test';
 afterEach(() => { cleanup(); sessionStorage.clear(); });
@@ -96,4 +96,33 @@ it('keeps each template’s printer per store and notifies mounted readers', () 
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe('counter');
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-58mm')).toBe('back');
   expect(loadReceiptPrinter(sessionStorage, 'https://other.test', 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
+});
+
+it('uses a printer pick for one template and document without saving it', () => {
+  saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', 'counter');
+  const first = { templateId: 'thermal-80mm' as ReceiptTemplateId, key: 'sale-1' };
+  const { result, rerender } = renderHook(({ templateId, key }) => useReceiptPrinterPick(sessionStorage, baseUrl, templateId, key),
+    { initialProps: first });
+  expect(result.current).toMatchObject({ autoId: 'counter', pick: null, printerId: 'counter' });
+  act(() => result.current.setPick('back'));
+  expect(result.current).toMatchObject({ autoId: 'counter', pick: 'back', printerId: 'back' });
+  expect(loadReceiptPrinter(sessionStorage, baseUrl, first.templateId)).toBe('counter');
+  rerender({ ...first, templateId: 'thermal-58mm' });
+  expect(result.current).toMatchObject({ pick: null, printerId: SYSTEM_PRINTER_ID });
+  rerender(first);
+  expect(result.current).toMatchObject({ pick: null, printerId: 'counter' });
+  act(() => result.current.setPick('back'));
+  rerender({ ...first, key: 'sale-2' });
+  expect(result.current).toMatchObject({ pick: null, printerId: 'counter' });
+});
+
+it('returns to the saved printer on Auto and follows Settings while there is no pick', () => {
+  saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', 'counter');
+  const { result } = renderHook(() => useReceiptPrinterPick(sessionStorage, baseUrl, 'thermal-80mm'));
+  act(() => result.current.setPick(SYSTEM_PRINTER_ID));
+  expect(result.current.printerId).toBe(SYSTEM_PRINTER_ID);
+  act(() => result.current.setPick(null));
+  expect(result.current).toMatchObject({ pick: null, printerId: 'counter' });
+  act(() => saveReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm', 'back'));
+  expect(result.current).toMatchObject({ autoId: 'back', pick: null, printerId: 'back' });
 });

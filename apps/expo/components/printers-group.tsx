@@ -12,11 +12,11 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
-import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
+import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
-import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
+import { openDrawerOn, printDiagnosticPage, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
 import { PanelClose } from './panel-close';
 import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
@@ -74,7 +74,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const dialog = web || nativePrintHtml !== undefined;
   const orders = useOutboxOrders();
   const collection = orders ? printerProfilesOf(orders) : undefined;
-  const profiles = usePrinterProfiles(orders);
+  const { profiles, reading } = usePrinterProfilesRead(orders);
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
   const toast = useRefundProcessedToast('settings-test-print-toast');
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
@@ -83,7 +83,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const focusDone = useCallback((button: View | null) => {
     if (web && button) (button as unknown as HTMLElement).focus({ preventScroll: true });
   }, [web]);
-  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
+  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string; page?: string } | null>(null);
+  const testPages = useRef(0);
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
@@ -123,8 +124,8 @@ export function PrintersGroup({ session }: { session: Session }) {
       toast.show(`${printerAcknowledgesJob(profile) ? 'Printed on' : 'Sent to'} ${profile.name}`);
     }, (error: unknown) => settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
-  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
-  const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
+  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing({ printer }); };
+  const closeForm = () => { opening.current += 1; formPending.current = new Set(); testPages.current = 0; setFormTest(null); setEditing(null); };
   const save = async (draft: PrinterFormDraft) => {
     if (!collection) return 'The printer was not saved. Try again.';
     const refused = await savePrinter(collection, draft, editing?.printer?.id);
@@ -145,16 +146,19 @@ export function PrintersGroup({ session }: { session: Session }) {
     setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
     const settle = (status: PrintStatus, message: string) => {
       actions.delete(kind);
-      if (opening.current !== mine) return;
-      setFormTest({ status, message });
-      if (kind === 'drawer' && status === 'sent') toast.show(message);
+      if (actions !== formPending.current) return;
+      // A later drawer action can own the status while this page still counts.
+      const page = kind === 'test' && status === 'sent'
+        ? `Test page ${++testPages.current} · ${draft.columns ?? 42} characters per line` : undefined;
+      if (opening.current === mine) setFormTest({ status, message, page });
+      if (opening.current === mine && kind === 'drawer' && status === 'sent') toast.show(message);
     };
     const failure = (error: unknown) => error instanceof PrintError && error.code === 'unsupported'
       ? draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor
       : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printDiagnosticPage(profile, new Date().toLocaleString()), `Sent to ${draft.name}`);
   const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened');
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
@@ -168,11 +172,12 @@ export function PrintersGroup({ session }: { session: Session }) {
     } catch (error) { console.warn('Could not set the default printer:', error); }
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
-  // usePrinterProfiles hands out the constant itself until the till's list is read; a stored profile is never that object.
+  const canAddPrinter = networkable && collection && !reading;
+  // An empty collection also uses the built-in constant. Only a stored profile enables guidance.
   const noNetworkPrinters = networkRows.length === 0 && profiles[0] !== BUILT_IN_PRINTER;
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
   return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
-    {profiles.map((profile, index) => {
+    {!reading && profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = networkable && !profile.isBuiltIn && profile.connectionType === 'network';
       const printable = (dialog && profile.connectionType === 'system') || network;
@@ -245,7 +250,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
     </Text> : null}
-    {networkable && collection && noNetworkPrinters ? <EmptyState testID="settings-printers-empty" icon={PrinterIcon}
+    {canAddPrinter && noNetworkPrinters ? <EmptyState testID="settings-printers-empty" icon={PrinterIcon}
       title="No printers configured"
       description="Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.">
       <Button testID="settings-printers-guide" variant="link" size="sm" role="link" className="h-11 px-0" onPress={openPrinterGuide}>
@@ -254,7 +259,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Button>
     </EmptyState> : null}
     <View className="items-start gap-2 px-4 pt-3 pb-4">
-      {networkable && collection ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
+      {canAddPrinter ? <Button variant={noNetworkPrinters ? 'default' : 'outline'} size="sm"
         testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
         <View className={noNetworkPrinters ? 'text-primary-foreground' : 'text-foreground'}><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
@@ -289,6 +294,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
+          {formTest?.page ? <Text testID="printer-form-test-page" className="text-sm text-muted-foreground">{formTest.page}</Text> : null}
         </ScrollView>}
       </DialogContent>
     </Dialog> : null}

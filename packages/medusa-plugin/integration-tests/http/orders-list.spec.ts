@@ -21,6 +21,7 @@ medusaIntegrationTestRunner({
     const hidden: string[] = []
     const digits = '64332447'
     let channelId: string
+    let variantB: string
     let webOrderId: string
 
     async function loginWithRoles(roleIds: string[]) {
@@ -46,6 +47,7 @@ medusaIntegrationTestRunner({
       container = getContainer()
       const data = await seed(container)
       channelId = data.channelId
+      variantB = data.variantB
       headers = await loginWithRoles(['role_super_admin'])
       // Give the draft #1 as both sales have the store's postal code 10178, which matches Medusa q=1.
       // CreateOrderDTO has no is_draft_order, though the order model stores it, as Medusa's own draft-order workflow does.
@@ -160,6 +162,61 @@ medusaIntegrationTestRunner({
       expect(underscore.data).toEqual({ orders: [], hasMore: false, total: 0 })
     })
 
+    it('folds accents across customer names and item titles while requiring every word', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ first_name: 'José' })
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id }
+      const dessert = await orders.createOrders({
+        ...sale, items: [{ title: 'Crème brûlée', quantity: 1, unit_price: 5 }],
+      })
+      const other = await orders.createOrders({
+        ...sale, items: [{ title: 'Coffee', quantity: 1, unit_price: 3 }],
+      })
+
+      for (const [term, expected] of [
+        ['jose creme', [dessert.id]],
+        ['JOSÉ', [dessert.id, other.id]],
+        ['cre\u0300me', [dessert.id]],
+      ] as const) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id).sort()).toEqual([...expected].sort())
+      }
+    })
+
+    it('finds both the recorded SKU and the current SKU of a non-deleted variant', async () => {
+      const products = container.resolve(Modules.PRODUCT)
+      await products.updateProductVariants(variantB, { sku: 'CUP-OLD' })
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId,
+        items: [{ title: 'Cup', variant_id: variantB, variant_sku: 'CUP-OLD', quantity: 1, unit_price: 5 }],
+      })
+      await products.updateProductVariants(variantB, { sku: 'CUP-NEW' })
+
+      for (const sku of ['CUP-NEW', 'CUP-OLD']) {
+        const response = await list(`?search=${sku}`)
+        expect(response.data.orders).toMatchObject([{ id: sale.id, lines: [{ sku: 'CUP-OLD' }] }])
+      }
+      await products.softDeleteProductVariants([variantB])
+      const deleted = await list('?search=CUP-NEW')
+      expect(deleted.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('skips fee items but still finds custom items and the customer on a fee order', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ last_name: 'Lovelace' })
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId }
+      const ribbon = { title: 'Ribbon', quantity: 1, unit_price: 2 }
+      const fee = await orders.createOrders({
+        ...sale, customer_id: customer.id, items: [{ ...ribbon, metadata: { tally_fee_uuid: randomUUID() } }],
+      })
+      const custom = await orders.createOrders({ ...sale, items: [ribbon] })
+
+      const byItem = await list('?search=ribbon')
+      expect(byItem.data.orders.map(order => order.id)).toEqual([custom.id])
+      const byCustomer = await list('?search=lovelace')
+      expect(byCustomer.data.orders.map(order => order.id)).toEqual([fee.id])
+    })
+
     it('finds the receipt reference case-insensitively from eight characters up to the whole client id', async () => {
       const { clientOrderId, orderId } = sales[0]
       const reference = clientOrderId.slice(-8)
@@ -220,6 +277,64 @@ medusaIntegrationTestRunner({
       const exact = await list('?search=%230412')
       expect(exact.data.orders.map(order => order.id)).not.toContain(billing.id)
       expect(exact.data.orders.map(order => order.id)).not.toContain(shipping.id)
+    })
+
+    it.each([
+      { key: 'tally_customer_shipping', firstName: 'Zelquinn', lastName: 'Veylor', company: 'Quill%Forge', phone: '55781231' },
+      { key: 'tally_customer_billing', firstName: 'Orvella', lastName: 'Kestwyn', company: 'Quill_Mill', phone: '55781232' },
+    ])('matches recipient details in $key together with line item words', async ({ key, firstName, lastName, company, phone }) => {
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId,
+        metadata: { [key]: { firstName, lastName, company, phone } },
+        items: [{ title: 'Moonstone inkwell', quantity: 1, unit_price: 5 }],
+      })
+      for (const term of [firstName, lastName.slice(1), company.toLowerCase(), phone, `${firstName} inkwell`]) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id)).toEqual([sale.id])
+      }
+      for (const term of ['Absentquill', 'qui%ll', 'qui_l']) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data).toEqual({ orders: [], hasMore: false, total: 0 })
+      }
+    })
+
+    it('ignores a string or null in place of a shipping address', async () => {
+      for (const shipping of ['Zyphora', null]) {
+        await container.resolve(Modules.ORDER).createOrders({
+          currency_code: 'eur', sales_channel_id: channelId, metadata: { tally_customer_shipping: shipping },
+        })
+      }
+      const response = await list('?search=Zyphora')
+      expect(response.status).toBe(200)
+      expect(response.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('matches an exact order number with or without # alongside a line item word', async () => {
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId }
+      const items = [{ title: 'Verdigris bowl', quantity: 1, unit_price: 5 }]
+      const first = await orders.createOrders({ ...sale, items })
+      await orders.createOrders({ ...sale, items })
+      for (const term of [`${first.display_id} verdigris`, `#${first.display_id} verdigris`]) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id)).toEqual([first.id])
+      }
+      for (const term of [`${first.display_id} absentword`, '99999999999 bowl']) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.status).toBe(200)
+        expect(response.data).toEqual({ orders: [], hasMore: false, total: 0 })
+      }
+    })
+
+    it('only finds a shipping recipient in another channel with allChannels', async () => {
+      const [channel] = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([{ name: 'Quayside' }])
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channel.id, metadata: { tally_customer_shipping: { firstName: 'Thalvyn' } },
+      })
+      const scoped = await list('?search=Thalvyn')
+      expect(scoped.data).toEqual({ orders: [], hasMore: false, total: 0 })
+      const all = await list('?allChannels=true&search=Thalvyn')
+      expect(all.data.orders.map(order => order.id)).toEqual([sale.id])
     })
 
     it('includes every admin match for eight digits as well as a receipt-only match', async () => {

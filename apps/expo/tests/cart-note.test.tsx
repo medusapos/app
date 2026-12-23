@@ -30,7 +30,7 @@ vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, St
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
-vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/register-context', async (original) => ({
   ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
@@ -278,11 +278,12 @@ it('the JSON tab shows the open sale as JSON, read-only', async () => {
   expect(screen.queryByTestId('cart-note-field')).toBeNull();
 });
 
-it("Print shows the sale's draft receipt, and Back returns to the tabs", async () => {
+it("Print shows the sale's draft receipt, and Back returns to Form with the note", async () => {
   vi.stubGlobal('print', vi.fn());
   vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), registerName: 'Front till' });
   await mount();
   openOrderDetails();
+  fireEvent.change(field(), { target: { value: 'table 12' } });
   fireEvent.click(screen.getByTestId('cart-note-print'));
   const receipt = screen.getByTestId('cart-note-receipt-view');
   const sheet = within(screen.getByTestId('cart-note-sheet'));
@@ -293,17 +294,39 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   expect(receipt.textContent).toContain('(draft)');
   expect(receipt.textContent).toContain('Shirt');
   expect(within(receipt).getByTestId('receipt-register').textContent).toBe('Register: Front till');
+  expect(sheet.queryByTestId('cart-note-print')).toBeNull();
   fireEvent.click(within(receipt).getByRole('button', { name: 'Back' }));
   expect(sheet.getByRole('heading', { name: 'Order details' })).toBeTruthy();
   expect(sheet.queryByTestId('cart-receipt-not-paid')).toBeNull();
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(field()).toBeTruthy();
+  expect(field().value).toBe('table 12');
   fireEvent.click(screen.getByTestId('cart-note-print'));
   fireEvent.click(screen.getByTestId('cart-note-close'));
   openOrderDetails();
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
   expect(field()).toBeTruthy();
+});
+
+it('Print from JSON offers printer and zoom controls and keeps the amount due on Thermal 58 mm', async () => {
+  vi.stubGlobal('print', vi.fn());
+  await mount();
+  openOrderDetails();
+  fireEvent.click(screen.getByTestId('cart-order-tab-json'));
+  fireEvent.click(screen.getByTestId('cart-note-print'));
+  const receipt = within(screen.getByTestId('cart-note-receipt-view'));
+  const due = `Not paid · ${formatMoney({ amount: 1500, currency: 'EUR' })} due`;
+  expect(screen.getByTestId('cart-receipt-not-paid').textContent).toBe(due);
+  expect(receipt.getByTestId('receipt-printer-select')).toBeTruthy();
+  expect(receipt.getByTestId('receipt-zoom-control')).toBeTruthy();
+  fireEvent.click(receipt.getByTestId('receipt-template-select'));
+  fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
+  expect(receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('width: 32ch');
+  expect(receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')).toContain('(draft)');
+  expect(screen.getByTestId('cart-receipt-not-paid').textContent).toBe(due);
+  fireEvent.click(receipt.getByRole('button', { name: 'Back' }));
+  expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
 });
 
 it.each([450, 1200])('shows only the remaining balance on a receipt with %i cents paid', (amountMinor) => {

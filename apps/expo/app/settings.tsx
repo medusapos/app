@@ -5,7 +5,7 @@ import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import { cn, type ScaleStep } from '@tallyui/theme';
-import { analyzeScanTrace, useTillDisplays, useTillPairing, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
+import { WEDGE_END_OF_SCAN_MS, analyzeScanTrace, useTillDisplays, useTillPairing, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
@@ -509,7 +509,7 @@ function keyGlyph(key: string) {
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
 function ScannerSection({ session }: { session: Session }) {
-  const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
@@ -548,8 +548,9 @@ function ScannerSection({ session }: { session: Session }) {
     const gaps = printable.map((entry, index) => index === 0 ? 0 : entry.timeMs - printable[index - 1].timeMs);
     const gap = brokenScanGap(gaps, threshold);
     if (gap !== null) {
+      const largestGap = Math.max(gap, ...gaps.filter(ms => ms >= threshold && ms < WEDGE_END_OF_SCAN_MS));
       // 8 ms is TU analyzeScanTrace's THRESHOLD_HEADROOM_MS.
-      const value = Math.ceil(gap + 8);
+      const value = Math.ceil(largestGap + 8);
       result = { ...result, detectedAsScan: false, code: '', tooShort: false, nearMiss: true, avgGapMs: gap,
         suggestions: [{ kind: 'raise-threshold', value, settings: { threshold: value } }] };
     }

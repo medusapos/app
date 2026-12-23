@@ -189,10 +189,12 @@ describe("the paid screen on an iOS till", () => {
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
-  it('prints the thermal 80mm page with the system printer chosen, and shows the Standard receipt', async () => {
+  it('shows the thermal 80mm receipt and prints its page with the system printer chosen', async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
     await completeSale();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
+    expect(screen.getByTestId('receipt-thermal-native').textContent).toContain('Shirt');
+    expect(screen.queryByTestId('paid-receipt')).toBeNull();
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
@@ -205,7 +207,7 @@ describe("the paid screen on an iOS till", () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
     saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
     await completeSale();
-    expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Counter');
+    expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Auto — Counter');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(eposCalls()).toHaveLength(1);
     expect(native.print).not.toHaveBeenCalled();
@@ -251,9 +253,10 @@ describe('the Orders reprint on an iOS till', () => {
   it("prints that receipt's page for the chosen template", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-58mm');
     await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
-    expect(screen.getByTestId('receipt-order').textContent).toContain('Sample');
+    expect(screen.getByTestId('receipt-thermal-native').textContent).toContain('Sample');
     expect(screen.queryByTestId('gift-receipt')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
+    expect(screen.getByTestId('receipt-thermal-native')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(receiptTemplatePage('58mm', sample));
@@ -261,6 +264,7 @@ describe('the Orders reprint on an iOS till', () => {
 
   it('prints the Standard page with Standard chosen', async () => {
     await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    expect(screen.queryByTestId('receipt-thermal-native')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(standardReceiptPage(sample));
@@ -283,21 +287,36 @@ describe("the cart note on an iOS till", () => {
     const order = builder.getSnapshot();
     render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone={false} order={order}
       store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1" /><PortalHost /></>);
-    return standardReceiptPage(paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' }));
+    const receipt = paidReceiptData({ order, store: { name: 'Test shop' }, cashier: 'Ann', registerId: 'register-1' });
+    // An unpaid cart's receipt is marked as a draft, as TallyUI marks a live order.
+    return { ...receipt, header: { ...receipt.header, orderNumber: `${order.id.slice(-8)} (draft)` } };
   }
 
   it("offers Print, prints the sale's Standard page once, and Back returns to the form", async () => {
-    const page = sheet();
+    const page = standardReceiptPage(sheet());
     await act(async () => { fireEvent.click(screen.getByTestId('cart-note-print')); });
     expect(screen.getByTestId('cart-note-receipt-view')).toBeTruthy();
+    expect(native.print).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
     expect(native.print).toHaveBeenCalledWith(page);
     expect(page).toContain('Shirt');
-    expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
+    expect(page).toContain('(draft)');
+    expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
     expect(screen.getByTestId('cart-note-field')).toBeTruthy();
+  });
+
+  it('prints the Thermal 80 mm page through the OS print dialog when chosen', async () => {
+    saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
+    const receipt = sheet();
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-note-print')); });
+    expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(native.print).toHaveBeenCalledTimes(1);
+    expect(native.print).toHaveBeenCalledWith(receiptTemplatePage('80mm', receipt));
+    expect(eposCalls()).toHaveLength(0);
   });
 });
 

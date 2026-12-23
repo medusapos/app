@@ -54,9 +54,9 @@ describe('Send feedback link', () => {
     expect(screen.getByRole('link', { name: 'Send feedback' })).toBeTruthy();
   });
 
-  it('renders on the sign-in screen and opens the issue form with the typed backend URL', () => {
+  it.each(['https://store.example.com', 'store.example.com/admin'])('includes only the host from the typed store address %s', (address) => {
     render(<SessionProvider><LoginScreen /></SessionProvider>);
-    fireEvent.change(screen.getByLabelText('Backend URL'), { target: { value: 'https://store.example.com' } });
+    fireEvent.change(screen.getByLabelText("Your store's address"), { target: { value: address } });
     fireEvent.click(screen.getByRole('link', { name: 'Send feedback' }));
     expect(window.open).toHaveBeenCalledTimes(1);
     expect(window.open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener,noreferrer');
@@ -72,7 +72,7 @@ describe('Send feedback link', () => {
   it('keeps the sign-in fields, Sign in and Send feedback inside the login scroll view', () => {
     render(<SessionProvider><LoginScreen /></SessionProvider>);
     const scroll = within(screen.getByTestId('login-scroll'));
-    expect(scroll.getByLabelText('Backend URL')).toBeTruthy();
+    expect(scroll.getByLabelText("Your store's address")).toBeTruthy();
     expect(scroll.getByLabelText('Email')).toBeTruthy();
     expect(scroll.getByLabelText('Password')).toBeTruthy();
     expect(scroll.getByRole('button', { name: 'Sign in' })).toBeTruthy();

@@ -5,7 +5,7 @@ import {
   ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ReceiptIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, usePointer, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
-import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
+import { capturedMinor, sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader, formatShortDay } from '../lib/format-date';
 import type { OrderRowAddresses } from '../lib/order-billing';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
@@ -28,13 +28,13 @@ const FILTER_CHIP_CLASS = 'max-w-full self-start rounded-full border border-bord
 const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1 items-center', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
-  date: 'flex-1', dateModified: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
+  date: 'flex-1', dateModified: 'flex-1', datePaid: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
   total: 'flex-1 items-end tabular-nums', receipt: 'w-[46px] flex-none items-center', actions: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
   status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] items-center px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
-  date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
+  date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', datePaid: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
   total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-[46px] flex-none items-center px-2', actions: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
@@ -77,7 +77,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, fill, stickyHeader, sort, onSortChange,
-  billing = NO_BILLING, notes = NO_NOTES, modified, shipping = NO_BILLING, cashiers, days, emptyState }: {
+  billing = NO_BILLING, notes = NO_NOTES, modified, paid, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   loadingLabel?: string;
   fill?: boolean;
@@ -88,6 +88,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   addresses?: ReadonlyMap<string, OrderRowAddresses>;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   modified?: ReadonlyMap<string, string | null>;
+  paid?: ReadonlyMap<string, string | null>;
   shipping?: ReadonlyMap<string, string | null>;
   registers?: ReadonlyMap<string, string | null>; registerLabel?: (id: string) => string;
   cashiers?: ReadonlyMap<string, string | null>;
@@ -393,8 +394,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-note`} className={cellClass(id)}>
                   {note !== '' && note !== '—' ? <Tooltip delayDuration={150}>
                     <TooltipTrigger asChild openOnPress onPress={(event) => event.stopPropagation()}>
-                      <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={undefined}
-                        accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                      <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={chevronOpens ? 'button' : undefined}
+                        accessibilityRole={Platform.OS === 'web' && !chevronOpens ? undefined : 'button'} focusable={Platform.OS === 'web' ? chevronOpens : undefined}
                         className="text-muted-foreground"><NoteIcon size={16} /></Pressable>
                     </TooltipTrigger>
                     <TooltipContent><TableText testID={`${row}-note-text`}>{note}</TableText></TooltipContent>
@@ -408,6 +409,18 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 const storeId = item.kind === 'store' ? item.order.id : item.storeId;
                 const date = storeId === undefined ? undefined : modified?.get(storeId);
                 return <TableCell key={id} testID={`${row}-dateModified`} className={cellClass(id)}>
+                  {date && <Text className="text-foreground">{formatDate(date)}</Text>}
+                </TableCell>;
+              }
+              case 'datePaid': {
+                const storeId = item.kind === 'store' ? item.order.id : item.storeId;
+                let date = storeId === undefined ? undefined : paid?.get(storeId);
+                if (item.kind === 'local' && storeId === undefined && capturedMinor(item.order.payments) >= item.order.totalMinor) {
+                  for (const { takenAt } of item.order.payments) {
+                    if (takenAt && Date.parse(takenAt) > (date ? Date.parse(date) : -Infinity)) date = takenAt;
+                  }
+                }
+                return <TableCell key={id} testID={`${row}-datePaid`} className={cellClass(id)}>
                   {date && <Text className="text-foreground">{formatDate(date)}</Text>}
                 </TableCell>;
               }

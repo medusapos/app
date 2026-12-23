@@ -102,6 +102,8 @@ const sheetEdit: ProductEditController = {
 const StockEditing = createContext(false);
 const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
+const ProductCollections = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void; variationIds: ReadonlySet<string> }>(
+  { names: new Map(), select: () => {}, variationIds: new Set() });
 const ProductStockFilter = createContext<(status: StockLevel['status']) => void>(() => {});
 
 function CategoriesCell({ row }: { row: ProductAreaItem }) {
@@ -118,6 +120,15 @@ function TagsCell({ row }: { row: ProductAreaItem }) {
   return ids.length ? <Text numberOfLines={1} className="text-sm"><Text className="text-sm text-muted-foreground">Tags </Text>
     {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
       testID={`product-tag-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
+}
+
+function CollectionCell({ row }: { row: ProductAreaItem }) {
+  const { names, select, variationIds } = useContext(ProductCollections);
+  const id = row.collectionId;
+  if (!id || (row.kind === 'variant' && variationIds.has(row.id))) return null;
+  const title = names.get(id);
+  return title ? <Text role="button" numberOfLines={1} className="text-sm"
+    testID={`product-collection-${row.id}-${id}`} onPress={() => select(id)}>{title}</Text> : null;
 }
 
 // v2's cells/barcode.tsx, through TallyUI's Barcode column. Each variant row represents one variant.
@@ -291,13 +302,14 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'type', header: 'Type', flex: 1.5, sortValue: (row) => row.type,
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
-  { id: 'barcode', header: 'Barcode', width: 184, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
+  { id: 'barcode', header: 'Barcode', flex: 2.5, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
   { id: 'stock', header: 'Stock', align: 'center', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
   { id: 'stockStatus', header: 'Stock Status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
   { id: 'category', header: 'Categories', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
+  { id: 'collection', header: 'Collection', flex: 1.5, render: (row) => <CollectionCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
@@ -384,7 +396,7 @@ export default function ProductsAreaScreen() {
   const [search, setSearch] = useAreaState(session, 'products.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box": a scan typed into the box,
   // or with nothing editable focused, becomes the search text without its prefix and suffix. It never touches a cart.
-  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '');
+  const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
   const scanToast = useScanToast();
   const pathname = usePathname();
   const onScan = (code: string) => {
@@ -401,16 +413,18 @@ export default function ProductsAreaScreen() {
   const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
   const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
   const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
-  const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '');
+  const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
   const retry = useCallback(() => setRead((count) => count + 1), []);
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
-  // The product types are read from Medusa only while the Type column shows; the hook reads again only when the ids change.
+  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const sort = savedSort ?? NAME_SORT;
+  // Read product types from Medusa when the Type column shows or the list is sorted by Type.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
-  const types = useProductTypes(session, typeIds, columns.settings.type);
+  const types = useProductTypes(session, typeIds, columns.settings.type || sort?.field === 'type');
   const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
@@ -540,8 +554,9 @@ export default function ProductsAreaScreen() {
   // Keep the selected title with its id so the first rows are filtered while Medusa supplies the titles.
   const collectionIds = useMemo(() => ready ? productCollectionIds(ready.products) : [], [ready]);
   const collectionTitles = useProductCollections(session?.baseUrl, collectionIds);
-  const collections = useMemo(() => ready ? listProductCollections(ready.products, collection && !collectionTitles.has(collection.id)
-    ? new Map(collectionTitles).set(collection.id, collection.value) : collectionTitles) : [], [ready, collectionTitles, collection]);
+  const collectionNames = useMemo(() => collection && !collectionTitles.has(collection.id)
+    ? new Map(collectionTitles).set(collection.id, collection.value) : collectionTitles, [collectionTitles, collection]);
+  const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionNames) : [], [ready, collectionNames]);
   const activeCollection = collections.find((item) => item.id === collection?.id) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
   const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
@@ -584,6 +599,10 @@ export default function ProductsAreaScreen() {
   const [expandedOptions, setExpandedOptions] = useState<Record<string, OptionChoices>>({});
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
+  // A row can close by toggle or when the search clears. A row option opens it in the same step.
+  if (!inPlace && Object.keys(expandedOptions).some((id) => !isOpen(id))) {
+    setExpandedOptions(Object.fromEntries(Object.entries(expandedOptions).filter(([id]) => isOpen(id))));
+  }
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
     if (inPlace) openPlace(id, option);
     else {
@@ -593,19 +612,19 @@ export default function ProductsAreaScreen() {
       }
       setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
     }
-  }, [inPlace, isOpen, openPlace]);
-  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
-  const sort = savedSort ?? NAME_SORT;
+  }, [inPlace, isOpen, openPlace, setSearch]);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Opened by an option, or with its search chip removed, the product shows its rows without the search.
   const ignoreSearch = place !== null && (placeOpenedByOption || placeSearchRemoved);
-  const placeRows = ignoreSearch ? chipRows : items;
-  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
-  const optionsEmptiedPlace = useMemo(() => {
-    if (!place || narrowed === placeRows) return false;
+  // Category, Tags, Collection and On Sale are about the list behind the open product.
+  const placeStockRows = useMemo(() => {
+    if (!place) return [];
     const variantIds = new Set(place.variants.map(({ id }) => id));
-    return placeRows.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
-  }, [placeRows, narrowed, place]);
+    return filterProductAreaRowsByStockStatus(rows.filter((row) => variantIds.has(row.id)), stockStatus);
+  }, [place, rows, stockStatus]);
+  const placeRows = useMemo(() => ignoreSearch ? placeStockRows : filterProductAreaRows(placeStockRows, search), [ignoreSearch, placeStockRows, search]);
+  const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(placeRows, place, placeOptions) : placeRows, [placeRows, place, placeOptions]);
+  const optionsEmptiedPlace = placeRows.length > 0 && narrowed.length === 0;
   const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
     const chosen = expandedOptions[product.id];
     if (!chosen) return product;
@@ -621,6 +640,7 @@ export default function ProductsAreaScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  const selectCollection = (id: string | null) => setCollection(collections.find((item) => item.id === id) ?? null);
   const resetFilters = () => {
     setOnSaleOnly(false);
     setStockStatus(null);
@@ -638,11 +658,10 @@ export default function ProductsAreaScreen() {
     resetFilters();
   };
   const query = ignoreSearch ? '' : search.trim();
-  // Not a hook: this is below the sign-in redirect.
-  const matches = place && query ? new Set(items) : null;
-  const showPlaceSearch = !!matches && chipRows.some((row) => owners.get(row.id) === place!.id && !matches.has(row));
-  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
-    activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
+  const showPlaceSearch = !!place && !!query && placeRows.length < placeStockRows.length;
+  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label,
+    ...(place ? [] : [onSaleOnly && PRODUCTS_ON_SALE_LABEL,
+      activeId !== null && categoryNames.get(activeId), activeTag?.value, activeCollection?.value])].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
@@ -679,6 +698,7 @@ export default function ProductsAreaScreen() {
   <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
+  <ProductCollections.Provider value={{ names: collectionNames, select: selectCollection, variationIds }}>
   <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
   <ProductEditing.Provider value={{ edit, denied: editProducts === 'denied' }}>
   <BarcodeEditing.Provider value={offline ? null : renderBarcode}>
@@ -723,7 +743,7 @@ export default function ProductsAreaScreen() {
       {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
         {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={selectTag} /> : null}
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId}
-          onSelect={(id) => setCollection(collections.find((item) => item.id === id) ?? null)}
+          onSelect={selectCollection}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
       {activeFilterCount >= 2 && <Button size="sm" variant="ghost" testID="products-filter-clear-all" onPress={resetFilters}>
@@ -800,6 +820,6 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></BarcodeEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
+  </View></StockEditing.Provider></BarcodeEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductCollections.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
   </ExpandedOptions.Provider>;
 }

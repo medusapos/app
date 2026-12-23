@@ -18,8 +18,8 @@ async function submitSignIn(page: Page) {
 async function fillSignIn(page: Page) {
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(async () => {
-    await page.getByLabel('Backend URL', { exact: true }).clear();
-    await page.getByLabel('Backend URL', { exact: true }).fill(backend);
+    await page.getByLabel("Your store's address", { exact: true }).clear();
+    await page.getByLabel("Your store's address", { exact: true }).fill(backend);
     await page.getByLabel('Email', { exact: true }).fill(credentials.email);
     await page.getByLabel('Password', { exact: true }).fill(credentials.password);
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({ timeout: 1000 });

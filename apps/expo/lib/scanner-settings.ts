@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { SessionStorage } from './session';
 import type { BarcodeSoundTheme } from './scan-tones';
 
@@ -23,7 +23,7 @@ export function applySoundChange(settings: ScannerSettings, change: ScannerSound
 
 // TU @tallyui/components SCANNER_MIN_HEIGHT, SCANNER_MAX_HEIGHT, SCANNER_DEFAULT_HEIGHT (camera-scanner-panel), copied
 // so this plain module does not load the component bundle.
-const CAMERA_HEIGHT_RANGE = [96, 480] as const;
+export const CAMERA_HEIGHT_RANGE = [96, 480] as const;
 const CAMERA_DEFAULT_HEIGHT = 176;
 
 // Since 2026-12-03, unsaved stores use v2's 24 ms; saved thresholds stay unchanged. The old 100 ms default was for slow Bluetooth HID scanners.
@@ -34,6 +34,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = { avgKeyMs: 24, minChar
   soundTheme: 'classic', soundVolume: 0.15, soundSuccess: true, soundFailure: true, soundHaptic: true, camera: true, cameraHeight: CAMERA_DEFAULT_HEIGHT };
 
 const PREFIX = 'medusapos.scanner.';
+const soundKey = (baseUrl: string, email: string) => `medusapos.scanner-sounds.${baseUrl}|${email.trim().toLowerCase()}`;
 const AVG_KEY_MS_RANGE = [10, 500] as const;
 const MIN_CHARS_RANGE = [1, 64] as const;
 const inRange = (v: unknown, [min, max]: readonly [number, number]): v is number =>
@@ -53,7 +54,7 @@ function validSoundField(settings: ScannerSettings, field: typeof soundFields[nu
 }
 
 /** Tolerates a missing or corrupt value, falling back to the defaults (same style as store-settings.ts). */
-export function loadScannerSettings(storage: SessionStorage | null, baseUrl: string): ScannerSettings {
+function loadTillSettings(storage: SessionStorage | null, baseUrl: string): ScannerSettings {
   try {
     const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
     const merged = typeof value === 'object' && value !== null ? { ...DEFAULT_SCANNER_SETTINGS, ...value } : null;
@@ -65,33 +66,64 @@ export function loadScannerSettings(storage: SessionStorage | null, baseUrl: str
   } catch { return DEFAULT_SCANNER_SETTINGS; }
 }
 
+function withCashierSounds(storage: SessionStorage | null, key: string, till: ScannerSettings): ScannerSettings {
+  try {
+    const sounds = JSON.parse(storage?.getItem(key) ?? 'null');
+    if (!sounds || typeof sounds !== 'object') return till;
+    const settings = { ...till };
+    for (const field of soundFields) {
+      if (validSoundField(sounds, field)) Object.assign(settings, { [field]: sounds[field] });
+    }
+    return settings;
+  } catch { return till; }
+}
+
+export function loadScannerSettings(storage: SessionStorage | null, baseUrl: string, email = ''): ScannerSettings {
+  const till = loadTillSettings(storage, baseUrl);
+  return email.trim() ? withCashierSounds(storage, soundKey(baseUrl, email), till) : till;
+}
+
 /** Throws when `settings` is out of range, so a caller can show a validation message. */
-export function saveScannerSettings(storage: SessionStorage | null, baseUrl: string, settings: ScannerSettings): void {
+export function saveScannerSettings(storage: SessionStorage | null, baseUrl: string, settings: ScannerSettings, email = ''): void {
   if (!isValidThresholds(settings)) throw new Error(`Barcode Average Time Input Threshold (ms) must be a whole number from ${AVG_KEY_MS_RANGE[0]} `
     + `to ${AVG_KEY_MS_RANGE[1]}, and Barcode Minimum Length a whole number from ${MIN_CHARS_RANGE[0]} to ${MIN_CHARS_RANGE[1]}. `
     + 'Barcode Scanner Prefix and Suffix must be at most one character each.');
   if (!isValidSettings(settings)) throw new Error(
     `The camera scanner height must be a whole number from ${CAMERA_HEIGHT_RANGE[0]} to ${CAMERA_HEIGHT_RANGE[1]}.`);
   for (const field of soundFields) if (!validSoundField(settings, field)) throw new Error(`Invalid scanner sound setting: ${field}.`);
-  storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
+  if (!email.trim()) {
+    storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
+    return;
+  }
+  const till = loadTillSettings(storage, baseUrl);
+  const key = soundKey(baseUrl, email);
+  const current = withCashierSounds(storage, key, till);
+  const tillSounds = Object.fromEntries(soundFields.map(field => [field, till[field]]));
+  storage?.setItem(PREFIX + baseUrl, JSON.stringify({ ...settings, ...tillSounds }));
+  if (soundFields.some(field => settings[field] !== current[field])) {
+    storage?.setItem(key, JSON.stringify(Object.fromEntries(soundFields.map(field => [field, settings[field]]))));
+  }
 }
 
-// One settings object per baseUrl, shared by every reader in this tab (D3: one till, one instance); a save
-// notifies every mounted reader, so the wedge listener picks up a change without remounting.
+// Each mounted reader reloads its own cashier's settings when a save changes the revision.
 const listeners = new Set<() => void>();
+let revision = 0;
+const getRevision = () => revision;
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 /** The current till's scanner settings, live: a `save` from any mounted caller updates every other one. */
-export function useScannerSettings(storage: SessionStorage | null, baseUrl: string): {
+export function useScannerSettings(storage: SessionStorage | null, baseUrl: string, email: string): {
   settings: ScannerSettings; save: (next: ScannerSettings) => void; reset: () => void;
 } {
-  const [settings, setSettings] = useState(() => loadScannerSettings(storage, baseUrl));
-  useEffect(() => {
-    const reload = () => setSettings(loadScannerSettings(storage, baseUrl));
-    reload(); listeners.add(reload);
-    return () => { listeners.delete(reload); };
-  }, [storage, baseUrl]);
+  const version = useSyncExternalStore(subscribe, getRevision, getRevision);
+  const settings = useMemo(() => loadScannerSettings(storage, baseUrl, email), [storage, baseUrl, email, version]);
   const save = useCallback((next: ScannerSettings) => {
-    saveScannerSettings(storage, baseUrl, next); listeners.forEach((listener) => listener());
-  }, [storage, baseUrl]);
+    saveScannerSettings(storage, baseUrl, next, email);
+    revision++;
+    listeners.forEach((listener) => listener());
+  }, [storage, baseUrl, email]);
   return { settings, save, reset: useCallback(() => save(DEFAULT_SCANNER_SETTINGS), [save]) };
 }

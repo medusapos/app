@@ -4,6 +4,7 @@ import { authHeaders } from './pos-connector';
 
 /** `capabilities`: the store's `order.create` contract (ADR-062), absent until a read was conclusive. */
 export type Session = { baseUrl: string; email: string; token: string; name?: string; tokenExpiresAt?: number; capabilities?: ServerCapabilities };
+export type LoginStage = 'checking-access' | null;
 export type LoginErrorCode = 'invalid_credentials' | 'unsupported_account' | 'unreachable' | 'server_error' | 'invalid_url' | 'insecure_url' | 'no_pos_access' | 'timeout';
 // V2 allows 10 s for discovery; sign-in does more work, so allow 15 s.
 export const SIGN_IN_TIMEOUT_MS = 15_000;
@@ -34,14 +35,19 @@ export function isPrivateHost(hostname: string): boolean {
   return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
+export function withDefaultScheme(input: string): string {
+  const address = input.trim();
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+}
+
 export function normalizeBaseUrl(input: string): string {
-  const baseUrl = input.trim().replace(/\/+$/, '');
+  const baseUrl = withDefaultScheme(input).replace(/\/+$/, '');
   let url: URL;
   try {
     url = new URL(baseUrl);
-  } catch { throw new LoginError('invalid_url', 'Enter a valid backend URL starting with https://.'); }
+  } catch { throw new LoginError('invalid_url', "Enter your store's address, like mystore.com."); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new LoginError('invalid_url', 'Enter a valid backend URL starting with https://.');
+    throw new LoginError('invalid_url', "Enter your store's address, like mystore.com.");
   }
   if (url.protocol === 'http:' && !isPrivateHost(url.hostname)) {
     throw new LoginError('insecure_url', 'Use https://. Plain http:// is only allowed for localhost and private network addresses.');
@@ -49,7 +55,8 @@ export function normalizeBaseUrl(input: string): string {
   return baseUrl;
 }
 
-export async function login(baseUrl: string, email: string, password: string, fetchImpl = globalThis.fetch): Promise<Session> {
+export async function login(baseUrl: string, email: string, password: string, fetchImpl = globalThis.fetch,
+  onStage?: (stage: LoginStage) => void): Promise<Session> {
   baseUrl = normalizeBaseUrl(baseUrl);
   let result: SignInResult;
   const controller = new AbortController();
@@ -75,6 +82,7 @@ export async function login(baseUrl: string, email: string, password: string, fe
     throw new LoginError('server_error', `The backend could not sign you in (HTTP ${error.status}).`);
   } finally { clearTimeout(signInTimer); }
   let probeTimer: ReturnType<typeof setTimeout> | undefined;
+  onStage?.('checking-access');
   try {
     await Promise.race([
       fetchImpl(`${baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(result.token) }).then((response) => {
@@ -84,7 +92,10 @@ export async function login(baseUrl: string, email: string, password: string, fe
     ]);
   } catch (error) {
     if (error instanceof LoginError && error.code === 'no_pos_access') throw error;
-  } finally { clearTimeout(probeTimer); }
+  } finally {
+    clearTimeout(probeTimer);
+    onStage?.(null);
+  }
   const session: Session = { baseUrl, email, token: result.token };
   if (result.capabilities) session.capabilities = result.capabilities;
   const expiresAt = result.expiresAt !== undefined ? Date.parse(result.expiresAt) : NaN;

@@ -18,6 +18,8 @@ vi.mock('expo-router', () => ({ useLocalSearchParams: () => params }));
 const platform = Platform.OS;
 const shop = 'https://shop.test';
 const tokenKey = `medusapos.display.${shop}`;
+// Taken before the fake timers go in: webcrypto settles on the real event loop.
+const realImmediate = setImmediate;
 let pairing: ReturnType<typeof createTillPairing>;
 let service: ReturnType<typeof createTillDisplayService>;
 
@@ -77,7 +79,7 @@ it('DR-4: public HTTP and invalid URLs are refused; LAN and normalized HTTPS are
   expect(screen.getByTestId('display-store-error').textContent).toBe('Use https://. Plain http:// is only allowed for localhost and private network addresses.');
   expect(localStorage.setItem).not.toHaveBeenCalled();
   await connect('ftp://x');
-  expect(screen.getByTestId('display-store-error').textContent).toBe('Enter a valid backend URL starting with https://.');
+  expect(screen.getByTestId('display-store-error').textContent).toBe("Enter your store's address, like mystore.com.");
   expect(localStorage.setItem).not.toHaveBeenCalled();
   await connect('http://192.168.1.20:9000');
   expect(localStorage.getItem(DISPLAY_STORE_KEY)).toBe('http://192.168.1.20:9000');
@@ -86,6 +88,17 @@ it('DR-4: public HTTP and invalid URLs are refused; LAN and normalized HTTPS are
   expect(localStorage.getItem(DISPLAY_STORE_KEY)).toBe(shop);
   expect(screen.getByTestId('display-code')).toBeTruthy();
 });
+
+/** Waits until `check` passes: real ticks for webcrypto, 50 fake ms a turn for the polls that follow it. Rethrows its last failure. */
+async function until(check: () => void) {
+  for (let turn = 0; ; turn += 1) {
+    try { check(); return; } catch (failure) { if (turn === 200) throw failure; }
+    await act(async () => {
+      await new Promise<void>((resolve) => { realImmediate(resolve); });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+  }
+}
 
 async function claim(code: string) {
   fireEvent.change(screen.getByTestId('display-code'), { target: { value: code } });
@@ -115,14 +128,18 @@ async function pair() {
     await Promise.all(vi.mocked(signalling.pending).mock.results.map(({ value }) => value));
     await Promise.all(vi.mocked(signalling.collect).mock.results.map(({ value }) => value));
   });
-  const pending = pairing.phase.claims[0];
-  expect(screen.getByTestId('display-check-code').textContent).toBe(pending.checkCode);
+  const claims = () => pairing.phase.phase === 'code' ? pairing.phase.claims : [];
+  await until(() => {
+    expect(claims()).toHaveLength(1);
+    expect(screen.getByTestId('display-check-code').textContent).toBe(claims()[0].checkCode);
+  });
+  const pending = claims()[0];
   await pairing.confirm(pending.claimId);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2000);
     await Promise.all(vi.mocked(signalling.collect).mock.results.map(({ value }) => value));
   });
-  expect(screen.getByTestId('display-paired')).toBeTruthy();
+  await until(() => expect(screen.getByTestId('display-paired')).toBeTruthy());
   return mounted;
 }
 
@@ -137,11 +154,13 @@ it('DR-6: a reload uses the saved token and ignores a different store link', asy
   (await pair()).unmount();
   params = { store: 'https://other.test' };
   vi.mocked(localStorage.setItem).mockClear();
+  vi.mocked(memory.signalling.displayReceiveSignals).mockClear();
   await act(async () => { render(<DisplayRoute />); });
-  expect(screen.getByTestId('display-paired')).toBeTruthy();
+  await until(() => expect(screen.getByTestId('display-paired')).toBeTruthy());
+  await until(() => expect(memory.signalling.displayReceiveSignals).toHaveBeenCalled());
+  expect(memory.signalling.displayReceiveSignals).toHaveBeenLastCalledWith({ baseUrl: shop }, localStorage.getItem(tokenKey));
   expect(localStorage.getItem(DISPLAY_STORE_KEY)).toBe(shop);
   expect(localStorage.setItem).not.toHaveBeenCalled();
-  expect(memory.signalling.displayReceiveSignals).toHaveBeenLastCalledWith({ baseUrl: shop }, localStorage.getItem(tokenKey));
 });
 
 it('DR-7: forgetting on the till removes the token, not the store', async () => {
@@ -153,7 +172,7 @@ it('DR-7: forgetting on the till removes the token, not the store', async () => 
     await vi.advanceTimersByTimeAsync(2000);
     await Promise.allSettled(vi.mocked(memory.signalling.displayReceiveSignals).mock.results.map(({ value }) => value));
   });
-  expect(screen.getByTestId('pairing-error').textContent).toContain('removed from its till');
+  await until(() => expect(screen.getByTestId('pairing-error').textContent).toContain('removed from its till'));
   expect(localStorage.getItem(tokenKey)).toBeNull();
   expect(localStorage.getItem(DISPLAY_STORE_KEY)).toBe(shop);
   expect(screen.getByTestId('display-store-host').textContent).toBe('Store: shop.test');
@@ -173,7 +192,7 @@ it('DR-9: a wrong code shows the refusal and stores no token', async () => {
   render(<DisplayRoute />);
   await connect(shop);
   await claim('123456');
-  expect(screen.getByTestId('pairing-error').textContent).toBe("That code didn't work. Check it on the till and try again.");
+  await until(() => expect(screen.getByTestId('pairing-error').textContent).toBe("That code didn't work. Check it on the till and try again."));
   expect(localStorage.getItem(tokenKey)).toBeNull();
 });
 
@@ -197,7 +216,7 @@ it('DR-10: the snapshot shows the cart without a fallback notice', async () => {
     await vi.advanceTimersByTimeAsync(4000);
     await Promise.all(vi.mocked(memory.signalling.readSnapshot).mock.results.map(({ value }) => value));
   });
-  expect(screen.getByText('Shirt')).toBeTruthy();
+  await until(() => expect(screen.getByText('Shirt')).toBeTruthy());
   expect(screen.queryByText(/snapshot|fallback/i)).toBeNull();
 });
 
@@ -221,6 +240,7 @@ it('DR-11: a reloaded display reads the store advertisement with its saved token
   vi.stubGlobal('RTCPeerConnection', RecordingPeer);
   const token = localStorage.getItem(tokenKey);
   await act(async () => { render(<DisplayRoute />); });
+  await until(() => expect(memory.signalling.readAdvertisement).toHaveBeenCalled());
   expect(memory.signalling.readAdvertisement).toHaveBeenLastCalledWith({ baseUrl: shop }, token);
 
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -231,7 +251,7 @@ it('DR-11: a reloaded display reads the store advertisement with its saved token
     await vi.advanceTimersByTimeAsync(4000);
     await Promise.all(vi.mocked(memory.signalling.displayReceiveSignals).mock.results.map(({ value }) => value));
   });
+  await until(() => expect(configs.map((config) => config.iceServers)).toContainEqual(iceServers));
   const recordedServers = configs.map((config) => config.iceServers);
-  expect(recordedServers).toContainEqual(iceServers);
   expect(recordedServers).not.toContainEqual(DEFAULT_ICE_SERVERS);
 });

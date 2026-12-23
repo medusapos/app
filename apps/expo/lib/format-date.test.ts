@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDayHeader, formatOrderDate, formatReceiptDate, formatRecordAge, formatRefundAge, formatShortDay } from './format-date';
+import { formatDate, formatDayHeader, formatDayYear, formatOrderDate, formatReceiptDate, formatRecordAge, formatRefundAge, formatShortDay } from './format-date';
 
 describe('formatDate', () => {
   it('formats a valid date in the local locale', () => {
@@ -106,6 +106,19 @@ describe('formatShortDay', () => {
   it('preserves an invalid value', () => {
     expect(formatShortDay('corrupt date', now)).toBe('corrupt date');
     expect(formatOrderDate('corrupt date', now)).toBe('corrupt date');
+  });
+});
+
+describe('formatDayYear', () => {
+  it('shows the current date with its year instead of Today', () => {
+    const date = new Date();
+    const text = formatDayYear(date.toISOString());
+    expect(text).toBe(new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date));
+    expect(text).not.toBe('Today');
+  });
+  it('reads empty for a missing date and preserves an invalid value', () => {
+    expect(formatDayYear(null)).toBe('');
+    expect(formatDayYear('corrupt date')).toBe('corrupt date');
   });
 });
 

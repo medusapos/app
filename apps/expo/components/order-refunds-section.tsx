@@ -128,7 +128,7 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
             const sold = line(row.orderLineId);
             return <View key={j} testID={`${id}-line-${j}`} className="flex-row items-baseline gap-2 py-1">
               <View className="flex-1 flex-row flex-wrap items-center gap-2">
-                <Text className="text-xs text-foreground">{sold?.name ?? row.orderLineId}</Text>
+                <Text className="text-xs text-foreground">{sold?.name || '—'}</Text>
                 {sold?.sku ? <View className="rounded bg-primary/10 px-1 py-0.5">
                   <Text className="text-xs font-medium tabular-nums text-primary">{sold.sku}</Text>
                 </View> : null}

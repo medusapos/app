@@ -17,7 +17,7 @@ it('shows the expiry notice and prefills only the ended backend URL and email', 
   useSession.mockReturnValue({ session: null, signOutNotice: SESSION_EXPIRED_MESSAGE, signedOutAs });
   render(<LoginScreen />);
   expect(screen.getByText('Session expired — sign in to reconnect to the store.')).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(signedOutAs.baseUrl);
+  expect(screen.getByLabelText<HTMLInputElement>("Your store's address").value).toBe(signedOutAs.baseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(document.activeElement).toBe(screen.getByLabelText('Password'));
@@ -29,23 +29,36 @@ it('uses the default fields and shows no expiry notice without an ended identity
   useSession.mockReturnValue({ session: null, signOutNotice: null, signedOutAs: null });
   render(<LoginScreen />);
   expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).toBeNull();
-  expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(storeConfig.defaultBaseUrl);
+  expect(screen.getByLabelText<HTMLInputElement>("Your store's address").value).toBe(storeConfig.defaultBaseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('');
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(document.activeElement).toBe(screen.getByLabelText('Email'));
 });
 
-it('focuses Backend URL when the default URL is empty', () => {
+it('shows the example when the store address field is empty', () => {
+  useSession.mockReturnValue({ signedOutAs: null });
+  render(<LoginScreen />);
+  const field = screen.getByLabelText<HTMLInputElement>("Your store's address");
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field.value).toBe('');
+  expect(field.placeholder).toBe('mystore.com');
+});
+
+it('focuses an empty store address and moves to Email on Enter only after an address is entered', () => {
   const defaultBaseUrl = storeConfig.defaultBaseUrl;
   try {
     storeConfig.defaultBaseUrl = '';
     useSession.mockReturnValue({ signedOutAs: null });
     render(<LoginScreen />);
-    const url = screen.getByLabelText('Backend URL');
+    const url = screen.getByLabelText("Your store's address");
     expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
     expect(document.activeElement).toBe(url);
-    fireEvent.change(url, { target: { value: 'h' } });
+    fireEvent.keyDown(url, { key: 'Enter' });
     expect(document.activeElement).toBe(url);
+    fireEvent.change(url, { target: { value: 'https://store.test' } });
+    expect(document.activeElement).toBe(url);
+    fireEvent.keyDown(url, { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByLabelText('Email'));
   } finally {
     storeConfig.defaultBaseUrl = defaultBaseUrl;
   }
@@ -63,7 +76,7 @@ it('clears and refocuses the prefilled URL, keeping the email and restoring the 
   const clear = screen.getByRole('button', { name: 'Clear text' });
   expect(clear).toBe(screen.getByTestId('login-url-clear'));
   fireEvent.click(clear);
-  const url = screen.getByLabelText<HTMLInputElement>('Backend URL');
+  const url = screen.getByLabelText<HTMLInputElement>("Your store's address");
   expect(url.value).toBe('');
   expect(document.activeElement).toBe(url);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
@@ -72,7 +85,7 @@ it('clears and refocuses the prefilled URL, keeping the email and restoring the 
   expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeTruthy();
 });
 
-it.each(['Password', 'Email', 'Backend URL'])('clears a sign-in error when %s is edited', async (field) => {
+it.each(['Password', 'Email', "Your store's address"])('clears a sign-in error when %s is edited', async (field) => {
   const signIn = vi.fn().mockRejectedValue(new LoginError('invalid_credentials', 'Rejected'));
   const signedOutAs = { baseUrl: 'https://store.test', email: 'cashier@store.test' };
   useSession.mockReturnValue({ signIn, signedOutAs });
@@ -93,9 +106,25 @@ it('ignores Enter on an empty Password', () => {
   expect(signIn).not.toHaveBeenCalled();
 });
 
+it('clears the access message when sign-in rejects without clearing the stage', async () => {
+  let rejectSignIn!: (error: LoginError) => void;
+  const signIn = vi.fn().mockImplementation((_url, _email, _password, onStage) => {
+    onStage('checking-access');
+    return new Promise<void>((_, reject) => { rejectSignIn = reject; });
+  });
+  useSession.mockReturnValue({ signIn, signedOutAs: { baseUrl: 'https://store.test', email: 'cashier@store.test' } });
+  render(<LoginScreen />);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(screen.getByTestId('login-progress').textContent).toBe('Checking till access…');
+  await act(async () => { rejectSignIn(new LoginError('invalid_credentials', 'Rejected')); });
+  expect(screen.queryByTestId('login-progress')).toBeNull();
+  expect(screen.getByText('Incorrect email or password.')).toBeTruthy();
+});
+
 it('moves from Email to Password on Enter and submits only once while signing in', async () => {
   let finishSignIn!: () => void;
-  const signIn = vi.fn(() => new Promise<void>(resolve => { finishSignIn = resolve; }));
+  const signIn = vi.fn().mockImplementation(() => new Promise<void>(resolve => { finishSignIn = resolve; }));
   const signedOutAs = { baseUrl: 'https://store.test', email: 'cashier@store.test' };
   useSession.mockReturnValue({ signIn, signedOutAs });
   render(<LoginScreen />);
@@ -109,7 +138,11 @@ it('moves from Email to Password on Enter and submits only once while signing in
 
   fireEvent.keyDown(password, { key: 'Enter' });
   expect(signIn).toHaveBeenCalledTimes(1);
-  expect(signIn).toHaveBeenCalledWith(signedOutAs.baseUrl, signedOutAs.email, 'secret');
+  expect(signIn).toHaveBeenCalledWith(signedOutAs.baseUrl, signedOutAs.email, 'secret', expect.any(Function));
+  const onStage = signIn.mock.calls[0][3];
+  expect(screen.queryByTestId('login-progress')).toBeNull();
+  act(() => { onStage('checking-access'); });
+  expect(screen.getByTestId('login-progress').textContent).toBe('Checking till access…');
   const busyButton = screen.getByRole('button', { name: 'Signing in…' });
   expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
   expect(busyButton.getAttribute('aria-busy')).toBe('true');
@@ -117,6 +150,9 @@ it('moves from Email to Password on Enter and submits only once while signing in
   fireEvent.keyDown(password, { key: 'Enter' });
   expect(signIn).toHaveBeenCalledTimes(1);
 
+  act(() => { onStage(null); });
+  expect(screen.queryByTestId('login-progress')).toBeNull();
+  expect(busyButton.getAttribute('aria-busy')).toBe('true');
   await act(async () => { finishSignIn(); });
   expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-busy')).toBe('false');
 });

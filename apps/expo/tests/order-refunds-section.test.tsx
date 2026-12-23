@@ -288,8 +288,8 @@ describe('OrderRefundsSection', () => {
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(1200)}`);
     expect(screen.queryByTestId('order-refunds-card-0-reason')).toBeNull();
     expect(text('order-refunds-card-0-line-0')).toBe('Plain strap−1——');
-    // No store line matches: the line's id stands in for its name.
-    expect(text('order-refunds-card-0-line-1')).toBe('line_9−2——');
+    // No store line matches: a dash as in v2, never the store's internal line id.
+    expect(text('order-refunds-card-0-line-1')).toBe('—−2——');
   });
 
   it('row 5b: a pending refund alone still shows the section, with its reason', () => {

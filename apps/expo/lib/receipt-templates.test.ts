@@ -99,6 +99,12 @@ describe('Gift Receipt', () => {
     expect(text).not.toMatch(/12[.,]34|43[.,]21|€|\b(?:Total|Subtotal|Tax|Change|Cash)\b/i);
   });
 
+  it('writes one # for a store order whose number already has it', () => {
+    const page = giftReceiptPage({ ...receipt, header: { ...receipt.header, orderNumber: '#1042' } });
+    expect(parse(page).body.textContent).toContain('#1042');
+    expect(page).not.toContain('##');
+  });
+
   it('omits an absent gift message and labels a till session Till', () => {
     const page = giftReceiptPage({ ...receipt, footer: {}, header: { ...receipt.header, cashierKind: 'till' } });
     expect(page).not.toContain('A message for you');

@@ -89,6 +89,18 @@ describe('wide orders with a fine pointer', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('makes the customer note a button the keyboard reaches, without opening the order', () => {
+    const onOpenStore = vi.fn();
+    renderTable(undefined, onOpenStore);
+    render(<PortalHost />);
+    const icon = screen.getByRole('button', { name: 'Customer note' });
+    expect(icon).toBe(screen.getByTestId('orders-row-one-note-icon'));
+    expect(icon.tabIndex).toBe(0);
+    fireEvent.click(icon);
+    expect(screen.getByTestId('orders-row-one-note-text').textContent).toBe('Ring the bell');
+    expect(onOpenStore).not.toHaveBeenCalled();
+  });
+
   it('opens only from the chevron when Actions is shown', () => {
     const onOpenStore = vi.fn();
     renderTable(undefined, onOpenStore);
@@ -291,6 +303,17 @@ it('pressing the row opens the order without filtering by status', () => {
   expect(onFilterStatus).not.toHaveBeenCalled();
 });
 
+it('pressing the On hold badge filters by requires_action without opening the order', () => {
+  const onFilterStatus = vi.fn(), onOpenStore = vi.fn();
+  render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: { ...sale, status: 'requires_action' } }]}
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterStatus={onFilterStatus} />);
+  const chip = screen.getByTestId('orders-row-one-status-chip');
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by On hold');
+  fireEvent.click(chip);
+  expect(onFilterStatus).toHaveBeenCalledWith('requires_action');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
+
 it('an archived order keeps its plain Completed badge', () => {
   render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: { ...sale, status: 'archived' } }]}
     formatDate={String} onOpen={vi.fn()} onFilterStatus={vi.fn()} />);
@@ -349,12 +372,12 @@ it.each([
   { heads: 'sortable', sorting: { sort: { field: 'date', dir: 'desc' } as const, onSortChange: vi.fn() } },
 ])('matches $heads header and cell widths with every column enabled at 768 px', ({ sorting }) => {
   setWindowWidth(768, 1024);
-  const columns = { ...receiptTable.columns, customerBilling: true, customerShipping: true, shipping: true, dateModified: true, register: true };
+  const columns = { ...receiptTable.columns, customerBilling: true, customerShipping: true, shipping: true, dateModified: true, datePaid: true, register: true };
   render(<OrdersTable {...receiptTable} columns={columns} {...sorting} onOpen={vi.fn()} />);
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
-    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
+    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
     'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-[46px]', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);

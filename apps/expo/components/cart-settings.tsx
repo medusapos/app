@@ -31,7 +31,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
 }) {
   const [open, setOpen] = useState(false);
   const order = cartColumnOrder(settings.columns);
-  const { boxes, drag, startDrag } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
+  const { boxes, drag, gripProps } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
   const edge = sheetEdge(settings.cartSide, phone);
   const rail = useFrameRail();
   const [editing, setEditing] = useState<number | null>(null);
@@ -174,7 +174,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
               return <View key={id} className={`flex-row items-center gap-2${flag === 'show' ? '' : ' pl-[42px]'}`}>
                 {flag === 'show' && <View testID={`cart-settings-drag-${column}`} accessibilityLabel={`Drag to move ${label}`}
                   className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
-                  onPointerDown={(event) => { event.preventDefault(); startDrag(column, event.nativeEvent.clientY); }}>
+                  {...gripProps(column)}>
                   <GripVerticalIcon size={16} />
                 </View>}
                 <Switch size="sm" testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,

@@ -133,16 +133,18 @@ export async function signIn(page: Page, region: string | null = 'Europe', regis
 export async function submitSignIn(page: Page, as = credentials) {
   expect(cspArmedFor, "CSP gate is off: take `test` from './helpers'").toBe(test.info().testId);
   await watchCsp(page.context());
+  // e2e/carryover also signs in on the released build, whose field is still called Backend URL.
+  const address = page.getByLabel(/^(Your store's address|Backend URL)$/);
   await page.goto('/login');
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Backend URL', { exact: true })).toBeEditable();
+  await expect(address).toBeEditable();
   await expect(async () => {
-    await page.getByLabel('Backend URL', { exact: true }).clear();
-    await page.getByLabel('Backend URL', { exact: true }).fill(backend);
+    await address.clear();
+    await address.fill(backend);
     await page.getByLabel('Email', { exact: true }).fill(as.email);
     await page.getByLabel('Password', { exact: true }).fill(as.password);
-    await expect(page.getByLabel('Backend URL', { exact: true })).toHaveValue(backend, { timeout: 1000 });
+    await expect(address).toHaveValue(backend, { timeout: 1000 });
     await expect(page.getByLabel('Email', { exact: true })).toHaveValue(as.email, { timeout: 1000 });
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue(as.password, { timeout: 1000 });
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({ timeout: 1000 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Platform, type ViewProps } from 'react-native';
 import { Circle } from 'react-native-svg';
 import { createSvgIcon } from '@tallyui/components';
 import { columnDropIndex, moveColumn } from '../lib/column-order';
@@ -14,35 +14,51 @@ export const GripVerticalIcon = createSvgIcon('GripVerticalIcon', () => <>
 // v2 lifts the moving row above its neighbours during a drag.
 export const DRAG_ROW_SHADOW = '0 4px 12px rgba(0, 0, 0, 0.15)';
 
-// On web the row follows the pointer; release saves the order using row boxes unaffected by transforms.
-// Closing the sheet or unmounting ends the drag.
+// The row follows the web pointer or native touch. Release uses row boxes unaffected by transforms.
+// Closing the sheet, unmounting or losing the native responder cancels without saving.
 export function useColumnDrag<Id extends string>(open: boolean, order: Id[], saveOrder: (next: Id[]) => void) {
   const boxes = useRef<Partial<Record<Id, { y: number; height: number }>>>({});
   const [drag, setDrag] = useState<{ id: Id; dy: number } | null>(null);
-  const dragCleanup = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => dragCleanup.current?.(), [open]);
+  const active = useRef<{ move: (y: number) => void; end: () => void; cancel: () => void } | null>(null);
+  useEffect(() => () => active.current?.cancel(), [open]);
+  const web = Platform.OS === 'web';
   const startDrag = (id: Id, startY: number) => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    dragCleanup.current?.();
+    if (web && typeof window === 'undefined') return;
+    active.current?.cancel();
     let dy = 0;
     setDrag({ id, dy });
-    const move = (event: PointerEvent) => { dy = event.clientY - startY; setDrag({ id, dy }); };
+    const move = (y: number) => { dy = y - startY; setDrag({ id, dy }); };
+    const cancel = () => { active.current = null; setDrag(null); };
     const end = () => {
-      dragCleanup.current?.();
+      active.current?.cancel();
       const from = order.indexOf(id);
       const target = columnDropIndex(order.map((other) => boxes.current[other] ?? { y: 0, height: 0 }), from, dy);
       if (target !== from) saveOrder(moveColumn(order, id, target));
     };
-    window.addEventListener('pointermove', move);
+    active.current = { move, end, cancel };
+    if (!web) return;
+    const pointerMove = (event: PointerEvent) => move(event.clientY);
+    window.addEventListener('pointermove', pointerMove);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
-    dragCleanup.current = () => {
-      dragCleanup.current = undefined;
-      window.removeEventListener('pointermove', move);
+    active.current.cancel = () => {
+      window.removeEventListener('pointermove', pointerMove);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
-      setDrag(null);
+      cancel();
     };
   };
-  return { boxes, drag, startDrag };
+  const gripProps = (id: Id): ViewProps => web ? {
+    onPointerDown: (event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); },
+  } : {
+    hitSlop: 12,
+    onStartShouldSetResponder: () => true,
+    // As PanResponder does: true keeps the sheet's native ScrollView from taking the touch.
+    onResponderGrant: (event) => { startDrag(id, event.nativeEvent.pageY); return true; },
+    onResponderMove: (event) => active.current?.move(event.nativeEvent.pageY),
+    onResponderRelease: () => active.current?.end(),
+    onResponderTerminationRequest: () => false,
+    onResponderTerminate: () => active.current?.cancel(),
+  };
+  return { boxes, drag, gripProps };
 }

@@ -4,9 +4,9 @@ import { cartLineQuantity, openArea, openRegisterPanel, signIn, test } from './h
 
 // v2's camera scan (AUDIT 25, DEMO 15f.5), web only: Settings › Barcode Scanning › Use camera (on by default) draws
 // TU's camera button beside the Sale's search; its inline scanner's decodes go through useCameraScan's continuous
-// session to the scan hub, which the Sale already hears, so a decode adds like any scan. The camera and
-// BarcodeDetector are stubbed (cameraStub). Each test has its own browser context, so the setting never reaches another
-// spec. Never sells: E2E product 2 (barcode 2000000000022, seed-e2e.ts) only goes into an open cart.
+// session to the scan hub, which the Sale already hears, so a decode adds like any scan. A canvas stands in for the
+// camera with either a stubbed browser detector or the real WASM reader. Each test has its own browser context and
+// never sells: E2E product 2 (barcode 2000000000022, seed-e2e.ts) only goes into an open cart.
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const E2E2_BARCODE = '2000000000022';
@@ -26,9 +26,26 @@ async function expectCameraOn(page: Page) {
 }
 
 test('the camera scan button shows by default', async ({ page }) => {
+  const scannerRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/scanner/')) scannerRequests.push(request.url()); });
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
   await expect(button(page)).toBeVisible();
+  await button(page).click();
+  await page.evaluate(() => { (window as unknown as { __cameraCode: boolean }).__cameraCode = true; });
+  await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
+  expect(scannerRequests).toEqual([]);
+});
+
+test('a first camera scan explains access before asking for the camera', async ({ page }) => {
+  await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false, prompt: true });
+  await signIn(page);
+  await button(page).click();
+  await expect(page.getByTestId('camera-permission-request')).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as CameraWindow).__cameraStream === undefined)).toBe(true);
+  await page.getByRole('button', { name: 'Allow camera' }).click();
+  await expect(panel(page)).toBeVisible();
 });
 
 test('turning Use camera off hides the camera scan button on the Sale', async ({ page }) => {
@@ -137,10 +154,36 @@ test('a register count stops the camera and hides its button; Back to selling sh
   await expect(button(page)).toBeVisible();
 });
 
-test('a browser without BarcodeDetector shows no camera button and no Use camera switch, even with it saved on', async ({ page }) => {
-  await page.addInitScript(() => {
-    for (let o: object | null = window; o; o = Object.getPrototypeOf(o)) Reflect.deleteProperty(o, 'BarcodeDetector');
+test('a browser without BarcodeDetector scans EAN-13 with the local reader and shows Use camera', async ({ page }) => {
+  const wasmRequests: string[] = [];
+  page.on('request', request => {
+    const url = request.url();
+    if (url.endsWith('.wasm') && !url.includes('/sqlite/')) wasmRequests.push(url);
   });
+  await page.addInitScript(code => {
+    for (let o: object | null = window; o; o = Object.getPrototypeOf(o)) Reflect.deleteProperty(o, 'BarcodeDetector');
+    // The camera is already allowed: this test is about reading the code.
+    navigator.permissions.query = async () => Object.assign(new EventTarget(), { name: 'camera', state: 'granted' as const, onchange: null });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const left = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+      const right = left.map(bits => bits.replace(/[01]/g, bit => bit === '0' ? '1' : '0'));
+      const parity = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'][Number(code[0])];
+      const bars = '101' + Array.from(code.slice(1, 7), (digit, i) => parity[i] === 'L'
+        ? left[Number(digit)] : right[Number(digit)].split('').reverse().join('')).join('')
+        + '01010' + Array.from(code.slice(7), digit => right[Number(digit)]).join('') + '101';
+      const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 240 });
+      const ctx = canvas.getContext('2d')!;
+      function draw() {
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'black';
+        for (let i = 0; i < bars.length; i++) if (bars[i] === '1') ctx.fillRect(50 + i * 4, 40, 4, 160);
+      }
+      draw();
+      setInterval(draw, 100);
+      return canvas.captureStream(10);
+    };
+  }, E2E2_BARCODE);
   await signIn(page);
   await page.evaluate(() => {
     const { baseUrl } = JSON.parse(localStorage.getItem('medusapos.session')!) as { baseUrl: string };
@@ -149,12 +192,16 @@ test('a browser without BarcodeDetector shows no camera button and no Use camera
   await page.reload();
   expect(await page.evaluate(() => typeof (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector)).toBe('undefined');
   await expect(page.getByRole('searchbox')).toBeVisible();
-  await expect(button(page)).toHaveCount(0);
+  await button(page).click();
+  await expect(e2e2Lines(page)).toHaveCount(1);
+  await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
+  await expect(page.getByTestId('scan-toast')).toContainText('Added to cart');
 
   await openArea(page, 'Settings');
   await page.getByTestId('settings-nav-scanner').click();
   await expect(page.getByTestId('barcode-sound-enabled')).toBeVisible();
-  await expect(page.getByTestId('settings-scanner-camera')).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: 'Use camera to scan barcodes' })).toBeVisible();
+  expect(wasmRequests).toEqual([new URL('/scanner/zxing_reader.wasm', page.url()).href]);
 });
 
 test('the scanner\'s dragged height is kept', async ({ page }) => {
@@ -173,10 +220,13 @@ test('the scanner\'s dragged height is kept', async ({ page }) => {
   await page.mouse.up();
   expect(Math.abs(await height() - 240)).toBeLessThanOrEqual(2);
   const saved = () => page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith('medusapos.scanner.'));
-    return key ? JSON.parse(localStorage.getItem(key)!) as { camera?: boolean; cameraHeight?: number } : null;
+    const key = Object.keys(localStorage).find((k) => k.startsWith('medusapos.camera-height.'));
+    return key ? JSON.parse(localStorage.getItem(key)!) as number : null;
   });
-  await expect.poll(async () => { const s = await saved(); return s?.camera === true && Math.abs(s.cameraHeight! - 240) <= 2; }).toBe(true);
+  await expect.poll(async () => Math.abs((await saved() ?? 0) - 240)).toBeLessThanOrEqual(2);
+  const sharedHeights = await page.evaluate(() => Object.keys(localStorage)
+    .filter((key) => key.startsWith('medusapos.scanner.')).map((key) => JSON.parse(localStorage.getItem(key)!).cameraHeight));
+  expect(sharedHeights).not.toContain(await saved());
   await page.reload();
   await button(page).click();
   await expect.poll(async () => Math.abs(await height() - 240)).toBeLessThanOrEqual(2);

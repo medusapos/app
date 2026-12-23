@@ -155,8 +155,9 @@ describe('Orders Customer pill search', () => {
   const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
   async function openPill() {
     connector.orderFilters = ['customerId'];
-    await mount();
+    const view = await mount();
     fireEvent.click(screen.getByTestId('order-filter-customer'));
+    return view;
   }
 
   it('searches store customers and keeps the selected name on the chip', async () => {
@@ -251,12 +252,33 @@ describe('Orders Customer pill search', () => {
 
   it('filters locally without searching the store while offline', async () => {
     vi.mocked(useNetworkOnline).mockReturnValue(false);
-    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    const customer = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' };
+    listOrders.mockResolvedValue(page([storeOrder(1, { customer })]));
     await openPill();
+    for (const query of ['lovelace ada', customer.email]) {
+      typeQuery(query);
+      await debounce();
+      expect(screen.getByTestId('order-filter-customer-ada').textContent).toContain('Ada Lovelace');
+    }
     typeQuery('grace');
     await debounce();
     expect(screen.queryByTestId('order-filter-customer-ada')).toBeNull();
     expect(searchCustomersPage).not.toHaveBeenCalled();
+  });
+
+  it('searches once after the network returns for words typed offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    const view = await openPill();
+    typeQuery('lovelace ada');
+    await debounce();
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    view.rerender(<><OrdersScreen /><PortalHost /></>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(249); });
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, 'lovelace ada', { limit: 20, page: 1 });
   });
 });
 
@@ -967,6 +989,13 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('store-order-receipt-view')).toBeNull();
   });
 
+  it('offers a status filter for On hold store orders but not archived orders', () => {
+    const held = storeOrder(1, { status: 'requires_action' });
+    const archived = storeOrder(2, { status: 'archived' });
+    expect(orderRowFilterStatus({ kind: 'store', key: held.id, order: held })).toBe('requires_action');
+    expect(orderRowFilterStatus({ kind: 'store', key: archived.id, order: archived })).toBeUndefined();
+  });
+
   it("pressing a till sale's status chip in Needs attention sets the status filter", async () => {
     connector.orderFilters = ['status'];
     const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
@@ -1335,7 +1364,7 @@ describe('Sync a saved store order (AUDIT 18)', () => {
       const toast = within(screen.getByTestId('store-order-detail-sheet')).getByTestId('store-order-sync-failed');
       expect(toast.getAttribute('role')).toBe('alert');
       expect(toast.textContent).toContain("Couldn't refresh this order.");
-      expect(toast.textContent).toContain('The copy on this device is unchanged.');
+      expect(toast.textContent).toContain('The copy on this device is unchanged. Check your connection and try again.');
       await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
       expect(warning()).toBeTruthy();
     }
@@ -2093,7 +2122,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'totalPayment', 'receipt', 'actions'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'datePaid', 'createdVia', 'cashier', 'register', 'payment', 'total', 'totalPayment', 'receipt', 'actions'].map((id) => `orders-settings-column-${id}`));
     expect(sheet.getByTestId('orders-settings-drag-total')).toBeTruthy();
     expect(sheet.queryByTestId('orders-settings-total')).toBeNull();
     expect(heads()).toContain('Cashier');
@@ -2101,7 +2130,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Cashier');
     expect(screen.queryByTestId('orders-row-order_1-cashier')).toBeNull();
     expect(heads()).toEqual(expect.arrayContaining(['Status', 'Customer', 'Total']));
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ cashier: false });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toMatchObject({ cashier: false });
   });
 
   it('M3: enabling Date Modified shows each store order’s updated date in the Date Created format', async () => {
@@ -2121,6 +2150,48 @@ describe('Order Settings (row 10.1)', () => {
     expect([cell('order_1', 'dateModified'), cell('order_2', 'dateModified')]).toStrictEqual([formatOrderDate(first), formatOrderDate(second)]);
     expect(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'))
       .toBe(screen.getByTestId('orders-row-order_1-date').getAttribute('data-class'));
+  });
+
+  it('enabling Date paid shows the store capture time after Date Modified and leaves unpaid orders empty', async () => {
+    const reads = holdBilling();
+    const captured_at = '2026-11-26T14:15:00Z';
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
+    await mount();
+    expect(heads()).not.toContain('Date paid');
+    open();
+    expect(column('datePaid').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(column('dateModified'));
+    fireEvent.click(column('datePaid'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    expect(heads()[heads().indexOf('Date Modified') + 1]).toBe('Date paid');
+    expect(cell('order_1', 'datePaid')).toBe('');
+    await act(async () => { reads[0]!(billingAnswer([
+      { id: 'order_1', payment_collections: [{ payments: [{ captured_at }] }] },
+      { id: 'order_2', payment_collections: [{ payments: [{ captured_at: null }] }] },
+    ])); });
+    await settle();
+    expect(cell('order_1', 'datePaid')).toBe(formatOrderDate(captured_at));
+    expect(cell('order_2', 'datePaid')).toBe('');
+    expect(screen.getByTestId('orders-row-order_1-datePaid').getAttribute('data-class'))
+      .toBe(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'));
+    expect(within(screen.getByRole('columnheader', { name: 'Date paid' })).queryByRole('button')).toBeNull();
+    expect(billingFetch).toHaveBeenCalledOnce();
+  });
+
+  it('shows the latest payment time for an unsent till sale only when payments cover the total', async () => {
+    const unsent = sale('Red hat', 'pending');
+    const partial = sale('Blue shirt', 'pending');
+    const takenAt = '2026-11-24T11:15:00.000Z';
+    unsent.payments = [
+      { ...unsent.payments[0], amountMinor: 700, takenAt },
+      { ...unsent.payments[0], id: 'second', amountMinor: 500, takenAt: '2026-11-24T11:10:00.000Z' },
+    ];
+    partial.payments = [{ ...partial.payments[0], amountMinor: 700, takenAt }];
+    withSales(unsent, partial);
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, datePaid: true });
+    await mount();
+    expect(cell(unsent.id, 'datePaid')).toBe(formatOrderDate(takenAt));
+    expect(cell(partial.id, 'datePaid')).toBe('');
   });
 
   it('M4: a matched till sale uses its store order’s modified date and an unsent sale has an empty cell', async () => {
@@ -2173,7 +2244,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Total');
     expect(screen.queryByTestId('orders-row-order_1-total')).toBeNull();
     expect(screen.queryByTestId('orders-settings-column-totalPayment')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.' + context.baseUrl)!)).toMatchObject({ total: false, totalPayment: true });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.' + context.baseUrl + '|admin@store.test')!)).toMatchObject({ total: false, totalPayment: true });
     fireEvent.click(column('total'));
     expect(heads()).toContain('Total');
     expect(cell('order_1', 'total')).toContain(formatMoney({ amount: 1500, currency: 'EUR' }));
@@ -2201,7 +2272,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(sheet.getByRole('switch', { name: 'Payment Method', checked: false })).toBe(column('totalPayment'));
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
     fireEvent.click(column('totalPayment'));
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ totalPayment: true });
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toMatchObject({ totalPayment: true });
     expect(cell('order_1', 'total-payment')).toBe('Card reader');
     expect(cell('order_1', 'payment')).toBe('Card reader');
     fireEvent.click(column('payment'));
@@ -2242,7 +2313,7 @@ describe('Order Settings (row 10.1)', () => {
     fireEvent.click(column('customer'));
     expect(screen.queryByTestId('orders-settings-column-customerBilling')).toBeNull();
     expect(screen.queryByTestId('orders-settings-column-customerShipping')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toEqual({
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test|admin@store.test') ?? 'null')).toEqual({
       ...DEFAULT_ORDER_COLUMNS, customerBilling: true, customer: false,
     });
     expect(heads()).not.toContain('Customer');
