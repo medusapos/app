@@ -247,10 +247,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const attentionRows = useMemo<OrdersRow[]>(() => {
     let handleable = 0;
     const visible = showAllAttention ? attention : attention.filter(order => !canMarkHandled(order) || ++handleable <= 3);
-    return visible.map((order) => ({
-      kind: 'local', key: order.id, order,
-      storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
-    }));
+    return visible.map((order) => {
+      const listed = fallback ? undefined : store.orders.find(({ clientOrderId }) => clientOrderId === order.id);
+      return { kind: 'local', key: order.id, order, storeId: listed?.id, storeStatus: listed?.status };
+    });
   }, [attention, store.orders, fallback, showAllAttention]);
   const hiddenAttention = attention.length - attentionRows.length;
   // Once sent, a sale's billing address lives on Medusa's own field, where the Edit tab, another till or Admin changes it, so

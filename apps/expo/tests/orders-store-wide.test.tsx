@@ -2725,6 +2725,15 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.getByTestId(`orders-attention-row-${warned.id}-note-text`).textContent).toBe('Leave at the door');
   });
 
+  it('a warned sale cancelled in Medusa Admin reads Cancelled in Needs attention', async () => {
+    const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
+    withSales(warned);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: warned.id, status: 'canceled' })]));
+    await mount();
+    await settle();
+    expect(screen.getByTestId(`orders-attention-row-${warned.id}-status-chip`).textContent).toBe('Cancelled');
+  });
+
   it('a warned sale whose store order is not listed reads — in Needs attention', async () => {
     const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
     withSales(warned);
