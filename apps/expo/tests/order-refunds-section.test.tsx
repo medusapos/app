@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
 import { exactRefundMinor, unlandedRefunds } from '../components/order-refund-flow';
-import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from '../components/order-refunds-section';
+import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from '../components/order-refunds-section';
 
 // v2's Refunds section (AUDIT 19 · DEMO 10.3): the combination table's rows 2-8, rendered straight from built fixtures.
 const money = (minor: number) => formatMoney({ amount: minor, currency: 'EUR' }) ?? '';
@@ -53,6 +53,17 @@ const refunded = (store: StoreOrder, pending: PosRefund[]) =>
   [...store.refunds.map((refund) => refund.amountMinor), ...pending.map(exactRefundMinor)].reduce((total, amount) => total + amount, 0);
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it.each([
+  { refundedMinor: null, partial: false },
+  { refundedMinor: 0, partial: false },
+  { refundedMinor: 1, partial: true },
+  { refundedMinor: 99, partial: true },
+  { refundedMinor: 100, partial: false },
+  { refundedMinor: 101, partial: false },
+])('isPartiallyRefunded with 100 paid and $refundedMinor refunded returns $partial', ({ refundedMinor, partial }) => {
+  expect(isPartiallyRefunded(100, refundedMinor)).toBe(partial);
+});
 
 describe('OrderRefundsSection', () => {
   it('shows two loading bars after the refund card', () => {
@@ -320,7 +331,7 @@ describe('OrderRefundsSection', () => {
     show(store, { paidMinor: exactPaidMinor(roundedSale()), refundedMinor: refunded(store, pending) });
     expect(text('net')).toBe(money(0));
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(248)}`);
-    expect(text('order-refunds-card-0-line-0')).toBe(`Plain strap−2−${money(0)}−${money(248)}`);
+    expect(text('order-refunds-card-0-line-0')).toBe(`Plain strap−2${money(0)}−${money(248)}`);
   });
 
   it('row 14: a store refund whose lines were dropped lands a record with lines and R on its exact amount', () => {
@@ -365,7 +376,7 @@ describe('OrderRefundsSection', () => {
     expect(pending).toEqual([]);
     render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
       <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
-    expect(text('refunded')).toBe(`−${money(0)}`);
+    expect(text('refunded')).toBe(money(0));
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 

@@ -12,7 +12,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
-import { useNetworkOnline } from '../lib/use-network-online';
+import { useStoreOffline } from './offline-mark';
 import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
 import { PanelClose } from './panel-close';
 
@@ -35,7 +35,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
 }): JSX.Element {
   const t = useT();
   const { register, boundRegisterId, commandTransport } = useRegister();
-  const online = useNetworkOnline();
+  const online = !useStoreOffline();
   const { session } = useSession();
   const [held] = useState(() => ({
     settings: session ? loadCachedSettings(defaultStorage(), session.baseUrl) : null,

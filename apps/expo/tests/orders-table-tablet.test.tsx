@@ -357,7 +357,22 @@ it('pressing the row still opens the order', () => {
   expect(onFilterCustomer).not.toHaveBeenCalled();
 });
 
-it('a guest or a table without onFilterCustomer draws no chip', () => {
+it('filters by Guest without opening the order and by id for an unnamed customer', () => {
+  const onFilterCustomer = vi.fn(), onOpenStore = vi.fn();
+  const unnamed = { ...sale, customer: { id: 'cus_1' } };
+  render(<OrdersTable testID="orders" rows={[guest, unnamed].map(order => ({ kind: 'store', key: order.id, order }))}
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} canFilterGuests />);
+  const chip = screen.getByTestId('orders-row-two-customer-chip');
+  expect(chip.textContent).toBe('Guest');
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by Guest');
+  fireEvent.click(chip);
+  expect(onFilterCustomer).toHaveBeenCalledExactlyOnceWith('guest');
+  fireEvent.click(screen.getByTestId('orders-row-one-customer-chip'));
+  expect(onFilterCustomer).toHaveBeenLastCalledWith('cus_1');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
+
+it('draws plain text for guests without canFilterGuests or for customers without onFilterCustomer', () => {
   const table = renderTable(vi.fn());
   expect(screen.queryByTestId('orders-row-two-customer-chip')).toBeNull();
   expect(screen.getByTestId('orders-row-two-customer').textContent).toBe('Guest');

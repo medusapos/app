@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View, type TextInput } from 'react-native';
-import { minorUnitDigits, useFormatMoney, useMoneyFormat, type ProductEditSnapshot } from '@tallyui/core';
+import { formatMoney as cataloguePrice, minorUnitDigits, useFormatMoney, useMoneyFormat, type ProductEditSnapshot } from '@tallyui/core';
 import { InputField, parsePrice, Text } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
 import type { ProductEditController, ProductEditNotice } from '@tallyui/pos';
@@ -48,6 +48,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [focused, setFocused] = useState(false);
+  const [catalogue, setCatalogue] = useState({ snapshot, regularPrice, follow: false });
   const notice = cell?.notice?.field === 'basePrice' ? cell.notice : null;
   useEffect(() => {
     setText(snapshotText);
@@ -58,7 +59,14 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   }, [notice, snapshotText]);
   useSelectOnOpen(input, cell?.phase, text, snapshotText);
 
+  if (snapshot !== catalogue.snapshot) {
+    setCatalogue({ snapshot, regularPrice, follow: false });
+  } else if (price && !catalogue.follow && regularPrice !== catalogue.regularPrice) {
+    // Keep the input's formatting when the catalogue catches up to the saved amount.
+    setCatalogue({ snapshot, regularPrice, follow: regularPrice !== cataloguePrice(price) });
+  }
   if (!target || !cell) return <>{readOnly}</>;
+  const showText = cell.phase === 'saving' || (cell.phase === 'open' && (focused || error || notice || !catalogue.follow));
   const commit = () => {
     if (cell.phase !== 'open' || !price) return;
     const amount = parsePrice(text, price.currency, format);
@@ -76,7 +84,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
     </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
       className={`w-full min-w-0 rounded-md border ${boxed ? 'border-border bg-background' : 'border-transparent bg-transparent'} px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
-      value={cell.phase === 'open' || cell.phase === 'saving' ? text : regularPrice}
+      value={showText ? text : regularPrice}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
         setText(snapshotText);

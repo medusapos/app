@@ -23,7 +23,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
-import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
 import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
@@ -85,7 +85,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
@@ -96,6 +96,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   stuck?: UseOrderOutboxResult['state']['stuck'];
   /** The store's copy of this sale and this till's `pos_refunds`: Refund (ADR 0026, #569) needs both. */
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  onReopen?: (order: StoreOrder) => void;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
   phone?: string;
@@ -128,6 +129,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); setSent(null); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
+  const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
@@ -179,9 +181,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
         onBack={() => setReprint(false)} emailReceipt={emailReceipt} notice={notice} />
         : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
-      <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
+      <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}
+        status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : orderStatusBadge(order)}
         showOrderNumber={false}
-        {...receiptDetailFigures(detailReceipt, receiptTaxLabel)}
+        {...receiptDetailFigures(detailReceipt, receiptTaxLabel, order)}
         meta={[formatDate(order.createdAt), { text: settings?.storeName ?? '', emphasis: true }, cashier === '—' ? '' : cashier]}
         metaAccessory={<PosSourceBadge testID="order-detail-pos" />}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
@@ -195,7 +198,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
-            paidMinor={exactPaidMinor(order)} /> : null}
+            paidMinor={paidMinor} /> : null}
           <Text className="mt-2 text-base font-semibold text-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
             key={payment.id} section currency={order.currency} testIDPrefix="order-detail-payment"
@@ -224,6 +227,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>}
         footerSlot={<OrderCustomerBlock testID="order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
+        onReopen={order.syncStatus === 'applied' && storeOrder && onReopen ? () => onReopen(storeOrder) : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);

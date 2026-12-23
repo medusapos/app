@@ -289,7 +289,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           {web ? <Notice tone="info" testID="printer-form-web-notice"
             title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
           <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
-            <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+            <PrinterForm printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
           </I18nProvider>
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}

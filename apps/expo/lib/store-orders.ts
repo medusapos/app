@@ -5,7 +5,7 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKin
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
 import { receiptDetailFigures } from './order-detail';
-import { ordersScreenFilterFields } from './order-filters';
+import { GUEST_CUSTOMER, ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT, REFUND_LINES_PLUGIN_CONTRACT } from './plugin-contract';
 import type { Session } from './session';
@@ -57,7 +57,11 @@ export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: Readonly
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string; fees?: string;
   taxLines: OrderDetailTaxLine[];
 } {
-  const receipt = buildReceiptDataFromStoreOrder(order, { storeName: '' });
+  const taxLines = order.taxLines.map((line) => line.label.includes('%')
+    ? line
+    : { ...line, label: `${line.label} ${line.ratePpm / 10000}%` });
+  const receipt = buildReceiptDataFromStoreOrder({ ...order, taxLines }, { storeName: '' });
+  // The store receipt builder uses order.pricesIncludeTax for both displayAmountMinor and lineTotalMinor.
   const figures = receiptDetailFigures(receipt);
   // The receipt builder and formatter keep one item per order line, in order.
   if (thumbnails) figures.lineItems.forEach((item, index) => {
@@ -86,7 +90,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   // Register queries and searches containing a non-digit carry capabilities (TallyUI#2805, plugin contract 26
   // matches line items). From contract 29, exactly 8 digits also carry capabilities for receipt references.
-  // Other digit-only searches without a register keep the plain context.
+  // Guest queries also carry capabilities from contract 34.
   const registerContext = useMemo<SyncContext>(() => ({ ...context, capabilities: session.capabilities }),
     [context, session.capabilities]);
   const [debounced, setDebounced] = useState(search.trim());
@@ -194,7 +198,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return;
     }
     const filterQuery = orderFiltersQuery(filters, 'device');
-    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || /\D/.test(debounced) ||
+    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {
@@ -282,7 +286,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useLayoutEffect(() => {
     currentList.current = { result, status: filters.status, retry };
   }, [result, filters.status, retry]);
-  const refresh = useCallback(async (id: string): Promise<StoreOrder | null> => {
+  // null: could not read; undefined: the store answered that it has no such order.
+  const refresh = useCallback(async (id: string): Promise<StoreOrder | null | undefined> => {
     if (!connector.getOrders) return null;
     const reads = billingReads.current;
     let orders: StoreOrder[];
@@ -293,7 +298,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return null;
     }
     const order = orders.find(item => item.id === id);
-    if (!reads.live || !order) return null;
+    if (!reads.live) return null;
+    if (!order) return undefined;
     setResult(before => before?.orders.some(item => item.id === id)
       ? { ...before, orders: before.orders.map(item => item.id === id ? order : item) } : before);
     const list = currentList.current;

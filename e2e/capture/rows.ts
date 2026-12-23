@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, startTender, submitStoreClosure, tenderCash, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -918,6 +918,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-take').click();
     await expect(page.getByTestId('paid-change-figure').filter({ hasText: 'Change €2.00' })).toBeVisible();
   } },
+  { id: '06c.1', title: 'Split payment, items picked', state: "Two of E2E-1 at the tender with Split on: one unit taken by card terminal, its line reading 1 E2E product 1 in the ledger; on a wide screen the pane is full height and the register header sits over the bill (v2 split-5-part-taken)", only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await add(page, 'E2E-1', 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await expect(page.getByTestId('tender-column-header')).toBeVisible();
+    await page.getByTestId('tender-split-chip').click();
+    await page.getByTestId('tender-method-external').click();
+    await page.getByTestId('tender-order-summary').locator('[data-testid$="-pick-plus"]').click();
+    await page.getByTestId('tender-take').click();
+    await expect(page.locator('[data-testid^="tender-leg-"][data-testid$="-note"]')).toHaveText(/^1 /);
+  } },
   { id: '07', title: 'Paid / receipt', state: 'Paid screen after a cash sale, with the Template and Printer pickers (#512)', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1744,6 +1755,33 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
   } },
   // 27a: v2's refund sheet: a full-height panel on the right. Nothing is refunded here.
+  { id: '10.3.11b', title: 'Order sheet, partially refunded', state: "Two E2E-2 sold, one refunded: the badge at the top of the sheet reads Partially refunded", only: ['tablet'], reach: async (page, size) => {
+    // Two E2E-2 sold and one and refunded with a reason, as row 13.1; E2E-2's stock is put back. The sheet is reopened until the
+    // store's copy carries the refund, so the card shows the store's reference instead of a pending card.
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-2');
+    const sheet = page.getByTestId('order-detail-sheet');
+    try {
+      await sell(page, size, 'E2E-2', 'E2E-2');
+      await expectSalesSynced(page);
+      await openArea(page, 'Orders');
+      await page.getByRole('button', { name: /^Open order / }).first().click();
+      await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+      await sheet.getByTestId('order-detail-refund').click();
+      await refundInModal(page, { units: 1, reason: 'Strap too small' });
+      await closeOrderDetail(page);
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-2');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const title = sheet.getByTestId('order-refunds-card-0-title');
+    await expect(title).toHaveText(/^Refund #\S+$/, { timeout: 15_000 });
+    // 22u: a refund made moments ago reads as v2's relative age.
+    await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
+    await expect(sheet.getByText('Partially refunded', { exact: true })).toBeVisible();
+  } },
+  // 27a: v2's refund sheet: a full-height panel on the right. Nothing is refunded here.
   { id: '10.3.18', title: 'Refund panel', state: "Refund on a synced till sale: the form in a full-height right-hand panel, one unit chosen, its buttons in view (v2 orders/refund.tsx)", reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await expectSalesSynced(page);
@@ -1797,6 +1835,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('store-order-edit-cashier')).toBeVisible();
     await expect(page.getByTestId('store-order-edit-close')).toBeInViewport();
   } },
+  { id: '10.3.10.2', title: 'Store order sheet, Edit tab, how it was paid', state: "Another till's cash sale, Edit tab scrolled to its end: the locked Payment row with Set at checkout (v2 orders/edit/form.tsx)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3.10')!.reach(page, size);
+    await page.getByTestId('store-order-tab-edit').click();
+    await page.getByTestId('store-order-edit-payment').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('store-order-edit-payment')).toContainText('Set at checkout');
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
@@ -1839,7 +1883,7 @@ export const rows: CaptureRow[] = [
     const first = page.getByTestId(/^orders-row-(?!day-)/).filter({ hasText: /#\d+/ }).first();
     await expect(first).toBeVisible();
     const reference = (await first.innerText()).match(/#(\d+)/)![1]!;
-    await page.getByTestId('orders-search').fill(reference);
+    await page.getByTestId('orders-search').fill(`#${reference}`);
     await expect(page.getByTestId('orders-count')).toHaveText(/^Showing 1 of/);
   } },
   { id: '10.18', title: 'Orders, next page loading', state: 'Load more pressed with the next page held: a spinner under the last row, above Load more (v2 list-footer)', only: ['desktop', 'phone'], reach: async (page, size) => {
@@ -2370,6 +2414,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-tags').click();
     await expect(page.getByTestId('products-tags-menu').getByRole('radio', { name: 'Organic', exact: true })).toBeVisible();
     await expect(page.getByTestId('products-tags-search')).toBeFocused();
+  } },
+  { id: '12.46', title: 'Products, sale price of a product with variations', state: "One of E2E product 4's two variations on sale at 3.00: the product's Sale price cell shows it (v2 variable sale price)", only: ['tablet'], reach: async (page) => {
+    const undo = await saleOn('E2E-4B');
+    try {
+      await openArea(page, 'Products');
+      await page.getByTestId('catalogue-sync').filter({ visible: true }).click();
+      await page.getByTestId('products-search').fill('E2E product 4');
+      await expect(page.getByTestId(/^product-sale-price-/).first()).toHaveText('€3.00');
+    } finally {
+      await undo();
+    }
+  } },
+  { id: '12.47', title: 'Products, shop address tax', state: 'The footer tax chip open: the shop address, its tax rates and whether prices include tax (v2 tax-based-on)', reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-tax-based-on').click();
+    await expect(page.getByText('Tax based on: Shop address', { exact: true })).toBeVisible();
   } },
   { id: '12.42', title: 'Products, phone row press', state: 'Products area on a phone: E2E product 1 pressed on its name, its product sheet open (v2 p1-2)', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -2996,6 +3056,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet-hand-to-ana@example.com')).toBeVisible();
   } },
+  { id: '14b.hand.10', title: 'User menu, hand the till to, ten cashiers', state: 'User sheet with ten other cashiers recorded on this device: all of them are offered, latest sign-in first (v2 j1-3)', only: ['tablet', 'phone'], reach: async (page) => {
+    await page.evaluate(() => {
+      const { baseUrl } = JSON.parse(localStorage.getItem('medusapos.session')!);
+      const signIns = `medusapos.cashier-signins.${baseUrl}`;
+      const now = Date.now();
+      localStorage.setItem(signIns, JSON.stringify([...JSON.parse(localStorage.getItem(signIns) ?? '[]'),
+        ...Array.from({ length: 10 }, (_, index) => ({ email: `till${index}@example.com`, at: new Date(now - (index + 1) * 60_000).toISOString() }))]));
+    });
+    await page.getByTestId('user-menu').click();
+    const section = page.getByTestId('cashier-sheet-hand-to');
+    await expect(section.getByTestId('cashier-sheet-hand-to-till0@example.com')).toBeVisible();
+    await section.getByTestId('cashier-sheet-another-account').scrollIntoViewIfNeeded();
+    await expect(section.getByTestId('cashier-sheet-hand-to-till9@example.com')).toBeVisible();
+  } },
   { id: '14b.hand.2', title: 'User menu, hand the till to, open carts', state: "A cart parked by the e2e cashier, then Ana signed in: Hand the till to counts the e2e cashier's open cart (A1)", reach: async (page, size) => {
     const empty = page.getByTestId('cart-empty');
     const again = page.getByText(/park it again/);
@@ -3165,6 +3239,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-saved')).toBeVisible();
   } },
+  { id: '15t', title: 'Settings, tax', state: 'Settings › Tax: Calculation and Tax Rates (v2 settings/tax)', reach: (page, size) => settings(page, size, 'tax') },
   { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'printing');
     await page.getByTestId('settings-add-printer').click();
@@ -3267,6 +3342,7 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'scanner');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+    await expect(page.getByTestId('barcode-test-history-0')).toBeVisible();
     await wedgeScan(page, '4006381333931', { enter: true });
     await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
@@ -3421,6 +3497,26 @@ export const rows: CaptureRow[] = [
     await expect(summary.getByTestId('order-discount-row-0')).toBeVisible();
     expect([await summary.getByTestId('order-discount-row-0').innerText(), await summary.getByTestId(`coupon-row-${code}`).innerText()]).toEqual(rows);
     await expect(summary.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  } },
+  { id: '18d', title: 'Paid bill with a coupon, a fee and shipping', state: 'The bill beside the receipt: Gift wrap and Local delivery after the product, the coupon under Subtotal, then Fees and Shipping (v2 cart overview)', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const code = await saleWithCoupon(page, size);
+    for (const [kind, label, name, amount] of [['Add Fee', 'Fee Name', 'Gift wrap', '2.00'], ['Add Shipping', 'Shipping Method Title', 'Local delivery', '4.95']]) {
+      await page.getByTestId('cart-add-menu').click();
+      await page.getByRole('menuitem', { name: kind, exact: true }).click();
+      const form = page.getByTestId('charge-form');
+      await form.getByLabel(label, { exact: true }).fill(name);
+      await form.getByLabel('Amount', { exact: true }).fill(amount);
+      await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
+      await expect(form).toHaveCount(0);
+    }
+    await expect(page.getByText('Checking coupon prices…')).toHaveCount(0);
+    await startTender(page, 'cash');
+    await tenderCash(page, 'exact');
+    await completeSale(page);
+    const bill = page.getByTestId('paid-summary');
+    await expect(bill.getByTestId(/^paid-summary-coupon-/)).toContainText(code.toUpperCase());
+    await expect(bill.getByTestId('paid-summary-fee-0')).toContainText('Gift wrap');
+    await expect(bill.getByTestId('paid-summary-shipping-0')).toContainText('Local delivery');
   } },
   { id: '18b', title: 'Coupons, Coupon tab', state: "Add Discount's Coupon tab with a typed code", reach: async (page, size) => {
     await signOut(page);

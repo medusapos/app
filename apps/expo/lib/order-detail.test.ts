@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import {
   canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
@@ -28,9 +28,10 @@ describe('orderDetailFigures', () => {
     expect(shirt.sku).toBe('SHIRT-BLUE');
     expect(hat).not.toHaveProperty('sku');
     expect(hat).toMatchObject({ quantity: 2, unitPrice: '€8.00', total: '€16.00' });
+    expect(hat).not.toHaveProperty('originalUnitPrice');
   });
 
-  it.each(['line', 'order'])('L2: keeps the till unit price and total before a %s discount', (kind) => {
+  it.each(['line', 'order'])('L2: shows the discounted price and the original after a %s discount', (kind) => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
     const id = builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2,
       unitPrice: { amount: 1000, currency: 'EUR', taxInclusive: false } });
@@ -39,8 +40,91 @@ describe('orderDetailFigures', () => {
     builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
     const figures = orderDetailFigures(order);
+    expect(figures.subtotal).toBe('€24.00');
     expect(figures.discount).toBe('−€2.40');
-    expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€12.00', total: '€24.00' });
+    expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' });
+  });
+
+  it('strikes nothing on a line without a discount that rounding puts one cent lower', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    const add = (name: string, quantity: number, amount: number) =>
+      builder.addLine({ productId: name, name, quantity, unitPrice: { amount, currency: 'EUR', taxInclusive: true } });
+    const id = add('Shirt', 4, 1623);
+    add('Hat', 3, 393);
+    add('Bag', 4, 1588);
+    builder.applyLineDiscount(id, { type: 'percentage', value: 10 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const bag = buildReceiptDataFromPosOrder(order, { storeName: '' }).lineItems[2];
+    expect([bag.lineTotalMinor, bag.displayAmountMinor]).toEqual([5293, 5294]);
+    const { lineItems } = orderDetailFigures(order);
+    expect(lineItems.map((line) => 'originalUnitPrice' in line)).toEqual([true, false, false]);
+    expect(lineItems[2]).toMatchObject({ unitPrice: '€13.24', total: '€52.94' });
+  });
+
+  it('strikes the price of a line whose own discount is one cent', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+    const id = builder.addLine({ productId: 'pin', name: 'Pin', unitPrice: { amount: 10, currency: 'EUR' } });
+    builder.applyLineDiscount(id, { type: 'percentage', value: 10 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    expect(orderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice: '€0.09', originalUnitPrice: '€0.10' });
+  });
+
+  it('strikes the price of a line whose store-priced coupon takes one cent', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+    const add = (name: string, amount: number) => builder.addLine({ productId: name, name, unitPrice: { amount, currency: 'EUR' } });
+    const shirt = add('Shirt', 2000);
+    const bag = add('Bag', 10);
+    builder.setCoupons(['TEN'], { kind: 'store-priced', basis: couponPricingBasis(builder.getSnapshot()),
+      priced: new Map([['ten', { couponId: 'promo-ten', lines: [{ lineId: shirt, amountMinor: 200 }, { lineId: bag, amountMinor: 1 }] }]]) });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const { lineItems, total } = orderDetailFigures(finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 6 } }));
+    expect(total).toBe('€18.09');
+    expect(lineItems[0]).toMatchObject({ total: '€18.00', originalUnitPrice: '€20.00' });
+    expect(lineItems[1]).toMatchObject({ total: '€0.09', originalUnitPrice: '€0.10' });
+  });
+
+  it('strikes nothing on a line without a discount that rounding puts two cents lower', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    const add = (name: string, quantity: number, amount: number, taxInclusive: boolean) =>
+      builder.addLine({ productId: name, name, quantity, unitPrice: { amount, currency: 'EUR', taxInclusive } });
+    add('Shirt', 1, 2608, true);
+    const pin = add('Pin', 4, 16, false);
+    add('Bag', 2, 2197, true);
+    add('Hat', 3, 39, true);
+    builder.applyLineDiscount(pin, { type: 'fixed', value: 1 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const bag = buildReceiptDataFromPosOrder(order, { storeName: '' }).lineItems[2];
+    expect([bag.lineTotalMinor, bag.displayAmountMinor]).toEqual([3661, 3663]);
+    const { lineItems } = orderDetailFigures(order);
+    expect(lineItems.map((line) => 'originalUnitPrice' in line)).toEqual([false, true, false, false]);
+    expect(lineItems[2].total).toBe('€36.63');
+  });
+
+  it('keeps the price before the discount on a tax-exempt sale', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1000, currency: 'EUR' } });
+    builder.applyOrderDiscount({ type: 'percentage', value: 10 });
+    builder.setTaxExempt(true);
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5, taxExempt: true } });
+    const figures = orderDetailFigures(order);
+    expect(figures.discount).toBe('−€2.00');
+    expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€10.00', total: '€20.00' });
+    expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
+  });
+
+  it('keeps the price before the discount when the receipt and order use different tax modes', () => {
+    const order = sale();
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    const figures = receiptDetailFigures({
+      ...receipt, totals: { ...receipt.totals, taxInclusive: true, discountMinor: 150 },
+      lineItems: [{ ...receipt.lineItems[0], displayAmountMinor: 1500, lineTotalMinor: 1080 }],
+    }, undefined, order);
+    expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€15.00', total: '€15.00' });
+    expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
   });
 
   it('L5: omits the unit price at quantity zero and shows positive or zero prices on returns', () => {

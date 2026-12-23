@@ -8,6 +8,7 @@ import type { Session } from './session';
 export const REFUND_QUOTE_DEBOUNCE_MS = 250;
 // Bound the wait for a store answer, including reading its body.
 export const REFUND_QUOTE_TIMEOUT_MS = 10_000;
+export const REFUND_QUOTE_DENIED = "You don't have permission to refund orders. An administrator can grant it in Medusa Admin.";
 
 export type RefundQuoteBase = { clientRefundId: string; clientOrderId?: string; registerId: string; sessionId: string };
 type TaxOf = (lines: RefundQuoteLine[], selection: RefundSelection) => PosRefundTax | undefined;
@@ -98,6 +99,7 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
       cancel.current = () => { clearTimeout(timeout); controller.abort(); };
 
       let answer = failed;
+      let cacheable = true;
       try {
         const response = await fetch(`${baseUrl}/tally/v1/orders/${encodeURIComponent(orderId)}/refund-quote`, {
           method: 'POST', headers: { ...authHeaders(token), 'content-type': 'application/json' }, signal,
@@ -107,7 +109,10 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
             reason: 'Refund quote', createdAt: new Date().toISOString(),
           }),
         });
-        if (response.status === 200 || response.status === 400) {
+        if (response.status === 403) {
+          answer = { selectionKey, status: 'refused', message: REFUND_QUOTE_DENIED };
+          cacheable = false;
+        } else if (response.status === 200 || response.status === 400) {
           const body = await response.json();
           if (!signal.aborted) answer = parseRefundQuote(body, selectionKey, (lines) => taxOfRef.current?.(lines, selection));
         }
@@ -117,7 +122,7 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
       clearTimeout(timeout);
       if (requestGeneration !== generation.current || signal.aborted || latest.current?.selectionKey !== selectionKey) return;
       cancel.current = null;
-      if (answer.status === 'ready' || answer.status === 'refused') cache.current.set(selectionKey, answer);
+      if (cacheable && (answer.status === 'ready' || answer.status === 'refused')) cache.current.set(selectionKey, answer);
       setQuote(answer);
     };
 
