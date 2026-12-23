@@ -7,7 +7,7 @@ import { orderReference } from '@tallyui/components';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
-  type StoreOrder, type StoreOrderPage } from '@tallyui/core';
+  type OrderEdit, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
@@ -33,7 +33,7 @@ const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt }
   listOrders: vi.fn(),
   searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
-  connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null },
+  connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null, orderEdit: null as OrderEdit | null },
 }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
@@ -45,7 +45,7 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
     createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage, emailReceipt,
-      ...(connector.getOrders && { getOrders: connector.getOrders }) }),
+      ...(connector.getOrders && { getOrders: connector.getOrders }), ...(connector.orderEdit && { orderEdit: connector.orderEdit }) }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
     storeOrderFilters: (capabilities?: ServerCapabilities) => connector.orderFilters ?? actual.storeOrderFilters(capabilities),
@@ -137,6 +137,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', billingFetch);
   connector.orderFilters = null;
   connector.getOrders = null;
+  connector.orderEdit = null;
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
   withSales();
   // This till's device id, the one its sales carry (getDeviceId reads it from here); no till name saved.
@@ -1839,6 +1840,52 @@ describe('Reopen a store order (row 10.3)', () => {
     expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
   });
 
+  it.each([['listed', true], ['not on the loaded page', true], ['listed', false]] as const)(
+    "this till's own sale, %s, has Edit on editOrders=%s and View follows a saved address", async (where, editOrders) => {
+      const [mine, next] = [9, 8].map((n): PosOrder => ({ ...sale(`Hat ${n}`, 'applied'), serverRefs: { orderId: `order_${n}`, totalMinor: 1200 },
+        customer: { id: 'ada', name: 'Ada', billing: { address1: 'Old St 1' } } }));
+      const copies = [storeOrder(9, { clientOrderId: mine.id }), storeOrder(8, { clientOrderId: next.id })];
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 31 } };
+      let street = 'Old St 1', gate = Promise.resolve(), open = () => {};
+      billingFetch.mockImplementation(async url => url.endsWith('/permissions') ? Response.json({ permissions: { editProducts: true, editOrders } })
+        : billingAnswer([address('order_9', street), address('order_8', 'Next St 8')]));
+      withSales(mine, next);
+      listOrders.mockResolvedValue(page(where === 'listed' ? copies : []));
+      const getOrders = connector.getOrders = vi.fn(async (_context: unknown, ids: readonly string[]) =>
+        (ids[0] === 'order_9' ? gate : Promise.resolve()).then(() => copies.filter(({ id }) => ids.includes(id))));
+      const snapshot = () => ({ billingAddress: { address1: street }, readOnly: {} });
+      connector.orderEdit = { fields: ['billingAddress'], read: async () => snapshot(), update: async () => ({ status: 'saved', snapshot: snapshot() }) };
+      const save = async (value: string) => {
+        fireEvent.click(screen.getByTestId('order-detail-tab-edit'));
+        await settle();
+        street = value;
+        fireEvent.change(screen.getByTestId('order-detail-edit-form-billing-fields-address1'), { target: { value } });
+        fireEvent.click(screen.getByTestId('order-detail-edit-form-billing-save'));
+        await settle();
+      };
+      vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`);
+      try {
+        await mount();
+        expect([!!screen.queryByTestId('order-detail-sheet'), !!screen.queryByTestId('order-detail-tab-edit')]).toEqual([true, editOrders]);
+        if (!editOrders) return;
+        getOrders.mockClear();
+        await save('New St 2');
+        expect(new Set(getOrders.mock.calls.map(([, ids]) => ids.join()))).toEqual(new Set(['order_9']));
+        fireEvent.click(screen.getByTestId('order-detail-tab-view'));
+        expect(screen.getByTestId('order-detail-billing').textContent).toContain('New St 2');
+        if (where === 'listed') expect(cell(mine.id, 'billing')).toContain('New St 2');
+        gate = new Promise(resolve => { open = resolve; });
+        await save('Late St 3');
+        window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${next.id}`);
+        await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+        await act(async () => open());
+        await settle();
+        expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+        expect(screen.getByTestId('order-detail-billing').textContent).toContain('Next St 8');
+      } finally { window.history.pushState(null, '', '/'); }
+    });
+
   it("takes the order's own step back before Reopen leaves for the Sale screen", async () => {
     window.history.pushState({ id: 'sale' }, '', '/');
     window.history.pushState({ id: 'orders' }, '', '/orders');
@@ -2178,7 +2225,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     });
   });
 
-  it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {
+  it('a sent sale shows its store order\'s billing address, also over the address it was sent with', async () => {
     const own = { ...sale('Red hat', 'applied'), customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
     const plain = sale('Blue shirt', 'applied');
     withSales(own, plain);
@@ -2186,7 +2233,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     billingFetch.mockImplementation(async () => billingAnswer([address('order_9', 'Shop St 1'), address('order_8', 'Shop St 1')]));
     await mount();
     await settle();
-    expect(cell(own.id, 'billing')).toBe('Main St 5, Berlin, DE');
+    expect(cell(own.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
     expect(cell(plain.id, 'billing')).toBe('Shop St 1, Copenhagen, DK');
   });
 
