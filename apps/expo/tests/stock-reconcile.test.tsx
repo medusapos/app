@@ -48,7 +48,7 @@ async function mount(reconcileImpl: (state$: BehaviorSubject<StockReconcileState
     awaitInitialReplication: () => new Promise<void>((done) => { finishInitial = done; }),
   } as never);
   const state$ = new BehaviorSubject<StockReconcileState>({ running: false, truncated: false });
-  const runner = { reconcileStock: vi.fn(() => reconcileImpl(state$)), stop: vi.fn(), state$ };
+  const runner = { reconcileStock: vi.fn(() => reconcileImpl(state$)), refreshStock: vi.fn(), stop: vi.fn(), state$ };
   let started!: () => void;
   const runnerStarted = new Promise<void>((done) => { started = done; });
   vi.mocked(startStockReconcile).mockImplementation(() => { started(); return runner; });
@@ -122,7 +122,7 @@ it('shows a restart-seeded lastCompletedAt immediately, without any call from th
   const seeded = new Date().toISOString();
   // Seeded as the real runner does on restart, before the app calls reconcileStock at all.
   const state$ = new BehaviorSubject<StockReconcileState>({ running: false, truncated: false, lastCompletedAt: seeded });
-  const runner = { reconcileStock: vi.fn(async () => pass(false)), stop: vi.fn(), state$ };
+  const runner = { reconcileStock: vi.fn(async () => pass(false)), refreshStock: vi.fn(), stop: vi.fn(), state$ };
   vi.mocked(startStockReconcile).mockReturnValue(runner);
   const { result, unmount } = renderHook(() => useReplicatedProducts(posConnector, context, onUnauthorized));
   await vi.waitFor(() => expect(result.current.lastStockCheckAt).toEqual(new Date(seeded)));
