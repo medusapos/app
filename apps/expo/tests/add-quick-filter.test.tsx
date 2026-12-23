@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AddQuickFilter, type QuickFilterOptions } from '../components/add-quick-filter';
+import type { MatchNames } from '../components/saved-filter-buttons';
 import { NO_SAVED_FILTERS } from '../lib/saved-filter-buttons';
 
 const lists: QuickFilterOptions = {
@@ -14,12 +15,33 @@ const click = (id: string) => fireEvent.click(get(id));
 const open = () => click('product-settings-add-quick-filter');
 const typeName = (value: string) => fireEvent.change(get('add-quick-filter-name'), { target: { value } });
 const disabled = () => get('add-quick-filter-add').getAttribute('aria-disabled') === 'true';
+const matchNames = vi.fn<MatchNames>();
 const mount = (options = () => lists) => render(<>
-  <AddQuickFilter options={options} onAdd={onAdd} matchNames={(filters) => filters.collection === 'any'
-    ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']} /><PortalHost />
+  <AddQuickFilter options={options} onAdd={onAdd} matchNames={matchNames} /><PortalHost />
 </>);
 
+beforeEach(() => { matchNames.mockImplementation((filters) => filters.collection === 'any' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it('previews in the chosen Order by, and in the usual order with none', () => {
+  mount(); open();
+  expect(matchNames).not.toHaveBeenCalled();
+  click('quick-filter-starter-low-stock');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, { field: 'stock', dir: 'asc' });
+  click('add-quick-filter-order'); click('add-quick-filter-order-price-desc');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, { field: 'price', dir: 'desc' });
+  click('add-quick-filter-order'); click('add-quick-filter-order-default');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, null);
+});
+
+it.each([[199, '199 products match on this device', 5], [200, '200+ products match on this device', 5],
+  [0, '0 products match on this device', 0]])('words a preview of %i names', (count, line, listed) => {
+  matchNames.mockReturnValue(Array.from({ length: count }, (_, index) => `Item ${index}`));
+  mount(); open(); click('quick-filter-start-scratch');
+  expect(get('add-quick-filter-matches').textContent).toBe(line);
+  expect(screen.queryAllByText(/^Item /)).toHaveLength(listed);
+  expect(screen.queryAllByText('No products match right now. You can still save this button.')).toHaveLength(count ? 0 : 1);
+});
 
 it('reads options only on opening and offers starters for available lists plus scratch', () => {
   const options = vi.fn(() => ({ ...lists, tag: [] } as QuickFilterOptions));
@@ -108,6 +130,23 @@ it('requires more than a name from scratch and disables Add again after clearing
   expect(disabled()).toBe(true);
 });
 
+it('adds a button on only a search term, trimmed, and starts the next one empty', () => {
+  const field = () => get('add-quick-filter-search') as HTMLInputElement;
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  mount(() => ({ category: [], tag: [], collection: [] })); open(); click('quick-filter-start-scratch'); typeName('Wines');
+  expect([field().placeholder, field().getAttribute('aria-label')]).toEqual(['Enter a search term…', 'Matching the search']);
+  type('  ');
+  expect(disabled()).toBe(true);
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, null);
+  type(' wine ');
+  expect(matchNames).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, 'wine', null);
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-cancel'); open(); click('quick-filter-start-scratch');
+  expect(field().value).toBe('');
+  typeName('Wines'); type(' wine '); click('add-quick-filter-add');
+  expect(onAdd).toHaveBeenCalledWith('Wines', NO_SAVED_FILTERS, 'wine', undefined);
+});
+
 it('ends the category wait on Any without counting it as a condition', () => {
   mount(); open(); click('quick-filter-starter-category'); typeName('Drinks');
   expect(get('add-quick-filter-category').textContent).toBe('Choose…');
@@ -141,4 +180,61 @@ it('updates the matches for a collection with id any and the separate Any choice
   expect(screen.queryByText('Water')).toBeNull();
   click('add-quick-filter-collection'); fireEvent.click(screen.getByRole('option', { name: 'Any' }));
   expect(get('add-quick-filter-matches').textContent).toBe('6 products match on this device');
+});
+
+const manyCategories = { ...lists, category: [{ id: 'cafe', name: 'Café drinks' }, { id: 'any', name: 'Drinks' }, { id: 'blank', name: '' }, { id: 'tea', name: 'Tea' }] };
+const search = () => get('add-quick-filter-category-search') as HTMLInputElement;
+const typeSearch = (value: string) => fireEvent.change(search(), { target: { value } });
+const enter = () => fireEvent.keyDown(search(), { key: 'Enter' });
+const names = () => screen.queryAllByRole('option').map((row) => row.textContent);
+const openCategories = () => { mount(() => manyCategories); open(); click('quick-filter-starter-category'); click('add-quick-filter-category'); };
+const savedCategory = () => { typeName('Mine'); click('add-quick-filter-add'); return onAdd.mock.calls[0][1].categoryId; };
+
+it('searches category names without accents and case, and says when none fits', () => {
+  openCategories();
+  expect([search().placeholder, search().getAttribute('aria-label')]).toEqual(['Search categories', 'Search categories']);
+  expect(names()).toEqual(['Any', 'Café drinks', 'Drinks', '', 'Tea']);
+  typeSearch('CAFE');
+  expect(names()).toEqual(['Café drinks']);
+  typeSearch('any');
+  expect(names()).toEqual([]);
+  expect(get('add-quick-filter-category-none').textContent).toBe('No category found');
+});
+
+it('picks the first match on Enter, and nothing with no text or no match', () => {
+  openCategories();
+  for (const text of ['', '  ', 'zzz']) {
+    typeSearch(text); enter();
+    expect(search().value).toBe(text);
+    expect(get('add-quick-filter-category').textContent).toBe('Choose…');
+  }
+  typeSearch('drink'); enter();
+  expect(get('add-quick-filter-category').textContent).toBe('Café drinks');
+  expect(savedCategory()).toBe('cafe');
+});
+
+it.each([
+  ['the trigger', () => click('add-quick-filter-category')],
+  ['a pick', () => click('add-quick-filter-category-tea')],
+  ['Enter', enter],
+  ['Escape', () => fireEvent.keyDown(search(), { key: 'Escape' })],
+])('empties the search when %s closes the list', (_, close) => {
+  openCategories(); typeSearch('tea'); close();
+  expect(screen.queryByTestId('add-quick-filter-category-search')).toBeNull();
+  click('add-quick-filter-category');
+  expect(search().value).toBe('');
+  expect(names()).toHaveLength(5);
+});
+
+it.each([['any', 'Drinks'], ['blank', '']])('picks the category with id %s and name "%s" itself, not Any', (id, name) => {
+  openCategories();
+  fireEvent.click(screen.getAllByRole('option').slice(1).find((row) => row.textContent === name)!);
+  expect(get('add-quick-filter-category').textContent).toBe(name);
+  expect(savedCategory()).toBe(id);
+});
+
+it('keeps Tagged a plain list', () => {
+  mount(); open(); click('quick-filter-start-scratch'); click('add-quick-filter-tag');
+  expect(names()).toEqual(['Any', 'Local']);
+  expect(screen.queryByTestId('add-quick-filter-tag-search')).toBeNull();
 });
