@@ -114,7 +114,7 @@ creates its `locking` table.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to
-      the store's owners: someone who has it can widen their own login.
+      the store's owners.
 
    Anyone without a POS role sees "This account can't use the POS. Ask the
    store owner for POS access." at sign-in.
