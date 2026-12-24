@@ -301,7 +301,7 @@ medusaIntegrationTestRunner({
       })
 
       it.each([
-        ['a super admin', null, null], ['a merchant role with only the read', null, [read]],
+        ['a super admin', null, null], ["a merchant role, left to Medusa's own checks,", null, [read]],
         ['a merchant role with the read and the delete', null, [read, remove]],
         ['a POS cashier with a merchant role that grants the delete', 'POS cashier', [read, remove]],
       ] as const)('%s gets 200 and the record is gone', async (_who, pos, keys) => {
