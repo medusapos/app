@@ -23,7 +23,7 @@ export const TallyPosPolicies = definePolicies([
   },
 ])
 
-// The two roles that scripts/tally-pos-roles.ts creates. pos-role-deletes.ts recognises them by name, so a role the
+// The two roles that scripts/tally-pos-roles.ts creates. pos-role-permission.ts recognises them by name, so a role the
 // merchant has renamed counts as the merchant's own.
 export const POS_ROLE_NAMES = { cashier: 'POS cashier', manager: 'POS manager' } as const
 

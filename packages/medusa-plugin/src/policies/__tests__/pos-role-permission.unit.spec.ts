@@ -1,10 +1,15 @@
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
-import { refusePosRoleDelete } from '../pos-role-deletes'
+import { requirePosRolePermission } from '../pos-role-permission'
+
+const remove = { resource: 'price_list', operation: 'delete' }
+const create = { resource: 'product', operation: 'create' }
+const update = { resource: 'product', operation: 'update' }
+const posCashier = async () => ({ data: [{ name: 'POS cashier' }] })
 
 /** Runs the check; `policies` answers Medusa's permission read, `names` the role lookup. */
-async function run({ roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }) }: {
-  roles?: string[] | null, rbac?: boolean, policies?: () => Promise<unknown>, names?: () => Promise<unknown>,
+async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }) }: {
+  actions?: { resource: string, operation: string }[], roles?: string[] | null, rbac?: boolean, policies?: () => Promise<unknown>, names?: () => Promise<unknown>,
 }) {
   const graph = jest.fn(({ fields }: { fields: string[] }) => fields.includes('policies.*') ? policies() : names())
   const services: Record<string, unknown> = {
@@ -13,11 +18,11 @@ async function run({ roles = ['role_1'], rbac = true, policies = async () => ({ 
   }
   const next = jest.fn()
   const req = { auth_context: { app_metadata: roles ? { roles } : {} }, scope: { resolve: (key: string) => services[key] } }
-  const error = await refusePosRoleDelete('price_list')(req as unknown as MedusaRequest, {} as MedusaResponse, next).then(() => null, e => e)
+  const error = await requirePosRolePermission(...actions)(req as unknown as MedusaRequest, {} as MedusaResponse, next).then(() => null, e => e)
   return { error, next, graph }
 }
 
-describe('refusePosRoleDelete', () => {
+describe('requirePosRolePermission', () => {
   const down = async () => { throw new Error('database down') }
   it.each([
     ['the permission check throws', { policies: down }],
@@ -49,5 +54,21 @@ describe('refusePosRoleDelete', () => {
     const { error, next } = await run({ names: async () => ({ data: [{ name: 'POS manager 2' }] }) })
     expect(error).toBeNull()
     expect(next.mock.calls).toEqual([[]])
+  })
+
+  it.each([
+    [[remove], 'A POS role may not delete this. Required permission: price_list:delete'],
+    [[update], 'A POS role may not do this. Required permission: product:update'],
+    [[create, update], 'A POS role may not do this. Required permission: product:create, product:update'],
+  ])('names every permission of %j in the refusal', async (actions, message) => {
+    const { error } = await run({ actions, names: posCashier })
+    expect(error).toMatchObject({ type: 'forbidden', message })
+  })
+
+  it.each([[[create], false], [[update], false], [[create, update], true]])('two actions with only %j granted pass on: %s', async (granted, passes) => {
+    const { error, next } = await run({ actions: [create, update], names: posCashier, policies: async () => ({ data: [{ policies: granted }] }) })
+    expect(next).toHaveBeenCalledTimes(passes ? 1 : 0)
+    if (passes) expect(error).toBeNull()
+    else expect(error.message).toBe('A POS role may not do this. Required permission: product:create, product:update')
   })
 })

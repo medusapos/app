@@ -383,7 +383,7 @@ export function cartLineQuantity(page: Page, name: string) {
 }
 
 type SalePayload = {
-  clientOrderId: string; totalMinor: number;
+  clientOrderId: string; totalMinor: number; taxMinor: number;
   lines: { variantId: string; quantity: number; unitPriceMinor: number }[];
   payments: { method: string }[];
 };

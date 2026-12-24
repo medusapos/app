@@ -5,7 +5,7 @@ import { ContainerRegistrationKeys, parseCorsOrigins } from '@medusajs/framework
 import cors from 'cors'
 import { json } from 'express'
 import { terminalWebhookGuard } from '../modules/tally-terminal/webhook-guard'
-import { refusePosRoleDelete } from '../policies/pos-role-deletes'
+import { requirePosRolePermission } from '../policies/pos-role-permission'
 import { TALLY_POS_USE } from '../policies/tally-pos'
 import { MAX_BODY_BYTES } from './tally/v1/commands/process'
 
@@ -49,14 +49,38 @@ const tillDisplayRoute = (matcher: string, method: Verb, bodyParser?: { sizeLimi
 const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
   ({ matcher, methods: [method, 'OPTIONS'], middlewares: [displayCors(method, ['X-Tally-Display-Token'])] })
 
+// What a login with a POS role needs on Medusa's own admin routes: the deletes of three records, every write of a
+// product, a variant, their images or a product file, and the routes that run a workflow. Always `middlewares`, never
+// `policies`: a `policies` entry would bind every role in the store.
+const posRoleRoute = (method: Verb, matcher: string, ...permissions: string[]): MiddlewareRoute => ({
+  matcher, methods: [method],
+  middlewares: [requirePosRolePermission(...permissions.map(key => {
+    const [resource, operation] = key.split(':')
+    return { resource, operation }
+  }))],
+})
+const posRoleRoutes = [
+  posRoleRoute('DELETE', '/admin/inventory-items/:id', 'inventory_item:delete'),
+  posRoleRoute('DELETE', '/admin/price-lists/:id', 'price_list:delete'),
+  posRoleRoute('DELETE', '/admin/tax-rates/:id', 'tax_rate:delete'),
+  posRoleRoute('POST', '/admin/products/:id', 'product:update'),
+  posRoleRoute('POST', '/admin/products/:id/images/:image_id/variants/batch', 'product:update'),
+  posRoleRoute('POST', '/admin/products/:id/variants/:variant_id/images/batch', 'product:update'),
+  posRoleRoute('POST', '/admin/products/:id/variants/:variant_id', 'product_variant:update'),
+  posRoleRoute('POST', '/admin/products/import', 'product:create', 'product:update'),
+  posRoleRoute('POST', '/admin/products/imports', 'product:create', 'product:update'),
+  posRoleRoute('POST', '/admin/products/import/:transaction_id/confirm', 'product:create', 'product:update'),
+  posRoleRoute('POST', '/admin/products/imports/:transaction_id/confirm', 'product:create', 'product:update'),
+  posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/run', 'workflow_execution:create'),
+  posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/steps/success', 'workflow_execution:update'),
+  posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/steps/failure', 'workflow_execution:update'),
+]
+
 export default defineMiddlewares({
   routes: [
     { matcher: '/admin/tally/terminal', methods: ['GET'], policies: [{ resource: 'store', operation: 'read' }] },
     { matcher: '/admin/tally/terminal', methods: ['PUT', 'DELETE'], policies: [{ resource: 'store', operation: 'update' }] },
-    // A POS role needs the delete permission for these three. Never a `policies` entry: that would bind every role.
-    { matcher: '/admin/inventory-items/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('inventory_item')] },
-    { matcher: '/admin/price-lists/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('price_list')] },
-    { matcher: '/admin/tax-rates/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('tax_rate')] },
+    ...posRoleRoutes,
     { matcher: '/hooks/payment/:provider', methods: ['POST'], middlewares: [terminalWebhookGuard] },
     { matcher: '/tally/v1/commands', middlewares: [tallyCors('POST')] },
     {
