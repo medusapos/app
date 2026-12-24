@@ -6,6 +6,7 @@ import { createUsersWorkflow } from "@medusajs/medusa/core-flows"
 // role_super_admin while the flag is on; these are its user and identity steps with our own roles.
 const USERS = [
   { email: "pos-cashier@tally.test", password: "e2e-password", role: "POS cashier" },
+  { email: "pos-manager@tally.test", password: "e2e-password", role: "POS manager" },
   { email: "no-pos@tally.test", password: "e2e-password", role: null },
 ]
 

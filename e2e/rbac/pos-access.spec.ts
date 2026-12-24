@@ -1,9 +1,10 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, expectSalesSynced, openArea, sellBySku, signIn, submitSignIn, test } from '../helpers';
+import { adminToken, backend, captureCommands, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, submitSignIn, test, variantIdBySku } from '../helpers';
 
 // ADR 0023, "Who may use the POS", on a store with RBAC on: the users come from seed-e2e-rbac and the
 // roles from the plugin's tally-pos-roles, as a store owner would create them.
 const cashier = { email: 'pos-cashier@tally.test', password: 'e2e-password' };
+const manager = { email: 'pos-manager@tally.test', password: 'e2e-password' };
 const noPos = { email: 'no-pos@tally.test', password: 'e2e-password' };
 
 // Signs in as `as`, syncs the catalogue, opens the register (openRegister asserts the store applied it)
@@ -61,4 +62,49 @@ test('a POS cashier sees the Regular price and the barcode as plain text, not in
   // AUDIT 30: nor a variant's barcode.
   await expect(page.getByRole('main', { name: 'Products' }).getByText('2000000000011', { exact: true })).toBeVisible();
   await expect(page.getByTestId('product-edit-barcode')).toHaveCount(0);
+});
+
+// AUDIT 30: the plugin's "POS manager" role carries every permission the edits need, the till's own reads included.
+test('a POS manager changes a price, a barcode and a stock count, and the store refuses nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const token = await adminToken();
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const id = await variantIdBySku(token, 'E2E-4B');
+  const stored = async (): Promise<{ product_id: string; barcode: string | null; prices: { id: string; amount: number; currency_code: string }[] }> => {
+    const response = await fetch(`${backend}/admin/product-variants?id[]=${id}&fields=id,product_id,barcode,*prices`, { headers });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return (await response.json()).variants[0];
+  };
+  const before = await stored(), level = await inventoryLevel(token, 'E2E-4B');
+  const base = before.prices.find(price => price.currency_code === 'eur')!;
+  const refused: string[] = [];
+  page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
+  try {
+    await signIn(page, 'Europe', true, manager);
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-barcode').click();
+    await page.getByTestId('products-settings-close').click();
+    await page.getByTestId('products-search').fill('E2E-4B');
+    const row = page.getByTestId(`product-row-${id}`);
+    const edit = async (field: string, busy: string, value: string) => {
+      const input = row.getByTestId(field);
+      await input.click();
+      await expect(row.getByTestId(busy)).toHaveCount(0);
+      await input.fill(value);
+      await input.press('Enter');
+    };
+    await edit(`product-edit-basePrice-${id}`, `product-edit-busy-${id}`, (base.amount + 1).toFixed(2));
+    await expect.poll(async () => (await stored()).prices.find(price => price.id === base.id)?.amount).toBe(base.amount + 1);
+    await edit('product-edit-barcode', 'product-edit-busy', '2000000000998');
+    await expect.poll(async () => (await stored()).barcode).toBe('2000000000998');
+    await edit(`product-edit-stockOnHand-${id}`, `product-edit-stock-busy-${id}`, String(level.stockedQuantity + 1));
+    await expect.poll(async () => (await inventoryLevel(token, 'E2E-4B')).stockedQuantity).toBe(level.stockedQuantity + 1);
+    expect(refused, 'requests the store refused with 403').toEqual([]);
+  } finally {
+    const restored = await fetch(`${backend}/admin/products/${before.product_id}/variants/${id}`, { method: 'POST', headers,
+      body: JSON.stringify({ barcode: before.barcode, prices: before.prices.map(price => ({ id: price.id, currency_code: price.currency_code, amount: price.amount })) }) });
+    expect(restored.ok, await restored.clone().text()).toBeTruthy();
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+  }
 });

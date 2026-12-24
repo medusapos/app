@@ -229,6 +229,11 @@ medusaIntegrationTestRunner({
         variants: [{ title: 'Small', options: { Size: 'Small' }, manage_inventory: false, prices: [{ currency_code: 'eur', amount: 10 }] }],
       }] } })
       const url = `/admin/products/${product.id}/variants/${product.variants[0].id}`
+      // The till's own reads before a price, barcode or stock edit: a 403 on any of them fails the edit.
+      for (const read of [`/admin/products/${product.id}`, '/admin/price-lists?fields=id,prices.id&limit=100&offset=0',
+        '/admin/price-preferences?limit=1000']) {
+        expect([read, (await api.get(read, { headers })).status]).toEqual([read, 200])
+      }
       const before = await api.get(url, { headers })
       const [{ id, currency_code }] = before.data.variant.prices
       const response = await api.post(url, { prices: [{ id, currency_code, amount: 15 }] }, { headers })

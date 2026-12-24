@@ -27,7 +27,9 @@ export const POS_CASHIER_POLICIES = [
 
 // Cashier policies plus variance and device-clear approval and editing product prices; no role inheritance.
 export const POS_MANAGER_POLICIES = [...POS_CASHIER_POLICIES, 'tally_pos:approve_variance', 'tally_pos:clear_device',
-  'tally_pos:edit_products', 'product_variant:update']
+  'tally_pos:edit_products', 'product_variant:update',
+  // The till reads /admin/price-lists before every product edit, to tell a base price from a price list's.
+  'price_list:read']
 
 export default async function tallyPosRoles({ container }: ExecArgs) {
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER)
