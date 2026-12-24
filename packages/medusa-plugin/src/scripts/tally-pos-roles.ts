@@ -29,6 +29,7 @@ export const POS_CASHIER_POLICIES = [
   'product_option_value:read',
   'product_tag:read',
   'product_collection:read',
+  'customer_address:read',
   'api_key:read',
   'user:read',
   'customer:read',

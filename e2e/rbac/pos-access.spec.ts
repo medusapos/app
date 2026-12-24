@@ -57,15 +57,25 @@ test('a super admin still signs in and sells', async ({ page }) => {
 
 // Medusa's field filter leaves out what a role can't read and still answers 200, so compare with the owner's answer.
 for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) {
-  test(`a POS ${name} reads every product and tax field the owner reads`, async () => {
+  test(`a POS ${name} reads every product, tax and customer address field the owner reads`, async () => {
     const login = await fetch(`${backend}/auth/user/emailpass`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(as),
     });
     const { token } = await login.json();
     const owner = await adminToken();
+    const post = async (path: string, body: object) => {
+      const response = await fetch(`${backend}${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const { customer } = await post('/admin/customers', { email: `address-${name}-${Date.now()}@tally.test` });
+    await post(`/admin/customers/${customer.id}/addresses`, { first_name: 'Ada', address_1: 'Main Street 1', city: 'Odense', country_code: 'dk' });
     for (const path of [
       '/admin/products?limit=5&order=id&fields=id,title,*variants,*variants.prices,*variants.options,*options,*options.values,*categories,*tags,*collection,*type',
-      '/admin/tax-regions?limit=5&order=id&fields=*tax_rates',
+      '/admin/tax-regions?limit=5&order=id&fields=*tax_rates,*tax_rates.rules',
+      `/admin/customers/${customer.id}?fields=id,email,*addresses`,
     ]) {
       const read = async (bearer: string) => {
         const response = await fetch(`${backend}${path}`, { headers: { Authorization: `Bearer ${bearer}` } });
