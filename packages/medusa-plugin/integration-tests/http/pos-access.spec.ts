@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import type { CreateOrderDTO, MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
@@ -36,6 +37,16 @@ medusaIntegrationTestRunner({
       expect(login.status).toBe(200)
       return { Authorization: `Bearer ${login.data.token}`, 'X-Tally-Protocol': '1' }
     }
+
+    async function merchantRole(keys: string[]): Promise<string> {
+      const rbac = container.resolve(Modules.RBAC)
+      const [role] = await rbac.createRbacRoles([{ name: `Merchant ${randomUUID()}` }])
+      const policies = await rbac.listRbacPolicies({ key: keys })
+      expect(policies).toHaveLength(keys.length)
+      await rbac.createRbacRolePolicies(policies.map(policy => ({ role_id: role.id, policy_id: policy.id })))
+      return role.id
+    }
+    const posRole = async (name: string) => (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
 
     it('no token: /tally/v1/info is 401, not 403', async () => {
       const response = await api.get('/tally/v1/info', {
@@ -272,16 +283,6 @@ medusaIntegrationTestRunner({
         expect(status).toBe(200)
         return data[`${resource}s`].some((record: { id: string }) => record.id === id)
       }
-      async function merchantRole(keys: string[]): Promise<string> {
-        const rbac = container.resolve(Modules.RBAC)
-        const [role] = await rbac.createRbacRoles([{ name: `Merchant ${randomUUID()}` }])
-        const policies = await rbac.listRbacPolicies({ key: keys })
-        expect(policies).toHaveLength(keys.length)
-        await rbac.createRbacRolePolicies(policies.map(policy => ({ role_id: role.id, policy_id: policy.id })))
-        return role.id
-      }
-      const posRole = async (name: string) => (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
-
       it.each(['POS cashier', 'POS manager'])('%s is refused 403, on every spelling of the address', async name => {
         const roles = [await posRole(name)]
         // The POS roles hold no tax_rate:read on their own.
@@ -311,6 +312,160 @@ medusaIntegrationTestRunner({
         const response = await api.delete(`${url}/${id}`, { headers: await loginWithRoles(roles), ...any })
         expect(response.status).toBe(200)
         expect(await exists(id)).toBe(false)
+      })
+    })
+
+    describe('writing products with a POS role', () => {
+      const any = { validateStatus: () => true }
+      const refusal = (required: string) => `A POS role may not do this. Required permission: ${required}`
+      const importNeeds = 'product:create, product:update'
+      let admin: Record<string, string>
+      beforeEach(async () => {
+        await tallyPosRoles({ container, args: [] })
+        admin = await loginWithRoles(['role_super_admin'])
+      })
+      // The local file provider keeps uploaded product files in ./static.
+      afterEach(() => {
+        const uploads = path.join(process.cwd(), 'static')
+        if (!existsSync(uploads)) return
+        for (const file of readdirSync(uploads).filter(name => name.includes('pos-access-'))) rmSync(path.join(uploads, file))
+      })
+
+      async function createProduct() {
+        const { data } = await api.post('/admin/products', {
+          title: 'Write', handle: `write-${randomUUID()}`, status: 'published', images: [{ url: 'http://localhost/a.png' }],
+          options: [{ title: 'Size', values: ['S'] }],
+          variants: [{ title: 'S', options: { Size: 'S' }, manage_inventory: false, prices: [{ currency_code: 'eur', amount: 10 }] }],
+        }, { headers: admin })
+        return data.product
+      }
+      const read = async (id: string) =>
+        (await api.get(`/admin/products/${id}?fields=*images,*variants,*variants.prices,*variants.images`, { headers: admin })).data.product
+      const productCount = async () => (await api.get('/admin/products?limit=1', { headers: admin })).data.count
+      /** A product file that adds one product and changes the title of another. */
+      const productFile = ({ id, handle, variants: [variant] }: { id: string, handle: string, variants: { id: string }[] }) => [
+        'Product Id,Product Handle,Product Title,Product Status,Variant Id,Variant Title,Variant Option 1 Name,Variant Option 1 Value',
+        `,new-${handle},New,published,,S,Size,S`, `${id},${handle},Imported,published,${variant.id},S,Size,S`,
+      ].join('\n')
+      const postFile = (content: string, headers: Record<string, string>, url = '/admin/products/import') => {
+        const form = new FormData()
+        form.append('file', new Blob([content], { type: 'text/csv' }), 'products.csv')
+        return api.post(url, form, { headers: { ...headers, 'Content-Type': 'multipart/form-data' }, ...any })
+      }
+      async function uploadedFile(content: string) {
+        const originalname = `pos-access-${randomUUID()}.csv`
+        const file = await container.resolve(Modules.FILE).createFiles({ filename: originalname, mimeType: 'text/csv', content })
+        return { file_key: file.id, originalname, extension: 'csv', size: content.length, mime_type: 'text/csv' }
+      }
+      const spellings = (url: string) => [url, `${url}/`, url.replace('/admin/products', '/admin/Products')]
+
+      // An export writes a file for its reader and changes no record.
+      const exports = ['POST /admin/inventory-items/export', 'POST /admin/products/export']
+      it.each([['POS cashier', exports], ['POS manager', [...exports, 'POST /admin/products/x/variants/x']]])(
+        '%s is refused 403 on every product, price, stock, tax and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
+          const headers = await loginWithRoles([await posRole(name)])
+          const bodies: Record<string, object> = {
+            '/admin/products/imports': { file_key: 'x', originalname: 'x.csv', extension: 'csv', size: 1, mime_type: 'text/csv' },
+          }
+          const adminRoutes = path.join(path.dirname(require.resolve('@medusajs/medusa/package.json')), 'dist/api/admin')
+          const writes = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
+            .filter(file => /^((product|price|inventory|stock|tax|reservation)[^/]*|collections|workflows-executions)\/(.*\/)?route\.js$/.test(file))
+            .flatMap(file => ['POST', 'PUT', 'PATCH', 'DELETE'].filter(method => require(path.join(adminRoutes, file))[method])
+              .map(method => ({ method, url: `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}` })))
+          expect(writes.length).toBeGreaterThanOrEqual(60)
+          const answers: [string, number][] = []
+          for (const { method, url } of writes) {
+            const { status } = await api.request({ method, url, data: bodies[url] ?? {}, headers, ...any })
+            answers.push([`${method} ${url}`, status])
+          }
+          expect(answers.filter(([, status]) => status !== 403).map(([write]) => write).sort()).toEqual(exceptions)
+        })
+
+      it.each(['POS cashier', 'POS manager'])('%s changes no product or image, on every spelling of the address', async name => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const { id, images: [image], variants: [variant] } = await createProduct()
+        const before = await read(id)
+        const url = `/admin/products/${id}`
+        const writes: [string, object, string][] = [
+          [url, { title: 'Changed', status: 'draft' }, 'product:update'],
+          [`${url}/images/${image.id}/variants/batch`, { add: [variant.id] }, 'product:update'],
+          [`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, 'product:update'],
+        ]
+        const price = { id: variant.prices[0].id, currency_code: 'eur', amount: 1 }
+        if (name === 'POS cashier') writes.push([`${url}/variants/${variant.id}`, { prices: [price] }, 'product_variant:update'])
+        for (const [path, body, required] of writes) {
+          for (const address of spellings(path)) {
+            const { status, data } = await api.post(address, body, { headers, ...any })
+            expect([address, status, data.type, data.message]).toEqual([address, 403, 'forbidden', refusal(required)])
+          }
+          expect(await read(id)).toEqual(before)
+        }
+      })
+
+      it("a POS manager's price and barcode changes are saved", async () => {
+        const { id, variants: [variant] } = await createProduct()
+        const price = { id: variant.prices[0].id, currency_code: 'eur', amount: 15 }
+        const response = await api.post(`/admin/products/${id}/variants/${variant.id}`, { prices: [price], barcode: '4006381333931' },
+          { headers: await loginWithRoles([await posRole('POS manager')]), ...any })
+        expect(response.status).toBe(200)
+        expect((await read(id)).variants).toEqual([expect.objectContaining({ barcode: '4006381333931', prices: [expect.objectContaining(price)] })])
+      })
+
+      it.each([
+        ['POS cashier', '/admin/products/import'], ['POS cashier', '/admin/products/imports'],
+        ['POS manager', '/admin/products/import'], ['POS manager', '/admin/products/imports'],
+      ])('%s starts and confirms no product file through %s', async (name, route) => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const product = await createProduct()
+        const [before, count, content] = [await read(product.id), await productCount(), productFile(product)]
+        const body = await uploadedFile(content)
+        const start = (login: Record<string, string>, url = route) =>
+          route.endsWith('s') ? api.post(url, body, { headers: login, ...any }) : postFile(content, login, url)
+        for (const address of spellings(route)) {
+          const { status, data } = await start(headers, address)
+          expect([address, status, data.message]).toEqual([address, 403, refusal(importNeeds)])
+        }
+        const started = await start(admin)
+        expect([started.status, started.data.summary]).toEqual([202, { toCreate: 1, toUpdate: 1 }])
+        const confirm = `${route}/${started.data.transaction_id}/confirm`
+        for (const address of spellings(confirm)) {
+          const { status, data } = await api.post(address, {}, { headers, ...any })
+          expect([address, status, data.message]).toEqual([address, 403, refusal(importNeeds)])
+        }
+        expect([await read(product.id), await productCount()]).toEqual([before, count])
+        // The import still waits for its confirm, and Medusa takes the super admin's.
+        expect((await api.post(confirm, {}, { headers: admin, ...any })).status).toBe(202)
+      })
+
+      it.each([
+        ['a super admin', null, null], ['a merchant role without a POS role', null, ['product:read', 'product_variant:read']],
+        ['a POS cashier with a merchant role that grants the update', 'POS cashier', ['product:update']],
+      ] as const)('%s passes the check on a product', async (_who, pos, keys) => {
+        const roles = keys ? [await merchantRole([...keys])] : ['role_super_admin']
+        if (pos) roles.push(await posRole(pos))
+        const headers = await loginWithRoles(roles)
+        const { id, variants: [variant] } = await createProduct()
+        expect((await api.post(`/admin/products/${id}`, { title: 'Changed' }, { headers, ...any })).status).toBe(200)
+        expect((await read(id)).title).toBe('Changed')
+        // product:update alone leaves the cashier without the variant.
+        const response = await api.post(`/admin/products/${id}/variants/${variant.id}`, { title: 'Changed' }, { headers, ...any })
+        expect(response.status).toBe(pos ? 403 : 200)
+      })
+
+      it('a POS cashier with a merchant role that grants the create and the update starts and confirms a product file', async () => {
+        const headers = await loginWithRoles([await posRole('POS cashier'), await merchantRole(['product:read', 'product:create', 'product:update'])])
+        const started = await postFile(productFile(await createProduct()), headers)
+        expect(started.status).toBe(202)
+        expect((await api.post(`/admin/products/import/${started.data.transaction_id}/confirm`, {}, { headers, ...any })).status).toBe(202)
+      })
+
+      it('a POS cashier with a merchant role that only reads workflow executions runs no workflow', async () => {
+        const headers = await loginWithRoles([await posRole('POS cashier'), await merchantRole(['workflow_execution:read'])])
+        const step = { transaction_id: 'x', step_id: 'x' }
+        for (const [action, body, operation] of [['run', {}, 'create'], ['steps/success', step, 'update'], ['steps/failure', step, 'update']] as const) {
+          const { status, data } = await api.post(`/admin/workflows-executions/import-products/${action}`, body, { headers, ...any })
+          expect([action, status, data.message]).toEqual([action, 403, refusal(`workflow_execution:${operation}`)])
+        }
       })
     })
 
