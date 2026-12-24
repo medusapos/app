@@ -53,6 +53,7 @@ must include the app's origin (`http://localhost:8081` for local development).
 
 ## Known limitations
 
+- A partly paid sale should be finished before the register closes: the store counts all of a sale's payments in one register session, so its expected cash is wrong by the amount taken in the other one. For a €10.00 sale with €6.00 taken before the close and €4.00 after, it expects €6.00 too little and then €6.00 too much. The till's own closures are right, unless a payment from an earlier session is cancelled after the close. The count screen warns of a partly paid sale ([#1958](https://github.com/medusapos/app/issues/1958)).
 - Stock is checked against the store every 5 minutes and when the app returns to the foreground (TallyUI ADR-060), so the stock shown in the POS is live within that cadence; each variant's stock label says when it was last checked. Prices are re-checked against the store every 30 minutes, and base prices nightly, so a price change reaches the POS within that cadence even when nothing else about the product changed. Sales are recorded correctly either way: the server checks and tops up stock when recording each sale (see [ADR 0003](docs/adr/0003-offline-sale-stock.md)).
 - Catalogue sync is incremental; deleted products and variants are removed by a check at app start and every 24 hours while the app stays open.
 

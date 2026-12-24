@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
 import { buildClosureDocument, createOrderBuilder, DISCARD_PAY_BACK_FAILED, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
-  REOPEN_LINE_UNAVAILABLE_DISCARD, replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
+  REOPEN_LINE_UNAVAILABLE_DISCARD, replacedOrderIds, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import ProductsScreen from '../app/index';
 import OrdersScreen from '../app/orders';
 import { closureContext } from '../components/register-close';
@@ -569,15 +569,33 @@ it('closed session', async () => {
   expect(text(`${row}-reopen-error`)).toBe("This sale's register session is no longer open, so a manager settles it in Needs attention.");
   expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
 });
-it('busy cart', async () => {
+it('busy cart: the part-paid sale is parked with its payment, and both sales keep their cash', async () => {
   await mount(); const order = await refuse(await sell([['cash', 2500]]));
   await click('product-tile-B'); await click('cart-checkout'); takeLeg('cash', '5.00'); await escape();
   const row = await pressReopen(order);
-  expect(text(`${row}-reopen-error`)).toBe(SALE_PARTLY_PAID);
-  expect(text(`${row}-reopened`)).toBe('Reopened as a parked sale.');
-  expect(screen.getByTestId(`${row}-resume`)).toBeTruthy();
-  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
-  expect(await draftsCollection(store.orders)!.findOne(order.id).exec()).toBeTruthy();
+  expect(screen.queryByTestId(`${row}-reopen-error`)).toBeNull();
+  const parked = async () => (await draftsCollection(store.orders)!.find().exec()).map((doc) => JSON.parse(doc.toJSON().data)).filter((sale) => !('live' in sale));
+  const [busy, ...others] = await parked();
+  expect(others).toHaveLength(0);
+  expect(busy.id).not.toBe(order.id);
+  expect(busy.payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 500, sessionId })]);
+  await refresh(false);
+  expect(screen.getByTestId(/^cart-line-.*-unavailable$/)).toBeTruthy();
+  await expectedCash(13000);
+  // Back to the part-paid sale: the reopened one is parked in its turn, and only what is left is asked for.
+  await click(`open-sale-tab-${busy.id}`);
+  await waitFor(async () => expect((await parked()).map(({ id }) => id)).toEqual([order.id]));
+  await expectedCash(13000);
+  await click('cart-checkout');
+  expect(text('tender-headline')).toMatch(/^Remaining/);
+  expect(text('tender-entry-amount')).toBe(euro(1000));
+  takeLeg('cash', '10.00');
+  await screen.findByTestId('paid-summary');
+  const paid = (await stored()).find(({ id }) => id !== order.id)!;
+  expect(paid.totalMinor).toBe(1500);
+  expect(paid.payments.map(({ method, amountMinor }) => [method, amountMinor])).toEqual([['cash', 500], ['cash', 1000]]);
+  await act(async () => { fireEvent.click(button('New sale')); });
+  await expectedCash(14000);
 });
 it('not ready', async () => {
   await mount(); const order = await refuse(await sell([['cash', 2500]]), ['A'], 'syncing');
