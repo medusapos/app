@@ -12,6 +12,10 @@
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
 - **"POS manager" could not change a price, a barcode or a stock count** on a store with Medusa RBAC on. The till reads the store's price lists before each of these edits, and the role lacked `price_list:read`. The `tally-pos-roles` script now adds it. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. A store with Medusa's caching on keeps the old permissions until the restart.
 
+### Security
+
+- **A login with the "POS cashier" or "POS manager" role could delete stock items, price lists or tax rates** through Medusa's admin API, when a role gave it the read permission for them: Medusa 2.21.0 asks for no more than that on these three deletes. The plugin now refuses them for a login with either role, unless one of its roles grants the delete permission (`inventory_item:delete`, `price_list:delete` or `tax_rate:delete`). The till itself never sends these requests, and no other role changes. Upgrade and restart the backend; there is nothing else to do. The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered.
+
 ## 0.9.0 — 2026-12-21
 
 **Upgrade if your operators use `tally-ledger-resolve … resume` or `move` on parked till refunds.** In 0.8.0 and earlier, those commands and the till's retry of an interrupted refund could pay a customer who had already been paid back another way while the refund was parked (#1501). See "Fixed" below.
