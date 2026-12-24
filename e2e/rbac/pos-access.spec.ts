@@ -102,9 +102,10 @@ test('a POS manager changes a price, a barcode and a stock count, and the store 
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-4B')).stockedQuantity).toBe(level.stockedQuantity + 1);
     expect(refused, 'requests the store refused with 403').toEqual([]);
   } finally {
+    // The stock first: a refused product write below must not leave the count changed.
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
     const restored = await fetch(`${backend}/admin/products/${before.product_id}/variants/${id}`, { method: 'POST', headers,
       body: JSON.stringify({ barcode: before.barcode, prices: before.prices.map(price => ({ id: price.id, currency_code: price.currency_code, amount: price.amount })) }) });
     expect(restored.ok, await restored.clone().text()).toBeTruthy();
-    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
   }
 });

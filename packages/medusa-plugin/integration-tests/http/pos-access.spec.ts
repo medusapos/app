@@ -234,6 +234,11 @@ medusaIntegrationTestRunner({
         '/admin/price-preferences?limit=1000']) {
         expect([read, (await api.get(read, { headers })).status]).toEqual([read, 200])
       }
+      // The price ids are what tell a base price from a price list's, so the read has to carry them.
+      const { data: { price_list } } = await api.post('/admin/price-lists', { title: 'Sale', description: 'Sale', status: 'active', type: 'sale',
+        prices: [{ variant_id: product.variants[0].id, currency_code: 'eur', amount: 8 }] }, { headers: await loginWithRoles(['role_super_admin']) })
+      const lists = await api.get('/admin/price-lists?fields=id,prices.id&limit=100&offset=0', { headers })
+      expect(lists.data.price_lists.find((list: { id: string }) => list.id === price_list.id).prices).toEqual([expect.objectContaining({ id: expect.any(String) })])
       const before = await api.get(url, { headers })
       const [{ id, currency_code }] = before.data.variant.prices
       const response = await api.post(url, { prices: [{ id, currency_code, amount: 15 }] }, { headers })
