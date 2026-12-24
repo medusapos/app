@@ -39,8 +39,7 @@ export const requirePosRolePermission = (...actions: { resource: string, operati
  * Lets a login with one of the plugin's two POS roles send only the given body fields, or nothing when none are given,
  * unless its other roles grant the action.
  */
-export const limitPosRoleBody = (action: PermissionAction, fields: string[] = [],
-  message = fields.length ? `A POS role may change only a product's ${new Intl.ListFormat('en-GB').format(fields)}` : 'A POS role may not do this') =>
+export const limitPosRoleBody = (action: PermissionAction, fields: string[] = []) =>
   async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
     const roles = (req as AuthenticatedMedusaRequest).auth_context?.app_metadata?.roles as string[] | undefined
     if (!roles?.length || !req.scope.resolve<IFlagRouter>(ContainerRegistrationKeys.FEATURE_FLAG_ROUTER).isFeatureEnabled('rbac')) return next()
@@ -50,5 +49,6 @@ export const limitPosRoleBody = (action: PermissionAction, fields: string[] = []
     const otherRoles = data.filter(role => !posRoleNames.includes(role.name)).map(role => role.id)
     if (otherRoles.length === data.length) return next()
     if (otherRoles.length && await hasPermission({ roles: otherRoles, actions: action, container: req.scope })) return next()
-    throw new MedusaError(MedusaError.Types.FORBIDDEN, message)
+    throw new MedusaError(MedusaError.Types.FORBIDDEN, fields.length
+      ? `A POS role may change only a product's ${new Intl.ListFormat('en-GB').format(fields)}` : 'A POS role may not do this')
   }

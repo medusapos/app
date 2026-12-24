@@ -449,7 +449,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-      it('a POS manager with a merchant create permission may only create products in a batch', async () => {
+      it('a POS manager with a merchant create permission may not send a product batch or an import', async () => {
         const headers = await loginWithRoles([await posRole('POS manager'), await merchantRole(['product:read', 'product:create'])])
         const product = await createProduct()
         const before = await read(product.id)
@@ -457,16 +457,14 @@ medusaIntegrationTestRunner({
         const create = [{ title: 'Batch product', options: [{ title: 'Size', values: ['S'] }] }]
         const update = [{ id: product.id, title: 'Changed' }]
         const batch = '/admin/products/batch'
-        for (const body of [{ update }, { delete: [product.id] }, { create, update }]) {
+        for (const body of [{ create }, { update }, { delete: [product.id] }, { create, update }]) {
           for (const address of [batch, `${batch}/`]) {
             const { status, data } = await api.post(address, body, { headers, ...any })
-            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may only create products in a batch'])
+            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may not do this'])
           }
           expect(await read(product.id)).toEqual(before)
           expect(await productCount()).toBe(count)
         }
-        expect((await api.post(batch, { create }, { headers, ...any })).status).toBe(200)
-        expect(await productCount()).toBe(count + 1)
 
         const content = productFile(product)
         const file = await uploadedFile(content)

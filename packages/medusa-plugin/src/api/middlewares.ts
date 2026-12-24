@@ -72,9 +72,7 @@ const posRoleRoutes: MiddlewareRoute[] = [
   productUpdateRoute('/admin/products/:id/images/:image_id/variants/batch'),
   productUpdateRoute('/admin/products/:id/variants/:variant_id/images/batch'),
   posRoleRoute('POST', '/admin/products/:id/variants/:variant_id', 'product_variant:update'),
-  { matcher: '/admin/products/batch', methods: ['POST'], middlewares: [
-    limitPosRoleBody(productUpdate, ['create'], 'A POS role may only create products in a batch'),
-  ] },
+  { matcher: '/admin/products/batch', methods: ['POST'], middlewares: [limitPosRoleBody(productUpdate)] },
   ...['/admin/products/import', '/admin/products/imports',
     '/admin/products/import/:transaction_id/confirm', '/admin/products/imports/:transaction_id/confirm',
   ].map((matcher): MiddlewareRoute => ({
