@@ -14,7 +14,7 @@
 
 ### Security
 
-- **A login with the "POS cashier" or "POS manager" role could delete stock items, price lists or tax rates** through Medusa's admin API, when a role gave it the read permission for them: Medusa 2.21.0 asks for no more than that on these three deletes. The plugin now refuses them for a login with either role, unless one of its roles grants the delete permission (`inventory_item:delete`, `price_list:delete` or `tax_rate:delete`). The till itself never sends these requests, and no other role changes. Upgrade and restart the backend; there is nothing else to do. The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
+- **A login with the "POS cashier" or "POS manager" role could, in some role set-ups, delete stock items, price lists or tax rates** through Medusa's admin API. The plugin now refuses them for a login with either role, unless one of its roles grants the delete permission (`inventory_item:delete`, `price_list:delete` or `tax_rate:delete`). The till itself never sends these requests, and no other role changes. Upgrade and restart the backend; there is nothing else to do. The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
 
 ## 0.9.0 — 2026-12-21
 
