@@ -391,6 +391,12 @@ describe('order detail (row 10)', () => {
       expect(screen.getByTestId(`${row}-reopen-without-coupon`).textContent).toBe('Reopen without the coupon: €2.50 to collect');
       expect(router.dismissTo).not.toHaveBeenCalled();
     });
+    it('offers reopen without the coupon with the amount to give back when that makes the sale cheaper', async () => {
+      reopen.mockRejectedValueOnce({ reason: 'coupon_carry_inexact', toCollectMinor: 0, toGiveBackMinor: 100 });
+      const { row } = await attention('total_mismatch');
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      expect(screen.getByTestId(`${row}-reopen-without-coupon`).textContent).toBe('Reopen without the coupon: €1.00 to give back');
+    });
     it.each(['unknown_variant', 'coupon_invalid'])('%s with a coupon offers only the explicit drop', async (code) => {
       const { order, row } = await attention(code, { coupons: [{ code: 'ten', couponId: '1', discountMinor: 120, discountTaxMinor: 0 }] });
       expect(screen.queryByTestId(`${row}-reopen`)).toBeNull();

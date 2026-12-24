@@ -436,15 +436,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
 
   const taxContext = useTax();
   const checked = useRef(new Set<string>());
-  const till = useRef({ orders, drafts, taxContext, session, pullState, switchSale, reconcileIds });
-  till.current = { orders, drafts, taxContext, session, pullState, switchSale, reconcileIds };
+  const till = useRef({ orders, drafts, taxContext, session, methods, pullState, switchSale, reconcileIds });
+  till.current = { orders, drafts, taxContext, session, methods, pullState, switchSale, reconcileIds };
   useEffect(() => {
     const resume = async (id: string) => {
       const message = await till.current.switchSale(id);
       if (message !== null) throw { reason: 'switch_refused', message };
     };
     return registerTillReopen({ resume, async reopen(order: PosOrder, options) {
-      const { orders, drafts, taxContext, session, pullState } = till.current;
+      const { orders, drafts, taxContext, session, methods, pullState } = till.current;
       const entries = entriesRef.current;
       if (!entries.length || pullState === 'syncing' || pullState === 'connecting' || !orders || !drafts) throw { reason: 'not_ready' };
       const sells = (id: string) => entries.some(({ variant }) => variant.id === id);
@@ -457,10 +457,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       const { sessions, closures } = registerCollections(orders);
       try {
         await reopenRefusedOrder(order.id, { orders, drafts, taxContext, sessions, closures, capabilities: session.capabilities,
+          // Their cash rounding re-works the rounding of a sale that comes back cheaper than what was paid.
+          paymentMethods: methods,
           variantGone: tillVariantGone({ refusedIds: unknownVariantIds(order.error?.message), synced: pullState === 'synced',
             sells }) }, options);
       } catch (error) {
-        if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor };
+        if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor, toGiveBackMinor: error.toGiveBackMinor };
         throw error;
       }
       await resume(order.id);

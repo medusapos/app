@@ -5,14 +5,14 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@tallyui/core': 6.54.0
-  '@tallyui/components': 6.54.0
-  '@tallyui/database': 6.54.0
-  '@tallyui/pos': 6.54.0
-  '@tallyui/primitives': 6.54.0
-  '@tallyui/theme': 6.54.0
-  '@tallyui/connector-medusa': 6.54.0
-  '@tallyui/storage-sqlite': 6.54.0
+  '@tallyui/core': 6.55.0
+  '@tallyui/components': 6.55.0
+  '@tallyui/database': 6.55.0
+  '@tallyui/pos': 6.55.0
+  '@tallyui/primitives': 6.55.0
+  '@tallyui/theme': 6.55.0
+  '@tallyui/connector-medusa': 6.55.0
+  '@tallyui/storage-sqlite': 6.55.0
 
 importers:
 
@@ -69,29 +69,29 @@ importers:
         specifier: 3.53.4-build1
         version: 3.53.4-build1
       '@tallyui/components':
-        specifier: 6.54.0
-        version: 6.54.0(aef6b5da831a8d6848986eb0af4be41b)
+        specifier: 6.55.0
+        version: 6.55.0(632641380e72dc321da7f41ef30d5311)
       '@tallyui/connector-medusa':
-        specifier: 6.54.0
-        version: 6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))
+        specifier: 6.55.0
+        version: 6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))
       '@tallyui/core':
-        specifier: 6.54.0
-        version: 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+        specifier: 6.55.0
+        version: 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       '@tallyui/database':
-        specifier: 6.54.0
-        version: 6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)
+        specifier: 6.55.0
+        version: 6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)
       '@tallyui/pos':
-        specifier: 6.54.0
-        version: 6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+        specifier: 6.55.0
+        version: 6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       '@tallyui/primitives':
-        specifier: 6.54.0
-        version: 6.54.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
+        specifier: 6.55.0
+        version: 6.55.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
       '@tallyui/storage-sqlite':
-        specifier: 6.54.0
-        version: 6.54.0(@sqlite.org/sqlite-wasm@3.53.4-build1)(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxdb-premium@17.5.0(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))
+        specifier: 6.55.0
+        version: 6.55.0(@sqlite.org/sqlite-wasm@3.53.4-build1)(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxdb-premium@17.5.0(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))
       '@tallyui/theme':
-        specifier: 6.54.0
-        version: 6.54.0
+        specifier: 6.55.0
+        version: 6.55.0
       barcode-detector:
         specifier: 3.2.3
         version: 3.2.3(@types/emscripten@1.41.6)
@@ -1890,24 +1890,24 @@ packages:
     resolution: {integrity: sha512-F0F7d01fmkQhsTjXezGBLdrl1KresJTcI3DB8EkScCldyKp3Msz4hub4uyYaVnk88BAS1g5DQjjF6F5qczheLA==}
     engines: {node: '>= 10'}
 
-  '@tallyui/components@6.54.0':
-    resolution: {integrity: sha512-ieWcLl5d7Y1MIfQk8slmTY58R7bS+CILvubzaAvTfO+7SqhzddOYuJujp4fJU6OOFhcQNAYel00JhBLcuyDeuw==}
+  '@tallyui/components@6.55.0':
+    resolution: {integrity: sha512-nqkQkNH6W9W95NOzeaT20rPpR57WkzW+wLLGH3PSKyg+VdxkyeIlGNlliadf2DxjMemi2C7nXR/9XLRYuE5lPg==}
     peerDependencies:
-      '@tallyui/core': 6.54.0
-      '@tallyui/primitives': 6.54.0
-      '@tallyui/theme': 6.54.0
+      '@tallyui/core': 6.55.0
+      '@tallyui/primitives': 6.55.0
+      '@tallyui/theme': 6.55.0
       react: '>=18'
       react-native: '>=0.74'
       react-native-svg: '>=15'
       uniwind: ^1.2.2
 
-  '@tallyui/connector-medusa@6.54.0':
-    resolution: {integrity: sha512-qoSr66KjfRLRcTl6/LKVC8OWNL0Y2PRXUOlxEwVfnXr5gPBK2Xb9ycsTkrrV+p4F7BQZJtob/QZ+tVZ2zD5bsA==}
+  '@tallyui/connector-medusa@6.55.0':
+    resolution: {integrity: sha512-5hyrsyYRoqJ7V3227j46YHbQCpAOqSl5zjmVLvuGzN2ZPAjCQn0kDW7N6G7P7nD0L+blnUUGUSEzpIsKtg/K1A==}
     peerDependencies:
-      '@tallyui/core': 6.54.0
+      '@tallyui/core': 6.55.0
 
-  '@tallyui/core@6.54.0':
-    resolution: {integrity: sha512-Lx7JK1YY9CPoMctClBtlWaT1gBc7VPzW6sOCI7+MwKeJmu/I8bLgkc9iLxAyzyiTtVRnbKHfVHOZsz7XdXDl/A==}
+  '@tallyui/core@6.55.0':
+    resolution: {integrity: sha512-Hq2QxAs+QwTP4yfEyDSULFzEQaDxv331u8nDUHn3d2F4ZEZX1LtAaey9oBAKQ2mFgxUvyVAqclCyfdTVtSrieA==}
     peerDependencies:
       react: '>=18'
       rxdb: '>=16'
@@ -1920,31 +1920,31 @@ packages:
       rxjs:
         optional: true
 
-  '@tallyui/database@6.54.0':
-    resolution: {integrity: sha512-xq7IssvifzdNNcqrAug9Iv/pKNrhQpeYePQAU16rrPdpSFx8WWySMdu1wCXsMjf9f1l7JS8AVn5/IV43o4R3DQ==}
+  '@tallyui/database@6.55.0':
+    resolution: {integrity: sha512-tV+lUdoAD7FnTVuA0mmiUsPXaahzN1C5ARYCTjPorNIGpB4upd3GkfNE6gNuiTJb0JMVjLrJUiXaWiazWG5dFQ==}
     peerDependencies:
-      '@tallyui/core': 6.54.0
+      '@tallyui/core': 6.55.0
 
-  '@tallyui/pos@6.54.0':
-    resolution: {integrity: sha512-JuqdSdYNkvWRwaRsCHC6bB3P6HWbeeJ+5YYIu42EgRk35YNqisWgaMHefVUo4cDfe0CjXq5u+uxA93oXD9f/pw==}
+  '@tallyui/pos@6.55.0':
+    resolution: {integrity: sha512-O7aiXaECNuJCUi/DfcpnqDCkRTdv3HlVHssdbgGn25RHBP52Ylpb1MvmrTMCBhzhFPPtOt1ofIlkDt8XswI22Q==}
     peerDependencies:
-      '@tallyui/core': 6.54.0
+      '@tallyui/core': 6.55.0
       react: '>=18'
       rxdb: ~17.5.0
       rxjs: '>=7'
 
-  '@tallyui/primitives@6.54.0':
-    resolution: {integrity: sha512-kdn5N33lpFGDq6/3CbUeHHrwhNc+lKQNM522Brfpl8TPpGsfdM2NcIoWGcAQPZg7AHj2QeuweXswgI4s8XPxog==}
+  '@tallyui/primitives@6.55.0':
+    resolution: {integrity: sha512-oH7Fn+lB6fbPPA0AdW8PIlfBniJrQnSGy5sNUu44GRyRFDf4hrjCYTDcR1MioClOLlEUkphf7xlXanWv62sNUQ==}
     peerDependencies:
       react: '>=18.0.0'
       react-native: '>=0.76.0'
 
-  '@tallyui/storage-sqlite@6.54.0':
-    resolution: {integrity: sha512-tU6JzT5+8DFwWcZxtCBbdTNZ3i0z7zc5vCyVt5NlnSPiBYzxaKfY/dYtgRk+53pqMZ1qsf7R/pmlIx8TAPKIgw==}
+  '@tallyui/storage-sqlite@6.55.0':
+    resolution: {integrity: sha512-5gz6Q3qJqGLzuMUMfCt8W+pvrsuwCrL//X1wkp+dLU/HOCDL6+CbTJek0z7XNfOI6vKbHGpJ5q9Q0Qmk6ZOgDQ==}
     hasBin: true
     peerDependencies:
       '@sqlite.org/sqlite-wasm': ^3.53.4-build1
-      '@tallyui/core': 6.54.0
+      '@tallyui/core': 6.55.0
       expo-sqlite: '>=15.0.0'
       rxdb-premium: 17.5.0
     peerDependenciesMeta:
@@ -1953,8 +1953,8 @@ packages:
       expo-sqlite:
         optional: true
 
-  '@tallyui/theme@6.54.0':
-    resolution: {integrity: sha512-jxAJVzLGrJQZFVPT2n+vd4gHfouH+LMHaIkAHiw6bnQbyo2zNMBoAN+qfKq6oLvtEb/WJnGiASaTmO41x22GVQ==}
+  '@tallyui/theme@6.55.0':
+    resolution: {integrity: sha512-aF5pNwz4Qd4v0OLBRESXspNVsxY4+vLS8PXMKzWlpYiqJzqoYrMEtuG5s1gunKyfw6GYCRhMNNybOmPMK+7/YA==}
 
   '@tanstack/react-table@8.21.3':
     resolution: {integrity: sha512-5nNMTSETP4ykGegmVkhjcS8tTLW6Vl4axfEGQN3v0zdHYbK4UfoqfPChclTrJ4EoK9QynqAu9oUf8VEmrpZ5Ww==}
@@ -7826,12 +7826,12 @@ snapshots:
       '@tailwindcss/oxide-win32-arm64-msvc': 4.1.17
       '@tailwindcss/oxide-win32-x64-msvc': 4.1.17
 
-  '@tallyui/components@6.54.0(aef6b5da831a8d6848986eb0af4be41b)':
+  '@tallyui/components@6.55.0(632641380e72dc321da7f41ef30d5311)':
     dependencies:
-      '@tallyui/core': 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
-      '@tallyui/pos': 6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
-      '@tallyui/primitives': 6.54.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
-      '@tallyui/theme': 6.54.0
+      '@tallyui/core': 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/pos': 6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/primitives': 6.55.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
+      '@tallyui/theme': 6.55.0
       class-variance-authority: 0.7.1
       i18next: 26.7.2(typescript@5.8.3)
       localized-address-format: 1.3.3
@@ -7846,19 +7846,19 @@ snapshots:
       - rxjs
       - typescript
 
-  '@tallyui/connector-medusa@6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))':
+  '@tallyui/connector-medusa@6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))':
     dependencies:
-      '@tallyui/core': 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/core': 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
 
-  '@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)':
+  '@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)':
     optionalDependencies:
       react: 19.2.4
       rxdb: 17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
 
-  '@tallyui/database@6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)':
+  '@tallyui/database@6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)':
     dependencies:
-      '@tallyui/core': 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/core': 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       rxdb: 17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
     transitivePeerDependencies:
@@ -7875,9 +7875,9 @@ snapshots:
       - utf-8-validate
       - vue
 
-  '@tallyui/pos@6.54.0(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)':
+  '@tallyui/pos@6.55.0(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)':
     dependencies:
-      '@tallyui/core': 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/core': 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       '@types/mustache': 4.2.6
       '@xmldom/xmldom': 0.9.12
       dompurify: 3.4.17
@@ -7886,7 +7886,7 @@ snapshots:
       rxdb: 17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2)
       rxjs: 7.8.2
 
-  '@tallyui/primitives@6.54.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))':
+  '@tallyui/primitives@6.55.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-native@0.81.0(@babel/core@7.29.0)(@react-native/metro-config@0.84.0(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.4))(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))':
     dependencies:
       '@tanstack/react-table': 8.21.3(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       react: 19.2.4
@@ -7898,9 +7898,9 @@ snapshots:
       - react-dom
       - use-sync-external-store
 
-  '@tallyui/storage-sqlite@6.54.0(@sqlite.org/sqlite-wasm@3.53.4-build1)(@tallyui/core@6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxdb-premium@17.5.0(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))':
+  '@tallyui/storage-sqlite@6.55.0(@sqlite.org/sqlite-wasm@3.53.4-build1)(@tallyui/core@6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxdb-premium@17.5.0(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2))':
     dependencies:
-      '@tallyui/core': 6.54.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@tallyui/core': 6.55.0(react@19.2.4)(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       rxdb: 17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2)
       rxdb-premium: 17.5.0(rxdb@17.5.0(mongodb@6.21.0)(nats@2.29.3)(react@19.2.4)(rxjs@7.8.2))(rxjs@7.8.2)
       rxjs: 7.8.2
@@ -7920,7 +7920,7 @@ snapshots:
       - utf-8-validate
       - vue
 
-  '@tallyui/theme@6.54.0':
+  '@tallyui/theme@6.55.0':
     dependencies:
       clsx: 2.1.1
       tailwind-merge: 3.5.0

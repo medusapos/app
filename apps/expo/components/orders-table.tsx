@@ -18,7 +18,7 @@ import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, t
 import { NoteIcon } from './cart-note';
 import { ListSkeleton } from './list-skeleton';
 
-type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
+type ReopenState = { busy?: true; toCollectMinor?: number; toGiveBackMinor?: number; failed?: TillReopenFailure };
 
 const NO_ADDRESSES: ReadonlyMap<string, OrderRowAddresses> = new Map();
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
@@ -231,7 +231,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       catch (error) {
         const failure = (error ?? {}) as TillReopenFailure;
         setState(failure.reason === 'coupon_carry_inexact' && failure.toCollectMinor !== undefined
-          ? { toCollectMinor: failure.toCollectMinor } : { failed: failure });
+          ? { toCollectMinor: failure.toCollectMinor, toGiveBackMinor: failure.toGiveBackMinor } : { failed: failure });
       } finally { reopening.current.delete(order.id); }
     };
     const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
@@ -255,6 +255,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       {reopenable && (without || state?.toCollectMinor !== undefined) && <Button size="sm" variant="ghost" testID={`${row}-reopen-without-coupon`}
         disabled={state?.busy} onPress={() => run(() => onReopen(order, { withoutCoupons: true }))}>
         <TableText>{state?.toCollectMinor === undefined ? 'Reopen without the coupon'
+          : state.toGiveBackMinor ? `Reopen without the coupon: ${formatMoney({ amount: state.toGiveBackMinor, currency: order.currency })} to give back`
           : `Reopen without the coupon: ${formatMoney({ amount: state.toCollectMinor, currency: order.currency })} to collect`}</TableText>
       </Button>}
     </View> : null}
