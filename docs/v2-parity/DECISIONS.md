@@ -114,3 +114,9 @@ overrule any of them.
   address. On a secure page only Chrome and Edge can search, after the
   cashier allows local network access; other browsers get a notice that
   says so.
+- **2026-12-23, no "still owed" lines on a refund (AUDIT 19, 21).**
+  TallyUI 6.54.0 can show which part of a refund the store still owes. It
+  needs a refund answer that says so. Our plugin's refund either moves all
+  its money and says succeeded, or parks the command for Medusa Admin and
+  prints nothing, so there is never an owed part to show. If the plugin
+  ever reports a part as pending, turn the lines on then.

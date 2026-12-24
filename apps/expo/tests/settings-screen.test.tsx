@@ -96,6 +96,8 @@ describe('SettingsScreen', () => {
     const row = await screen.findByLabelText('Ada Lovelace, ada@example.com');
     expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }), '', { limit: 50, page: 1 });
     expect(within(row).getByText('AL')).toBeTruthy();
+    // A press before React's late effects run is lost (TallyUI useCallbackRef, #1946): let them run first.
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
     fireEvent.click(row);
     expect(screen.getByTestId('settings-default-customer-current').textContent).toBe(ada.name);
     expect(loadDefaultCustomer(localStorage, baseUrl)).toEqual(ada);
