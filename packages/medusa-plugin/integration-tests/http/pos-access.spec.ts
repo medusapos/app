@@ -229,12 +229,89 @@ medusaIntegrationTestRunner({
         variants: [{ title: 'Small', options: { Size: 'Small' }, manage_inventory: false, prices: [{ currency_code: 'eur', amount: 10 }] }],
       }] } })
       const url = `/admin/products/${product.id}/variants/${product.variants[0].id}`
+      // The till's own reads before a price, barcode or stock edit: a 403 on any of them fails the edit.
+      for (const read of [`/admin/products/${product.id}`, '/admin/price-lists?fields=id,prices.id&limit=100&offset=0',
+        '/admin/price-preferences?limit=1000']) {
+        expect([read, (await api.get(read, { headers })).status]).toEqual([read, 200])
+      }
+      // The price ids are what tell a base price from a price list's, so the read has to carry them.
+      const { data: { price_list } } = await api.post('/admin/price-lists', { title: 'Sale', description: 'Sale', status: 'active', type: 'sale',
+        prices: [{ variant_id: product.variants[0].id, currency_code: 'eur', amount: 8 }] }, { headers: await loginWithRoles(['role_super_admin']) })
+      const lists = await api.get('/admin/price-lists?fields=id,prices.id&limit=100&offset=0', { headers })
+      expect(lists.data.price_lists.find((list: { id: string }) => list.id === price_list.id).prices).toEqual([expect.objectContaining({ id: expect.any(String) })])
       const before = await api.get(url, { headers })
       const [{ id, currency_code }] = before.data.variant.prices
       const response = await api.post(url, { prices: [{ id, currency_code, amount: 15 }] }, { headers })
       expect(response.status).toBe(200)
       const after = await api.get(url, { headers })
       expect(after.data.variant.prices).toEqual([expect.objectContaining({ id, currency_code, amount: 15 })])
+    })
+
+    describe.each([
+      ['inventory_item', '/admin/inventory-items', '/admin/Inventory-Items'], ['price_list', '/admin/price-lists', '/admin/Price-Lists'],
+      ['tax_rate', '/admin/tax-rates', '/admin/Tax-Rates'],
+    ] as const)('DELETE of a %s', (resource, url, otherCase) => {
+      const read = `${resource}:read`
+      const remove = `${resource}:delete`
+      const any = { validateStatus: () => true }
+      let admin: Record<string, string>
+      beforeEach(async () => {
+        await tallyPosRoles({ container, args: [] })
+        admin = await loginWithRoles(['role_super_admin'])
+      })
+
+      async function createRecord(): Promise<string> {
+        const post = async (path: string, body: object) => (await api.post(path, body, { headers: admin })).data
+        if (resource === 'inventory_item') return (await post(url, { sku: `delete-${randomUUID()}` })).inventory_item.id
+        if (resource === 'price_list') return (await post(url, { title: 'Delete', description: 'Delete', status: 'active', type: 'sale' })).price_list.id
+        const { tax_region } = await post('/admin/tax-regions', { country_code: 'de', provider_id: 'tp_system' })
+        return (await post(url, { name: 'Delete', code: 'delete', rate: 19, tax_region_id: tax_region.id })).tax_rate.id
+      }
+      const exists = async (id: string) => {
+        const { status, data } = await api.get(`${url}?limit=100`, { headers: admin })
+        expect(status).toBe(200)
+        return data[`${resource}s`].some((record: { id: string }) => record.id === id)
+      }
+      async function merchantRole(keys: string[]): Promise<string> {
+        const rbac = container.resolve(Modules.RBAC)
+        const [role] = await rbac.createRbacRoles([{ name: `Merchant ${randomUUID()}` }])
+        const policies = await rbac.listRbacPolicies({ key: keys })
+        expect(policies).toHaveLength(keys.length)
+        await rbac.createRbacRolePolicies(policies.map(policy => ({ role_id: role.id, policy_id: policy.id })))
+        return role.id
+      }
+      const posRole = async (name: string) => (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
+
+      it.each(['POS cashier', 'POS manager'])('%s is refused 403, on every spelling of the address', async name => {
+        const roles = [await posRole(name)]
+        // The POS roles hold no tax_rate:read on their own.
+        if (resource === 'tax_rate') roles.push(await merchantRole([read]))
+        const headers = await loginWithRoles(roles)
+        const id = await createRecord()
+        const response = await api.delete(`${url}/${id}`, { headers, ...any })
+        expect(response.status).toBe(403)
+        expect(response.data.type).toBe('forbidden')
+        // Medusa itself refuses the cashier, who may not read price lists.
+        if (resource !== 'price_list' || name === 'POS manager') expect(response.data.message).toContain(remove)
+        for (const address of [`${url}/${id}/`, `${otherCase}/${id}`]) {
+          await api.delete(address, { headers, ...any })
+          expect([address, await exists(id)]).toEqual([address, true])
+        }
+      })
+
+      it.each([
+        ['a super admin', null, null], ['a merchant role with only the read', null, [read]],
+        ['a merchant role with the read and the delete', null, [read, remove]],
+        ['a POS cashier with a merchant role that grants the delete', 'POS cashier', [read, remove]],
+      ] as const)('%s gets 200 and the record is gone', async (_who, pos, keys) => {
+        const roles = keys ? [await merchantRole([...keys])] : ['role_super_admin']
+        if (pos) roles.push(await posRole(pos))
+        const id = await createRecord()
+        expect(await exists(id)).toBe(true)
+        const response = await api.delete(`${url}/${id}`, { headers: await loginWithRoles(roles), ...any })
+        expect(response.status).toBe(200)
+        expect(await exists(id)).toBe(false)
+      })
     })
 
     it('a role without tally_pos:use is refused 403 with the policy named', async () => {
