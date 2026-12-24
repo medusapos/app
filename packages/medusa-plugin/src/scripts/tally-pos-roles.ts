@@ -20,6 +20,15 @@ export const POS_CASHIER_POLICIES = [
   'region:read',
   'price_preference:read',
   'tax_region:read',
+  // Medusa's field filter (MEDUSA_FF_RBAC_FILTER_FIELDS) drops these from the answers above without an error. Without
+  // the tax rates the till sells at 0 % (#1951).
+  'tax_rate:read',
+  'price:read',
+  'product_category:read',
+  'product_option:read',
+  'product_option_value:read',
+  'product_tag:read',
+  'product_collection:read',
   'api_key:read',
   'user:read',
   'customer:read',

@@ -127,6 +127,12 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it('the POS roles write nothing in Medusa but a customer, and for a manager a variant', () => {
+      const writes = (keys: string[]) => keys.filter(key => !key.startsWith('tally_pos:') && !key.endsWith(':read'))
+      expect(writes(POS_CASHIER_POLICIES)).toEqual(['customer:create'])
+      expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product_variant:update'])
+    })
+
     it('a POS cashier may use /tally/v1 and read products, and is refused /admin/orders', async () => {
       await tallyPosRoles({ container, args: [] })
       const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
@@ -283,10 +289,7 @@ medusaIntegrationTestRunner({
       const posRole = async (name: string) => (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
 
       it.each(['POS cashier', 'POS manager'])('%s is refused 403, on every spelling of the address', async name => {
-        const roles = [await posRole(name)]
-        // The POS roles hold no tax_rate:read on their own.
-        if (resource === 'tax_rate') roles.push(await merchantRole([read]))
-        const headers = await loginWithRoles(roles)
+        const headers = await loginWithRoles([await posRole(name)])
         const id = await createRecord()
         const response = await api.delete(`${url}/${id}`, { headers, ...any })
         expect(response.status).toBe(403)

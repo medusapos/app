@@ -11,6 +11,13 @@
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
 - **"POS manager" could not change a price, a barcode or a stock count** on a store with Medusa RBAC on. The till reads the store's price lists before each of these edits, and the role lacked `price_list:read`. The `tally-pos-roles` script now adds it. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. A store with Medusa's caching on keeps the old permissions until the restart.
+- **A till signed in with a POS role sold without tax** on a store that sets `MEDUSA_FF_RBAC_FILTER_FIELDS=true` as well as `MEDUSA_FF_RBAC=true` (#1951). Medusa then leaves out whatever a login may not read, without an error, and the POS roles could not read the tax rates. On prices without tax the customer paid too little, while Medusa's order had the tax in it. Both roles now read tax rates, and also prices, categories, options, tags and collections. They gain no permission to change anything. **If you use this setting:**
+  1. Upgrade the plugin and restart the backend.
+  2. Run the script again: `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. It reports `7 policies added` for a "POS cashier" role from 0.9.0, and `0 policies added` when you run it once more.
+  3. Reload the till and ring up one taxed product: the cart must show its tax.
+  4. Look in Medusa Admin for earlier till orders that were paid less than their total.
+
+  If your tills sign in with a role of your own, give that role `tax_rate:read` yourself. Stores with the setting off, Medusa's default, were not affected.
 
 ### Security
 
