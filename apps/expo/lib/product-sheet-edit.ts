@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ProductEditField, ProductEditSnapshot, ProductEditTarget } from '@tallyui/core';
 import type { ProductEditCell, ProductEditController, ProductEditNotice } from '@tallyui/pos';
 
@@ -49,8 +49,13 @@ export function useProductSheetEdit(parts: readonly ProductSheetPart[], sheetTar
     .filter((notice) => !failed.includes(notice));
   if (failure) notices.push(failure);
   const earlierNotices = notices.slice(0, -1);
-  // A part idle without a notice has not been read, or no longer is: the sheet answers a blank cell by opening its target.
-  const blank = present.some(({ cell }) => cell.phase === 'idle' && !cell.notice);
+  // The sheet opens a wholly blank session. Reopen individual blank parts here to preserve the other drafts.
+  const unread = present.filter(({ cell }) => cell.phase === 'idle' && !cell.notice);
+  const blank = unread.length === present.length;
+  useEffect(() => {
+    if (!sheetTarget || blank) return;
+    for (const { controller, target, fields } of unread) controller.open(target, fields[0]);
+  });
   const cell: ProductEditCell = blank ? BLANK
     : { phase, snapshot, notice: notices.at(-1) ?? null, ...(earlierNotices.length ? { earlierNotices } : {}) };
 

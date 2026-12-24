@@ -422,6 +422,40 @@ it('leaves price and SKU editable when the product cannot be read, and reads it 
   expect(sheet.queryByTestId(`${sheetId}-notice-name`)).toBeNull();
 });
 
+it.each(['name', 'sku', 'basePrice'] as const)('keeps the other draft and rereads only %s on dismissal', async (part) => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  if (part === 'name') productEdit.read.mockImplementation((ctx, target) =>
+    target.variantId ? read(ctx, target) : Promise.reject(new Error('down')));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  productEdit.read.mockImplementation(read);
+  if (part === 'sku') {
+    productEdit.update.mockRejectedValueOnce(new Error('unconfirmed'));
+    type(sheet, 'sku', 'NEW-SKU');
+    await pressIn('save-sku');
+  }
+  const dirty = part === 'name' ? 'sku' : 'name';
+  type(sheet, dirty, 'Unsaved');
+  if (part === 'basePrice') {
+    productEdit.read.mockRejectedValueOnce(new Error('down'));
+    await act(async () => { fireEvent.focus(sheet.getByTestId('product-edit-basePrice')); });
+  }
+  productEdit.read.mockClear();
+  const row = within(sheet.getByTestId(`${sheetId}-row-${part}`));
+  await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Dismiss' })); });
+  expect(field(sheet, dirty)!.value).toBe('Unsaved');
+  expect(reads()).toEqual([part === 'name' ? product('p1') : variant]);
+  if (part !== 'basePrice') expect(field(sheet, part)!.value).toBe(part === 'name' ? 'E2E product 1' : 'NEW-SKU');
+});
+
+it('reads only the price target when opening a table price with the sheet closed', async () => {
+  const { catalogue, reads } = keeping();
+  mount(catalogue);
+  await act(async () => { fireEvent.focus(screen.getByTestId('product-edit-basePrice-v1')); });
+  expect(reads()).toEqual([variant]);
+});
+
 it('shows one message when nothing can be read, and Read again reads everything', async () => {
   const { productEdit, catalogue, reads } = keeping();
   const read = productEdit.read.getMockImplementation()!;
