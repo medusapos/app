@@ -9,16 +9,24 @@ const noPos = { email: 'no-pos@tally.test', password: 'e2e-password' };
 
 // Signs in as `as`, syncs the catalogue, opens the register (openRegister asserts the store applied it)
 // and sells E2E-1 for cash. The store must apply the sale, and no request the till made may answer 403.
+// The till, Medusa's order and its payment must agree on 2.00 plus 25 % tax: with Medusa's field filter on, a role
+// that can't read the tax rates sold at 2.00 (#1951).
 async function signInAndSell(page: Page, as?: typeof cashier) {
   const refused: string[] = [];
   page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
-  const sales = captureCommands(page);
+  const sales = captureCommands<{ totalMinor: number; taxMinor: number }>(page);
   await signIn(page, 'Europe', true, as);
   await sellBySku(page, ['E2E-1'], 'exact');
   await expectSalesSynced(page);
   expect(new Set(sales.map(({ id }) => id)).size).toBe(1);
   await expect.poll(() => sales.at(-1)?.status).toBe('applied');
   expect(refused, 'requests the store refused with 403').toEqual([]);
+  expect(sales.at(-1)!.payload).toMatchObject({ totalMinor: 250, taxMinor: 50 });
+  const response = await fetch(`${backend}/admin/orders?limit=1&order=-created_at&fields=total,tax_total,*payment_collections`, {
+    headers: { Authorization: `Bearer ${await adminToken()}` },
+  });
+  const { orders: [order] } = await response.json();
+  expect({ total: order.total, tax: order.tax_total, paid: order.payment_collections[0].captured_amount }).toEqual({ total: 2.5, tax: 0.5, paid: 2.5 });
 }
 
 // Refused by the /tally/v1/info probe, before any session: a later 403 (the store-settings read) would sign the
@@ -39,9 +47,45 @@ test('a POS cashier signs in, opens the register and sells', async ({ page }) =>
   await signInAndSell(page, cashier);
 });
 
+test('a POS manager signs in, opens the register and sells', async ({ page }) => {
+  await signInAndSell(page, manager);
+});
+
 test('a super admin still signs in and sells', async ({ page }) => {
   await signInAndSell(page);
 });
+
+// Medusa's field filter leaves out what a role can't read and still answers 200, so compare with the owner's answer.
+for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) {
+  test(`a POS ${name} reads every product, tax and customer address field the owner reads`, async () => {
+    const login = await fetch(`${backend}/auth/user/emailpass`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(as),
+    });
+    const { token } = await login.json();
+    const owner = await adminToken();
+    const post = async (path: string, body: object) => {
+      const response = await fetch(`${backend}${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const { customer } = await post('/admin/customers', { email: `address-${name}-${Date.now()}@tally.test` });
+    await post(`/admin/customers/${customer.id}/addresses`, { first_name: 'Ada', address_1: 'Main Street 1', city: 'Odense', country_code: 'dk' });
+    for (const path of [
+      '/admin/products?limit=5&order=id&fields=id,title,*variants,*variants.prices,*variants.options,*options,*options.values,*categories,*tags,*collection,*type',
+      '/admin/tax-regions?limit=5&order=id&fields=*tax_rates,*tax_rates.rules',
+      `/admin/customers/${customer.id}?fields=id,email,*addresses`,
+    ]) {
+      const read = async (bearer: string) => {
+        const response = await fetch(`${backend}${path}`, { headers: { Authorization: `Bearer ${bearer}` } });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await read(token)).toEqual(await read(owner));
+    }
+  });
+}
 
 // Row 78: the store says a POS cashier may not edit prices (nor orders), so the Regular price stays plain text.
 test('a POS cashier sees the Regular price and the barcode as plain text, not inputs', async ({ page }) => {

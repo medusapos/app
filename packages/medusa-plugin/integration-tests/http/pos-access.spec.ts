@@ -138,6 +138,12 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it('the POS roles write nothing in Medusa but a customer, and for a manager a variant', () => {
+      const writes = (keys: string[]) => keys.filter(key => !key.startsWith('tally_pos:') && !key.endsWith(':read'))
+      expect(writes(POS_CASHIER_POLICIES)).toEqual(['customer:create'])
+      expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product_variant:update'])
+    })
+
     it('a POS cashier may use /tally/v1 and read products, and is refused /admin/orders', async () => {
       await tallyPosRoles({ container, args: [] })
       const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
@@ -284,10 +290,7 @@ medusaIntegrationTestRunner({
         return data[`${resource}s`].some((record: { id: string }) => record.id === id)
       }
       it.each(['POS cashier', 'POS manager'])('%s is refused 403, on every spelling of the address', async name => {
-        const roles = [await posRole(name)]
-        // The POS roles hold no tax_rate:read on their own.
-        if (resource === 'tax_rate') roles.push(await merchantRole([read]))
-        const headers = await loginWithRoles(roles)
+        const headers = await loginWithRoles([await posRole(name)])
         const id = await createRecord()
         const response = await api.delete(`${url}/${id}`, { headers, ...any })
         expect(response.status).toBe(403)
@@ -359,10 +362,10 @@ medusaIntegrationTestRunner({
       }
       const spellings = (url: string) => [url, `${url}/`, url.replace('/admin/products', '/admin/Products')]
 
-      // An export writes a file for its reader and changes no record.
-      const exports = ['POST /admin/inventory-items/export', 'POST /admin/products/export']
-      it.each([['POS cashier', exports], ['POS manager', [...exports, 'POST /admin/products/x/variants/x']]])(
-        '%s who may also read everything is refused 403 on every product, price, stock, tax and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
+      // The till adds customers. An export writes a file for its reader and changes no record.
+      const both = ['POST /admin/customers', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
+      it.each([['POS cashier', both], ['POS manager', [...both, 'POST /admin/products/x/variants/x']]])(
+        '%s who may also read everything is refused 403 on every product, price, stock, tax, customer and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
           // Every read permission, so that no write is refused only for want of a read.
           const reads = await container.resolve(Modules.RBAC).listRbacPolicies({ operation: 'read' }, { take: 1000 })
           expect(reads.length).toBeGreaterThanOrEqual(50)
@@ -374,7 +377,7 @@ medusaIntegrationTestRunner({
           }
           const adminRoutes = path.join(path.dirname(require.resolve('@medusajs/medusa/package.json')), 'dist/api/admin')
           const writes = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
-            .filter(file => /^((product|price|inventory|stock|tax|reservation)[^/]*|collections|workflows-executions)\/(.*\/)?route\.js$/.test(file))
+            .filter(file => /^((product|price|inventory|stock|tax|reservation|customer)[^/]*|collections|workflows-executions)\/(.*\/)?route\.js$/.test(file))
             .flatMap(file => ['POST', 'PUT', 'PATCH', 'DELETE'].filter(method => require(path.join(adminRoutes, file))[method])
               .map(method => ({ method, url: `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}` })))
           expect(writes.length).toBeGreaterThanOrEqual(60)
