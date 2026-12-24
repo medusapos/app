@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PRODUCT_EDIT_PLUGIN_CONTRACT, VARIANT_EDIT_PLUGIN_CONTRACT } from './plugin-contract';
+import { PRODUCT_DETAILS_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT, VARIANT_EDIT_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
 
 type EditPermission = 'allowed' | 'denied' | 'unknown';
-type ProductPermissions = { editProducts: EditPermission; editVariants: EditPermission };
-const UNKNOWN: ProductPermissions = { editProducts: 'unknown', editVariants: 'unknown' };
+// Without editProductDetails it reads as not allowed.
+type ProductPermissions = { editProducts: EditPermission; editVariants: EditPermission; editProductDetails?: EditPermission };
+const UNKNOWN: ProductPermissions = { editProducts: 'unknown', editVariants: 'unknown', editProductDetails: 'unknown' };
 
-/** One read of GET /tally/v1/permissions. A failed read leaves both permissions unknown. */
+/** One read of GET /tally/v1/permissions. A failed read leaves every permission unknown. */
 export async function readProductPermissions(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,
   fetchImpl = globalThis.fetch, timeoutMs = 5000): Promise<ProductPermissions> {
   if (!(pluginContract >= PRODUCT_EDIT_PLUGIN_CONTRACT)) return UNKNOWN;
@@ -27,6 +28,7 @@ export async function readProductPermissions(session: Pick<Session, 'baseUrl' | 
     return {
       editProducts: permission(permissions?.editProducts),
       editVariants: pluginContract >= VARIANT_EDIT_PLUGIN_CONTRACT ? permission(permissions?.editVariants) : 'unknown',
+      editProductDetails: pluginContract >= PRODUCT_DETAILS_PLUGIN_CONTRACT ? permission(permissions?.editProductDetails) : 'unknown',
     };
   } catch {
     return UNKNOWN;
@@ -46,8 +48,8 @@ export function useProductPermissions(session: Session | null | undefined): Prod
     void readProductPermissions(request, request.contract).then((value) => { if (active) setAnswer({ request, value }); });
     return () => { active = false; };
   }, [request]);
-  const { editProducts, editVariants } = answer?.request === request ? answer.value : UNKNOWN;
-  return useMemo(() => ({ editProducts, editVariants }), [editProducts, editVariants]);
+  const { editProducts, editVariants, editProductDetails } = answer?.request === request ? answer.value : UNKNOWN;
+  return useMemo(() => ({ editProducts, editVariants, editProductDetails }), [editProducts, editVariants, editProductDetails]);
 }
 
 export async function readEditProducts(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,

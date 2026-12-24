@@ -138,10 +138,10 @@ medusaIntegrationTestRunner({
       }
     })
 
-    it('the POS roles write nothing in Medusa but a customer, and for a manager a variant', () => {
+    it('the POS roles write nothing in Medusa but a customer, and for a manager a product or a variant', () => {
       const writes = (keys: string[]) => keys.filter(key => !key.startsWith('tally_pos:') && !key.endsWith(':read'))
       expect(writes(POS_CASHIER_POLICIES)).toEqual(['customer:create'])
-      expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product_variant:update'])
+      expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product:update', 'product_variant:update'])
     })
 
     it('a POS cashier may use /tally/v1 and read products, and is refused /admin/orders', async () => {
@@ -168,28 +168,29 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(35)
+      expect(response.data.pluginContract).toBe(36)
     })
 
     it.each([
-      ['POS manager', true, false, true], ['POS cashier', false, false, false], ['role_super_admin', true, true, true],
-    ] as const)('%s gets editProducts: %s, editOrders: %s and editVariants: %s', async (roleName, editProducts, editOrders, editVariants) => {
+      ['POS manager', true, false, true, true], ['POS cashier', false, false, false, false], ['role_super_admin', true, true, true, true],
+    ] as const)('%s gets editProducts: %s, editOrders: %s, editVariants: %s and editProductDetails: %s', async (roleName, editProducts, editOrders, editVariants, editProductDetails) => {
       await tallyPosRoles({ container, args: [] })
       const roleId = roleName === 'role_super_admin' ? roleName : (await container.resolve(Modules.RBAC).listRbacRoles({ name: roleName }))[0].id
       const headers = await loginWithRoles([roleId])
       const response = await api.get('/tally/v1/permissions', { headers })
       expect(response.status).toBe(200)
-      expect(response.data).toEqual({ permissions: { editProducts, editOrders, editVariants } })
+      expect(response.data).toEqual({ permissions: { editProducts, editOrders, editVariants, editProductDetails } })
     })
 
     it.each([
-      { keys: ['order:read', 'order:update'], editOrders: true, editVariants: false },
-      { keys: ['order:read'], editOrders: false, editVariants: false },
-      { keys: ['order:update'], editOrders: false, editVariants: false },
-      { keys: ['product_variant:update'], editOrders: false, editVariants: true },
-      { keys: ['product_variant:read'], editOrders: false, editVariants: false },
-      { keys: ['product:update'], editOrders: false, editVariants: false },
-    ])('tally_pos:use with $keys gets editOrders: $editOrders and editVariants: $editVariants', async ({ keys, editOrders, editVariants }) => {
+      { keys: ['order:read', 'order:update'], editOrders: true, editVariants: false, editProductDetails: false },
+      { keys: ['order:read'], editOrders: false, editVariants: false, editProductDetails: false },
+      { keys: ['order:update'], editOrders: false, editVariants: false, editProductDetails: false },
+      { keys: ['product_variant:update'], editOrders: false, editVariants: true, editProductDetails: false },
+      { keys: ['product_variant:read'], editOrders: false, editVariants: false, editProductDetails: false },
+      { keys: ['product:update'], editOrders: false, editVariants: false, editProductDetails: true },
+      { keys: ['product:read'], editOrders: false, editVariants: false, editProductDetails: false },
+    ])('tally_pos:use with $keys gets editOrders: $editOrders, editVariants: $editVariants and editProductDetails: $editProductDetails', async ({ keys, editOrders, editVariants, editProductDetails }) => {
       const rbac = container.resolve(Modules.RBAC)
       const [role] = await rbac.createRbacRoles([{ name: 'POS ' + keys.join(' ') }])
       const policies = await rbac.listRbacPolicies({ key: ['tally_pos:use', ...keys] })
@@ -200,6 +201,7 @@ medusaIntegrationTestRunner({
       expect(response.status).toBe(200)
       expect(response.data.permissions.editOrders).toBe(editOrders)
       expect(response.data.permissions.editVariants).toBe(editVariants)
+      expect(response.data.permissions.editProductDetails).toBe(editProductDetails)
     })
 
     it.each([
@@ -222,7 +224,7 @@ medusaIntegrationTestRunner({
       expect(metadata).toEqual({ tally_note: status === 200 ? 'New' : 'Old' })
     })
 
-    it('a signed-in POS cashier gets editOrders and editVariants with RBAC off', async () => {
+    it('a signed-in POS cashier gets editOrders, editVariants and editProductDetails with RBAC off', async () => {
       await tallyPosRoles({ container, args: [] })
       const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
       const headers = await loginWithRoles([role.id])
@@ -232,6 +234,7 @@ medusaIntegrationTestRunner({
         expect(response.status).toBe(200)
         expect(response.data.permissions.editOrders).toBe(true)
         expect(response.data.permissions.editVariants).toBe(true)
+        expect(response.data.permissions.editProductDetails).toBe(true)
       } finally {
         FeatureFlag.setFlag('rbac', true)
       }
@@ -342,8 +345,10 @@ medusaIntegrationTestRunner({
         }, { headers: admin })
         return data.product
       }
+      const createCategory = async (): Promise<string> =>
+        (await api.post('/admin/product-categories', { name: `Write ${randomUUID()}` }, { headers: admin })).data.product_category.id
       const read = async (id: string) =>
-        (await api.get(`/admin/products/${id}?fields=*images,*variants,*variants.prices,*variants.images`, { headers: admin })).data.product
+        (await api.get(`/admin/products/${id}?fields=*categories,*images,*variants,*variants.prices,*variants.images`, { headers: admin })).data.product
       const productCount = async () => (await api.get('/admin/products?limit=1', { headers: admin })).data.count
       /** A product file that adds one product and changes the title of another. */
       const productFile = ({ id, handle, variants: [variant] }: { id: string, handle: string, variants: { id: string }[] }) => [
@@ -364,7 +369,9 @@ medusaIntegrationTestRunner({
 
       // The till adds customers. An export writes a file for its reader and changes no record.
       const both = ['POST /admin/customers', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
-      it.each([['POS cashier', both], ['POS manager', [...both, 'POST /admin/products/x/variants/x']]])(
+      // The manager may edit the product's name, status and categories, and update a variant.
+      const productWrites = ['POST /admin/products/x', 'POST /admin/products/x/variants/x']
+      it.each([['POS cashier', both], ['POS manager', [...both, ...productWrites]]])(
         '%s who may also read everything is refused 403 on every product, price, stock, tax, customer and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
           // Every read permission, so that no write is refused only for want of a read.
           const reads = await container.resolve(Modules.RBAC).listRbacPolicies({ operation: 'read' }, { take: 1000 })
@@ -389,18 +396,20 @@ medusaIntegrationTestRunner({
           expect(answers.filter(([, status]) => status !== 403).map(([write]) => write).sort()).toEqual(exceptions)
         })
 
-      it.each(['POS cashier', 'POS manager'])('%s changes no product or image, on every spelling of the address', async name => {
-        const headers = await loginWithRoles([await posRole(name)])
+      it('POS cashier changes no product or image, on every spelling of the address', async () => {
+        const headers = await loginWithRoles([await posRole('POS cashier')])
         const { id, images: [image], variants: [variant] } = await createProduct()
         const before = await read(id)
         const url = `/admin/products/${id}`
         const writes: [string, object, string][] = [
-          [url, { title: 'Changed', status: 'draft' }, 'product:update'],
+          [url, { title: 'Changed' }, 'product:update'],
+          [url, { status: 'draft' }, 'product:update'],
+          [url, { categories: [{ id: await createCategory() }] }, 'product:update'],
           [`${url}/images/${image.id}/variants/batch`, { add: [variant.id] }, 'product:update'],
           [`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, 'product:update'],
         ]
         const price = { id: variant.prices[0].id, currency_code: 'eur', amount: 1 }
-        if (name === 'POS cashier') writes.push([`${url}/variants/${variant.id}`, { prices: [price] }, 'product_variant:update'])
+        writes.push([`${url}/variants/${variant.id}`, { prices: [price] }, 'product_variant:update'])
         for (const [path, body, required] of writes) {
           for (const address of spellings(path)) {
             const { status, data } = await api.post(address, body, { headers, ...any })
@@ -408,6 +417,91 @@ medusaIntegrationTestRunner({
           }
           expect(await read(id)).toEqual(before)
         }
+      })
+
+      it("a POS manager's title, status and category changes are saved", async () => {
+        const { id } = await createProduct()
+        const category = await createCategory()
+        const headers = await loginWithRoles([await posRole('POS manager')])
+        for (const body of [{ title: 'Changed' }, { status: 'draft' }, { categories: [{ id: category }] }]) {
+          expect([body, (await api.post(`/admin/products/${id}`, body, { headers, ...any })).status]).toEqual([body, 200])
+        }
+        expect(await read(id)).toMatchObject({ title: 'Changed', status: 'draft', categories: [{ id: category }] })
+      })
+
+      it('a POS manager may change only the name, status and categories on a product', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager')])
+        const { id, images: [image], variants: [variant] } = await createProduct()
+        const before = await read(id)
+        const url = `/admin/products/${id}`
+        const limited = "A POS role may change only a product's title, status and categories"
+        const bodies = [{ variants: [{ id: variant.id, title: 'Changed' }] }, { handle: 'changed' }, { metadata: { changed: true } },
+          { description: 'Changed' }, { images: [] }, { discountable: false }, { title: 'Changed', metadata: { changed: true } }]
+        const writes: [string, object, string][] = bodies.map(body => [url, body, limited])
+        writes.push([`${url}/images/${image.id}/variants/batch`, { add: [variant.id] }, 'A POS role may not do this'],
+          [`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, 'A POS role may not do this'])
+        for (const [route, body, message] of writes) {
+          for (const address of spellings(route)) {
+            const { status, data } = await api.post(address, body, { headers, ...any })
+            expect([address, status, data.type, data.message]).toEqual([address, 403, 'forbidden', message])
+          }
+          expect(await read(id)).toEqual(before)
+        }
+      })
+
+      it('a POS manager with a merchant create permission may not send a product batch or an import', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager'), await merchantRole(['product:read', 'product:create'])])
+        const product = await createProduct()
+        const before = await read(product.id)
+        const count = await productCount()
+        const create = [{ title: 'Batch product', options: [{ title: 'Size', values: ['S'] }] }]
+        const update = [{ id: product.id, title: 'Changed' }]
+        const batch = '/admin/products/batch'
+        for (const body of [{ create }, { update }, { delete: [product.id] }, { create, update }]) {
+          for (const address of [batch, `${batch}/`]) {
+            const { status, data } = await api.post(address, body, { headers, ...any })
+            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may not do this'])
+          }
+          expect(await read(product.id)).toEqual(before)
+          expect(await productCount()).toBe(count)
+        }
+
+        const content = productFile(product)
+        const file = await uploadedFile(content)
+        const started = await postFile(content, admin)
+        expect(started.status).toBe(202)
+        for (const route of ['/admin/products/import', '/admin/products/imports']) {
+          const start = route.endsWith('s') ? await api.post(route, file, { headers, ...any }) : await postFile(content, headers, route)
+          const confirm = await api.post(`${route}/${started.data.transaction_id}/confirm`, {}, { headers, ...any })
+          for (const { status, data } of [start, confirm]) {
+            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may not do this'])
+          }
+        }
+        // The import still waits for its confirm, and Medusa takes the super admin's.
+        expect((await api.post(`/admin/products/import/${started.data.transaction_id}/confirm`, {}, { headers: admin, ...any })).status).toBe(202)
+      })
+
+      it('a POS manager with merchant create and update permissions may update a batch and import products', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager'), await merchantRole(['product:read', 'product:create', 'product:update'])])
+        const product = await createProduct()
+        const update = [{ id: product.id, title: 'Batch update' }]
+        expect((await api.post('/admin/products/batch', { update }, { headers, ...any })).status).toBe(200)
+        expect((await read(product.id)).title).toBe('Batch update')
+        const started = await postFile(productFile(product), headers)
+        expect(started.status).toBe(202)
+        expect((await api.post(`/admin/products/import/${started.data.transaction_id}/confirm`, {}, { headers, ...any })).status).toBe(202)
+      })
+
+      it.each(['POS manager with a merchant role', 'merchant role', 'super admin'])('%s can update metadata and link a variant image', async who => {
+        const roles = who === 'super admin' ? ['role_super_admin'] : [await merchantRole(['product:read', 'product_variant:read', 'product:update'])]
+        if (who === 'POS manager with a merchant role') roles.push(await posRole('POS manager'))
+        const headers = await loginWithRoles(roles)
+        const { id, images: [image], variants: [variant] } = await createProduct()
+        const url = `/admin/products/${id}`
+        const metadata = { changed: true }
+        expect((await api.post(url, { metadata }, { headers, ...any })).status).toBe(200)
+        expect((await api.post(`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, { headers, ...any })).status).toBe(200)
+        expect(await read(id)).toMatchObject({ metadata, variants: [{ id: variant.id, images: [{ id: image.id }] }] })
       })
 
       it("a POS manager's price and barcode changes are saved", async () => {

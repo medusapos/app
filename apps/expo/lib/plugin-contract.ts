@@ -55,6 +55,8 @@ export const COUPON_PAGE_PLUGIN_CONTRACT = 33;
 export const GUEST_ORDERS_PLUGIN_CONTRACT = 34;
 // GET and POST /tally/v1/orders/:id/note: the Edit tab's Note row.
 export const ORDER_NOTE_PLUGIN_CONTRACT = 35;
+// GET /tally/v1/permissions also answers editProductDetails.
+export const PRODUCT_DETAILS_PLUGIN_CONTRACT = 36;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -71,6 +73,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   COUPON_PAGE_PLUGIN_CONTRACT,
   GUEST_ORDERS_PLUGIN_CONTRACT,
   ORDER_NOTE_PLUGIN_CONTRACT,
+  PRODUCT_DETAILS_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */

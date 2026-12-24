@@ -96,7 +96,7 @@ test('a POS cashier sees the Regular price and the barcode as plain text, not in
   await openArea(page, 'Products');
   const answer = await permissions;
   expect(answer.status()).toBe(200);
-  expect((await answer.json()).permissions).toEqual({ editProducts: false, editOrders: false, editVariants: false });
+  expect((await answer.json()).permissions).toEqual({ editProducts: false, editOrders: false, editVariants: false, editProductDetails: false });
   await page.getByTestId('products-settings-button').click();
   await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('products-settings-column-barcode').click();
@@ -152,4 +152,94 @@ test('a POS manager changes a price, a barcode and a stock count, and the store 
       body: JSON.stringify({ barcode: before.barcode, prices: before.prices.map(price => ({ id: price.id, currency_code: price.currency_code, amount: price.amount })) }) });
     expect(restored.ok, await restored.clone().text()).toBeTruthy();
   }
+});
+
+// AUDIT 30: the product sheet. Each test makes its own product once signed in, because signIn() counts the seeded five.
+type OwnProduct = { id: string; title: string; sku: string; category: string };
+type Admin = (path: string, method?: string, body?: unknown) => Promise<any>;
+async function withOwnProduct(page: Page, run: (product: OwnProduct, admin: Admin) => Promise<void>) {
+  const token = await adminToken();
+  const admin: Admin = async (path, method = 'GET', body) => {
+    const response = await fetch(`${backend}${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return response.json();
+  };
+  const unique = crypto.randomUUID().slice(0, 8);
+  const title = `Sheet product ${unique}`, sku = `SHEET-${unique}`;
+  const { product_category: { id: category } } = await admin('/admin/product-categories', 'POST', { name: `Sheet ${unique}`, is_active: true });
+  let id: string | undefined;
+  try {
+    const { shipping_profiles: [profile] } = await admin('/admin/shipping-profiles?type=default&order=created_at&limit=1');
+    const { products: [seeded] } = await admin('/admin/products?handle=e2e-1&fields=sales_channels.id');
+    const { product } = await admin('/admin/products', 'POST', {
+      title, status: 'published', shipping_profile_id: profile.id, sales_channels: [{ id: seeded.sales_channels[0].id }],
+      options: [{ title: 'Variant', values: ['Default'] }],
+      variants: [{ title: 'Default', sku, manage_inventory: false, options: { Variant: 'Default' }, prices: [{ currency_code: 'eur', amount: 5 }] }],
+    });
+    id = product.id;
+    await openArea(page, 'Products');
+    await page.getByTestId('products-footer').getByTestId('catalogue-sync').click();
+    await page.getByTestId('products-search').fill(sku);
+    await page.getByTestId(`product-open-${product.variants[0].id}`).click();
+    await expect(page.getByTestId('product-edit-sheet-row-name')).toBeVisible();
+    await run({ id: product.id, title, sku, category }, admin);
+  } finally {
+    if (id) await admin(`/admin/products/${id}`, 'DELETE');
+    await admin(`/admin/product-categories/${category}`, 'DELETE');
+  }
+}
+
+test('a POS manager changes a name, a SKU, a category and a status in the product sheet, and the store refuses nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const refused: string[] = [];
+  page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
+  await signIn(page, 'Europe', true, manager);
+  await withOwnProduct(page, async ({ id, title, sku, category }, admin) => {
+    const sheet = (part: string) => page.getByTestId(`product-edit-sheet-${part}`);
+    const stored = async () => (await admin(`/admin/products/${id}?fields=title,status,*categories,*variants`)).product;
+    await sheet('input-name').fill(`${title} changed`);
+    await sheet('save-name').click();
+    await expect.poll(async () => (await stored()).title).toBe(`${title} changed`);
+    await sheet('input-sku').fill(`${sku}-B`);
+    await sheet('save-sku').click();
+    await expect.poll(async () => (await stored()).variants[0].sku).toBe(`${sku}-B`);
+    await sheet(`category-${category}`).click();
+    await sheet('save-categories').click();
+    await expect.poll(async () => (await stored()).categories.length).toBe(1);
+    await sheet('status-select').click();
+    await sheet('status-select-draft').click();
+    await sheet('save-status').click();
+    await expect.poll(async () => (await stored()).status).toBe('draft');
+    expect(await stored()).toMatchObject({ title: `${title} changed`, status: 'draft', categories: [{ id: category }], variants: [{ sku: `${sku}-B` }] });
+    expect(refused, 'requests the store refused with 403').toEqual([]);
+  });
+});
+
+test('a POS cashier sees no input in the product sheet, and the store refuses their title change', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const permissions = page.waitForResponse(response => new URL(response.url()).pathname === '/tally/v1/permissions' && response.request().method() === 'GET');
+  await signIn(page, 'Europe', true, cashier);
+  await withOwnProduct(page, async ({ id, title }, admin) => {
+    const sheet = page.getByTestId('product-edit-sheet');
+    const inputs = sheet.locator('input, textarea, [role="combobox"], [role="checkbox"], [data-testid^="product-edit-sheet-save-"]');
+    expect((await (await permissions).json()).permissions.editProductDetails).toBe(false);
+    await expect(sheet.getByTestId('product-edit-sheet-readonly-name')).toContainText(title);
+    for (const field of ['name', 'sku', 'categories']) {
+      await expect(sheet.getByTestId(`product-edit-sheet-readonly-${field}`)).toContainText('Not editable from the till.');
+    }
+    // TallyUI draws a Status row only for a login that may change it.
+    await expect(sheet.getByTestId('product-edit-sheet-row-status')).toHaveCount(0);
+    await expect(inputs).toHaveCount(0);
+    const login = await fetch(`${backend}/auth/user/emailpass`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cashier),
+    });
+    const { token } = await login.json();
+    const change = await fetch(`${backend}/admin/products/${id}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Changed' }),
+    });
+    expect(change.status).toBe(403);
+    expect((await admin(`/admin/products/${id}?fields=title`)).product.title).toBe(title);
+    await expect(inputs).toHaveCount(0);
+  });
 });

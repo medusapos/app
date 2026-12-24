@@ -59,8 +59,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 33 adds q, offset and limit on GET /tally/v1/promotions with an exact count, so the Coupons area reaches past 100 coupons (AUDIT 32, desk 2026-12-20)
 // Contract 34: customerId=guest on GET /tally/v1/orders, orders with no customer (AUDIT 18)
 // Contract 35 adds GET and POST /tally/v1/orders/:id/note: read and change metadata.tally_note of a finished order (AUDIT 18)
+// Contract 36 adds editProductDetails on GET /tally/v1/permissions: Medusa's own product update permission for this login (AUDIT 30, desk 2026-12-24)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 35
+export const PLUGIN_CONTRACT = 36
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

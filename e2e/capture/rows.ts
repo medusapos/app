@@ -2661,6 +2661,15 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
     await expect(count).toHaveValue(/^\d+$/);
   } },
+  { id: '12.50', title: 'Product sheet, name and categories', state: "E2E product 1's sheet with a new name typed and not saved: its Save beside it, then SKU, Status and the categories to tick (v2 product form)", reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    await sheet.getByTestId('product-edit-sheet-input-name').fill('E2E product 1, new name');
+    await expect(sheet.getByTestId('product-edit-sheet-save-name')).toBeEnabled();
+    await expect(sheet.getByTestId('product-edit-sheet-busy')).toHaveCount(0);
+  } },
   { id: '12.28', title: 'Products, date columns', state: 'Products area with Date Created and Date Modified turned on (Regular price, Sale price and Stock status off to make room)', only: ['desktop'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.addInitScript((key) => {
@@ -2720,7 +2729,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-x').click();
   } },
   // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
-  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
+  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the sheet named for the variation, with its own SKU and price",
     reach: async (page) => {
     const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
     await openArea(page, 'Products');
@@ -2728,7 +2737,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`product-open-${variantId}`).click();
     const sheet = page.getByTestId('product-edit-sheet');
     await expect(sheet.getByText(/^Edit E2E product 4 · /)).toBeVisible();
-    await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
+    await expect(sheet.getByTestId('product-edit-sheet-input-sku')).toHaveValue('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
   { id: '12.49', title: 'Variation sheet, JSON', state: "Variation B's sheet on its JSON tab after a copy the browser refused: the variation's own record, a copy button on each node, Could not copy under it (v2 p1-5)",
