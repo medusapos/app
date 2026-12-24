@@ -362,10 +362,10 @@ medusaIntegrationTestRunner({
       }
       const spellings = (url: string) => [url, `${url}/`, url.replace('/admin/products', '/admin/Products')]
 
-      // An export writes a file for its reader and changes no record.
-      const exports = ['POST /admin/inventory-items/export', 'POST /admin/products/export']
-      it.each([['POS cashier', exports], ['POS manager', [...exports, 'POST /admin/products/x/variants/x']]])(
-        '%s who may also read everything is refused 403 on every product, price, stock, tax and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
+      // The till adds customers. An export writes a file for its reader and changes no record.
+      const both = ['POST /admin/customers', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
+      it.each([['POS cashier', both], ['POS manager', [...both, 'POST /admin/products/x/variants/x']]])(
+        '%s who may also read everything is refused 403 on every product, price, stock, tax, customer and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
           // Every read permission, so that no write is refused only for want of a read.
           const reads = await container.resolve(Modules.RBAC).listRbacPolicies({ operation: 'read' }, { take: 1000 })
           expect(reads.length).toBeGreaterThanOrEqual(50)
@@ -377,7 +377,7 @@ medusaIntegrationTestRunner({
           }
           const adminRoutes = path.join(path.dirname(require.resolve('@medusajs/medusa/package.json')), 'dist/api/admin')
           const writes = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
-            .filter(file => /^((product|price|inventory|stock|tax|reservation)[^/]*|collections|workflows-executions)\/(.*\/)?route\.js$/.test(file))
+            .filter(file => /^((product|price|inventory|stock|tax|reservation|customer)[^/]*|collections|workflows-executions)\/(.*\/)?route\.js$/.test(file))
             .flatMap(file => ['POST', 'PUT', 'PATCH', 'DELETE'].filter(method => require(path.join(adminRoutes, file))[method])
               .map(method => ({ method, url: `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}` })))
           expect(writes.length).toBeGreaterThanOrEqual(60)
