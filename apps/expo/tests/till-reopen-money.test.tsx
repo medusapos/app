@@ -444,6 +444,16 @@ it('cash rounding is worked out again when the sale comes back cheaper than the 
   const successor = await finish(order, [['cash', 2400, 105]], 2400, 12400);
   expect(successor.cashRoundings).toEqual([{ paymentId: successor.payments[0].id, minor: -1 }]);
 });
+it('a sale that would come back cheaper without its coupon says what to give back', async () => {
+  await mount();
+  const sold = await sell([['cash', 2500]]);
+  const [line, ...rest] = sold.lines;
+  // A coupon stored without its line shares cannot be carried exactly.
+  await (await store.orders.findOne(sold.id).exec(true)).incrementalPatch({ lines: [{ ...line, unitPriceMinor: 900 }, ...rest],
+    coupons: [{ code: 'ten', couponId: '1', discountMinor: 0, discountTaxMinor: 0 }] });
+  const order = await refuse(sold, [], 'synced', 'total_mismatch');
+  await expect(requestTillReopen(order)).rejects.toMatchObject({ reason: 'coupon_carry_inexact', toCollectMinor: 0, toGiveBackMinor: 100 });
+});
 
 async function pressReopen(order: PosOrder) {
   await refresh(true);

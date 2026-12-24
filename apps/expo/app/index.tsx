@@ -462,7 +462,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           variantGone: tillVariantGone({ refusedIds: unknownVariantIds(order.error?.message), synced: pullState === 'synced',
             sells }) }, options);
       } catch (error) {
-        if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor };
+        if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor, toGiveBackMinor: error.toGiveBackMinor };
         throw error;
       }
       await resume(order.id);

@@ -1,6 +1,6 @@
 import { REOPENABLE_CODES, type PosOrder, type ReopenRefusal } from '@tallyui/pos';
 
-export type TillReopenFailure = { reason: ReopenRefusal | 'not_ready' | 'switch_refused' | 'checking_catalogue' | 'catalogue_unchecked'; message?: string; toCollectMinor?: number };
+export type TillReopenFailure = { reason: ReopenRefusal | 'not_ready' | 'switch_refused' | 'checking_catalogue' | 'catalogue_unchecked'; message?: string; toCollectMinor?: number; toGiveBackMinor?: number };
 type Handler = {
   reopen(order: PosOrder, options?: { withoutCoupons: true }): Promise<void>;
   resume(orderId: string): Promise<void>;
