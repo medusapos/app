@@ -39,6 +39,12 @@ describe('refusePosRoleDelete', () => {
       expect(graph).not.toHaveBeenCalled()
     })
 
+  it('looks up every role of the login, wherever the POS role stands in the list', async () => {
+    const roles = ['role_merchant', 'role_pos']
+    const { graph } = await run({ roles })
+    expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['name'], filters: { id: roles } })
+  })
+
   it("passes on for a merchant's own role", async () => {
     const { error, next } = await run({ names: async () => ({ data: [{ name: 'POS manager 2' }] }) })
     expect(error).toBeNull()
