@@ -434,6 +434,16 @@ it.each([['cash rounding', true], ['cash rounding off', false]] as const)('%s', 
     else expect([false, undefined]).toContain(closure.has_cash_rounding);
   });
 });
+it('cash rounding is worked out again when the sale comes back cheaper than the cash taken', async () => {
+  await mount({ first: 1002, second: 1501, rounded: true });
+  const sold = await sell([['cash', 2505]], ['A', 'B'], true);
+  const [line, ...rest] = sold.lines;
+  await (await store.orders.findOne(sold.id).exec(true)).incrementalPatch({ lines: [{ ...line, unitPriceMinor: 900 }, ...rest] });
+  const order = await refuse(sold, [], 'synced', 'total_mismatch');
+  await reopen(order); await expectedCash(12505);
+  const successor = await finish(order, [['cash', 2400, 105]], 2400, 12400);
+  expect(successor.cashRoundings).toEqual([{ paymentId: successor.payments[0].id, minor: -1 }]);
+});
 
 async function pressReopen(order: PosOrder) {
   await refresh(true);
