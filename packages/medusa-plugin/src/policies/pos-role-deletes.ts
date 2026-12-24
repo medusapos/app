@@ -6,8 +6,8 @@ import { POS_ROLE_NAMES } from './tally-pos'
 const posRoleNames: string[] = Object.values(POS_ROLE_NAMES)
 
 /**
- * Medusa 2.21.0 asks only for `<resource>:read` on these deletes, and the POS roles hold such reads for the till. This
- * refuses a login with a POS role unless one of its roles grants `<resource>:delete`; other logins stay Medusa's call.
+ * Refuses a delete to a login with one of the two POS roles, unless one of its roles grants `<resource>:delete`. Every
+ * other login passes on to Medusa's own checks.
  * Any error here refuses the request: Medusa's handler wrapper turns a throw into next(error).
  */
 export const refusePosRoleDelete = (resource: 'inventory_item' | 'price_list' | 'tax_rate') =>

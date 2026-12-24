@@ -53,7 +53,7 @@ export default defineMiddlewares({
   routes: [
     { matcher: '/admin/tally/terminal', methods: ['GET'], policies: [{ resource: 'store', operation: 'read' }] },
     { matcher: '/admin/tally/terminal', methods: ['PUT', 'DELETE'], policies: [{ resource: 'store', operation: 'update' }] },
-    // Medusa asks only for a read permission on these three. Never a `policies` entry: that would bind every role.
+    // A POS role needs the delete permission for these three. Never a `policies` entry: that would bind every role.
     { matcher: '/admin/inventory-items/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('inventory_item')] },
     { matcher: '/admin/price-lists/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('price_list')] },
     { matcher: '/admin/tax-rates/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('tax_rate')] },
