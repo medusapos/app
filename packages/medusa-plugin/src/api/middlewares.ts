@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys, parseCorsOrigins } from '@medusajs/framework
 import cors from 'cors'
 import { json } from 'express'
 import { terminalWebhookGuard } from '../modules/tally-terminal/webhook-guard'
+import { refusePosRoleDelete } from '../policies/pos-role-deletes'
 import { TALLY_POS_USE } from '../policies/tally-pos'
 import { MAX_BODY_BYTES } from './tally/v1/commands/process'
 
@@ -52,6 +53,10 @@ export default defineMiddlewares({
   routes: [
     { matcher: '/admin/tally/terminal', methods: ['GET'], policies: [{ resource: 'store', operation: 'read' }] },
     { matcher: '/admin/tally/terminal', methods: ['PUT', 'DELETE'], policies: [{ resource: 'store', operation: 'update' }] },
+    // A POS role needs the delete permission for these three. Never a `policies` entry: that would bind every role.
+    { matcher: '/admin/inventory-items/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('inventory_item')] },
+    { matcher: '/admin/price-lists/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('price_list')] },
+    { matcher: '/admin/tax-rates/:id', methods: ['DELETE'], middlewares: [refusePosRoleDelete('tax_rate')] },
     { matcher: '/hooks/payment/:provider', methods: ['POST'], middlewares: [terminalWebhookGuard] },
     { matcher: '/tally/v1/commands', middlewares: [tallyCors('POST')] },
     {
