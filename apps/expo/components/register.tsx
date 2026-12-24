@@ -41,6 +41,13 @@ export function openCartsWarning(count: number): string | null {
   return count === 1 ? '1 cart still open · it stays open after the close' : `${count} carts still open · they stay open after the close`;
 }
 
+/** TallyUI's "A sale is partly paid": the store counts a sale's payments in one closure (#1958), so finish it before the close. */
+export function partlyPaidWarning(whose: 'own' | 'other' | null | undefined): string | null {
+  if (!whose) return null;
+  return whose === 'own' ? 'A sale is partly paid · finish it, or cancel its payment, before you close'
+    : 'A sale another cashier parked is partly paid · they should finish it before you close';
+}
+
 /** v2's unsent-sales note: the closure records them as its unsynced sales. */
 export function unsentSalesNote(count: number): string | null {
   if (count <= 0) return null;
@@ -204,7 +211,7 @@ function TickingRegisterCount({ descriptionAt, ...props }: RegisterCountProps & 
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
  * closure didn't finish. A close here shows the closure sheet.
  */
-export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, openToast, pinnedTop, pinnedBottom, children }: {
+export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, partlyPaid, focus, printStore, openToast, pinnedTop, pinnedBottom, children }: {
   currency: string; storeName?: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
   pinnedTop?: ReactNode; pinnedBottom?: ReactNode;
   /** The till host's open toast. */
@@ -214,6 +221,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   printStore?: { name: string; address?: string };
   /** The till's open sales (the current one with lines, plus parked ones), warned of on the count; never a gate. */
   openSaleCount: number;
+  /** Whose open sale holds taken money, on the till now or parked: warned of on the count; never a gate. */
+  partlyPaid?: 'own' | 'other' | null;
   /** A pill tap's request (`key`) and the last one handled, kept by the screen so a gate that mounts for it (a
    *  phone's cart view) still honours it. */
   focus: { key: number; handled: { current: number } };
@@ -280,6 +289,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   // close (`register.closing`, TallyUI #175) the column keeps the count instead, so the card never flashes.
   const column = { ...register, actions: { ...register.actions, closeSession: (input: CloseInput) => close.run(input, false) } };
   const openCarts = openCartsWarning(openSaleCount);
+  const partPaid = partlyPaidWarning(partlyPaid);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
@@ -302,6 +312,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
+        {/* Above the count, not in its notices: those start below the keypad, out of sight on a 720 px high till. */}
+        {countShows && partPaid ? <View testID="count-partly-paid" accessibilityRole="alert"
+          className="mx-4 mt-3 flex-row items-center gap-2 rounded-md border border-warning bg-warning/15 px-3 py-2">
+          <WarningIcon size={16} />
+          <Text className="flex-1 text-sm text-foreground">{partPaid}</Text>
+        </View> : null}
         <TickingRegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
           notices={unsentNote || openCarts ? <>
             {unsentNote ? <View testID="count-unsent-sales"

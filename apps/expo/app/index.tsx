@@ -890,6 +890,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
   const tillSales = markUnfinished(openSales(sale.order, cashierParked), cashierParked);
+  // Money taken on a sale that is no order yet, whoever parked it. The count never shows over a paid sale's receipt.
+  const holdsMoney = (sales: typeof parked) => sales.some(draft => (draft.paidMinor ?? 0) > 0);
+  const partlyPaid = holdsMoney(cashierParked) || capturedMinor(sale.order.payments.filter(leg => !leg.locked)) > 0
+    ? 'own' : holdsMoney(parked) ? 'other' : null;
   // v2 cart/tabs.tsx uses useAwaitsStore to mark the current paid tab.
   const stripSales = sale.stage.kind === 'receipt' && awaiting ? tillSales.map(tab => tab.current ? { ...tab, awaitingStore: true } : tab) : tillSales;
   const openOrdersRow = <OpenOrdersStrip sales={stripSales} currency={pricing.currency} listOpen={ordersListOpen}
@@ -968,7 +972,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </>}
   </>;
   // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
-  const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}
+  const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} partlyPaid={partlyPaid} focus={{ key: gateFocus, handled: gateFocusHandled }}
     openToast={registerOpenToast}
     pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}

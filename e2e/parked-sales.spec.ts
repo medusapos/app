@@ -74,6 +74,16 @@ test('a part-paid sale is set aside with its cash, survives a reload, and is fin
     const shot = testInfo.outputPath('part-paid-parked.png');
     await page.screenshot({ path: shot });
     await testInfo.attach('part-paid-parked.png', { path: shot, contentType: 'image/png' });
+    // The register count warns of it; the cashier goes back to selling.
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel-close').click();
+    await expect(page.getByTestId('count-partly-paid')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('count-open-carts')).toBeVisible();
+    const countShot = testInfo.outputPath('part-paid-count.png');
+    await page.screenshot({ path: countShot });
+    await testInfo.attach('part-paid-count.png', { path: countShot, contentType: 'image/png' });
+    await page.getByTestId('count-cancel').click();
+    await expect(page.getByTestId('cart-empty')).toBeVisible();
     await page.reload();
     await expect(saleTabs(page)).toHaveCount(1);
     // The next customer is served in between.

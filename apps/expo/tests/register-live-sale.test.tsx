@@ -169,12 +169,12 @@ async function cashLegOnCart(method: 'cash' | 'external' = 'cash') {
   expect(button('Edit quantity of Shirt')).toBeTruthy();
 }
 /** A parked sale in the app's own shape (TallyUI's writeOrderDraft over its drafts collection): Shirt, with a cash leg. */
-async function parkWithLeg(sessionId: string, amountMinor: number, currency = 'EUR') {
+async function parkWithLeg(sessionId: string, amountMinor: number, currency = 'EUR', parkedBy?: string) {
   const builder = createOrderBuilder({ currency, taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
   builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Shirt', unitPrice: { amount: 1200, currency } });
   builder.addPayment({ method: 'cash', amountMinor, status: 'captured', takenAt: new Date().toISOString(), sessionId });
   let id = '';
-  await act(async () => { id = await writeOrderDraft(drafts(), builder.getSnapshot()); });
+  await act(async () => { id = await writeOrderDraft(drafts(), builder.getSnapshot(), undefined, { parkedBy }); });
   return id;
 }
 
@@ -304,6 +304,84 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await waitFor(() => expect(screen.queryByTestId('tender-pane')).toBeNull());
     await dismiss(await expectedCash('€100.00'));
     expect(await closeCounting('100.00')).toMatchObject({ expected: { cash: 10000 } });
+  });
+});
+
+// The store counts all of a sale's payments in one closure (#1958), so the count says when a sale holds money.
+describe('the count warns of a partly paid sale', () => {
+  const OWN = 'A sale is partly paid · finish it, or cancel its payment, before you close';
+  const startCount = async () => {
+    const panel = await openPanel();
+    await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
+    return within(await screen.findByTestId('register-count'));
+  };
+
+  it('a sale on the till with a cash leg, and Close still closes', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await cashLegOnCart();
+    const count = await startCount();
+    const warning = screen.getByTestId('count-partly-paid');
+    expect(warning.textContent).toBe(OWN);
+    expect(warning.getAttribute('role')).toBe('alert');
+    fireEvent.change(count.getByTestId('count-amount'), { target: { value: '105.00' } });
+    prints.length = 0;
+    await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
+    await screen.findByTestId('closure-sheet');
+    expect(await onlyClosure()).toMatchObject({ variance: { cash: 0 } });
+    await waitFor(() => expect(prints).toHaveLength(1));
+    await act(async () => { await prints[0]; await new Promise((resolve) => setTimeout(resolve, 0)); });
+  });
+
+  it('a parked sale with a cash leg, the cart empty', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await cashLegOnCart();
+    await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+    await waitFor(async () => expect(await parkedCount()).toBe(1));
+    expect(await screen.findByTestId('cart-empty')).toBeTruthy();
+    await startCount();
+    expect(screen.getByTestId('count-partly-paid').textContent).toBe(OWN);
+  });
+
+  it("a sale another cashier parked, which this cashier's tabs do not show", async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await parkWithLeg(session.id, 500, 'EUR', 'ada@store.test');
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    expect(screen.queryAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(0);
+    await startCount();
+    expect(screen.getByTestId('count-partly-paid').textContent).toBe('A sale another cashier parked is partly paid · they should finish it before you close');
+    expect(screen.queryByTestId('count-open-carts')).toBeNull();
+  });
+
+  it('not for sales without a payment, parked or on the till', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+    await waitFor(async () => expect(await parkedCount()).toBe(1));
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await startCount();
+    expect(screen.getByTestId('count-open-carts')).toBeTruthy();
+    expect(screen.queryByTestId('count-partly-paid')).toBeNull();
+  });
+
+  it('not for a paid sale, the count started on its receipt', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await checkout();
+    pickMethod('external');
+    await act(async () => { take(); });
+    expect(record).toHaveBeenCalledOnce();
+    const newSale = await screen.findByRole('button', { name: 'New sale' });
+    const panel = await openPanel();
+    await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
+    expect(screen.queryByTestId('register-count')).toBeNull();
+    await act(async () => { fireEvent.click(newSale); });
+    expect(await screen.findByTestId('register-count')).toBeTruthy();
+    expect(screen.queryByTestId('count-partly-paid')).toBeNull();
   });
 });
 
