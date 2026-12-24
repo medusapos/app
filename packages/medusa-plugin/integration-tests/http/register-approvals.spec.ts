@@ -66,7 +66,7 @@ medusaIntegrationTestRunner({
     it('allows a signed-in cashier without roles to edit products and orders when RBAC is off', async () => {
       const response = await api.get('/tally/v1/permissions', { headers })
       expect(response.status).toBe(200)
-      expect(response.data).toEqual({ permissions: { editProducts: true, editOrders: true, editVariants: true } })
+      expect(response.data).toEqual({ permissions: { editProducts: true, editOrders: true, editVariants: true, editProductDetails: true } })
     })
 
     it('issues an opaque proof, stores only its hash and uses the database expiry and manager name', async () => {

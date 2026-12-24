@@ -35,9 +35,9 @@ export const POS_CASHIER_POLICIES = [
   'customer:create',
 ]
 
-// Cashier policies plus variance and device-clear approval and editing product prices; no role inheritance.
+// Cashier policies plus variance and device-clear approval and editing products; no role inheritance.
 export const POS_MANAGER_POLICIES = [...POS_CASHIER_POLICIES, 'tally_pos:approve_variance', 'tally_pos:clear_device',
-  'tally_pos:edit_products', 'product_variant:update',
+  'tally_pos:edit_products', 'product:update', 'product_variant:update',
   // The till reads /admin/price-lists before every product edit, to tell a base price from a price list's.
   'price_list:read']
 
@@ -51,7 +51,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
     const rbac = container.resolve(Modules.RBAC)
     for (const { name, description, keys } of [
       { name: POS_ROLE_NAMES.cashier, description: 'Use the POS and access its catalogue and customers', keys: POS_CASHIER_POLICIES },
-      { name: POS_ROLE_NAMES.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit product prices', keys: POS_MANAGER_POLICIES },
+      { name: POS_ROLE_NAMES.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit products', keys: POS_MANAGER_POLICIES },
     ]) {
       const [existing] = await rbac.listRbacRoles({ name })
       const role = existing ?? (await rbac.createRbacRoles([{ name, description }]))[0]

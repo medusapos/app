@@ -37,6 +37,10 @@ export async function mayEditVariants(container: MedusaContainer, userId: unknow
   return mayMedusa(container, userId, [{ resource: 'product_variant', operation: 'update' }])
 }
 
+export async function mayEditProductDetails(container: MedusaContainer, userId: unknown): Promise<boolean> {
+  return mayMedusa(container, userId, [{ resource: 'product', operation: 'update' }])
+}
+
 async function mayMedusa(container: MedusaContainer, userId: unknown, actions: PermissionAction[]): Promise<boolean> {
   try {
     if (typeof userId !== 'string' || userId.length === 0) return false
