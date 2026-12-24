@@ -14,7 +14,7 @@
 
 ### Security
 
-- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager changes variants, which the till needs for prices and barcodes, and a cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend; there is nothing else to do, with one exception: a "POS manager" role created before 0.3.0 needs the `tally-pos-roles` script run again to keep changing prices. The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
+- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager changes variants, which the till needs for prices and barcodes, and a cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend. If you created the POS roles earlier, run the `tally-pos-roles` script again as described under "Fixed". The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
 
 ## 0.9.0 — 2026-12-21
 

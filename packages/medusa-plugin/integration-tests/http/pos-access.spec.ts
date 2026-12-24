@@ -362,9 +362,14 @@ medusaIntegrationTestRunner({
       // An export writes a file for its reader and changes no record.
       const exports = ['POST /admin/inventory-items/export', 'POST /admin/products/export']
       it.each([['POS cashier', exports], ['POS manager', [...exports, 'POST /admin/products/x/variants/x']]])(
-        '%s is refused 403 on every product, price, stock, tax and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
-          const headers = await loginWithRoles([await posRole(name)])
+        '%s who may also read everything is refused 403 on every product, price, stock, tax and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
+          // Every read permission, so that no write is refused only for want of a read.
+          const reads = await container.resolve(Modules.RBAC).listRbacPolicies({ operation: 'read' }, { take: 1000 })
+          expect(reads.length).toBeGreaterThanOrEqual(50)
+          const headers = await loginWithRoles([await posRole(name), await merchantRole(reads.map(({ key }) => key))])
+          const step = { transaction_id: 'x', step_id: 'x' }
           const bodies: Record<string, object> = {
+            '/admin/workflows-executions/x/steps/success': step, '/admin/workflows-executions/x/steps/failure': step,
             '/admin/products/imports': { file_key: 'x', originalname: 'x.csv', extension: 'csv', size: 1, mime_type: 'text/csv' },
           }
           const adminRoutes = path.join(path.dirname(require.resolve('@medusajs/medusa/package.json')), 'dist/api/admin')
@@ -438,7 +443,8 @@ medusaIntegrationTestRunner({
       })
 
       it.each([
-        ['a super admin', null, null], ['a merchant role without a POS role', null, ['product:read', 'product_variant:read']],
+        ['a super admin', null, null], ['a merchant role that grants both updates', null,
+          ['product:read', 'product_variant:read', 'product:update', 'product_variant:update']],
         ['a POS cashier with a merchant role that grants the update', 'POS cashier', ['product:update']],
       ] as const)('%s passes the check on a product', async (_who, pos, keys) => {
         const roles = keys ? [await merchantRole([...keys])] : ['role_super_admin']
