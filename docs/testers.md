@@ -269,8 +269,9 @@ Open **Orders** → **Needs attention** to see sales that need a look:
 - Finish a partly paid sale before you close the register. Otherwise the
   store's expected cash for the closure is wrong by the amount already paid,
   and it may ask for a manager although the drawer is right. The count screen
-  warns you of such a sale (issue 1958). If the customer isn't coming back,
-  cancel the payment before you close, not after.
+  warns you of such a sale (issue 1958). A refused sale you reopen without its
+  coupon can be one too: it then costs more than was paid. If the customer
+  isn't coming back, cancel the payment before you close, not after.
 - Prices are re-checked every 30 minutes, and base prices nightly, so they
   are not live to the second; stock is reconciled on its own cadence — see
   the README's [Known limitations](../README.md#known-limitations) section
