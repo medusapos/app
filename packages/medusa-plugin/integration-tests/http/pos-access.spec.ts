@@ -449,6 +449,51 @@ medusaIntegrationTestRunner({
         }
       })
 
+      it('a POS manager with a merchant create permission may only create products in a batch', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager'), await merchantRole(['product:read', 'product:create'])])
+        const product = await createProduct()
+        const before = await read(product.id)
+        const count = await productCount()
+        const create = [{ title: 'Batch product', options: [{ title: 'Size', values: ['S'] }] }]
+        const update = [{ id: product.id, title: 'Changed' }]
+        const batch = '/admin/products/batch'
+        for (const body of [{ update }, { delete: [product.id] }, { create, update }]) {
+          for (const address of [batch, `${batch}/`]) {
+            const { status, data } = await api.post(address, body, { headers, ...any })
+            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may only create products in a batch'])
+          }
+          expect(await read(product.id)).toEqual(before)
+          expect(await productCount()).toBe(count)
+        }
+        expect((await api.post(batch, { create }, { headers, ...any })).status).toBe(200)
+        expect(await productCount()).toBe(count + 1)
+
+        const content = productFile(product)
+        const file = await uploadedFile(content)
+        const started = await postFile(content, admin)
+        expect(started.status).toBe(202)
+        for (const route of ['/admin/products/import', '/admin/products/imports']) {
+          const start = route.endsWith('s') ? await api.post(route, file, { headers, ...any }) : await postFile(content, headers, route)
+          const confirm = await api.post(`${route}/${started.data.transaction_id}/confirm`, {}, { headers, ...any })
+          for (const { status, data } of [start, confirm]) {
+            expect([status, data.type, data.message]).toEqual([403, 'forbidden', 'A POS role may not do this'])
+          }
+        }
+        // The import still waits for its confirm, and Medusa takes the super admin's.
+        expect((await api.post(`/admin/products/import/${started.data.transaction_id}/confirm`, {}, { headers: admin, ...any })).status).toBe(202)
+      })
+
+      it('a POS manager with merchant create and update permissions may update a batch and import products', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager'), await merchantRole(['product:read', 'product:create', 'product:update'])])
+        const product = await createProduct()
+        const update = [{ id: product.id, title: 'Batch update' }]
+        expect((await api.post('/admin/products/batch', { update }, { headers, ...any })).status).toBe(200)
+        expect((await read(product.id)).title).toBe('Batch update')
+        const started = await postFile(productFile(product), headers)
+        expect(started.status).toBe(202)
+        expect((await api.post(`/admin/products/import/${started.data.transaction_id}/confirm`, {}, { headers, ...any })).status).toBe(202)
+      })
+
       it.each(['POS manager with a merchant role', 'merchant role', 'super admin'])('%s can update metadata and link a variant image', async who => {
         const roles = who === 'super admin' ? ['role_super_admin'] : [await merchantRole(['product:read', 'product_variant:read', 'product:update'])]
         if (who === 'POS manager with a merchant role') roles.push(await posRole('POS manager'))

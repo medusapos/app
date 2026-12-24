@@ -6,7 +6,7 @@
 
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
-- **The "POS manager" role may now change a product's name, status and categories.** Changing anything else Medusa keeps on the product requires another role on the same login that grants `product:update`. The `tally-pos-roles` script adds `product:update` for this. The "POS cashier" role does not change. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. Running the script again keeps the existing role description.
+- **The "POS manager" role may now change a product's name, status and categories.** Changing other product fields, changing or deleting products in a batch, and importing products require another role on the same login that grants `product:update`. The `tally-pos-roles` script adds `product:update` for this. The "POS cashier" role does not change. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. Running the script again keeps the existing role description.
 
 ### Fixed
 
@@ -23,7 +23,7 @@
 
 ### Security
 
-- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager can change a product's name, status and categories and update its variants. Changing other product fields or image links requires another role on the same login that grants `product:update`. A cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend. If you created the POS roles earlier, run the `tally-pos-roles` script again as described under "Fixed". The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
+- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager can change a product's name, status and categories and update its variants. Changing other product fields or image links, changing or deleting products in a batch, and importing products require another role on the same login that grants `product:update`. A cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend. If you created the POS roles earlier, run the `tally-pos-roles` script again as described under "Fixed". The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
 
 ## 0.9.0 — 2026-12-21
 

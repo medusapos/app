@@ -8,8 +8,8 @@ const update = { resource: 'product', operation: 'update' }
 const posCashier = async () => ({ data: [{ name: 'POS cashier' }] })
 
 /** Runs the check; `policies` answers Medusa's permission read, `names` the role lookup. */
-async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }), fields, body }: {
-  fields?: string[], body?: object,
+async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }), fields, body, message }: {
+  fields?: string[], body?: object, message?: string,
   actions?: { resource: string, operation: string }[], roles?: string[] | null, rbac?: boolean, policies?: () => Promise<unknown>, names?: () => Promise<unknown>,
 }) {
   const graph = jest.fn(({ fields }: { fields: string[] }) => fields.includes('policies.*') ? policies() : names())
@@ -19,7 +19,7 @@ async function run({ actions = [remove], roles = ['role_1'], rbac = true, polici
   }
   const next = jest.fn()
   const req = { body, auth_context: { app_metadata: roles ? { roles } : {} }, scope: { resolve: (key: string) => services[key] } }
-  const check = fields ? limitPosRoleBody(update, ...fields) : requirePosRolePermission(...actions)
+  const check = fields ? limitPosRoleBody(update, fields, message) : requirePosRolePermission(...actions)
   const error = await check(req as unknown as MedusaRequest, {} as MedusaResponse, next).then(() => null, e => e)
   return { error, next, graph }
 }
@@ -98,6 +98,15 @@ describe('limitPosRoleBody', () => {
     expect(error).toMatchObject({ type: 'forbidden', message })
     expect(next).not.toHaveBeenCalled()
     expect(graph).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the given sentence when a body includes another field', async () => {
+    const limit = { fields: ['create'], message: 'A POS role may only create products in a batch', names: posCashier }
+    const refused = await run({ ...limit, body: { update: [] } })
+    expect(refused.error).toMatchObject({ type: 'forbidden', message: limit.message })
+    expect(refused.next).not.toHaveBeenCalled()
+    const allowed = await run({ ...limit, body: { create: [] } })
+    expect(allowed.next.mock.calls).toEqual([[]])
   })
 
   it('passes a merchant role alone', async () => {
