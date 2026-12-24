@@ -369,9 +369,8 @@ medusaIntegrationTestRunner({
 
       // The till adds customers. An export writes a file for its reader and changes no record.
       const both = ['POST /admin/customers', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
-      // These ask only for product:update or product_variant:update.
-      const productWrites = ['POST /admin/products/x', 'POST /admin/products/x/images/x/variants/batch',
-        'POST /admin/products/x/variants/x', 'POST /admin/products/x/variants/x/images/batch']
+      // The manager may edit the product's name, status and categories, and update a variant.
+      const productWrites = ['POST /admin/products/x', 'POST /admin/products/x/variants/x']
       it.each([['POS cashier', both], ['POS manager', [...both, ...productWrites]]])(
         '%s who may also read everything is refused 403 on every product, price, stock, tax, customer and workflow write of the installed Medusa, except %j', async (name, exceptions) => {
           // Every read permission, so that no write is refused only for want of a read.
@@ -428,6 +427,38 @@ medusaIntegrationTestRunner({
           expect([body, (await api.post(`/admin/products/${id}`, body, { headers, ...any })).status]).toEqual([body, 200])
         }
         expect(await read(id)).toMatchObject({ title: 'Changed', status: 'draft', categories: [{ id: category }] })
+      })
+
+      it('a POS manager may change only the name, status and categories on a product', async () => {
+        const headers = await loginWithRoles([await posRole('POS manager')])
+        const { id, images: [image], variants: [variant] } = await createProduct()
+        const before = await read(id)
+        const url = `/admin/products/${id}`
+        const limited = "A POS role may change only a product's title, status and categories"
+        const bodies = [{ variants: [{ id: variant.id, title: 'Changed' }] }, { handle: 'changed' }, { metadata: { changed: true } },
+          { description: 'Changed' }, { images: [] }, { discountable: false }, { title: 'Changed', metadata: { changed: true } }]
+        const writes: [string, object, string][] = bodies.map(body => [url, body, limited])
+        writes.push([`${url}/images/${image.id}/variants/batch`, { add: [variant.id] }, 'A POS role may not do this'],
+          [`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, 'A POS role may not do this'])
+        for (const [route, body, message] of writes) {
+          for (const address of spellings(route)) {
+            const { status, data } = await api.post(address, body, { headers, ...any })
+            expect([address, status, data.type, data.message]).toEqual([address, 403, 'forbidden', message])
+          }
+          expect(await read(id)).toEqual(before)
+        }
+      })
+
+      it.each(['POS manager with a merchant role', 'merchant role', 'super admin'])('%s can update metadata and link a variant image', async who => {
+        const roles = who === 'super admin' ? ['role_super_admin'] : [await merchantRole(['product:read', 'product_variant:read', 'product:update'])]
+        if (who === 'POS manager with a merchant role') roles.push(await posRole('POS manager'))
+        const headers = await loginWithRoles(roles)
+        const { id, images: [image], variants: [variant] } = await createProduct()
+        const url = `/admin/products/${id}`
+        const metadata = { changed: true }
+        expect((await api.post(url, { metadata }, { headers, ...any })).status).toBe(200)
+        expect((await api.post(`${url}/variants/${variant.id}/images/batch`, { add: [image.id] }, { headers, ...any })).status).toBe(200)
+        expect(await read(id)).toMatchObject({ metadata, variants: [{ id: variant.id, images: [{ id: image.id }] }] })
       })
 
       it("a POS manager's price and barcode changes are saved", async () => {
