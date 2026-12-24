@@ -23,8 +23,9 @@ jobs:
     name: Typecheck and unit tests
     runs-on: ubuntu-latest
     # Took 9.2–14.8 minutes across 25 runs on 2026-12-07, nine green ones above 14.3, so 15 cancelled a run
-    # still passing tests (run 47943271846, #1034); 25 leaves room.
-    timeout-minutes: 25
+    # still passing tests (run 47943271846, #1034). By 2026-12-24 it took 14.0–23.6 minutes, and 25 cancelled a run on
+    # main still passing tests (run 51532913045); 40 leaves room.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
