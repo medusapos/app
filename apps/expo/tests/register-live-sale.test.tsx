@@ -309,7 +309,7 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
 
 // The store counts all of a sale's payments in one closure (#1958), so the count says when a sale holds money.
 describe('the count warns of a partly paid sale', () => {
-  const OWN = 'A sale is partly paid · finish it, or cancel its payment, before you close';
+  const OWN = 'A sale is partly paid · finish it before you close';
   const startCount = async () => {
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });

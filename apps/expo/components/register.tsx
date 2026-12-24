@@ -44,7 +44,7 @@ export function openCartsWarning(count: number): string | null {
 /** TallyUI's "A sale is partly paid": the store counts a sale's payments in one closure (#1958), so finish it before the close. */
 export function partlyPaidWarning(whose: 'own' | 'other' | null | undefined): string | null {
   if (!whose) return null;
-  return whose === 'own' ? 'A sale is partly paid · finish it, or cancel its payment, before you close'
+  return whose === 'own' ? 'A sale is partly paid · finish it before you close'
     : 'A sale another cashier parked is partly paid · they should finish it before you close';
 }
 
