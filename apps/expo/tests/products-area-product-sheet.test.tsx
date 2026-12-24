@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { Text } from '@tallyui/components';
 import { router } from 'expo-router';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
-import type { ProductEdit } from '@tallyui/core';
+import type { ProductEdit, ProductEditSnapshot, ProductEditTarget } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import ProductsAreaScreen from '../app/products';
 import { RECORD_JSON_COPY_TOAST_MS } from '../components/record-json-view';
@@ -278,6 +278,279 @@ it('edits the regular price of a product with one variant, and shows its other r
   expect(input.value).toBe('12.50');
   fireEvent.click(sheet.getByTestId(`${sheetId}-tabs-tab-json`));
   expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
+});
+
+const statusOptions = [{ value: 'draft', label: 'Draft', leavesTill: false }, { value: 'published', label: 'Published', leavesTill: false }];
+const details = { name: { value: 'E2E product 1' }, status: { value: 'published', options: statusOptions },
+  categories: { ids: ['c1'], options: [{ id: 'c1', name: 'Shoes' }, { id: 'c2', name: 'Hats' }], label: 'Categories' } };
+const product = (productId: string) => ({ productId });
+const variant = { productId: 'p1', variantId: 'v1' };
+type Rights = Partial<ReturnType<typeof useProductPermissions>>;
+// A store that keeps what is saved. `update` can be overridden per test.
+const keeping = (rights: Rights = {}) => {
+  const { productEdit, syncContext, catalogue } = editable();
+  vi.mocked(useProductPermissions).mockReturnValue({ editProducts: 'allowed', editVariants: 'allowed', editProductDetails: 'allowed', ...rights });
+  let ofProduct: ProductEditSnapshot = details;
+  let ofVariant: ProductEditSnapshot = { ...price(1000), sku: { value: 'E2E-1' }, barcode: { value: null } };
+  const stored = (target: ProductEditTarget) => target.variantId ? ofVariant : ofProduct;
+  const save: ProductEdit['update'] = async (_, target, change) => {
+    if (change.field === 'basePrice') ofVariant = { ...ofVariant, ...price(change.to) };
+    if (change.field === 'sku') ofVariant = { ...ofVariant, sku: { value: change.to } };
+    if (change.field === 'name') ofProduct = { ...ofProduct, name: { value: change.to } };
+    if (change.field === 'status') ofProduct = { ...ofProduct, status: { value: change.to, options: statusOptions } };
+    if (change.field === 'categories') ofProduct = { ...ofProduct, categories: { ...details.categories, ids: change.to } };
+    return { status: 'saved', snapshot: stored(target) };
+  };
+  productEdit.read.mockImplementation(async (_, target) => stored(target));
+  productEdit.update.mockImplementation(save);
+  const reads = () => productEdit.read.mock.calls.map(([, target]) => target);
+  return { productEdit, syncContext, catalogue, save, reads };
+};
+type Sheet = Awaited<ReturnType<typeof openSheet>>;
+const field = (sheet: Sheet, name: 'name' | 'sku') => sheet.queryByTestId(`${sheetId}-input-${name}`) as HTMLInputElement | null;
+const type = (sheet: Sheet, name: 'name' | 'sku', value: string) => fireEvent.change(field(sheet, name)!, { target: { value } });
+const pressIn = (id: string) => act(async () => { press(`${sheetId}-${id}`); });
+
+it('saves name, status, categories, SKU and price one by one, each on its own target', async () => {
+  const { productEdit, syncContext, catalogue, reads } = keeping();
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(reads()).toEqual([variant, variant, product('p1')]);
+  type(sheet, 'name', 'Canvas shoe');
+  await pressIn('save-name');
+  press(`${sheetId}-status-select`);
+  press(`${sheetId}-status-select-draft`);
+  await pressIn('save-status');
+  press(`${sheetId}-category-c2`);
+  await pressIn('save-categories');
+  type(sheet, 'sku', 'SHOE-1');
+  await pressIn('save-sku');
+  await savePrice(sheet, '12.50');
+  expect(productEdit.update.mock.calls).toEqual([
+    [syncContext, product('p1'), { field: 'name', from: 'E2E product 1', to: 'Canvas shoe' }],
+    [syncContext, product('p1'), { field: 'status', from: 'published', to: 'draft' }],
+    [syncContext, product('p1'), { field: 'categories', from: ['c1'], to: ['c1', 'c2'] }],
+    [syncContext, variant, { field: 'sku', from: 'E2E-1', to: 'SHOE-1' }],
+    [syncContext, variant, { field: 'basePrice', from: 1000, to: 1250, basis: { currency: 'EUR', taxInclusive: false } }],
+  ]);
+  expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
+  expect(field(sheet, 'sku')!.value).toBe('SHOE-1');
+  expect(sheet.getByTestId(`${sheetId}-status-select`).textContent).toBe('Draft');
+  expect((sheet.getByTestId('product-edit-basePrice') as HTMLInputElement).value).toBe('12.50');
+});
+
+it('keeps an SKU and a price typed before the name is saved', async () => {
+  const { productEdit, catalogue, save } = keeping();
+  let answer = () => {};
+  productEdit.update.mockImplementationOnce((...call) => new Promise((resolve) => { answer = () => resolve(save(...call)); }));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  const amount = sheet.getByTestId('product-edit-basePrice') as HTMLInputElement;
+  await act(async () => { amount.focus(); });
+  type(sheet, 'name', 'Canvas shoe');
+  await pressIn('save-name');
+  type(sheet, 'sku', 'SHOE-1');
+  fireEvent.change(amount, { target: { value: '12.50' } });
+  await act(async () => { answer(); });
+  expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
+  expect(field(sheet, 'sku')!.value).toBe('SHOE-1');
+  expect(amount.value).toBe('12.50');
+  await act(async () => { amount.blur(); });
+  await pressIn('save-sku');
+  expect(productEdit.update.mock.calls.map(([, , change]) => [change.field, change.to]))
+    .toEqual([['name', 'Canvas shoe'], ['basePrice', 1250], ['sku', 'SHOE-1']]);
+});
+
+it('edits only name, status and categories of a product with several variants', async () => {
+  const { productEdit, syncContext, catalogue, reads } = keeping();
+  mount(catalogue);
+  const sheet = await openSheet('product-open-p4');
+  expect(sheet.getAllByRole('textbox')).toEqual([field(sheet, 'name')]);
+  expect(sheet.getByTestId(`${sheetId}-status-select`)).toBeTruthy();
+  expect(sheet.getByTestId(`${sheetId}-category-c1`)).toBeTruthy();
+  expect(sheet.getByTestId(`${sheetId}-readonly-sku`).textContent).toContain('Not editable from the till.');
+  type(sheet, 'name', 'Shirt');
+  await pressIn('save-name');
+  expect(reads()).toEqual([product('p4')]);
+  expect(productEdit.update).toHaveBeenCalledExactlyOnceWith(syncContext, product('p4'), { field: 'name', from: 'E2E product 1', to: 'Shirt' });
+});
+
+it('edits the SKU and price of an opened variation, without Name, Categories or Status', async () => {
+  const { productEdit, catalogue, reads } = keeping();
+  mount(catalogue);
+  press('product-variations-p4');
+  const sheet = await openSheet('product-open-v4b');
+  const target = { productId: 'p4', variantId: 'v4b' };
+  for (const row of ['name', 'categories', 'status']) expect(sheet.queryByTestId(`${sheetId}-row-${row}`)).toBeNull();
+  type(sheet, 'sku', 'SHIRT-B');
+  await pressIn('save-sku');
+  await savePrice(sheet, '26');
+  expect(reads()).toEqual([target, target]);
+  expect(productEdit.update.mock.calls.map(([, saved, change]) => [saved, change.field, change.to]))
+    .toEqual([[target, 'sku', 'SHIRT-B'], [target, 'basePrice', 2600]]);
+});
+
+it.each([
+  ['editProducts', ['product-edit-basePrice'], variant],
+  ['editVariants', [`${sheetId}-input-sku`], variant],
+  ['editProductDetails', [`${sheetId}-input-name`], product('p1')],
+] as const)('with only %s allowed shows only its own fields and reads only its own target', async (right, inputs, target) => {
+  const { catalogue, reads } = keeping({ editProducts: 'denied', editVariants: 'unknown', editProductDetails: 'denied', [right]: 'allowed' });
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getAllByRole('textbox').map((input) => input.getAttribute('data-testid'))).toEqual(inputs);
+  expect(!!sheet.queryByTestId(`${sheetId}-status-select`)).toBe(right === 'editProductDetails');
+  expect(!!sheet.queryByTestId(`${sheetId}-category-c1`)).toBe(right === 'editProductDetails');
+  expect(reads()).toEqual([target]);
+});
+
+it('leaves price and SKU editable when the product cannot be read, and reads it again once its notice is dismissed', async () => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  productEdit.read.mockImplementation(async (context, target) => {
+    if (!target.variantId) throw new Error('down');
+    return read(context, target);
+  });
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getAllByRole('textbox')).toEqual([sheet.getByTestId('product-edit-basePrice'), field(sheet, 'sku')]);
+  expect(within(sheet.getByTestId(`${sheetId}-row-name`)).getByTestId(`${sheetId}-notice-name`)).toBeTruthy();
+  productEdit.read.mockClear().mockImplementation(read);
+  await pressIn('notice-name-dismiss');
+  expect(reads()).toContainEqual(product('p1'));
+  expect(field(sheet, 'name')!.value).toBe('E2E product 1');
+  expect(sheet.queryByTestId(`${sheetId}-notice-name`)).toBeNull();
+});
+
+it.each(['name', 'sku', 'basePrice'] as const)('keeps the other draft and rereads only %s on dismissal', async (part) => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  if (part === 'name') productEdit.read.mockImplementation((ctx, target) =>
+    target.variantId ? read(ctx, target) : Promise.reject(new Error('down')));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  productEdit.read.mockImplementation(read);
+  if (part === 'sku') {
+    productEdit.update.mockRejectedValueOnce(new Error('unconfirmed'));
+    type(sheet, 'sku', 'NEW-SKU');
+    await pressIn('save-sku');
+  }
+  const dirty = part === 'name' ? 'sku' : 'name';
+  type(sheet, dirty, 'Unsaved');
+  if (part === 'basePrice') {
+    productEdit.read.mockRejectedValueOnce(new Error('down'));
+    await act(async () => { fireEvent.focus(sheet.getByTestId('product-edit-basePrice')); });
+  }
+  productEdit.read.mockClear();
+  const row = within(sheet.getByTestId(`${sheetId}-row-${part}`));
+  await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Dismiss' })); });
+  expect(field(sheet, dirty)!.value).toBe('Unsaved');
+  expect(reads()).toEqual([part === 'name' ? product('p1') : variant]);
+  if (part !== 'basePrice') expect(field(sheet, part)!.value).toBe(part === 'name' ? 'E2E product 1' : 'NEW-SKU');
+});
+
+it('reads only the price target when opening a table price with the sheet closed', async () => {
+  const { catalogue, reads } = keeping();
+  mount(catalogue);
+  await act(async () => { fireEvent.focus(screen.getByTestId('product-edit-basePrice-v1')); });
+  expect(reads()).toEqual([variant]);
+});
+
+it('shows one message when nothing can be read, and Read again reads everything', async () => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  productEdit.read.mockRejectedValue(new Error('down'));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getAllByTestId(`${sheetId}-read-notice`)).toHaveLength(1);
+  expect(sheet.queryByTestId('product-edit-notice')).toBeNull();
+  productEdit.read.mockClear().mockImplementation(read);
+  await pressIn('read-again');
+  expect(reads()).toEqual([variant, variant, product('p1')]);
+  expect(sheet.queryByTestId(`${sheetId}-read-notice`)).toBeNull();
+  expect(sheet.getAllByRole('textbox')).toHaveLength(3);
+});
+
+it('shows each refusal beside its own field, and dismissing one leaves the other', async () => {
+  const { productEdit, catalogue } = keeping();
+  productEdit.update.mockImplementation(async (_, __, change) => ({ status: 'refused', code: 'invalid', message: `No to ${change.field}.` }));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  type(sheet, 'name', 'Canvas shoe');
+  await pressIn('save-name');
+  type(sheet, 'sku', 'SHOE-1');
+  await pressIn('save-sku');
+  const notice = (name: string) => within(sheet.getByTestId(`${sheetId}-row-${name}`)).queryByTestId(`${sheetId}-notice-${name}`);
+  expect(notice('name')!.textContent).toContain('No to name.');
+  expect(notice('sku')!.textContent).toContain('No to sku.');
+  await pressIn('notice-name-dismiss');
+  expect(notice('name')).toBeNull();
+  expect(notice('sku')!.textContent).toContain('No to sku.');
+  expect(field(sheet, 'sku')).toBeTruthy();
+});
+
+it.each([1024, 390])('says above the table at width %i that names can be edited here, for a login that may', (width) => {
+  setWindowWidth(width, 844);
+  mount(keeping().catalogue);
+  expect(screen.getByTestId('products-admin-note').textContent).toMatch(width === 390 ? /^Names and regular prices can / : /^Names, /);
+});
+
+it.each([['without the right to edit product details', { editProductDetails: 'denied' }, undefined],
+  ['while the store is out of reach', {}, 'offline']] as const)('does not say that names can be edited here %s', (_, rights, pullState) => {
+  mount({ ...keeping(rights).catalogue, pullState });
+  const note = screen.getByTestId('products-admin-note').textContent;
+  expect(note).not.toMatch(/names.* can be edited here/i);
+  expect(note).toMatch(/Edit names/);
+});
+
+it('edits and reads nothing while the store is out of reach, whatever the login may edit', async () => {
+  const { productEdit, catalogue } = keeping();
+  mount({ ...catalogue, pullState: 'offline' });
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getByTestId(`${sheetId}-row-name`)).toBeTruthy();
+  expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(productEdit.read).not.toHaveBeenCalled();
+});
+
+it('opens the name and the SKU together, once every read has answered', async () => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  let answer = () => {};
+  productEdit.read.mockImplementation((context, target) => target.variantId ? read(context, target)
+    : new Promise((resolve) => { answer = () => resolve(read(context, target)); }));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(reads()).toEqual([variant, variant, product('p1')]);
+  expect([field(sheet, 'name'), field(sheet, 'sku')]).toEqual([null, null]);
+  await act(async () => { answer(); });
+  expect(field(sheet, 'name')!.value).toBe('E2E product 1');
+  expect(field(sheet, 'sku')!.value).toBe('E2E-1');
+});
+
+it('says at the price that the store does not know the variant, and still saves the name', async () => {
+  const { productEdit, syncContext, catalogue } = keeping({ editVariants: 'denied' });
+  const read = productEdit.read.getMockImplementation()!;
+  productEdit.read.mockImplementation(async (context, target) => target.variantId ? null : read(context, target));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(within(sheet.getByTestId(`${sheetId}-row-basePrice`)).getByTestId('product-edit-notice')).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-notice-name`)).toBeNull();
+  type(sheet, 'name', 'Canvas shoe');
+  await pressIn('save-name');
+  expect(productEdit.update).toHaveBeenCalledExactlyOnceWith(syncContext, product('p1'), { field: 'name', from: 'E2E product 1', to: 'Canvas shoe' });
+  expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
+});
+
+it('leaves a counted stock as text without the stock edit, though the price read carries the count', async () => {
+  const { productEdit, catalogue } = keeping();
+  productEdit.read.mockImplementation(async (_, target) => target.variantId
+    ? { ...price(1000), stockOnHand: { quantity: 7 } } : details);
+  const [first] = products;
+  mount({ ...catalogue, products: [{ ...first, variants: [{ ...first.variants[0], manage_inventory: true, inventory_quantity: 7 }] }] });
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getByTestId('product-edit-basePrice')).toBeTruthy();
+  expect(sheet.getByTestId('product-stock-quantity').textContent).toBe('7');
+  expect(sheet.queryByTestId('product-edit-stockOnHand')).toBeNull();
 });
 
 it('edits an open variation, without a Name row', async () => {

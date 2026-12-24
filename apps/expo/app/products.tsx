@@ -8,7 +8,7 @@ import {
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import { resolvePrice, type Cashier, type ProductEdit, type ProductTraits, type StockLevel } from '@tallyui/core';
-import { catalogueEntries, listCategories, useProductEdit, type ProductEditCell, type ProductEditController } from '@tallyui/pos';
+import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -49,6 +49,7 @@ import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/pr
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { useProductPermissions } from '../lib/product-edit-permission';
+import { useProductSheetEdit } from '../lib/product-sheet-edit';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -101,25 +102,6 @@ const ProductEditing = createContext<{ edit: ProductEditController | null; denie
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
 // A counted variant shows its number, any other its stock status in words.
 const isCounted = (row: Pick<ProductAreaRow, 'stock' | 'stockStatus'>) => row.stock !== STOCK_STATUS_LABELS[row.stockStatus];
-const IDLE_CELL: ProductEditCell = { phase: 'idle', snapshot: null, notice: null };
-
-// The sheet edits its one variant through the table's controller, so both show one state; without a variant it is read-only.
-// TallyUI takes a target with a variantId for a variation, so a whole product's target leaves it out and it is added here.
-function useSheetEdit(edit: ProductEditController | null, productId: string | undefined, variantId: string | undefined,
-  { variation, stock }: { variation: boolean; stock: boolean }): ProductEditController {
-  const target = edit && productId && variantId ? { productId, variantId } : null;
-  const cell = edit && target ? edit.stateOf(target) : IDLE_CELL;
-  // Only what the till may edit; TallyUI shows every other field as text. A new object would clear what is being typed.
-  const snapshot = useMemo(() => cell.snapshot && { basePrice: cell.snapshot.basePrice,
-    ...(stock ? { stockOnHand: cell.snapshot.stockOnHand } : {}) }, [cell.snapshot, stock]);
-  return {
-    targetOf: () => target && (variation ? target : { productId: target.productId }),
-    stateOf: () => ({ ...cell, snapshot }),
-    open: (_, field) => { if (target) edit?.open(target, field); },
-    commit: (_, field, to) => { if (target) edit?.commit(target, field, to); },
-    dismiss: () => { if (target) edit?.dismiss(target); },
-  };
-}
 const StockEditing = createContext(false);
 const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
@@ -421,7 +403,8 @@ function ProductSheet({ footer, ...props }: React.ComponentProps<typeof ProductE
 }
 
 // v2's Products area: the Sale's catalogue when the Sale holds one, else its own read of the same cache. Prices, stock
-// and barcodes are edited here by a user the store allows; everything else in Medusa Admin.
+// and barcodes are edited in the table, and prices, stock, SKU, name, status and categories in the sheet, each by a user the
+// store allows; everything else in Medusa Admin.
 export default function ProductsAreaScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
   const snapshot = useCatalogueSnapshot();
@@ -467,12 +450,15 @@ export default function ProductsAreaScreen() {
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). editProducts is opt-in
   // in TallyUI, so the cashier carries it only on the store's yes; any other answer is an empty permission list.
-  const { editProducts, editVariants } = useProductPermissions(session);
+  const { editProducts, editVariants, editProductDetails } = useProductPermissions(session);
   const cashier = useMemo<Cashier>(() => ({ id: session?.email ?? '', name: session?.name ?? session?.email ?? '',
     permissions: editProducts === 'allowed' ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
-  // TallyUI's useProductEdit checks only editProducts, so map editVariants to it for barcodes alone.
+  // TallyUI's useProductEdit checks only editProducts, so map editVariants to it for barcodes and SKUs alone.
   const barcodeCashier = useMemo<Cashier>(() => ({ ...cashier,
     permissions: editVariants === 'allowed' ? ['editProducts'] : [] }), [cashier, editVariants]);
+  // And editProductDetails for the name, status and categories in the sheet.
+  const detailsCashier = useMemo<Cashier>(() => ({ ...cashier,
+    permissions: editProductDetails === 'allowed' ? ['editProducts'] : [] }), [cashier, editProductDetails]);
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
@@ -589,12 +575,21 @@ export default function ProductsAreaScreen() {
   const edit = useProductEdit({ productEdit, context: ready?.syncContext ?? null, cashier, targetOf });
   const barcodeEdit = useSyncOnSave(ready?.productEdit, ready?.sync);
   const barcodeController = useProductEdit({ productEdit: barcodeEdit, context: ready?.syncContext ?? null, cashier: barcodeCashier, targetOf });
+  const detailsController = useProductEdit({ productEdit: barcodeEdit, context: ready?.syncContext ?? null, cashier: detailsCashier, targetOf });
   const offline = useStoreOffline();
   const sheetVariants = (productDoc as MedusaProductDocument | undefined)?.variants;
   const sheetVariantId = openVariantId ?? (sheetVariants?.length === 1 ? sheetVariants[0].id : undefined);
   const sheetRow = sheetVariantId ? rows.find(({ id }) => id === sheetVariantId) : undefined;
-  const sheetEdit = useSheetEdit(offline ? null : edit, openProductId ?? undefined, sheetRow?.id,
-    { variation: !!openVariantId, stock: stockEdit && !!sheetRow && isCounted(sheetRow) });
+  // The sheet edits through the table's controllers, so both show one state. A product with several variants has no variant part,
+  // and an opened variation no product part. TallyUI takes a target with a variantId for a variation, so a product's leaves it out.
+  const productTarget = openProductId === null ? null : { productId: openProductId };
+  const variantTarget = productTarget && sheetRow ? { ...productTarget, variantId: sheetRow.id } : null;
+  const sheetEdit = useProductSheetEdit([
+    { controller: offline ? null : edit, target: variantTarget,
+      fields: stockEdit && sheetRow && isCounted(sheetRow) ? ['basePrice', 'stockOnHand'] : ['basePrice'] },
+    { controller: offline ? null : barcodeController, target: variantTarget, fields: ['sku'] },
+    { controller: offline ? null : detailsController, target: openVariantId ? null : productTarget, fields: ['name', 'status', 'categories'] },
+  ], openVariantId ? variantTarget : productTarget);
   const renderBarcode = useMemo(() => barcodeController && productsScreenColumns(barcodeTraits as ProductTraits, undefined,
     { edit: barcodeController, barcode: {} }).find(column => column.id === 'barcode')!.render, [barcodeController]);
   // A chosen category no longer in the catalogue counts as not chosen; with none chosen every product is listed.
@@ -817,7 +812,8 @@ export default function ProductsAreaScreen() {
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">
-        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline })}
+        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline,
+          details: !!detailsController && !offline })}
       </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>

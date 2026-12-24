@@ -13,9 +13,24 @@ it.each([
   [31, { editProducts: false, editVariants: true }, 200, 'denied', 'unknown'],
   [32, { editProducts: true }, 200, 'allowed', 'unknown'],
   [32, { editProducts: true, editVariants: true }, 500, 'unknown', 'unknown'],
-] as const)('reads both permissions once at contract %i with %j and HTTP %i', async (contract, permissions, status, editProducts, editVariants) => {
+] as const)('reads the price and variant permissions once at contract %i with %j and HTTP %i', async (contract, permissions, status, editProducts, editVariants) => {
   const fetchMock = answering(json({ permissions }, status));
-  await expect(readProductPermissions(session, contract, fetchMock)).resolves.toEqual({ editProducts, editVariants });
+  await expect(readProductPermissions(session, contract, fetchMock)).resolves.toEqual({ editProducts, editVariants, editProductDetails: 'unknown' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['contract 35', 35, true, 200, ['allowed', 'denied', 'unknown']],
+  ['true', 36, true, 200, ['allowed', 'denied', 'allowed']],
+  ['false', 36, false, 200, ['allowed', 'denied', 'denied']],
+  ['a missing key', 36, undefined, 200, ['allowed', 'denied', 'unknown']],
+  ['HTTP 500', 36, true, 500, ['unknown', 'unknown', 'unknown']],
+  ['a failed request', 36, true, 0, ['unknown', 'unknown', 'unknown']],
+] as const)('reads the product details permission with the other two for %s', async (_case, contract, editProductDetails, status, expected) => {
+  const fetchMock = status === 0 ? vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))
+    : answering(json({ permissions: { editProducts: true, editVariants: false, editProductDetails } }, status));
+  const [editProducts, editVariants, details] = expected;
+  await expect(readProductPermissions(session, contract, fetchMock)).resolves.toEqual({ editProducts, editVariants, editProductDetails: details });
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 

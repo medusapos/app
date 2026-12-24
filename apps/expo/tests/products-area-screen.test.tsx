@@ -3526,6 +3526,18 @@ it.each([
     'Regular prices and barcodes can be edited here. Edit names, sale prices and stock in Medusa Admin.'],
   [{ prices: true, stock: true, barcodes: true },
     'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.'],
+  [{ prices: false, stock: false, barcodes: false, details: true },
+    'Names can be edited here. Edit prices and stock in Medusa Admin.'],
+  [{ prices: false, stock: false, barcodes: true, details: true },
+    'Names and barcodes can be edited here. Edit prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: false, barcodes: false, details: true },
+    'Names and regular prices can be edited here. Edit sale prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: false, barcodes: true, details: true },
+    'Names, regular prices and barcodes can be edited here. Edit sale prices and stock in Medusa Admin.'],
+  [{ prices: true, stock: true, barcodes: false, details: true },
+    'Names, regular prices and stock counts can be edited here. Edit sale prices in Medusa Admin.'],
+  [{ prices: true, stock: true, barcodes: true, details: true },
+    'Names, regular prices, stock counts and barcodes can be edited here. Edit sale prices in Medusa Admin.'],
 ])('productsAdminNote describes the available edits for %j', (edits, expected) => {
   expect(productsAdminNote(edits)).toBe(expected);
 });

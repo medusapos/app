@@ -5,7 +5,7 @@ import { ContainerRegistrationKeys, parseCorsOrigins } from '@medusajs/framework
 import cors from 'cors'
 import { json } from 'express'
 import { terminalWebhookGuard } from '../modules/tally-terminal/webhook-guard'
-import { requirePosRolePermission } from '../policies/pos-role-permission'
+import { limitPosRoleBody, requirePosRolePermission } from '../policies/pos-role-permission'
 import { TALLY_POS_USE } from '../policies/tally-pos'
 import { MAX_BODY_BYTES } from './tally/v1/commands/process'
 
@@ -50,8 +50,9 @@ const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
   ({ matcher, methods: [method, 'OPTIONS'], middlewares: [displayCors(method, ['X-Tally-Display-Token'])] })
 
 // What a login with a POS role needs on Medusa's own admin routes: the deletes of three records, every write of a
-// product, a variant, their images or a product file, and the routes that run a workflow. Always `middlewares`, never
-// `policies`: a `policies` entry would bind every role in the store.
+// product, a variant, their images or a product file, and the routes that run a workflow. A POS role's product:update
+// grants only a product's title, status and categories: other fields, image links, batch and import need it from another role.
+// Always `middlewares`, never `policies`: a `policies` entry would bind every role in the store.
 const posRoleRoute = (method: Verb, matcher: string, ...permissions: string[]): MiddlewareRoute => ({
   matcher, methods: [method],
   middlewares: [requirePosRolePermission(...permissions.map(key => {
@@ -59,18 +60,26 @@ const posRoleRoute = (method: Verb, matcher: string, ...permissions: string[]): 
     return { resource, operation }
   }))],
 })
-const posRoleRoutes = [
+const productUpdate = { resource: 'product', operation: 'update' }
+const productUpdateRoute = (matcher: string, ...fields: string[]): MiddlewareRoute => ({
+  matcher, methods: ['POST'], middlewares: [requirePosRolePermission(productUpdate), limitPosRoleBody(productUpdate, fields)],
+})
+const posRoleRoutes: MiddlewareRoute[] = [
   posRoleRoute('DELETE', '/admin/inventory-items/:id', 'inventory_item:delete'),
   posRoleRoute('DELETE', '/admin/price-lists/:id', 'price_list:delete'),
   posRoleRoute('DELETE', '/admin/tax-rates/:id', 'tax_rate:delete'),
-  posRoleRoute('POST', '/admin/products/:id', 'product:update'),
-  posRoleRoute('POST', '/admin/products/:id/images/:image_id/variants/batch', 'product:update'),
-  posRoleRoute('POST', '/admin/products/:id/variants/:variant_id/images/batch', 'product:update'),
+  productUpdateRoute('/admin/products/:id', 'title', 'status', 'categories'),
+  productUpdateRoute('/admin/products/:id/images/:image_id/variants/batch'),
+  productUpdateRoute('/admin/products/:id/variants/:variant_id/images/batch'),
   posRoleRoute('POST', '/admin/products/:id/variants/:variant_id', 'product_variant:update'),
-  posRoleRoute('POST', '/admin/products/import', 'product:create', 'product:update'),
-  posRoleRoute('POST', '/admin/products/imports', 'product:create', 'product:update'),
-  posRoleRoute('POST', '/admin/products/import/:transaction_id/confirm', 'product:create', 'product:update'),
-  posRoleRoute('POST', '/admin/products/imports/:transaction_id/confirm', 'product:create', 'product:update'),
+  { matcher: '/admin/products/batch', methods: ['POST'], middlewares: [limitPosRoleBody(productUpdate)] },
+  ...['/admin/products/import', '/admin/products/imports',
+    '/admin/products/import/:transaction_id/confirm', '/admin/products/imports/:transaction_id/confirm',
+  ].map((matcher): MiddlewareRoute => ({
+    matcher, methods: ['POST'], middlewares: [
+      requirePosRolePermission({ resource: 'product', operation: 'create' }, productUpdate), limitPosRoleBody(productUpdate),
+    ],
+  })),
   posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/run', 'workflow_execution:create'),
   posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/steps/success', 'workflow_execution:update'),
   posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/steps/failure', 'workflow_execution:update'),

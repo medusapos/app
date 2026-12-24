@@ -768,7 +768,7 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
     await signIn(page);
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-admin-note')).toHaveText(
-      'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.');
+      'Names, regular prices, stock counts and barcodes can be edited here. Edit sale prices in Medusa Admin.');
     await page.getByTestId('products-search').fill('E2E-4B');
     const input = page.getByTestId(`product-edit-stockOnHand-${bId}`);
     await input.click();
@@ -870,7 +870,7 @@ test('the desktop Open product button shows the product and its JSON', async ({ 
   await row.getByRole('button', { name: 'Open product', exact: true }).click();
   const sheet = page.getByTestId('product-edit-sheet');
   await expect(sheet.getByText('Edit E2E product 1', { exact: true })).toBeVisible();
-  await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('Not editable from the till.');
+  await expect(sheet.getByTestId('product-edit-sheet-input-sku')).toHaveValue('E2E-1');
   await sheet.getByTestId('product-edit-sheet-tabs-tab-json').click();
   if (productId.length > 30) await sheet.getByTestId('product-edit-sheet-tabs-json-string-root.id').click();
   await expect(sheet.getByTestId('product-edit-sheet-tabs-json').getByText(`"${productId}"`, { exact: true })).toBeVisible();

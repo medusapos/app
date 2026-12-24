@@ -5,6 +5,8 @@
 ### Added
 
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
+- **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
+- **The "POS manager" role may now change a product's name, status and categories.** Changing other product fields, sending a batch of products, and importing products require another role on the same login that grants `product:update`. The `tally-pos-roles` script adds `product:update` for this. The "POS cashier" role does not change. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. Running the script again keeps the existing role description.
 
 ### Fixed
 
@@ -12,7 +14,7 @@
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
 - **"POS manager" could not change a price, a barcode or a stock count** on a store with Medusa RBAC on. The till reads the store's price lists before each of these edits, and the role lacked `price_list:read`. The `tally-pos-roles` script now adds it. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`.
 - **A till signed in with a POS role sold without tax** on a store that sets `MEDUSA_FF_RBAC_FILTER_FIELDS=true` as well as `MEDUSA_FF_RBAC=true` (#1951). Medusa then leaves out whatever a login may not read, without an error, and the POS roles could not read the tax rates. On prices without tax the customer paid too little, while Medusa's order had the tax in it. On prices that include tax the total was right, but the till and its receipts may have shown no tax. A manager's price, barcode and stock edits did not work, and the till did not see a customer's saved addresses. Both roles now read tax rates, prices, categories, options, tags, collections and customer addresses. They gain no permission to change anything. **If you use this setting:**
-  1. Upgrade the plugin and run the script again: `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. For roles from 0.9.0 it reports `8 policies added` for "POS cashier" and `9 policies added` for "POS manager", and `0 policies added` when you run it once more.
+  1. Upgrade the plugin and run the script again: `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. For roles from 0.9.0 it reports `8 policies added` for "POS cashier" and `10 policies added` for "POS manager" (one of them is `product:update`, described under "Added"), and `0 policies added` when you run it once more.
   2. Restart the backend.
   3. Reload the till and ring up one taxed product: the cart must show its tax.
   4. If your prices are without tax, look in Medusa Admin for earlier till orders that were paid less than their total.
@@ -21,7 +23,7 @@
 
 ### Security
 
-- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager changes variants, which the till needs for prices and barcodes, and a cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend. If you created the POS roles earlier, run the `tally-pos-roles` script again as described under "Fixed". The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
+- **A login with the "POS cashier" or "POS manager" role now changes products and deletes records in Medusa's admin API only as far as the role's permissions say.** A manager can change a product's name, status and categories and update its variants. Changing other product fields or image links, sending a batch of products, and importing products require another role on the same login that grants `product:update`. A cashier changes no product. Neither deletes stock items, price lists or tax rates. Another role on the same login that grants more still counts, and no other role changes. The till itself needs nothing beyond this. Upgrade and restart the backend. If you created the POS roles earlier, run the `tally-pos-roles` script again as described under "Fixed". The plugin recognises the two roles by name, so a POS role you have renamed is treated as your own role and isn't covered, and neither is a role of yours that has a POS role as its parent.
 
 ## 0.9.0 — 2026-12-21
 
