@@ -812,7 +812,8 @@ export default function ProductsAreaScreen() {
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">
-        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline })}
+        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline,
+          details: !!detailsController && !offline })}
       </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>

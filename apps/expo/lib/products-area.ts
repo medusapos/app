@@ -124,16 +124,15 @@ export function listProductCollections(products: readonly unknown[], titles: Rea
 export const PRODUCTS_ADMIN_NOTE = 'Products are read-only here. Edit names, prices and stock in Medusa Admin.';
 export const PRODUCTS_EDIT_DENIED = "You don't have permission to edit products. An administrator can grant it in Medusa Admin.";
 
-export function productsAdminNote({ prices, stock, barcodes }: { prices: boolean; stock: boolean; barcodes: boolean }): string {
-  if (!prices) return barcodes
-    ? 'Barcodes can be edited here. Edit names, prices and stock in Medusa Admin.'
-    : PRODUCTS_ADMIN_NOTE;
-  if (stock) return barcodes
-    ? 'Regular prices, stock counts and barcodes can be edited here. Edit names and sale prices in Medusa Admin.'
-    : 'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.';
-  return barcodes
-    ? 'Regular prices and barcodes can be edited here. Edit names, sale prices and stock in Medusa Admin.'
-    : 'Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.';
+const listed = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join('');
+
+/** The line above the table: what this login edits here, and what stays in Medusa Admin. Stock counts need the price edit. */
+export function productsAdminNote({ prices, stock, barcodes, details = false }: { prices: boolean; stock: boolean; barcodes: boolean; details?: boolean }): string {
+  const counts = prices && stock;
+  const here = listed([...(details ? ['names'] : []), ...(prices ? ['regular prices'] : []), ...(counts ? ['stock counts'] : []), ...(barcodes ? ['barcodes'] : [])]);
+  if (!here) return PRODUCTS_ADMIN_NOTE;
+  const inAdmin = listed([...(details ? [] : ['names']), prices ? 'sale prices' : 'prices', ...(counts ? [] : ['stock'])]);
+  return `${here[0].toUpperCase()}${here.slice(1)} can be edited here. Edit ${inAdmin} in Medusa Admin.`;
 }
 
 export const PRODUCTS_LOADING = 'Loading the catalogue…';

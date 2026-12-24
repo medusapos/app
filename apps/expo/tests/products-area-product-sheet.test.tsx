@@ -455,6 +455,70 @@ it('shows each refusal beside its own field, and dismissing one leaves the other
   expect(field(sheet, 'sku')).toBeTruthy();
 });
 
+it.each([1024, 390])('says above the table at width %i that names can be edited here, for a login that may', (width) => {
+  setWindowWidth(width, 844);
+  mount(keeping().catalogue);
+  expect(screen.getByTestId('products-admin-note').textContent).toMatch(width === 390 ? /^Names and regular prices can / : /^Names, /);
+});
+
+it.each([['without the right to edit product details', { editProductDetails: 'denied' }, undefined],
+  ['while the store is out of reach', {}, 'offline']] as const)('does not say that names can be edited here %s', (_, rights, pullState) => {
+  mount({ ...keeping(rights).catalogue, pullState });
+  const note = screen.getByTestId('products-admin-note').textContent;
+  expect(note).not.toMatch(/names.* can be edited here/i);
+  expect(note).toMatch(/Edit names/);
+});
+
+it('edits and reads nothing while the store is out of reach, whatever the login may edit', async () => {
+  const { productEdit, catalogue } = keeping();
+  mount({ ...catalogue, pullState: 'offline' });
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getByTestId(`${sheetId}-row-name`)).toBeTruthy();
+  expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(productEdit.read).not.toHaveBeenCalled();
+});
+
+it('opens the name and the SKU together, once every read has answered', async () => {
+  const { productEdit, catalogue, reads } = keeping();
+  const read = productEdit.read.getMockImplementation()!;
+  let answer = () => {};
+  productEdit.read.mockImplementation((context, target) => target.variantId ? read(context, target)
+    : new Promise((resolve) => { answer = () => resolve(read(context, target)); }));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(reads()).toEqual([variant, variant, product('p1')]);
+  expect([field(sheet, 'name'), field(sheet, 'sku')]).toEqual([null, null]);
+  await act(async () => { answer(); });
+  expect(field(sheet, 'name')!.value).toBe('E2E product 1');
+  expect(field(sheet, 'sku')!.value).toBe('E2E-1');
+});
+
+it('says at the price that the store does not know the variant, and still saves the name', async () => {
+  const { productEdit, syncContext, catalogue } = keeping({ editVariants: 'denied' });
+  const read = productEdit.read.getMockImplementation()!;
+  productEdit.read.mockImplementation(async (context, target) => target.variantId ? null : read(context, target));
+  mount(catalogue);
+  const sheet = await openSheet('product-open-v1');
+  expect(within(sheet.getByTestId(`${sheetId}-row-basePrice`)).getByTestId('product-edit-notice')).toBeTruthy();
+  expect(sheet.queryByTestId(`${sheetId}-notice-name`)).toBeNull();
+  type(sheet, 'name', 'Canvas shoe');
+  await pressIn('save-name');
+  expect(productEdit.update).toHaveBeenCalledExactlyOnceWith(syncContext, product('p1'), { field: 'name', from: 'E2E product 1', to: 'Canvas shoe' });
+  expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
+});
+
+it('leaves a counted stock as text without the stock edit, though the price read carries the count', async () => {
+  const { productEdit, catalogue } = keeping();
+  productEdit.read.mockImplementation(async (_, target) => target.variantId
+    ? { ...price(1000), stockOnHand: { quantity: 7 } } : details);
+  const [first] = products;
+  mount({ ...catalogue, products: [{ ...first, variants: [{ ...first.variants[0], manage_inventory: true, inventory_quantity: 7 }] }] });
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.getByTestId('product-edit-basePrice')).toBeTruthy();
+  expect(sheet.getByTestId('product-stock-quantity').textContent).toBe('7');
+  expect(sheet.queryByTestId('product-edit-stockOnHand')).toBeNull();
+});
+
 it('edits an open variation, without a Name row', async () => {
   setWindowWidth(390, 844);
   const { productEdit, syncContext, catalogue } = editable(2500);
