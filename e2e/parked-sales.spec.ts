@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, cartLine, cartTab, discount, expectSalesSynced, ordersByClientId, productsTab, sellBySku, signIn, test } from './helpers';
+import { addE2E1, adminToken, captureCommands, cartLine, cartTab, discount, completeSale, expectSalesSynced, inventoryLevel, openRegisterPanel, ordersByClientId, productsTab, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 import { appliedResponse } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -46,6 +46,67 @@ test('park a sale, sell another, resume the first and complete it: both orders r
     const matching = orders.filter((order) => order.metadata.tally_client_id === payload.clientOrderId);
     expect(matching).toHaveLength(1);
     expect(Math.round(matching[0].total * 100)).toBe(totalMinor);
+  }
+});
+
+test('a part-paid sale is set aside with its cash, survives a reload, and is finished later as one order (#1947)', async ({ page }, testInfo) => {
+  const token = await adminToken();
+  const level = await inventoryLevel(token, 'E2E-1');
+  const commands = captureCommands<Sale & { payments: { method: string; amountMinor: number }[] }>(page);
+  try {
+    await signIn(page);
+    await addE2E1(page);
+    await addE2E1(page);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-method-cash').click();
+    const keypad = page.getByTestId('tender-keypad');
+    await keypad.getByRole('button', { name: 'Clear', exact: true }).click();
+    for (const digit of '200') await keypad.getByRole('button', { name: digit, exact: true }).click();
+    await page.getByTestId('tender-take').click();
+    await expect(page.getByTestId('tender-headline')).toHaveText(/^Remaining/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('tender-pane')).toHaveCount(0);
+
+    await page.getByTestId('new-sale-tab').click();
+    await expect(page.getByTestId('cart-empty')).toBeVisible();
+    await expect(page.getByTestId('open-sale-refusal')).toHaveCount(0);
+    await expect(saleTabs(page)).toHaveCount(1);
+    const shot = testInfo.outputPath('part-paid-parked.png');
+    await page.screenshot({ path: shot });
+    await testInfo.attach('part-paid-parked.png', { path: shot, contentType: 'image/png' });
+    await page.reload();
+    await expect(saleTabs(page)).toHaveCount(1);
+    // The next customer is served in between.
+    const nextApplied = appliedResponse(page);
+    expect(await sellBySku(page, ['E2E-1'], 'exact')).toBe(2.5);
+    await nextApplied;
+
+    await saleTabs(page).click();
+    await page.getByTestId('cart-checkout').click();
+    await expect(page.getByTestId('tender-headline')).toHaveText(/^Remaining/);
+    await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.00');
+    await page.getByTestId('tender-method-cash').click();
+    await page.getByTestId('tender-quick-exact').click();
+    const applied = appliedResponse(page);
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await applied;
+
+    expect(commands).toHaveLength(2);
+    const { payload } = commands[1];
+    expect(payload.totalMinor).toBe(500);
+    expect(payload.payments).toEqual([
+      expect.objectContaining({ method: 'cash', amountMinor: 200 }),
+      expect.objectContaining({ method: 'cash', amountMinor: 300 }),
+    ]);
+    const orders = (await ordersByClientId(token)).filter((order) => order.metadata.tally_client_id === payload.clientOrderId);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].total).toBe(5);
+    // The drawer holds the float and both sales, once each: 100.00 + 2.50 + 5.00.
+    await openRegisterPanel(page);
+    await expect(page.getByTestId('register-panel-expected')).toContainText('€107.50');
+  } finally {
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
   }
 });
 

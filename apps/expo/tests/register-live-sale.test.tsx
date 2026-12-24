@@ -214,17 +214,27 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
   });
 
   it('L3: a parked sale holding a taken cash leg counts it once, in expected cash and the Z', async () => {
-    const session = await openTestRegister(store.orders, baseUrl);
+    await openTestRegister(store.orders, baseUrl);
     await mount();
-    // The UI refuses to park a partly paid sale (use-sale.ts switchSale: SALE_PARTLY_PAID), so the draft is written directly.
     await cashLegOnCart();
+    // TallyUI 6.56.0 parks a part-paid sale with its payment (#1947); before, New sale was refused.
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
-    expect(await screen.findByTestId('open-sale-refusal')).toBeTruthy();
-    expect(await parkedCount()).toBe(0);
-    await escapeCart();
-    await parkWithLeg(session.id, 700);
-    await dismiss(await expectedCash('€107.00'));
-    expect(await closeCounting('107.00')).toMatchObject({ expected: { cash: 10700 } });
+    await waitFor(async () => expect(await parkedCount()).toBe(1));
+    expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
+    expect(await screen.findByTestId('cart-empty')).toBeTruthy();
+    await dismiss(await expectedCash('€105.00'));
+    // Reopened, it still owes 10.00 of its 15.00, and its cash is not counted again.
+    await act(async () => { fireEvent.click(screen.getByTestId(/^open-sale-tab-.*-who$/)); });
+    await waitFor(async () => expect(await parkedCount()).toBe(0));
+    await dismiss(await expectedCash('€105.00'));
+    await checkout();
+    expect(screen.getByTestId('tender-headline').textContent).toMatch(/^Remaining/);
+    expect(screen.getByTestId('tender-entry-amount').textContent).toBe('€10.00');
+    await escape();
+    // Parked again, from the cart, and still parked when the register closes.
+    await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+    await waitFor(async () => expect(await parkedCount()).toBe(1));
+    expect(await closeCounting('105.00')).toMatchObject({ expected: { cash: 10500 } });
   });
 
   it('only a parked sale in the cached store currency adds to expected cash', async () => {
@@ -438,13 +448,3 @@ describe('a web order refunded in the session (ae13)', () => {
     expect(closure.breakdowns?.refunds_tax_partial).toBeFalsy();
   });
 });
-
-/** Clears L3's refusal by taking the cart back to a fresh one: the kept leg is voided and the line removed. */
-async function escapeCart() {
-  await checkout();
-  await confirmVoid(screen.getAllByTestId(/^tender-leg-.*-void$/)[0]);
-  await escape();
-  await waitFor(() => expect(screen.queryByTestId('tender-pane')).toBeNull());
-  fireEvent.click(button('Edit quantity of Shirt'));
-  fireEvent.click(screen.getByTestId('quantity-popover-remove'));
-}
