@@ -2729,7 +2729,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-x').click();
   } },
   // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
-  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
+  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the sheet named for the variation, with its own SKU and price",
     reach: async (page) => {
     const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
     await openArea(page, 'Products');
@@ -2737,7 +2737,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`product-open-${variantId}`).click();
     const sheet = page.getByTestId('product-edit-sheet');
     await expect(sheet.getByText(/^Edit E2E product 4 · /)).toBeVisible();
-    await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
+    await expect(sheet.getByTestId('product-edit-sheet-input-sku')).toHaveValue('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
   { id: '12.49', title: 'Variation sheet, JSON', state: "Variation B's sheet on its JSON tab after a copy the browser refused: the variation's own record, a copy button on each node, Could not copy under it (v2 p1-5)",

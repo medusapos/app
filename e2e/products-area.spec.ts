@@ -870,7 +870,7 @@ test('the desktop Open product button shows the product and its JSON', async ({ 
   await row.getByRole('button', { name: 'Open product', exact: true }).click();
   const sheet = page.getByTestId('product-edit-sheet');
   await expect(sheet.getByText('Edit E2E product 1', { exact: true })).toBeVisible();
-  await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('Not editable from the till.');
+  await expect(sheet.getByTestId('product-edit-sheet-input-sku')).toHaveValue('E2E-1');
   await sheet.getByTestId('product-edit-sheet-tabs-tab-json').click();
   if (productId.length > 30) await sheet.getByTestId('product-edit-sheet-tabs-json-string-root.id').click();
   await expect(sheet.getByTestId('product-edit-sheet-tabs-json').getByText(`"${productId}"`, { exact: true })).toBeVisible();
