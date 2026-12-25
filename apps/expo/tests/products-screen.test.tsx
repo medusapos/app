@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, NEVER } from 'rxjs';
 import { formatStockSyncTime, orderReference, SyncStatus, type ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
@@ -139,6 +139,7 @@ vi.mock('@tallyui/pos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/pos')>();
   return { ...actual, useSale: vi.fn(actual.useSale), useStoreSettings: vi.fn(), useOrderOutbox: vi.fn(),
     watchFresh: vi.fn(() => ({ subscribe: () => ({ unsubscribe: vi.fn() }) })),
+    readFresh: vi.fn(async () => []),
   };
 });
 vi.mock('../lib/store-settings', async (importOriginal) => ({
@@ -3149,7 +3150,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     vi.mocked(useOrderOutbox).mockImplementation(function useHungOutbox() {
       const [savesInFlight, setSavesInFlight] = useState(0);
       // Not null: these tests are about the hung-save mechanics, not the order-store-open gate (#86 review, item 5).
-      return { orders: {} as never, state: { pending: 0, sending: false }, recent: [], savesInFlight, stuckCommandIds: [], isStored,
+      return { orders: { eventBulks$: NEVER } as never, state: { pending: 0, sending: false }, recent: [], savesInFlight, stuckCommandIds: [], isStored,
         flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(),
         async record(order: PosOrder) {
           setSavesInFlight((count) => count + 1);
