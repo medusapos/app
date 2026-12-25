@@ -21,6 +21,7 @@ import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
 vi.mock('../lib/register-context', async (original) => ({

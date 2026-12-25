@@ -99,7 +99,7 @@ it('agrees with the closure on sales and takings when card capture fails or is u
   expect(figures.totals).toMatchObject({ orderCount: 2, grossMinor: 300 });
   expect(own.figures.totals).toMatchObject({ orderCount: 2, grossMinor: 300 });
   expect(figures.payments).toMatchObject({ takenMinor: 1900, rows: [
-    { method: 'cash', amountMinor: 1700 }, { method: 'card', amountMinor: 200 },
+    { method: 'cash', amountMinor: 1700 }, { method: 'external:card', amountMinor: 200 },
   ] });
   expect(closure.breakdowns).toMatchObject({ transaction_count: figures.totals.orderCount, payment_methods: {
     cash: { sales_minor: figures.payments.rows[0].amountMinor }, card: { sales_minor: figures.payments.rows[1].amountMinor },

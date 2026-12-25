@@ -11,6 +11,7 @@ const { listOrders, route, session, reportUnauthorized } = vi.hoisted(() => ({
   listOrders: vi.fn(), route: { pathname: '/orders' }, reportUnauthorized: vi.fn(),
   session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' },
 }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   router: { setParams: vi.fn() }, usePathname: () => route.pathname, useLocalSearchParams: () => ({}),
   Stack: { Screen: () => null }, Redirect: () => null,

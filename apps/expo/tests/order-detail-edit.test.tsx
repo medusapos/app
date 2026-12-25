@@ -5,6 +5,7 @@ import type { OrderEdit, StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null }) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => null }));
 vi.mock('../lib/register-context', () => ({ useRegisterList: () => [] }));

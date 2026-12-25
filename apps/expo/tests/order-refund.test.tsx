@@ -883,7 +883,7 @@ describe('Refund form across a reread (#636)', () => {
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
-  it('R2b: a remounted form resumes the pending refund without a second send', async () => {
+  it('R2b: a remounted form waits for the pending refund\'s answer without a second send', async () => {
     let answerFirst!: (outcome: TransportOutcome) => void;
     send.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
       .mockImplementation(async (batch) => applied(batch));
@@ -902,11 +902,13 @@ describe('Refund form across a reread (#636)', () => {
     reason(remounted, 'Damaged');
     await submit(remounted);
 
-    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    // TallyUI 6.57.0 runs an order's refund calls one at a time, so the second form waits instead of handing over.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(send).toHaveBeenCalledTimes(1);
     expect(await refunds.count().exec()).toBe(1);
-    expect(await screen.findByTestId('order-refund-dialog')).toBeTruthy();
     await act(async () => answerFirst(applied([sent()])));
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect(await refunds.count().exec()).toBe(1);
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
@@ -1002,9 +1004,9 @@ describe('needs_admin (#545)', () => {
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
   });
 
-  it('clears the notice after rejection and only offers a new refund through the form', async () => {
+  it('clears the notice after a rejection that ends the refund, and only offers a new refund through the form', async () => {
     send.mockImplementationOnce(parked('money_unconfirmed', 'Store response'))
-      .mockImplementationOnce(async (batch) => rejected('amount_mismatch')(batch));
+      .mockImplementationOnce(async (batch) => rejected('amount_mismatch', true)(batch));
     render(sheet({ store: twoUnits }));
     const form = await openModal();
     plus(form, 'line_1');
@@ -1220,8 +1222,8 @@ describe('Resume and records (#642)', () => {
     } finally { line.mockRestore(); }
   });
 
-  it('D6: Check again rejected with unauthorized shows only the rejection', async () => {
-    send.mockImplementationOnce(parked('session_closed', 'Stored response')).mockImplementationOnce(async (batch) => rejected('unauthorized')(batch));
+  it('D6: Check again rejected for good with unauthorized shows only the rejection', async () => {
+    send.mockImplementationOnce(parked('session_closed', 'Stored response')).mockImplementationOnce(async (batch) => rejected('unauthorized', true)(batch));
     render(sheet());
     const form = await openModal();
     plus(form, 'line_1');

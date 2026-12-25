@@ -561,7 +561,7 @@ describe('salesRoomFigures for applied card captures', () => {
     expect(result.categoryFigures?.totals).toMatchObject({ orderCount: 2, grossMinor: 300 });
     expect(result.figures).toEqual({ ...expected.figures, payments: { takenMinor: 1900, rows: [
       { method: 'cash', label: 'Cash', amountMinor: 1700, orders: 2 },
-      { method: 'card', label: 'card', amountMinor: 200, orders: 1 },
+      { method: 'external:card', label: 'card', amountMinor: 200, orders: 1 },
     ] } });
   });
 });

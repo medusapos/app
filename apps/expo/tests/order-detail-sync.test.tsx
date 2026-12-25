@@ -10,6 +10,8 @@ import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { LINES_REFUSAL_TEXT, TERMINAL_REFUSAL_TEXT } from '../lib/order-detail';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
   location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', countryCode: 'dk' },

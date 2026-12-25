@@ -18,6 +18,7 @@ const { route, setParams, outbox, session, listOrders, getOrders, connector } = 
     listOrders: vi.fn<() => Promise<StoreOrderPage>>(), getOrders, connector: { getOrders: getOrders as typeof getOrders | undefined },
   };
 });
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   router: { setParams }, useLocalSearchParams: () => route.params, usePathname: () => '/orders',
   Redirect: () => null, Stack: { Screen: () => null },

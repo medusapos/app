@@ -10,6 +10,8 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { orderPhone } from '../lib/orders-table';
 import { SessionProvider } from '../lib/session-context';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
 const address = 'Main St 5\nBerlin\nDE';
 const shipping = 'Side St 7\nBerlin\nDE';
