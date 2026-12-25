@@ -251,6 +251,24 @@ medusaIntegrationTestRunner({
       expect(locked.data.code).toBe('approval_locked')
     })
 
+    it('T10b: a recount and a release approval share the limit in both directions', async () => {
+      const closureId = await makeClosure()
+      const release = (password: string, headers: Record<string, string>) => api.post('/tally/v1/release-approvals',
+        { email: manager.email, password }, { headers, validateStatus: () => true })
+      const wrong = { approval: { username: manager.email, password: 'wrong-password' } }
+      const first = await cashier()
+      for (let i = 0; i < 5; i++) expect((await recount(closureId, wrong, first.headers)).status).toBe(401)
+      const refused = await release(manager.password, first.headers)
+      expect(refused.status).toBe(429)
+      expect(refused.data.code).toBe('approval_rate_limited')
+      const second = await cashier()
+      for (let i = 0; i < 5; i++) expect((await release('wrong-password', second.headers)).status).toBe(401)
+      const locked = await recount(closureId, { approval: { username: manager.email, password: manager.password } }, second.headers)
+      expect(locked.status).toBe(429)
+      expect(locked.data.code).toBe('approval_locked')
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
     it('T11: the approver password appears in no log, body or stored row', async () => {
       const closureId = await makeClosure()
       const secretManager = await makeUser(await roleId('POS manager'), {}, SECRET)
@@ -296,7 +314,7 @@ medusaIntegrationTestRunner({
         correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
-      expect(info.data.pluginContract).toBe(36)
+      expect(info.data.pluginContract).toBe(37)
     })
 
     it("T13: the register closures list counts each closure's corrections: 0, 1 and 2", async () => {
