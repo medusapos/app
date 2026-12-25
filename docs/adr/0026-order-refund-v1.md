@@ -226,3 +226,9 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
 - **Admin sees the real thing.** Each till refund appears in Admin as a Medusa return plus a refund on the order's payment. The till's per-tender split is visible only through the plugin.
 - **Repair is by hand.** A `needs_admin` refund waits for an admin with `tally-ledger-resolve`, and meanwhile the till shows the manager notice for its `needs_admin` reason (#545).
 - **Partial refunds** are app work plus the per-line read, on this plugin. They are the next queue item.
+
+## Amendment — 2026-12-25
+
+Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every copy gets the stored refusal. If recording fails, the answer omits the mark.
+
+Payload, client time, permission and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.

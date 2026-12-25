@@ -1,7 +1,8 @@
-import type { CommandResult } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { CommandResult as CoreCommandResult } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { MedusaError } from '@medusajs/framework/utils'
 import type { RegisterCommandResult } from '../tally-register/types'
 
+export type CommandResult = CoreCommandResult & { released?: true }
 export type RegisterSessionUnknownWarning = { code: 'register_session_unknown'; sessionId: string }
 
 /** Validates a CommandResult (e.g. one read back from the ledger). Throws
@@ -18,6 +19,7 @@ export function parseCommandResult(value: unknown): CommandResult {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Invalid status')
   }
   const result: CommandResult = { id: input.id, status: input.status }
+  if (result.status === 'rejected' && input.released === true) result.released = true
   const object = (value: unknown): boolean => typeof value === 'object' && value !== null
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
   if (input.serverRefs !== undefined) {
