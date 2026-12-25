@@ -170,8 +170,12 @@ it.each([['', 1280], ['A1B2', 390], ['💳'.repeat(120), 1280]] as const)(
     expect(within(dialog).getByText(`${DESCRIPTION} ${READER_UNCHECKED}`)).toBeTruthy();
     await confirmOfflineTake();
     await screen.findByRole('button', { name: 'New sale' });
-    const expected = reference ? `No reader checked · ${reference}`.slice(0, 255) : 'No reader checked';
-    expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference).toBe(expected);
+    const recorded = vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference;
+    if (reference.startsWith('💳')) {
+      expect(recorded).toBe(`No reader checked · ${'💳'.repeat(117)}`);
+      expect(recorded).toHaveLength(254);
+      expect(recorded).not.toMatch(/\p{Cs}/u);
+    } else expect(recorded).toBe(reference ? `No reader checked · ${reference}` : 'No reader checked');
   });
 
 it('takes a manual card without a warning or a mark with a fresh remembered off answer', async () => {
@@ -185,9 +189,11 @@ it('takes a manual card without a warning or a mark with a fresh remembered off 
   expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference).toBeUndefined();
 });
 
-it('asks for the terminal when the store comes back until this run has an answer', async () => {
+it.each([false, true])('asks for the terminal when the store comes back until this run has an answer (remembered: %s)', async (remembered) => {
+  if (remembered) remember(null);
   const view = await checkout('offline');
-  expect(screen.getByTestId('tender-reader-unchecked')).toBeTruthy();
+  if (remembered) expect(screen.queryByTestId('tender-reader-unchecked')).toBeNull();
+  else expect(screen.getByTestId('tender-reader-unchecked')).toBeTruthy();
   const requests = vi.fn(async (url: string) => url.endsWith('/tally/v1/info')
     ? Response.json({ contracts: {}, pluginContract: 22 }) : new Response(null, { status: 404 }));
   vi.stubGlobal('fetch', requests);
@@ -197,6 +203,18 @@ it('asks for the terminal when the store comes back until this run has an answer
     expect(requests.mock.calls.filter(([url]) => url.endsWith('/tally/v1/info'))).toHaveLength(1);
     expect(screen.queryByTestId('tender-reader-unchecked')).toBeNull();
   }
+});
+
+it('online: a manual card taken before /info answers records No reader checked with no question', async () => {
+  vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('/tally/v1/info')
+    ? new Promise<Response>(() => {}) : Promise.resolve(new Response(null, { status: 404 }))));
+  await checkout('synced');
+  expect(screen.getByTestId('tender-reader-unchecked').textContent).toBe(READER_UNCHECKED);
+  pickMethod('external');
+  await act(async () => { take(); });
+  expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
+  await screen.findByRole('button', { name: 'New sale' });
+  expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0]).toMatchObject({ method: 'external', reference: 'No reader checked' });
 });
 
 it('online: no Offline marks, and a take records the leg with no question', async () => {

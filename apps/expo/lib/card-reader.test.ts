@@ -193,6 +193,23 @@ describe('shared store terminal', () => {
     expect(readerUnchecked(other.result.current)).toBe(true);
   });
 
+  it.each([['USD', 'EUR'], ['EUR', 'USD']])('uses the live terminal answer after a failed read moving from %s to %s', async (from, to) => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(info());
+    if (from === 'EUR') fetchImpl.mockResolvedValueOnce(Response.json(hardware([front])));
+    fetchImpl.mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchImpl);
+    const { result, rerender } = renderHook((currency: string) => useStoreTerminal(session, currency, null), { initialProps: from });
+    await waitFor(() => expect(result.current).toMatchObject({ contract: 22, on: from === 'EUR' }));
+    fetchImpl.mockClear();
+    await act(async () => rerender(to));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result.current?.on).toBe(true);
+    expect(readerUnchecked(result.current)).toBe(false);
+    const previous = result.current;
+    rerender(to);
+    expect(result.current).toBe(previous);
+  });
+
   it('a failed readers re-read keeps the last readers', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
       .mockResolvedValueOnce(info(23)).mockResolvedValueOnce(new Response(null, { status: 500 })));

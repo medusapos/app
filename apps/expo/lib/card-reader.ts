@@ -172,5 +172,9 @@ export function useStoreTerminal(session: Pick<Session, 'baseUrl' | 'token'>, cu
     if (++request.users === 1) void readStore(baseUrl, request);
     return () => { if (--request.users === 0 && activeReads.get(baseUrl) === request) activeReads.delete(baseUrl); };
   }, [baseUrl, token, currency, choice]);
-  return read?.contract != null ? read : remembered ?? read;
+  return useMemo(() => {
+    if (read?.contract == null) return remembered ?? read;
+    if (!read.on && currency !== null && terminalOn({ contract: read.contract, terminal: read.terminal, currency })) return { ...read, on: true };
+    return read;
+  }, [read, remembered, currency]);
 }

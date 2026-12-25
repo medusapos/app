@@ -80,7 +80,7 @@ import { loadCustomerAddresses } from '../lib/customer-billing';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import { saleCustomer, withSaleTaxIds } from '../lib/sale-customer';
 import { isDemoAccount } from '../lib/demo';
-import { clampNote } from '../lib/note-text';
+import { clampNote, clampText } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
 import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
@@ -562,7 +562,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tenderSale = { ...sale, addTender(input: Parameters<typeof sale.addTender>[0]) {
     if (input.method !== 'external' || input.captureMode && input.captureMode !== 'manual' || (input.methodId ?? input.method) !== uncheckedId.current) return sale.addTender(input);
     const reference = input.reference ? `No reader checked · ${input.reference}` : 'No reader checked';
-    return sale.addTender({ ...input, reference: reference.slice(0, REFERENCE_MAX) });
+    return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
   } };
   const tender = useTender(tenderSale, methods);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
