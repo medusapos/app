@@ -5,7 +5,7 @@ import type TallyLedgerModuleService from '../../../../modules/tally-ledger/serv
 import { loadRefundOrder, recordedRefundsMinor } from '../../../../workflows/tally-order-refund/execute'
 
 export const NEEDS_ADMIN_REFUND_MESSAGES = Object.freeze({
-  session_closed: 'The register session closed before this refund finished, so no money was refunded. A manager can finish it in the store admin.',
+  session_closed: 'The register session closed before this refund was finished here.',
   money_unconfirmed: 'The store could not confirm whether this refund went through. A manager must check it in the store admin.',
   refund_unrecorded: "This order's refunds do not match the till's records. A manager must check them in the store admin.",
   park_unrecorded: 'The store could not finish recording this refund. A manager must check it in the store admin.',

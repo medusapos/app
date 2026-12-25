@@ -11,6 +11,7 @@ import { loadRefundOrder, refundEligibilityAndPrice } from '../../src/workflows/
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
 import Stripe, { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
+import { expectNoAmountToPay } from '../../src/workflows/tally-order-refund/__tests__/amount-to-pay.unit.spec'
 
 jest.setTimeout(240000)
 const openedAt = '2026-01-01T08:00:00.000Z'
@@ -18,7 +19,7 @@ const closedAt = '2026-01-01T10:00:00.000Z'
 const built = '../../.medusa/server/src'
 
 const refundMessages = {
-  session_closed: 'The register session closed before this refund finished, so no money was refunded. A manager can finish it in the store admin.',
+  session_closed: 'The register session closed before this refund was finished here.',
   money_unconfirmed: 'The store could not confirm whether this refund went through. A manager must check it in the store admin.',
   refund_unrecorded: "This order's refunds do not match the till's records. A manager must check them in the store admin.",
   park_unrecorded: 'The store could not finish recording this refund. A manager must check it in the store admin.',
@@ -1626,9 +1627,9 @@ medusaIntegrationTestRunner({
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
       expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
-    const providerMessage = (payment: string) => `Still to pay: 10.00 on payment ${payment} (provider pp_stripe_stripe). ` +
-      `The plugin cannot send it because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
-      'In Medusa Admin, refund only the amount still to pay on each payment named for it, once. No command can record it yet, because the returned goods were not received or the refund was made by an older plugin version. Resume will then answer refund_unrecorded, which is expected. See medusapos/app#1972.'
+    const providerMessage = (payment: string) => `the plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
+      "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
+      "What can be recorded, and how: see payment_provider in the plugin's README."
 
     it('G1: a refund of a sale paid through another provider is refused order_state: no row, no return, no refund', async () => {
       const till = await tillSale()
@@ -1655,7 +1656,9 @@ medusaIntegrationTestRunner({
       await otherProvider(till.orderId)
       await expect(resolve(order.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
       expect((await bytes(order.id))[0]).toBe(row)
-      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'payment',
+      const entry = await commandRow(order.id)
+      expectNoAmountToPay(entry.needs_admin_reason.message)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'payment',
         reason: 'payment_provider', message: providerMessage(JSON.parse(row).medusa_refunds[0].paymentId) } })
       expect(await returns(till.orderId)).toEqual(before)
       expect(await medusaRefunds(till.orderId)).toEqual([])
@@ -1673,7 +1676,9 @@ medusaIntegrationTestRunner({
       const before = await bytes(order.id)
       await otherProvider(till.orderId)
       expect(await medusaRefunds(till.orderId)).toEqual([])
-      await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(/pp_stripe_stripe.*cannot send this refund again.*nothing written/)
+      const refusal = resolve(order.id, 'resume', 'money-not-sent')
+      await expect(refusal).rejects.toThrow(/pp_stripe_stripe.*cannot send this refund again.*nothing written/)
+      await refusal.catch((error: Error) => expectNoAmountToPay(error.message))
       expect((await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at).toEqual(started)
       expect(await bytes(order.id)).toEqual(before)
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })

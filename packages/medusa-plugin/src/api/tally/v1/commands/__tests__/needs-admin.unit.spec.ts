@@ -10,7 +10,7 @@ describe('N-U1: fixed wire reasons and messages', () => {
     ['refund_unrecorded', "This order's refunds do not match the till's records. A manager must check them in the store admin."],
     ['park_unrecorded', 'The store could not finish recording this refund. A manager must check it in the store admin.'],
     ['payment_provider', "This sale's payment needs a manager to handle the refund in the store admin."],
-    ['session_closed', 'The register session closed before this refund finished, so no money was refunded. A manager can finish it in the store admin.'],
+    ['session_closed', 'The register session closed before this refund was finished here.'],
   ])('returns the public refund message for %s', (reason, message) => {
     expect(needsAdminWire({ type: 'order.refund', storedReason: reason, sessionClosedProven: true })).toEqual({ reason, message })
   })
@@ -27,13 +27,13 @@ describe('N-U1: fixed wire reasons and messages', () => {
     expect(needsAdminWire({ type: 'register.session.open', ...input })).toBeNull()
   })
 
-  it('keeps every notice till-safe and reserves the no-money statement for session_closed', () => {
+  it('keeps every notice till-safe and makes no claim about money moving', () => {
     expect(Object.isFrozen(messages)).toBe(true)
     for (const [reason, message] of [...Object.entries(messages), ['admin_check', NEEDS_ADMIN_SALE_MESSAGE]]) {
       expect(reason).toMatch(/^[a-z][a-z0-9_]{0,39}$/)
       expect(message.length).toBeLessThanOrEqual(500)
       expect(message).not.toMatch(/\d|tally-|resolve|_id|ledger|Medusa/i)
-      expect(/no money|refunded|not paid|moved/i.test(message)).toBe(reason === 'session_closed')
+      expect(message).not.toMatch(/no money|refunded|not paid|moved/i)
     }
   })
 })
