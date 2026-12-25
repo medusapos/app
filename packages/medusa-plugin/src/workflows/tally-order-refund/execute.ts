@@ -37,7 +37,7 @@ export type RefundRow = { id: string; client_refund_id: string; command_id: stri
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
 type Run = { outcome: ExecuteOutcome; keepClaim: boolean }
-// A refund that failed before its money left no row (undo deletes it), so it is never counted.
+// A first attempt rolled back before its return leaves no row to count.
 const COUNTED_REFUND_STATUSES = ['in_progress', 'applied', 'needs_admin'] as const
 // Admin refunds before the first till refund of a non-till order cannot be till money: no till refund of it exists yet.
 const PRE_TILL_REFUND_REASON = 'Admin refund before the first till refund of this order'
@@ -474,9 +474,13 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   const write = (fields: Record<string, unknown>) => knex('tally_refund').where({ id: row.id }).update({ ...fields, updated_at: knex.fn.now() })
   const park = (step: string, message: string, reason?: 'refund_unrecorded' | 'money_unconfirmed') => parkRefund(container, ctx, step, message, reason)
   const lines = row.lines.map(({ orderLineId, quantity, restock }) => ({ orderLineId, quantity, restock }))
-  // A failure before anything is in Medusa (or after the begun return was cancelled) leaves no row and no claim.
+  // Only a first attempt can give up its row and claim after a refused or cancelled return.
   const undo = async (error: Error): Promise<Run> => {
     await probe(ctx.trx, order.id)
+    if (ctx.continuing) {
+      if (row.return_id) await write({ return_id: null })
+      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
+    }
     await knex('tally_refund').where({ id: row.id }).delete()
     return { outcome: failedOutcome(container, id, error), keepClaim: false }
   }
@@ -792,13 +796,7 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   if (!run.keepClaim) {
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     const parked = await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
-    if (!parked) {
-      await ledger.release(commandId, claimToken)
-      const { outcome } = run
-      const message = outcome.kind === 'result' ? outcome.result.error?.message ?? outcome.result.status
-        : outcome.kind === 'transient' ? outcome.message : outcome.kind
-      throw new Error(`Refund ${row.id} could not begin its return: ${message}; nothing moved; the till's next retry starts it again`)
-    }
+    if (!parked) throw new Error(`Refund ${row.id} is missing while parking command ${commandId}`)
     await ledger.markNeedsAdmin(commandId, claimToken, { orderId: row.order_id, clientRefundId: row.client_refund_id,
       refundId: row.id, step: 'resume', message: 'The order was busy; resume again' })
     throw new Error(`A refund of order ${order.id} is in progress; try again`)
