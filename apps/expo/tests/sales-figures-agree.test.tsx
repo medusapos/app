@@ -87,9 +87,9 @@ it('agrees with the closure on sales and takings when card capture fails or is u
     sale(0, 800, 'payment_capture_uncertain'), sale(1600, 3200, 'payment_capture_failed')]) await orders.insert(row);
   const sales = (await orders.find().exec()).map((row) => row.toMutableJSON());
   await startCounting(sessions, session.id);
-  const closed = await closeSession(sessions, session.id, { counted: { cash: 1700, card: 200 }, closedBy: cashier });
+  const closed = await closeSession(sessions, session.id, { counted: { cash: 1700, external: 200 }, closedBy: cashier });
   const closure = await writeClosure({ register: sessions, closures, session: closed.toJSON(), counted: 1700,
-    otherTenders: { card: 200 }, movements: [], orders: sales, storeKey, currency: 'EUR', softwareVersion: 'test' });
+    otherTenders: { external: 200 }, movements: [], orders: sales, storeKey, currency: 'EUR', softwareVersion: 'test' });
 
   const filters: SalesFilters = { preset: 'today', range: { from: day, to: day }, compare: 'previous',
     status: 'all', cashierId: null, registerId: null };
@@ -102,6 +102,6 @@ it('agrees with the closure on sales and takings when card capture fails or is u
     { method: 'cash', amountMinor: 1700 }, { method: 'external:card', amountMinor: 200 },
   ] });
   expect(closure.breakdowns).toMatchObject({ transaction_count: figures.totals.orderCount, payment_methods: {
-    cash: { sales_minor: figures.payments.rows[0].amountMinor }, card: { sales_minor: figures.payments.rows[1].amountMinor },
+    cash: { sales_minor: figures.payments.rows[0].amountMinor }, external: { sales_minor: figures.payments.rows[1].amountMinor },
   } });
 });
