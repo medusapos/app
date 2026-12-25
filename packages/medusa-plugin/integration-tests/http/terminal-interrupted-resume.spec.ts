@@ -182,7 +182,7 @@ medusaIntegrationTestRunner({
       expect(message).toContain('Medusa would not start the return')
       expect(message).toContain(`Order (${sale.orderId}) already has an existing active order change`)
       expect(message).toContain('This run moved no money and no stock. Confirm or cancel an open order edit.')
-      expect(message).toContain(`Cancel an open return of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${item.id} resume. If the same goods were already returned in Medusa, do not run resume: it would return and refund them again.`)
+      expect(message).toContain(`Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${item.id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
       expectNoAmountToPay(message)
       expect(await paidOut(sale)).toBe(paid)
     }

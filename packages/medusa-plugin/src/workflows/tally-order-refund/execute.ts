@@ -486,7 +486,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     await probe(ctx.trx, order.id)
     if (ctx.continuing) {
       if (row.return_id) await write({ return_id: null })
-      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, do not run resume: it would return and refund them again.`)
+      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
     }
     await knex('tally_refund').where({ id: row.id }).delete()
     return { outcome: failedOutcome(container, id, error), keepClaim: false }

@@ -1576,6 +1576,47 @@ medusaIntegrationTestRunner({
       await expectNoRefund(till.orderId, stock)
     })
 
+    it('L8: a refusal carries no mark when another command recorded the same client id after the first look', async () => {
+      const till = await splitSale(), order = cashRefund(till)
+      await applied([order])
+      const recorded = () => knexOf()('tally_refund').where({ command_id: order.id })
+      const reused = { ...order, id: randomUUID() }
+      // The first look finds nothing; the record appears between that look and the order lock.
+      await recorded().update({ client_refund_id: randomUUID() })
+      await knexOf()('order').where({ id: till.orderId }).update({ status: 'canceled' })
+      const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE), claim = ledger.claim.bind(ledger)
+      const spy = jest.spyOn(ledger, 'claim').mockImplementationOnce(async input => {
+        await recorded().update({ client_refund_id: order.payload.clientRefundId })
+        return claim(input)
+      })
+      const answer = await post([reused])
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect([answer.status, answer.data]).toEqual([409, { code: 'in_progress', id: reused.id }])
+      expect(await commandRow(reused.id)).toBeUndefined()
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: expect.any(String), amount: 10 }])
+    })
+
+    it('L8: a refusal carries no mark when an older copy recorded its refund while this one was pricing', async () => {
+      const finished = await splitSale(), model = cashRefund(finished)
+      await applied([model])
+      const till = await splitSale(), order = cashRefund(till)
+      await askedQuantity(till.lineId, 3)
+      const hold = await knexOf().transaction()
+      await hold('tally_register_session').where({ id: till.sessionId }).forUpdate().first()
+      const answer = post([order])
+      try {
+        // This copy has looked for a record, found none and waits for the session.
+        await untilHeld(till.orderId, true)
+        await knexOf().raw(`insert into tally_refund select (jsonb_populate_record(r, ?::jsonb)).* from tally_refund r where r.command_id = ?`,
+          [JSON.stringify({ id: `tref_${randomUUID()}`, command_id: order.id, client_refund_id: order.payload.clientRefundId, order_id: till.orderId,
+            status: 'in_progress', return_id: null, received_at: null, medusa_refund_id: null, money_started_at: null }), model.id])
+      } finally { await hold.rollback() }
+      const { status, data } = await answer
+      expect([status, data]).toEqual([409, { code: 'in_progress', id: order.id }])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress', result: null })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
     it.each(['write fails', 'claim lost'])('L9: a refusal that cannot be recorded carries no mark (%s)', async failure => {
       const till = await splitSale(), order = cashRefund(till), stock = await stockA()
       const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
