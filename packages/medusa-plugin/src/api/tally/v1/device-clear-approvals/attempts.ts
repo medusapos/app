@@ -2,10 +2,9 @@ import {
   APPROVAL_FAILURE_WINDOW_MS, MAX_APPROVAL_FAILURES_PER_ACTOR, MAX_APPROVAL_FAILURES_PER_EMAIL,
 } from '../../../../modules/tally-register/service'
 
-// Failed device-clear and closure-recount approvals, counted in this process's memory: one shared instance for both
-// routes. They share one budget with register approvals: each route adds the other's count under the same advisory
-// locks. This in-memory half resets on restart, per server instance. No stored row, because tally_register_approval
-// binds each approval to a register session and a device clear or a recount has none.
+// Device-clear, closure-recount and release approvals share this process's in-memory failure counts.
+// All three share a budget with register approvals, combining in-memory and stored counts under the same advisory
+// locks. The in-memory counts reset on restart, per server instance. Only register approvals have a session to bind a row to.
 export type DeviceClearAttempt = { succeed(): void }
 
 type Entry = { actor: string; email: string; at: number }
@@ -58,5 +57,5 @@ export function createDeviceClearAttempts(now: () => number = Date.now) {
   }
 }
 
-// The shared instance for the device-clear and recount routes.
+// The shared instance for the device-clear, recount and release routes.
 export const deviceClearAttempts = createDeviceClearAttempts()

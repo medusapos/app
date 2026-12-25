@@ -6,6 +6,7 @@
 
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
+- **`POST /tally/v1/release-approvals`** checks the manager who releases a parked refund or a reader payment the till can't check or cancel (plugin contract 37).
 - **The "POS manager" role may now change a product's name, status and categories.** Changing other product fields, sending a batch of products, and importing products require another role on the same login that grants `product:update`. The `tally-pos-roles` script adds `product:update` for this. The "POS cashier" role does not change. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. Running the script again keeps the existing role description.
 
 ### Fixed
