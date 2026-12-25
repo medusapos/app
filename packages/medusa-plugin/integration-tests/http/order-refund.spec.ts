@@ -8,6 +8,9 @@ import type TallyLedgerModuleService from '../../src/modules/tally-ledger/servic
 import { commandFingerprint } from '../../src/workflows/tally-order-create/fingerprint'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 import { loadSessionFigures } from '../../src/workflows/tally-register-command/figures'
+import { TALLY_REGISTER_MODULE } from '../../src/modules/tally-register'
+import type TallyRegisterModuleService from '../../src/modules/tally-register/service'
+import type { RegisterClosureSubmitV7Payload } from '../../src/modules/tally-register/types'
 import { sessionTakesMoney } from '../../src/modules/tally-register/session-open'
 import type { RefundPayloadWithRounding } from '../../src/workflows/tally-order-refund/cash-rounding'
 import { loadRefundOrder, refundEligibilityAndPrice } from '../../src/workflows/tally-order-refund/execute'
@@ -208,22 +211,26 @@ medusaIntegrationTestRunner({
      * #565: one line of variant A at quantity 2, 10.00 EUR each tax inclusive (19%), paid 20.00 cash. #583: any quantity, and
      * an optional gross line discount (v3, as tillSale sends it). Net is round(gross ÷ 1.19): 2000 → 1681, 3000 → 2521, 1900 → 1597.
      */
-    async function twoOfA(quantity = 2, d = 0, card?: { clientPaymentId: string; method: string; reference?: string }) {
+    async function twoOfA(quantity = 2, d = 0, countedFloatMinor = 100, externalMinor = 0,
+      card?: { clientPaymentId: string; method: string; reference?: string }) {
       const session = { sessionId: randomUUID(), registerId: randomUUID() }, clientLineId = randomUUID()
       const totalMinor = 1000 * quantity - d, netMinor = Math.round(totalMinor * 100 / 119), taxMinor = totalMinor - netMinor
+      const cashMinor = totalMinor - externalMinor
       const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true,
         sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: 1000, ...(d ? { discountMinor: d } : {}) }],
         ...(d ? { discountMinor: d } : {}), subtotalMinor: netMinor, taxMinor, totalMinor,
-        payments: card ? [{ ...card, amountMinor: 1000 }, { clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - 1000 }] : [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor, tenderedMinor: totalMinor, changeMinor: 0 }],
+        payments: card ? [{ ...card, amountMinor: 1000 }, { clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - 1000 }]
+          : [...(externalMinor ? [{ clientPaymentId: randomUUID(), method: 'external', amountMinor: externalMinor }] : []),
+            { clientPaymentId: randomUUID(), method: 'cash', amountMinor: cashMinor, tenderedMinor: cashMinor, changeMinor: 0 }],
         display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 1000 * quantity, discountMinor: d, taxMinor,
           totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: totalMinor,
             discounts: d ? [{ discountId: 'd', label: 'Till discount', amountMinor: d }] : [] }] },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, 3)
-      const [, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 }), sale])
+      const [, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor }), sale])
       const orderId = created.serverRefs.orderId as string
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: 'order', fields: ['items.id'], filters: { id: orderId } }) as unknown as Rows
-      return { ...session, orderId, lineId: order.items[0].id as string }
+      return { ...session, clientOrderId: sale.payload.clientOrderId, orderId, lineId: order.items[0].id as string }
     }
     /** An Admin refund made once the next till command is priced (after its return is requested), so the receive parks it. */
     function refundAfterPricing(paymentId: string, amount: number) {
@@ -1418,7 +1425,7 @@ medusaIntegrationTestRunner({
     const oneLine = (till: Awaited<ReturnType<typeof remainderSale>>, n: number) => command('order.refund', { ...till.full.payload,
       clientRefundId: randomUUID(), lines: [till.full.payload.lines[n]], totalMinor: n === 0 ? 117 : 118 })
 
-    const splitSale = () => twoOfA(3, 0, { clientPaymentId: randomUUID(), method: 'card' })
+    const splitSale = () => twoOfA(3, 0, undefined, undefined, { clientPaymentId: randomUUID(), method: 'card' })
     const cashRefund = (till: Awaited<ReturnType<typeof splitSale>>) => refund(till, { destination: 'cash' })
     const askedQuantity = (lineId: string, quantity: number) => knexOf()('order_item').where({ item_id: lineId })
       .update({ return_requested_quantity: quantity, raw_return_requested_quantity: { value: String(quantity), precision: 20 } })
@@ -1445,7 +1452,7 @@ medusaIntegrationTestRunner({
           expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
           card = { clientPaymentId: cardId, method: 'external', reference: collect.paymentIntentId }
         }
-        const till = await twoOfA(3, 0, card), stock = await stockA()
+        const till = await twoOfA(3, 0, undefined, undefined, card), stock = await stockA()
         const order = { ...refund(till, { destination: method === 'cash' ? 'cash' : 'original_method' }), version }
         await askedQuantity(till.lineId, 3)
         const first = await post([order])
@@ -3740,6 +3747,161 @@ medusaIntegrationTestRunner({
       expect(await loadSessionFigures(container, till.sessionId)).toEqual({ expected: { cash: 1100 }, salesCount: 1 })
       expect(await loadSessionFigures(container, other.sessionId)).toEqual({ expected: { cash: 1000 }, salesCount: 0,
         refundsTotalMinor: 1000 })
+    })
+
+    describe('refunds named at the close', () => {
+      const pg = () => container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+      type Drawer = { sessionId: string; registerId: string; clientOrderId?: string }
+      type Fields = Partial<RegisterClosureSubmitV7Payload>
+
+      async function emptyDrawer() {
+        const drawer = { sessionId: randomUUID(), registerId: randomUUID() }
+        await applied([command('register.session.open', { ...drawer, openedAt, countedFloatMinor: 10000 })])
+        return drawer
+      }
+
+      async function refundedSale(externalMinor = 0) {
+        const drawer = await twoOfA(2, 0, 10000, externalMinor)
+        const order = unitsOf(drawer, 1, 800)
+        order.payload.adjustmentMinor = -200
+        const [result] = await applied([order])
+        expect(result.refund.byMethod).toEqual(externalMinor ? { external: externalMinor, cash: 800 - externalMinor } : { cash: 800 })
+        return { drawer, id: order.payload.clientRefundId }
+      }
+
+      const transition = (drawer: Drawer, counted: Record<string, number>) =>
+        command('register.session.transition', { sessionId: drawer.sessionId, status: 'closed', at: closedAt, counted })
+      const submit = (drawer: Drawer, counted: Record<string, number>, fields: Fields, version = 7) =>
+        command('register.closure.submit', { closureId: randomUUID(), sessionId: drawer.sessionId, registerId: drawer.registerId,
+          number: 1, openedAt, closedAt, tillExpected: counted, counted, periodSalesTotalMinor: drawer.clientOrderId ? 2000 : 0,
+          perpetualSalesTotalMinor: drawer.clientOrderId ? 2000 : 0, periodRefundsTotalMinor: 0, perpetualRefundsTotalMinor: 0,
+          unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: drawer.clientOrderId ? [drawer.clientOrderId] : [],
+          movementIds: [], ...fields }, version)
+      async function file(submission: ReturnType<typeof submit>) {
+        const [{ register }] = await applied([submission])
+        const row = await pg()('tally_register_closure').where({ id: submission.payload.closureId }).first()
+        expect(register.closure).toMatchObject({ expected: row.expected, variance: row.variance, approvalVerified: false })
+        return row
+      }
+      async function close(drawer: Drawer, counted: Record<string, number>, fields: Fields, version = 7) {
+        await applied([transition(drawer, counted)])
+        return file(submit(drawer, counted, fields, version))
+      }
+
+      it('R1: the first drawer counts its named refund once', async () => {
+        const { drawer, id } = await refundedSale()
+        expect(await close(drawer, { cash: 11200 }, { refundIds: [id, id] })).toMatchObject({
+          refund_ids: [id], expected: { cash: 11200 }, variance: { cash: 0 } })
+        expect((await close(await emptyDrawer(), { cash: 10000 }, { refundIds: [] })).expected).toEqual({ cash: 10000 })
+      })
+
+      it('R2: the next drawer pays the refund, and the original period keeps its total', async () => {
+        const { drawer, id } = await refundedSale()
+        const first = await close(drawer, { cash: 12000 }, { refundIds: [] })
+        const second = await close(await emptyDrawer(), { cash: 9200 }, {
+          refundIds: [id], periodRefundsTotalMinor: 800, perpetualRefundsTotalMinor: 800 })
+        expect([first.refund_ids, second.refund_ids]).toEqual([[], [id]])
+        expect([first.expected, second.expected]).toEqual([{ cash: 12000 }, { cash: 9200 }])
+        expect([first.variance, second.variance]).toEqual([{ cash: 0 }, { cash: 0 }])
+        expect([first, second].map(row => Number(row.period_refunds_total_minor))).toEqual([800, 0])
+        expect([first, second].map(row => Number(row.perpetual_refunds_total_minor))).toEqual([800, 0])
+        const read = await api.get(`/tally/v1/registers/${drawer.registerId}`, { headers })
+        expect(read.data.session).toMatchObject({ id: drawer.sessionId, expected: { cash: 12000 } })
+      })
+
+      it('R3: older tills use their own session and store null for the list', async () => {
+        const { drawer } = await refundedSale()
+        expect(await close(drawer, { cash: 11200 }, {}, 5)).toMatchObject({ expected: { cash: 11200 }, refund_ids: null })
+        expect(await close(await emptyDrawer(), { cash: 10000 }, {}, 5)).toMatchObject({ expected: { cash: 10000 }, refund_ids: null })
+      })
+
+      it('R4: an empty list leaves an applied session refund out of expected', async () => {
+        const { drawer } = await refundedSale()
+        expect((await loadSessionFigures(container, drawer.sessionId))?.expected).toEqual({ cash: 11200 })
+        expect(await close(drawer, { cash: 12000 }, { refundIds: [] })).toMatchObject({ expected: { cash: 12000 }, refund_ids: [] })
+      })
+
+      it('R5: a second claim cannot store or count the same refund', async () => {
+        const { drawer, id } = await refundedSale()
+        const first = await close(await emptyDrawer(), { cash: 9200 }, { refundIds: [id] })
+        const second = await close(drawer, { cash: 12000 }, { refundIds: [id] })
+        expect([first.refund_ids, second.refund_ids]).toEqual([[id], []])
+        expect([first.expected, second.expected]).toEqual([{ cash: 9200 }, { cash: 12000 }])
+      })
+
+      it('R5: a later close without a list skips a refund another drawer claimed', async () => {
+        const { drawer, id } = await refundedSale()
+        await close(await emptyDrawer(), { cash: 9200 }, { refundIds: [id] })
+        expect((await loadSessionFigures(container, drawer.sessionId))?.expected).toEqual({ cash: 11200 })
+        const second = await close(drawer, { cash: 12000 }, {})
+        expect(second).toMatchObject({ expected: { cash: 12000 }, refund_ids: null })
+        expect(Number(second.period_refunds_total_minor)).toBe(800)
+      })
+
+      it('R5: simultaneous closes on different registers store and count exactly one claim', async () => {
+        const { id } = await refundedSale()
+        const drawers = [await emptyDrawer(), await emptyDrawer()]
+        const counted = { cash: 9600 } // Within the approval threshold whichever drawer wins.
+        await applied(drawers.map(drawer => transition(drawer, counted)))
+        const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
+        const figuresInput = service.figuresInput.bind(service)
+        const locked: boolean[] = []
+        jest.spyOn(service, 'figuresInput').mockImplementation(async (...args) => {
+          const input = await figuresInput(...args)
+          if (input && !input.closure) {
+            const { rows } = await pg().raw("select pg_try_advisory_xact_lock(hashtext('tally_register_closure.held_payments')) as available")
+            locked.push(!rows[0].available)
+          }
+          return input
+        })
+        const rows = await Promise.all(drawers.map(drawer => file(submit(drawer, counted, { refundIds: [id] }))))
+        expect(locked).toEqual([true, true])
+        expect(rows.map(row => [row.refund_ids, row.expected, row.variance])).toEqual(expect.arrayContaining([
+          [[id], { cash: 9200 }, { cash: 400 }], [[], { cash: 10000 }, { cash: -400 }],
+        ]))
+      })
+
+      it('R6: unknown and needs_admin ids are stored and deduct nothing', async () => {
+        const { till, row } = await parkedReceived(false)
+        expect(row.status).toBe('needs_admin')
+        const refundIds = [randomUUID(), row.client_refund_id]
+        const closed = await close({ ...till, clientOrderId: till.sale.payload.clientOrderId }, { cash: 1100 }, {
+          refundIds, periodSalesTotalMinor: 1000, perpetualSalesTotalMinor: 1000 })
+        expect(closed).toMatchObject({ expected: { cash: 1100 }, refund_ids: refundIds })
+        expect(Number(closed.period_refunds_total_minor)).toBe(0)
+      })
+
+      it('R7: a split uses the stored amount for each method despite a different till figure', async () => {
+        const { drawer, id } = await refundedSale(500)
+        const closed = await close(drawer, { cash: 11200, external: 0 }, {
+          refundIds: [id], tillExpected: { cash: 11400, external: 400 }, periodRefundsTotalMinor: 200 })
+        expect(closed.expected).toEqual({ cash: 11200, external: 0 })
+        expect(closed.variance).toEqual({ cash: 0, external: 0 })
+        expect(Number(closed.period_refunds_total_minor)).toBe(800)
+      })
+
+      it('R8: the part returned to the store’s own payment lowers no till method', async () => {
+        const { drawer, id } = await refundedSale()
+        // Of the 800 refunded, only 300 went through the till.
+        await pg()('tally_refund').where({ client_refund_id: id }).update({ by_method: { cash: 300 } })
+        const closed = await close(drawer, { cash: 11700 }, { refundIds: [id] })
+        expect(closed.expected).toEqual({ cash: 11700 })
+        expect(Number(closed.period_refunds_total_minor)).toBe(300)
+      })
+
+      it('R9: with a missing sale the gate uses the till’s expected', async () => {
+        const { drawer, id } = await refundedSale()
+        const closed = await close(drawer, { cash: 13200 }, { refundIds: [id], unsyncedCount: 1, unsyncedTotalMinor: 2000,
+          orderIds: [drawer.clientOrderId, randomUUID()] })
+        expect(closed).toMatchObject({ expected: { cash: 13200 }, variance: { cash: 0 }, refund_ids: [id] })
+      })
+
+      it('R10: one close adds its held payment and deducts its named refund', async () => {
+        const { drawer, id } = await refundedSale()
+        const heldPayments = [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 600 }]
+        const closed = await close(drawer, { cash: 11800 }, { heldPayments, refundIds: [id] })
+        expect(closed).toMatchObject({ expected: { cash: 11800 }, variance: { cash: 0 }, held_payments: heldPayments, refund_ids: [id] })
+      })
     })
 
     describe("C544: a closure stores the server's period refunds and keeps the till's when they differ", () => {

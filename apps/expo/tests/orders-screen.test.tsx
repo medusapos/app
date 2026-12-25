@@ -23,6 +23,7 @@ import { orderPillIcon } from '../components/filter-chip-icons';
 import { OrdersTable } from '../components/orders-table';
 import { setWindowWidth } from './window-width';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,

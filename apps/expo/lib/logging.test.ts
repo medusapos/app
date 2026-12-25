@@ -1,4 +1,4 @@
-import { saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
+import { registerFactsLogger, saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_INFO_LIMIT, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, recentLogSink, subscribeRecentLogs } from './logging';
 import { formatBytes, storageUsageBytes } from './storage-usage';
@@ -23,6 +23,34 @@ beforeEach(() => {
   clearRecentLogs();
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('manager release records', () => {
+  const fact = (type: string) => ({ context: { type, reason: 'Checked with the store' } });
+
+  it('keeps each whole warning under a fresh UUID after it ages out of Health', () => {
+    const actor = { id: 'manager', name: 'Manager' };
+    for (const kind of ['refund', 'payment']) registerFactsLogger.warn('Released', fact(`register.${kind}-released`), { actor });
+    const entries = recentLogs();
+    const keys = storage.setItem.mock.calls.map(([key]) => key).filter(key => key !== RECENT_LOGS_KEY);
+    expect(new Set(keys).size).toBe(2);
+    for (const key of keys) expect(key).toMatch(/^medusapos-release\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i);
+    for (let i = 0; i < 200; i++) registerFactsLogger.warn(`Warning ${i}`);
+    expect(recentLogs().some(entry => entry.message === 'Released')).toBe(false);
+    expect(keys.map(key => JSON.parse(storage.getItem(key)!))).toStrictEqual(entries);
+  });
+
+  it.each(['missing', 'full'])('refuses the release before Health records it when storage is %s', (failure) => {
+    if (failure === 'missing') vi.stubGlobal('localStorage', undefined);
+    else storage.setItem.mockImplementation(() => { throw new Error('Storage full'); });
+    for (const kind of ['refund', 'payment']) {
+      expect(() => registerFactsLogger.warn('Release', fact(`register.${kind}-released`))).toThrow();
+    }
+    expect(recentLogs()).toEqual([]);
+    expect(() => registerFactsLogger.warn('Other', fact('register.restart-leg-released'))).not.toThrow();
+    expect(() => registerFactsLogger.info('Info', fact('register.payment-released'))).not.toThrow();
+    expect(() => saleLogger.warn('Sale', fact('register.payment-released'))).not.toThrow();
+  });
+});
 
 describe('the recent log ring buffer', () => {
   it('keeps info, warnings and errors from every TallyUI logger in order, and no debug', () => {

@@ -29,6 +29,8 @@ export function openRegisterFixture({ enabled = true }: { enabled?: boolean } = 
     actions: {
       openSession: vi.fn(), startCounting: vi.fn(), backToSelling: vi.fn(), closeSession: vi.fn(),
       recordMovement: vi.fn(), voidMovement: vi.fn(),
+      closureApprovalInput: vi.fn(async () => ({ variance: {} })),
+      returnEarlierCash: vi.fn(async () => 'recorded'), earlierCashReturned: vi.fn(async () => false), sessionsOff: () => !enabled,
     },
   } as unknown as RegisterContextValue['register'];
   return { register, registerPending: false, boundRegisterId: 'register-1', registerName: 'Register 1', registers: DEFAULT_REGISTERS,

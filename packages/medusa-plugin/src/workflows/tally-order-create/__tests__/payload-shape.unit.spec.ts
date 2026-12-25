@@ -1,5 +1,6 @@
 import type { OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { payloadNulErrors, payloadShapeErrors } from '../payload-shape'
+import { planOrderCreate } from '../plan'
 import { clientTimeStageErrors } from '../../client-time'
 import feeGolden from '../__fixtures__/order-create-v5-fee.json'
 import shippingGolden from '../__fixtures__/order-create-v5-shipping-custom.json'
@@ -14,6 +15,40 @@ const payload: OrderCreatePayload = {
 
 it('accepts a payload shaped like toOrderCreateEnvelope output with customer null', () => {
   expect(payloadShapeErrors(payload)).toEqual([])
+})
+
+describe('order.create version 17', () => {
+  const withSession = (sessionId: unknown) => ({ ...payload, payments: [{ ...payload.payments[0], sessionId }] })
+
+  it('accepts payments with or without a sessionId', () => {
+    expect(payloadShapeErrors(payload, 17)).toEqual([])
+    for (const id of ['s', 's'.repeat(36)]) expect(payloadShapeErrors(withSession(id), 17)).toEqual([])
+  })
+
+  it.each(['', 's'.repeat(37), 3, null, 's\0x'])('refuses payment sessionId %p', sessionId => {
+    expect(payloadShapeErrors(withSession(sessionId), 17)).toEqual([expect.stringContaining('payload.payments[0].sessionId:')])
+  })
+
+  it('requires version 17 for a payment sessionId', () => {
+    for (let version = 1; version <= 12; version++)
+      expect(payloadShapeErrors(withSession('s'), version)).toEqual(['payload.payments[0].sessionId: requires version 17'])
+  })
+
+  it.each([
+    ['taxExempt', { taxExempt: true }], ['taxExemptReason', { taxExemptReason: 'resale' }],
+    ['cashierCheckId', { cashierCheckId: 'check' }],
+    ['lines[0].virtual', { lines: [{ ...payload.lines[0], virtual: true }] }],
+    ['lines[0].downloadable', { lines: [{ ...payload.lines[0], downloadable: true }] }],
+  ] as const)('still refuses %s', (field, extra) => {
+    expect(payloadShapeErrors({ ...payload, ...extra }, 17)).toEqual([`payload.${field}: unknown field for order.create version 17`])
+  })
+
+  it('still rejects a fractional line quantity in the planner', () => {
+    const sale = { ...payload, lines: [{ ...payload.lines[0], quantity: 1.5 }] }
+    const context = { commandId: 'cmd', customer: null, region: { id: 'reg', currency_code: 'eur', country_codes: [] },
+      salesChannelId: 'channel', location: { id: 'loc', address: { country_code: 'ES' } }, variants: { variant_1: { id: 'variant_1' } } }
+    expect(planOrderCreate(sale, context, 17)).toEqual({ ok: false, rejection: { code: 'invalid_quantity', message: 'Invalid lines[0].quantity' } })
+  })
 })
 
 describe('version 12 informational fields', () => {

@@ -11,6 +11,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('@tallyui/components', async (original) => {
   const actual = await original<typeof import('@tallyui/components')>();
   return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>

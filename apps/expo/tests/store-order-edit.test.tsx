@@ -5,6 +5,7 @@ import type { OrderEdit, PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null }) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => null }));
 afterEach(cleanup);

@@ -6,10 +6,13 @@
 
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
+- **`POST /tally/v1/release-approvals`** checks the manager who releases a parked refund or a reader payment the till can't check or cancel (plugin contract 37).
 - **The "POS manager" role may now change a product's name, status and categories.** Changing other product fields, sending a batch of products, and importing products require another role on the same login that grants `product:update`. The `tally-pos-roles` script adds `product:update` for this. The "POS cashier" role does not change. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`. Running the script again keeps the existing role description.
 
 ### Fixed
 
+- When the till receives a refund confirmation late, the refund comes off the drawer that pays it out. A refund no till reports at closing stays in the store’s refund list and comes off no drawer. During the update, a refund can come off two closes if an older till already counted it and an updated till reports it again.
+- When a customer pays part now and the rest after the drawer closes, each payment counts in the drawer that took it. This includes money the till reports on a parked, discarded or refused sale. Older tills still count payments with the finished sale. A card payment whose capture failed and a sale cancelled in Medusa still count in the store’s figure. If the store refuses a sale only after the drawer closes, that close stays short.
 - The till can safely start a new refund when the store confirms it has permanently refused the previous one (#1982).
 - A continued till refund parks as `goods_returned` when a Medusa Admin return may already hold its goods. Use `tally-ledger-resolve <commandId> return <returnId> same|other` to record whose units they are. This moves no money or stock. Check whether the customer was already paid before continuing (#1979).
 - A refund that was started once now keeps its record when Medusa won't start its return, for example while an order edit is open. Before, the record was removed and the till's next retry counted as a first refund, without the check for money already given back. It now stays parked with Medusa's reason: confirm or cancel an open edit, cancel an open return, claim or exchange of the same goods (don't receive it), then run `resume` (#1974).

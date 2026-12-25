@@ -11,12 +11,14 @@ import {
   formatMoney, type OrderRefundEnvelope, type ServerCapabilities, type StoreOrder, type StoreOrderLine, type StoreOrderRefund, type SyncContext,
 } from '@tallyui/core';
 import {
-  addPosRefundCollection, createOrderBuilder, finalizeOrder, refundNeedsAdminLine, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
+  addPosRefundCollection, createOrderBuilder, finalizeOrder, RefundAnswerPendingError, refundNeedsAdminLine, submitOrderRefund,
+  type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { installLogSinks, recentLogs } from '../lib/logging';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
@@ -36,6 +38,7 @@ function classes(node: Element) {
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn<(context: SyncContext, ids: readonly string[]) => Promise<StoreOrder[]>>() }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/pos-connector', async (original) => ({
   ...await original<typeof import('../lib/pos-connector')>(), createPosConnector: () => ({ id: 'medusa', getOrders }),
 }));
@@ -95,8 +98,8 @@ const applied = (batch: OrderRefundEnvelope[], refundId = 'tref_1:0'): Transport
   return { kind: 'results', results: [{ id: batch[0].id, status: 'applied',
     refund: { totalMinor, byMethod: { cash: totalMinor }, refunds: [{ id: refundId, paymentId: 'pay_1', totalMinor, state: 'succeeded' }] } }] };
 };
-const rejected = (code: string) => (batch: OrderRefundEnvelope[]): TransportOutcome => ({ kind: 'results',
-  results: [{ id: batch[0].id, status: 'rejected', error: { code, message: `The store refused: ${code}` } }] });
+const rejected = (code: string, released?: true) => (batch: OrderRefundEnvelope[]): TransportOutcome => ({ kind: 'results',
+  results: [{ id: batch[0].id, status: 'rejected', ...(released && { released }), error: { code, message: `The store refused: ${code}` } }] });
 const sheet = ({ open = true, store = storeOrder, local = order, details }: { open?: boolean; store?: StoreOrder; local?: PosOrder; details?: 'loading' | 'failed' } = {}) => <>
   <OrderDetailSheet order={open ? local : null} onClose={vi.fn()} formatDate={(iso) => iso.slice(0, 10)}
     onRetry={vi.fn()} onFlush={vi.fn()} storeOrder={store} refunds={refunds} refundDetails={details} /><PortalHost /></>;
@@ -517,10 +520,27 @@ describe('Refund in the Orders sheet (#569)', () => {
     reason(form);
     await submit(form);
     fireEvent.click(await screen.findByTestId('order-refund-confirm'));
+    expect((await screen.findByTestId('refund-needs-admin-line')).textContent).toBe(refundNeedsAdminLine('resend_rejected'));
+    expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('The store refused: amount_mismatch');
+    expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(sent(1)).toEqual(sent(0));
+    expect(await refunds.findOne(sent().payload.clientRefundId).exec()).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
+  });
+
+  it('C5c: a released rejection on resume shows the store error and ends the refund', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' }).mockImplementationOnce(async (batch) => rejected('amount_mismatch', true)(batch));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    fireEvent.click(await screen.findByTestId('order-refund-confirm'));
     await waitFor(() => expect(screen.getByTestId('order-refund-error').textContent).toBe('The store refused: amount_mismatch'));
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
     expect(send).toHaveBeenCalledTimes(2);
     expect(sent(1)).toEqual(sent(0));
+    expect((await refunds.findOne(sent().payload.clientRefundId).exec())?.status).toBe('rejected');
   });
 
   it("C6: a rejection shows the store's message; the next confirm sends a new command id, the same refund id and the form's values", async () => {
@@ -864,7 +884,7 @@ describe('Refund form across a reread (#636)', () => {
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
-  it('R2b: a remounted form resumes the pending refund without a second send', async () => {
+  it('R2b: a remounted form waits for the pending refund\'s answer without a second send', async () => {
     let answerFirst!: (outcome: TransportOutcome) => void;
     send.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
       .mockImplementation(async (batch) => applied(batch));
@@ -883,11 +903,13 @@ describe('Refund form across a reread (#636)', () => {
     reason(remounted, 'Damaged');
     await submit(remounted);
 
-    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    // TallyUI 6.57.0 runs an order's refund calls one at a time, so the second form waits instead of handing over.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(send).toHaveBeenCalledTimes(1);
     expect(await refunds.count().exec()).toBe(1);
-    expect(await screen.findByTestId('order-refund-dialog')).toBeTruthy();
     await act(async () => answerFirst(applied([sent()])));
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect(await refunds.count().exec()).toBe(1);
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
@@ -983,9 +1005,9 @@ describe('needs_admin (#545)', () => {
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
   });
 
-  it('clears the notice after rejection and only offers a new refund through the form', async () => {
+  it('clears the notice after a rejection that ends the refund, and only offers a new refund through the form', async () => {
     send.mockImplementationOnce(parked('money_unconfirmed', 'Store response'))
-      .mockImplementationOnce(async (batch) => rejected('amount_mismatch')(batch));
+      .mockImplementationOnce(async (batch) => rejected('amount_mismatch', true)(batch));
     render(sheet({ store: twoUnits }));
     const form = await openModal();
     plus(form, 'line_1');
@@ -1043,6 +1065,95 @@ describe('Resume and records (#642)', () => {
       payload: { clientRefundId: 'refund-1', orderId: 'order_1', registerId: 'register-1', sessionId: 'session-1', createdAt,
         lines: [{ orderLineId: 'line_1', quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1200, destination: 'cash', reason: 'Damaged' } },
   };
+
+  describe('manager release of a parked refund', () => {
+    const { localStorage: storage, Storage } = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
+    const manager = { approvedBy: 'mgr', approvedByName: 'Mia' };
+    const finding = 'Store confirmed no refund was paid.';
+    const held = { ...pending, error: { code: 'needs_admin', message: 'Check in Admin', data: { reason: 'money_unconfirmed' } } };
+    beforeEach(async () => {
+      vi.stubGlobal('localStorage', storage);
+      installLogSinks();
+      sessionState.session!.capabilities = { ...REFUND_ON, pluginContract: 37 };
+      await refunds.insert(held);
+    });
+    afterEach(() => {
+      vi.mocked(useNetworkOnline).mockReturnValue(true);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      storage.clear();
+    });
+    async function askManager() {
+      render(sheet());
+      fireEvent.click(await screen.findByTestId('refund-needs-admin-release'));
+      fireEvent.change(await screen.findByTestId('refund-release-dialog-reason'), { target: { value: finding } });
+      fireEvent.click(screen.getByTestId('refund-release-dialog-confirm'));
+      expect((await screen.findByTestId('approval-context')).textContent).toBe("A manager's admin login approves the release.");
+    }
+    function signIn(body: object, status = 200) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body, { status })));
+      fireEvent.change(screen.getByTestId('approval-email'), { target: { value: 'mia@store.test' } });
+      fireEvent.change(screen.getByTestId('approval-password'), { target: { value: 'secret' } });
+      fireEvent.click(screen.getByTestId('approval-approve'));
+    }
+    const saved = async () => (await refunds.findOne(held.id).exec())!.toJSON();
+
+    it('records the manager, closes the dialog and sends the next refund under a new id', async () => {
+      await askManager();
+      signIn(manager);
+      await waitFor(() => expect(screen.queryByTestId('order-refund-dialog')).toBeNull());
+      expect(await saved()).toMatchObject({ status: 'rejected', error: { code: 'released_by_manager', data: { ...manager, reason: finding } } });
+      expect(recentLogs()).toContainEqual(expect.objectContaining({ data: expect.objectContaining({ context: expect.objectContaining({
+        type: 'register.refund-released', sessionId: 'session-1', registerId: 'register-1', currency: 'EUR', refundId: held.id,
+      }) }) }));
+      send.mockImplementationOnce(async batch => applied(batch));
+      const form = await openModal();
+      plus(form, 'line_1');
+      reason(form);
+      await submit(form);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      expect(sent().payload.clientRefundId).not.toBe(held.id);
+    });
+
+    it.each(['old plugin', 'offline', 'missing storage'])('explains the hold without offering release for %s', async (gate) => {
+      if (gate === 'old plugin') sessionState.session!.capabilities = { ...REFUND_ON, pluginContract: 36 };
+      if (gate === 'offline') vi.mocked(useNetworkOnline).mockReturnValue(false);
+      if (gate === 'missing storage') vi.stubGlobal('localStorage', undefined);
+      render(sheet());
+      expect((await screen.findByTestId('refund-needs-admin-release-line')).textContent).toBe('A manager can release this refund.');
+      expect(screen.queryByTestId('refund-needs-admin-release')).toBeNull();
+      expect(screen.getByText('No other refund of this order can be made until this one is finished or released.')).toBeTruthy();
+    });
+
+    it('keeps the refund parked on Cancel', async () => {
+      await askManager();
+      fireEvent.click(screen.getByTestId('approval-cancel'));
+      expect((await screen.findByTestId('refund-release-dialog-error')).textContent).toContain('A manager did not approve');
+      expect(await saved()).toMatchObject(held);
+    });
+
+    it.each([
+      [401, 'approval_invalid_credentials', 'Unknown credentials', "That email and password didn't work."],
+      [403, 'approval_forbidden', 'No release right', 'No release right'],
+      [429, 'approval_rate_limited', 'Too many attempts', 'Too many attempts'],
+    ] as const)('shows the refusal for %i and keeps the refund parked', async (status, code, message, expected) => {
+      await askManager();
+      signIn({ code, message }, status);
+      expect((await screen.findByTestId('approval-error')).textContent).toBe(expected);
+      expect(await saved()).toMatchObject(held);
+    });
+
+    it('keeps the refund parked and out of Health when storage is full', async () => {
+      await askManager();
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage full'); });
+      signIn(manager);
+      expect((await screen.findByTestId('refund-release-dialog-error')).textContent).toContain('could not be recorded');
+      expect(await saved()).toMatchObject(held);
+      expect(recentLogs()).not.toContainEqual(expect.objectContaining({ data: expect.objectContaining({
+        context: expect.objectContaining({ type: 'register.refund-released' }),
+      }) }));
+    });
+  });
 
   it('shows the admin notice without a processed toast when the store parks a resumed refund', async () => {
     await refunds.insert(pending);
@@ -1112,8 +1223,8 @@ describe('Resume and records (#642)', () => {
     } finally { line.mockRestore(); }
   });
 
-  it('D6: Check again rejected with unauthorized shows only the rejection', async () => {
-    send.mockImplementationOnce(parked('session_closed', 'Stored response')).mockImplementationOnce(async (batch) => rejected('unauthorized')(batch));
+  it('D6: Check again rejected for good with unauthorized shows only the rejection', async () => {
+    send.mockImplementationOnce(parked('session_closed', 'Stored response')).mockImplementationOnce(async (batch) => rejected('unauthorized', true)(batch));
     render(sheet());
     const form = await openModal();
     plus(form, 'line_1');
@@ -1147,6 +1258,41 @@ describe('Resume and records (#642)', () => {
     expect(records[0]).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
   });
 
+  // The plugin checks the refund right before it looks the command up, so this answer says nothing of the earlier send (#1981).
+  it.each([
+    ['after a lost answer', 'order-refund-confirm', 'resend_rejected', 'The store refused: forbidden'],
+    ['after a parked answer', 'refund-needs-admin-check-again', 'money_unconfirmed', 'Stored response'],
+  ])('D6d: a resend refused as forbidden without released keeps the refund and blocks a new one %s', async (_name, action, line, message) => {
+    if (action === 'order-refund-confirm') send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    else send.mockImplementationOnce(parked('money_unconfirmed', 'Stored response'));
+    send.mockImplementationOnce(async (batch) => rejected('forbidden')(batch));
+    const view = render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    fireEvent.click(await screen.findByTestId(action));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine(line)));
+    expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe(message);
+    expect(screen.getByTestId('refund-needs-admin-check-again')).toBeTruthy();
+    expect(sent(1)).toStrictEqual(sent(0));
+    const records = (await refunds.find().exec()).map((doc) => doc.toJSON());
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ id: sent().payload.clientRefundId, status: 'pending', error: { code: 'needs_admin' } });
+
+    // The order opened again shows the kept refund and no way to start another, and a new one sent past the screen is refused.
+    view.unmount();
+    render(sheet({ store: twoUnits }));
+    expect(await screen.findByTestId('refund-needs-admin-line')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-refund')).toBeNull();
+    expect(screen.queryByTestId('refund-modal')).toBeNull();
+    const next = { ...sent(), id: 'cmd-next', payload: { ...sent().payload, clientRefundId: 'refund-next' } };
+    await expect(submitOrderRefund({ refunds, transport: { send }, envelope: next })).rejects.toThrow(RefundAnswerPendingError);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await refunds.count().exec()).toBe(1);
+  });
+
   it('D7: switching to another order waits for that order’s records', () => {
     const rows = { order_1: new Subject<never[]>(), order_2: new Subject<never[]>() };
     refunds = { find: ({ selector }: { selector: { orderId: keyof typeof rows } }) => ({ $: rows[selector.orderId] }) } as unknown as PosRefundCollection;
@@ -1175,7 +1321,7 @@ describe('Resume and records (#642)', () => {
   });
 
   it.each([
-    ['D8b: Confirm with a closed register shows the rejection without retrying', 'order-refund-confirm'],
+    ['D8b: Confirm with a closed register parks a rejected resend without retrying', 'order-refund-confirm'],
     ['D8c: Check again with a closed register shows the store\'s new park without retrying', 'refund-needs-admin-check-again'],
   ])('%s', async (_name, action) => {
     if (action === 'order-refund-confirm') {
@@ -1200,8 +1346,10 @@ describe('Resume and records (#642)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'], shouldAdvanceTime: true });
     await act(async () => { fireEvent.click(button); });
     if (action === 'order-refund-confirm') {
-      expect((await screen.findByTestId('order-refund-error')).textContent).toBe('The store refused: session_closed');
+      expect((await screen.findByTestId('refund-needs-admin-line')).textContent).toBe(refundNeedsAdminLine('resend_rejected'));
+      expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('The store refused: session_closed');
       expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+      expect(await refunds.findOne(sent().payload.clientRefundId).exec()).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
     } else {
       await waitFor(() => expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('admin_check')));
       expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Check this refund in Admin');

@@ -11,6 +11,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
 }));

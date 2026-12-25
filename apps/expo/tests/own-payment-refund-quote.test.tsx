@@ -14,6 +14,7 @@ import { cases } from './fixtures/own-payment-quote-replay.json';
 import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: {
   baseUrl: 'https://store.test', email: 'admin@store.test', token: 't',
   capabilities: { orderCreate: 1, orderRefund: 2, pluginContract: 28 },

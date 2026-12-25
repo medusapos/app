@@ -27,6 +27,7 @@ const { sessionState, listOrders, getOrders } = vi.hoisted(() => ({
   listOrders: vi.fn<(context: SyncContext, query: unknown) => Promise<StoreOrderPage>>(),
   getOrders: vi.fn<(context: SyncContext, ids: readonly string[]) => Promise<StoreOrder[]>>(),
 }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/orders',

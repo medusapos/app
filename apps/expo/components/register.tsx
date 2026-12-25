@@ -170,7 +170,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   // ADR 0023: the store's new proof for the refused closure's session and variance; not live at the store, offline.
   const reapprove = async (needed: ApprovalNeeded) => {
     const result = await approve(signedIn && needed.liveAtStore
-      ? storeApproval(signedIn.baseUrl, signedIn.token, needed.sessionId, async () => needed.variance) : undefined, needed.liveAtStore);
+      ? storeApproval(signedIn.baseUrl, signedIn.token, needed.sessionId, async () => needed) : undefined, needed.liveAtStore);
     return result?.approval ? { approvedBy: result.approvedBy, approval: result.approval } : null;
   };
   // v2's opener in the header and the "opened … by" line: the session's own opener, named as the user sheet names it
@@ -260,7 +260,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const capabilities = signedIn?.capabilities;
   const storeVerified = (capabilities?.register ?? 0) >= 3 && capabilities?.registerApproval != null && register.liveAtStore;
   const approveCount = ({ counted }: { counted: Record<string, number> }) => approve(storeVerified && signedIn && session
-    ? storeApproval(signedIn.baseUrl, signedIn.token, session.id, () => register.actions.closureVariance(counted)) : undefined);
+    ? storeApproval(signedIn.baseUrl, signedIn.token, session.id, () => register.actions.closureApprovalInput(counted)) : undefined);
   // Both closes go through the provider's close flow, so its sheet and masking outlive this gate (a phone's cart view).
   // The closure the count's own close resolved with, which is what "Close & print" prints: never
   // `register.lastClosure` from the render that made `printCount`, which can still be the previous closure.

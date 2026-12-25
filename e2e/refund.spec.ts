@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, captureCommands, chooseRefundQuantity, closeOrderDetail, confirmRefund, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, captureCommands, chooseRefundQuantity, closeOrderDetail, confirmRefund, credentials, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Partial refunds (#569): order.refund v1 for this till's synced sale, from the Orders sheet's refund form. E2E-1's stock
 // (50) is shared across specs, so each test puts it back where it found it.
@@ -144,3 +144,58 @@ test('A card sale offers Refund to Card (label only)', async ({ page }) => {
     if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
   }
 });
+
+// #1958 (TallyUI#3250): a parked refund holds its order until a manager releases it. The store's parked answer is routed;
+// the approval and the refund after it go to the real store. The manager sign-in opens over TallyUI's release dialog.
+for (const [label, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test(`a manager releases a parked refund and the next one is paid (${label})`, async ({ page }) => {
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-1');
+    try {
+      await signIn(page);
+      await sellBySku(page, ['E2E-1'], 'exact');
+      await expectSalesSynced(page);
+      let sheet = await openNewestSale(page);
+      await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+      await page.setViewportSize(viewport);
+      const refunds = captureCommands<{ clientRefundId: string }>(page, 'order.refund');
+      await page.route('**/tally/v1/commands', async (route) => {
+        const [command] = (route.request().postDataJSON() as { commands: { id: string; type: string }[] }).commands;
+        if (command.type !== 'order.refund') return route.continue();
+        return route.fulfill({ status: 409, json: { code: 'needs_admin', id: command.id, reason: 'money_unconfirmed', message: 'Check the payment in Admin.' } });
+      });
+      await sheet.getByTestId('order-detail-refund').click();
+      await refundInModal(page, { units: 1, reason: 'e2e parked refund' });
+      await expect(page.getByTestId('refund-needs-admin-message')).toHaveText('Check the payment in Admin.');
+      await page.unrouteAll({ behavior: 'wait' });
+
+      await page.getByTestId('refund-needs-admin-release').click();
+      const release = page.getByTestId('refund-release-dialog');
+      await release.getByTestId('refund-release-dialog-reason').fill('No refund was paid.');
+      await release.getByTestId('refund-release-dialog-confirm').click();
+      const approval = page.getByTestId('approval-dialog');
+      await expect(approval.getByTestId('approval-context')).toHaveText("A manager's admin login approves the release.");
+      // Real clicks and keys: each lands on the sign-in only while it is on top.
+      await approval.getByTestId('approval-email').click();
+      await page.keyboard.type(credentials.email);
+      await approval.getByTestId('approval-password').click();
+      await page.keyboard.type(credentials.password);
+      await approval.getByTestId('approval-approve').click();
+      await expect(approval).toHaveCount(0);
+      await expect(release).toHaveCount(0);
+
+      // The held refund never reached the store, so the whole line is still there to refund, under a new id.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+      await sheet.getByTestId('order-detail-refund').click();
+      await refundInModal(page, { units: 1, reason: 'e2e refund after a release' });
+      sheet = page.getByTestId('order-detail-sheet');
+      await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible();
+      await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity);
+      expect(new Set(refunds.map((command) => command.payload.clientRefundId)).size).toBe(2);
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-1');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+  });
+}

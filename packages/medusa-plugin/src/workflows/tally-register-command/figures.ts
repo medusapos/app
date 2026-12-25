@@ -3,6 +3,30 @@ import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
+import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
+
+type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
+export type FigureOrder = { session?: string | null; payments: Payment[] }
+type FiguresInput = NonNullable<Awaited<ReturnType<TallyRegisterModuleService['figuresInput']>>>
+type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
+
+// Closed candidates have already been selected by orderIds. A payment with no session then follows the order.
+export function selectSessionPayments(orders: FigureOrder[], selection: PaymentSelection) {
+  const { sessionIds, closed, claimed } = selection
+  const held = (selection.held ?? []).filter(payment => !claimed.has(payment.clientPaymentId))
+  const named = new Set(held.map(payment => payment.clientPaymentId))
+  let count = 0
+  const selected = orders.map(order => {
+    const sale = closed || (order.session != null && sessionIds.includes(order.session))
+    if (sale) count++
+    const payments = Array.isArray(order.payments) ? order.payments.filter(payment => {
+      if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId)))) return false
+      return typeof payment.sessionId === 'string' && payment.sessionId.length ? sessionIds.includes(payment.sessionId) : sale
+    }) : []
+    return { payments }
+  })
+  return { count, orders: [...selected, { payments: held }] }
+}
 
 // A POS sale stays a received fact after an admin archives or cancels it, so reconciliation never changes after the fact.
 const ORDER_STATUSES_COUNTED = ['completed', 'archived', 'canceled']
@@ -20,14 +44,16 @@ function refusedRow(query: Knex.QueryBuilder, p = '') {
 
 export function deriveSessionFigures(input: {
   countedFloatMinor: number
-  orders: { payments: { method: string; amountMinor: number }[] }[]
+  orders: FigureOrder[]
+  selection?: PaymentSelection
   movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null }[]
-  // ADR-080 decision 6: the session's applied refunds, as @tallyui/core 4.1.0 deriveSessionFigures takes them.
-  refunds?: { byMethod: Record<string, number> }[]
+  // A refund can affect the drawer and the period independently (ADR 0026 decision 6).
+  refunds?: { byMethod: Record<string, number>; inExpected?: boolean; inPeriod?: boolean }[]
 }): { expected: Record<string, number>; salesCount: number; refundsTotalMinor?: number } {
+  const { orders, count } = input.selection ? selectSessionPayments(input.orders, input.selection) : { orders: input.orders, count: input.orders.length }
   const expected: Record<string, number> = Object.assign(Object.create(null), { cash: input.countedFloatMinor })
   // tally_payments is order metadata an admin could edit, and a malformed row must never make register commands transient.
-  for (const order of input.orders) {
+  for (const order of orders) {
     if (!Array.isArray(order.payments)) continue
     for (const payment of order.payments) {
       if (typeof payment?.method !== 'string' || !payment.method.length || !Number.isSafeInteger(payment.amountMinor)) continue
@@ -48,38 +74,57 @@ export function deriveSessionFigures(input: {
       || (Object.getPrototypeOf(byMethod) !== Object.prototype && Object.getPrototypeOf(byMethod) !== null)) continue
     for (const [method, amount] of Object.entries(byMethod)) {
       if (!method.length || !Number.isSafeInteger(amount) || amount < 0) continue
-      expected[method] = (expected[method] ?? 0) - amount
-      refundsTotalMinor += amount
+      if (refund.inExpected !== false) expected[method] = (expected[method] ?? 0) - amount
+      if (refund.inPeriod !== false) refundsTotalMinor += amount
     }
   }
-  return { expected: { ...expected }, salesCount: input.orders.length, ...(input.refunds !== undefined ? { refundsTotalMinor } : {}) }
+  return { expected: { ...expected }, salesCount: count, ...(input.refunds !== undefined ? { refundsTotalMinor } : {}) }
 }
 
 export function deriveVariance(counted: Record<string, number>, expected: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(counted).map(([key, value]) => [key, value - (expected[key] ?? 0)]))
 }
 
-export async function loadSessionFigures(container: MedusaContainer, sessionId: string) {
+function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
+  query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"))
+    .whereRaw("metadata->'tally_payments' is not null")
+  return input.closure ? query.whereRaw("metadata->>'tally_client_id' = any(?)", [input.closure.orderIds])
+    : query.where(group => group.whereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
+      .orWhereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [input.sessionIds.map(sessionId => JSON.stringify([{ sessionId }]))]))
+}
+
+async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[], held?: HeldPayment[]): Promise<PaymentSelection> {
+  const ids = new Set(held?.map(payment => payment.clientPaymentId))
+  for (const order of orders) if (Array.isArray(order.payments)) for (const payment of order.payments) {
+    if (typeof payment?.clientPaymentId === 'string') ids.add(payment.clientPaymentId)
+  }
+  const claimed = ids.size ? await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements(held_payments) payment'))
+    .whereNot('session_id', input.sessionIds[0]).whereRaw("payment->>'clientPaymentId' = any(?)", [[...ids]])
+    .select(knex.raw("payment->>'clientPaymentId' as id")) : []
+  return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held }
+}
+
+export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: Pick<RegisterClosureSubmitV7Payload, 'heldPayments' | 'refundIds'>) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
   if (!input) return null
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const query = countedRow(knex('order').select(knex.raw("metadata->'tally_payments' as payments")))
-    .whereRaw("metadata->'tally_payments' is not null").orderBy('created_at', 'asc')
-  if (input.closure) {
-    query.whereRaw("metadata->>'tally_client_id' = any(?)", [input.closure.orderIds])
-  } else {
-    query.whereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
-  }
+  const orders = await sessionOrders(countedRow(knex('order')), input).orderBy('created_at', 'asc')
   const movements = input.closure
     ? input.movements.filter(row => row.type === 'void' || input.closure!.movementIds.includes(row.id))
     : input.movements
-  // A refund counts in the session that made it (ADR 0026 decision 6); passed only when there is one, so a session
-  // without refunds keeps today's figures exactly.
-  // Non-till refunds store by_method {}, so own-payment money lowers no expected figure and is not in refundsTotalMinor (TallyUI 6.18.0 deriveSessionFigures, #1914).
-  const refunds = await knex('tally_refund').select('by_method as byMethod').where('status', 'applied')
-    .whereRaw('session_id = any(?)', [input.sessionIds]).orderBy('created_at', 'asc')
-  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders: await query, movements,
+  const closure = input.closure ?? submitted
+  const ids = closure?.refundIds
+  // Only applied till methods count. Period totals always follow the refund's own session.
+  const refunds = await knex('tally_refund as r').select('by_method as byMethod',
+    knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]),
+    knex.raw(`(? or r.client_refund_id = any(?)) and (? or not exists (select from tally_register_closure c
+      where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id))) as "inExpected"`,
+    [ids === undefined, ids ?? [], !closure, input.sessionIds[0]]))
+    .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
+      .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
+  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
+    selection: await paymentSelection(knex, input, orders, closure?.heldPayments),
     ...(refunds.length ? { refunds } : {}) })
   return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
 }
@@ -111,14 +156,10 @@ export async function loadSessionRejected(container: MedusaContainer, sessionId:
   const input = await service.figuresInput(sessionId)
   if (!input) return null
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const query = refusedRow(knex('order as rejected').select(knex.raw("rejected.metadata->'tally_payments' as payments")), 'rejected.')
-    .whereRaw("rejected.metadata->'tally_payments' is not null")
+  const query = refusedRow(knex('order as rejected'), 'rejected.')
     .whereNotExists(countedRow(knex('order as counted').select(knex.raw('1')), 'counted.')
       .whereRaw("counted.metadata->>'tally_client_id' = rejected.metadata->>'tally_client_id'"))
-  if (input.closure) {
-    query.whereRaw("rejected.metadata->>'tally_client_id' = any(?)", [input.closure.orderIds])
-  } else {
-    query.whereRaw("rejected.metadata->>'tally_session_id' = any(?)", [input.sessionIds])
-  }
-  return deriveRejected(await query)
+  const candidates = await sessionOrders(query, input)
+  const { orders, count } = selectSessionPayments(candidates, await paymentSelection(knex, input, candidates))
+  return { count, byMethod: deriveRejected(orders).byMethod }
 }

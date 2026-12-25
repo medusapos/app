@@ -1,5 +1,5 @@
 import {
-  outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger, registerSessionsLogger, saleLogger, taxLogger,
+  mintUuid, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger, registerSessionsLogger, saleLogger, taxLogger,
   type LogEntry, type LogSink,
 } from '@tallyui/pos';
 import { defaultStorage } from './session';
@@ -169,6 +169,18 @@ export function installLogSinks(): void {
   saleLogger.addSink(consoleLogSink());
   outboxLogger.addSink(consoleLogSink());
   posOrdersLogger.addSink(consoleLogSink());
+  registerFactsLogger.addSink({
+    id: 'medusapos-releases', levels: ['warn'],
+    write(entry) {
+      const context = entry.data?.context;
+      if (!context || typeof context !== 'object' || !('type' in context)
+        || (context.type !== 'register.refund-released' && context.type !== 'register.payment-released')) return;
+      const storage = defaultStorage();
+      if (!storage) throw new Error('No storage for the release record.');
+      // Outside the medusapos. prefix so Clear All Local Data keeps each release.
+      storage.setItem(`medusapos-release.${mintUuid()}`, JSON.stringify(entry));
+    },
+  });
   for (const logger of [saleLogger, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger,
     registerSessionsLogger, taxLogger]) logger.addSink(recentLogSink());
 }
