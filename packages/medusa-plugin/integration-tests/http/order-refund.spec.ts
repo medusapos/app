@@ -3294,14 +3294,23 @@ medusaIntegrationTestRunner({
         expect(await stockA()).toBe(stock + 2)
       })
 
-      it('N1d: 2 of 2 fulfilled, an earlier refund parked with its return requested is not counted twice: B refunds, then A resumes', async () => {
+      it('N1d: 2 of 2 fulfilled, an earlier refund parked with its return requested is not counted twice: B refunds, then A resumes once a manager says B is other goods', async () => {
         const { sale, workflow, unit, stock } = await fulfilledOrder(2, 2)
         jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
         const a = unit()
         expect((await post([a])).data).toEqual(parkedRefund(a.id, 'admin_check'))
         expect(await knexOf()('tally_refund').where({ command_id: a.id }).first()).toMatchObject({ status: 'needs_admin', received_at: null })
         expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'requested', items: [expect.objectContaining({ quantity: 1 })] })])
+        const [own] = await returns(sale.orderId)
         await applied([unit()])
+        const other = (await returns(sale.orderId)).find(row => row.id !== own.id)!
+        await resolve(a.id, 'resume')
+        const parked = await commandRow(a.id)
+        expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'goods_returned' } })
+        expect(parked.needs_admin_reason.message).toContain(other.id)
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(1)
+        expect(await stockA()).toBe(stock + 1)
+        await resolve(a.id, 'return', other.id, 'other')
         await resolve(a.id, 'resume')
         expect(await commandRow(a.id)).toMatchObject({ status: 'applied' })
         expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
