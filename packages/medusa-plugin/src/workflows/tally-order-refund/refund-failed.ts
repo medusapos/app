@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
 import { refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { refundIdempotencyKey } from '../../modules/tally-terminal/refund-event'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor, stripeForProvider } from '../tally-order-create/terminal-legs'
@@ -13,6 +14,7 @@ import type { SplitEntry } from './split'
 
 export async function refundFailed(container: MedusaContainer, commandId: string, now = new Date()): Promise<{
   orderId: string; refundId: string; paymentId: string; amountMinor: number; correctionId: string | null
+  unproven?: string[]
 }> {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const refuse = (message: string): never => { throw new Error(`${message}; nothing written`) }
@@ -49,9 +51,11 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     if (!web && methods.size !== 1) return refuse(`Cannot identify one tender method for card ${card.client_payment_id}`)
     const payment = await trx('payment').where({ id: paymentId }).forUpdate().first()
     const pi = web ? payment.data?.id : card.payment_intent_id
-    const stripe = web && (typeof pi !== 'string' || !pi) ? null : await Promise.resolve().then(() => stripeRefundStatuses(web ? stripeForProvider(container, payment.provider_id) : stripeFor(container), pi)).catch(() => null)
-    if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
-    const failedRefunds = stripe.failed.filter(refund => refund.amountMinor === amountMinor), failed = failedRefunds.length
+    const client = web && (typeof pi !== 'string' || !pi) ? null : await Promise.resolve().then(() => web ? stripeForProvider(container, payment.provider_id) : stripeFor(container)).catch(() => null)
+    const stripe = client && await stripeRefundStatuses(client, pi)
+    if (!stripe || !client) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
+    const sameAmount = stripe.refunds.filter(refund => refund.amountMinor === amountMinor)
+    const failedRefunds = sameAmount.filter(refund => refund.status === 'failed' || refund.status === 'canceled'), failed = failedRefunds.length
     const { rows: [history] } = await trx.raw(`select count(*) as undone, coalesce(array_agg(entry->>'refundId'), '{}') as refund_ids from tally_refund cross join lateral jsonb_array_elements(medusa_refunds) as entry
       where entry @> ?::jsonb and entry->>'failedAt' is not null`, [JSON.stringify({ paymentId, totalMinor: amountMinor })])
     const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount', 'created_at', 'metadata').orderBy('created_at').orderBy('id')
@@ -88,6 +92,29 @@ export async function refundFailed(container: MedusaContainer, commandId: string
       const members = cluster.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
       const undone = used.length ? ` with already undone ${used.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')}` : ''
       return refuse(`Medusa refunds ${members}${undone} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
+    }
+
+    let unproven: string[] | undefined
+    if (stripeId == null) {
+      const own: typeof sameAmount = []
+      for (const refund of sameAmount) {
+        if (await refundIdempotencyKey(client, refund) === refundId) own.push(refund)
+      }
+      const paid = own.find(refund => refund.status !== 'failed' && refund.status !== 'canceled')
+      if (paid) return refuse(`Stripe links Medusa refund ${refundId} to Stripe refund ${paid.id}, which is ${paid.status}`)
+      if (!own.length) {
+        const explained = refunds.filter(refund => {
+          const otherId = refund.metadata?.stripe_refund_id
+          if (refund.id === refundId || otherId == null) return false
+          const other = stripe.refunds.find(item => item.id === otherId)
+          return !other || other.status === 'failed' || other.status === 'canceled'
+        })
+        const explainedMinor = medusaSumMinor(decimals, explained.map(refund => refund.raw_amount.value))
+        if (stripe.countedMinor > medusa - explainedMinor - amountMinor) {
+          return refuse(`Other tagged Medusa refunds explain ${explainedMinor} minor units of the difference. Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; ${figures}`)
+        }
+        unproven = matches.map(refund => refund.id)
+      }
     }
 
     const transactions = await trx('order_transaction').where({ order_id: orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at').forUpdate().select('id', 'amount')
@@ -132,6 +159,6 @@ export async function refundFailed(container: MedusaContainer, commandId: string
       if (note.paymentId === paymentId && !('resolved' in note)) Object.assign(note, { resolved: 'refund_failed', resolvedAt: entry.failedAt })
     }
     await trx('order').where({ id: orderId }).update({ metadata: order.metadata })
-    return { orderId, refundId, paymentId, amountMinor, correctionId }
+    return { orderId, refundId, paymentId, amountMinor, correctionId, ...(unproven && { unproven }) }
   })
 }

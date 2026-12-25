@@ -619,5 +619,69 @@ medusaIntegrationTestRunner({
       await close(sale)
       await refused(sale, id, `Medusa refund ${refundId} is Stripe refund re_missing, which is not listed on PaymentIntent ${await intent(sale)}, not failed or canceled; nothing written`)
     })
+
+    async function owe(sale: Sale, units: number) {
+      const { beginReturn, requestReturn, receiveStep } = require(`${built}/workflows/tally-order-refund/workflow`)
+      const returnId = await beginReturn(container, { orderId: sale.orderId, locationId: data.berlinId, note: 'Return without refund', refundRowId: randomUUID() })
+      const lines = [{ orderLineId: sale.lineId, quantity: units, restock: true }]
+      await requestReturn(container, { returnId, lines })
+      await receiveStep(container, { returnId, lines })
+      expect(Number((await summary(sale)).pending_difference)).toBe(-4 * units)
+    }
+
+    type Status = 'succeeded' | 'failed'
+    it.each<[string, Status, boolean, Status, number, Status | null, boolean, string]>([
+      // Title, till status, D1 tagged, D1 status, D1 units, extra Stripe refund, till event, outcome
+      ['R41 C1', 'succeeded', true, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R42 C2', 'succeeded', true, 'failed', 1, 'failed', false, 'rule 2'],
+      ['R43 C3', 'failed', true, 'failed', 1, null, true, 'proven'],
+      ['R44 C4', 'failed', true, 'failed', 1, null, false, 'unproven'],
+      ['R45 C5', 'failed', true, 'failed', 1, 'succeeded', true, 'proven'],
+      ['R46 C6', 'failed', true, 'failed', 1, 'succeeded', false, 'rule 2'],
+      ['R47 C7', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R48 C8 (open limit)', 'succeeded', false, 'failed', 1, 'failed', false, 'unproven'],
+      ['R49 C9a', 'failed', true, 'succeeded', 1, null, true, 'proven'],
+      ['R50 C9b', 'failed', true, 'succeeded', 1, null, false, 'unproven'],
+      ['R51 C10', 'succeeded', true, 'failed', 2, 'failed', false, 'rule 2'],
+    ])('%s checks the till refund against its own Stripe record', async (_, status, tagged, d1Status, units, extraStatus, event, outcome) => {
+      const sale = await sell(2 + units, 400, (2 + units) * 400), id = await issue(sale, 'succeeded')
+      const pi = await intent(sale), { refundId } = (await row(id)).medusa_refunds[0]
+      const [own] = fakeStripe.refunds()
+      expect(fakeStripe.refundKey(own.id)).toBe(refundId)
+      await owe(sale, units)
+      if (tagged) {
+        const d1 = fakeStripe.addDashboardRefund(pi, units * 400, { created: own.created - 3600 })
+        const { applyStripe } = require(`${built}/workflows/tally-order-refund/apply-stripe`)
+        const applied = await applyStripe(container, d1.id)
+        const [recorded] = await db()('refund').where({ id: applied.refundId }).update({ created_at: new Date(d1.created * 1000) }).returning('metadata')
+        expect(recorded.metadata.stripe_refund_id).toBe(d1.id)
+        fakeStripe.setRefundStatus(d1.id, d1Status)
+      } else {
+        await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4 * units } })
+        const d1 = fakeStripe.refunds()[1]
+        const admin = await db()('refund').where({ payment_id: sale.card }).whereNot('id', refundId).first('id', 'metadata')
+        expect(admin.metadata?.stripe_refund_id).toBeUndefined()
+        await ageRefund(admin.id, d1, 3600)
+        fakeStripe.setRefundStatus(d1.id, d1Status)
+      }
+      expect(await liveLines(sale.orderId)).toHaveLength(0)
+      fakeStripe.setRefundStatus(own.id, status)
+      const extra = extraStatus && fakeStripe.addDashboardRefund(pi, 400, { status: extraStatus, created: own.created })
+      if (!event) fakeStripe.setRefundEvent(own.id, 'missing')
+      await sweep()
+      await close(sale)
+      if (outcome === 'rule 1') {
+        await refused(sale, id, `Stripe links Medusa refund ${refundId} to Stripe refund ${own.id}, which is succeeded; nothing written`)
+      } else if (outcome === 'rule 2') {
+        await refused(sale, id, `Other tagged Medusa refunds explain ${units * 400} minor units of the difference. Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; PaymentIntent ${pi}`)
+      } else {
+        const result = await undo(id)
+        expect(result).toMatchObject({ refundId, amountMinor: 400 })
+        if (outcome === 'proven') expect(result).not.toHaveProperty('unproven')
+        else expect(result.unproven).toEqual([status === 'failed' ? own.id : extra!.id])
+        expect(await db()('refund').where({ id: refundId }).first('deleted_at')).toEqual({ deleted_at: expect.any(Date) })
+      }
+      expect(fakeStripe.refunds().find(refund => refund.id === own.id)?.status).toBe(status)
+    })
   },
 })

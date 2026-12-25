@@ -317,13 +317,14 @@ It also undoes a till refund that went back to a web order's Stripe payment, onc
 
 The order's refunded total and transaction total move back by the refund. Its pending difference goes down by the refund, because the store still owes that money to the customer.
 
-**When it refuses.** It refuses and writes nothing whenever it can't prove which refund failed. That includes:
+**When it refuses.** Any of the following makes the command refuse and write nothing.
+
 - Stripe can't be read;
 - Stripe shows no unused failed refund of that amount;
 - two refunds of the same amount can't be told apart;
 - the Medusa refund is tagged with a Stripe refund id, as `apply-stripe` does, and Stripe doesn't show that exact refund as failed or canceled.
-
-When in doubt, the command refuses.
+- For an untagged till refund, Stripe's event links it to a refund whose status is anything other than failed or canceled.
+- Without that event proof, the remaining difference is too small to cover the till refund after accounting for other live Medusa refunds tagged with Stripe refunds that failed, were canceled, or are missing from the PaymentIntent.
 
 **Gaps that need a manual correction.** Medusa Admin 2.21 cannot do these corrections:
 - It has no way to void a refund or remove an order transaction.
@@ -335,8 +336,11 @@ Until the plugin covers these cases (#1396), they need a hand-written `medusa ex
 - **Order transaction.** The refund has no live order transaction, more than one, or one for a different amount.
 
 **Limits of the matching.** It pairs a Medusa refund with a failed Stripe refund created within −60 s/+120 s of it.
+
+- **Stripe's record.** For an untagged till refund, the command checks every Stripe refund of that amount on the payment. Medusa sends its refund id as the idempotency key, which Stripe keeps on the `refund.created` event for 30 days. Reading it needs a Stripe key with read access to Events. If the command undoes a refund without this proof, it lists the failed or canceled Stripe refund ids it matched and asks you to check them in the Stripe Dashboard.
 - **Clock skew.** If the database clock is more than 60 s fast or 120 s slow against Stripe, a genuine failure falls outside that window and the command refuses. Fix the clock and run it again.
-- **Stripe-only refunds.** A refund made only in the Stripe dashboard, or a provider timeout that left a Stripe refund with no Medusa row, can make the command pair the wrong refund. That needs all of these within about two minutes: such a refund, a failure, and a second refund of the same amount on the same payment. Check the order's refunds in the Stripe Dashboard before running the command on a payment with several refunds of the same amount.
+- **A correct undo can be refused.** Suppose the till refund and a tagged Dashboard refund both failed, and a third refund of the same amount succeeded only in Stripe. Without event proof, the tagged refund explains the whole difference. Check what the customer received, pay the missing amount back in the Stripe Dashboard and do not record it in Medusa. The next sweep clears the mismatch.
+- **Stripe-only refunds.** Without event proof, the command can miss a failed refund made in Medusa Admin because it has no Stripe refund id on its Medusa record. A till refund that succeeded can then be paired with a nearby failure of the same amount on the same payment, made only in the Stripe Dashboard or left without a Medusa row by a provider timeout. Check the order's refunds in the Stripe Dashboard before running the command on a payment with several refunds of the same amount.
 
 ### Recording a refund made in the Stripe Dashboard
 
