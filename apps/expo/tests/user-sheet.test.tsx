@@ -135,6 +135,39 @@ it('shows a single sale as its amount alone', async () => {
   expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€5.00');
 });
 
+// Berlin's clocks go forward on 29 March 2026 (23 hours) and back on 25 October 2026 (25 hours).
+it.each([
+  { day: '2026-03-29', start: '2026-03-28T23:00:00.000Z', first: '2026-03-28T23:10:00Z', before: '2026-03-28T22:50:00Z', midnight: '2026-03-29T22:00:00.000Z' },
+  { day: '2026-10-25', start: '2026-10-24T22:00:00.000Z', first: '2026-10-24T22:10:00Z', before: '2026-10-24T21:50:00Z', midnight: '2026-10-25T23:00:00.000Z' },
+])('counts sales today from one local midnight to the next on $day, a day the clocks change', async ({ start, first, before, midnight }) => {
+  vi.stubEnv('TZ', 'Europe/Berlin');
+  await mount();
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const end = Date.parse(midnight);
+    expect(new Date(end).getHours()).toBe(0);
+    vi.setSystemTime(end - 90 * 60_000);
+    const me = 'admin@store.test';
+    const [early, yesterday, late] = todayOrders([[500, 'register-1', 'EUR', me], [900, 'register-1', 'EUR', me], [350, 'register-1', 'EUR', me]]);
+    sales.orders = [{ ...early, createdAt: first }, { ...yesterday, createdAt: before }, late];
+    const figure = () => screen.getByTestId('cashier-sheet-sales-today').textContent;
+    open();
+    expect(figure()).toBe('Your sales today€8.50');
+    expect(watchFresh).toHaveBeenLastCalledWith(useOutboxContext().orders, { selector: { createdAt: { $gte: start } } });
+    // One minute before midnight both sales still count and nothing is read again; one minute after, the new day starts at zero.
+    act(() => { vi.advanceTimersByTime(89 * 60_000); });
+    expect(figure()).toBe('Your sales today€8.50');
+    expect(watchFresh).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(2 * 60_000); });
+    expect(figure()).toBe('Your sales today€0.00');
+    expect(watchFresh).toHaveBeenLastCalledWith(useOutboxContext().orders, { selector: { createdAt: { $gte: midnight } } });
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});
+
 it('omits sales today and does not subscribe while orders is null', async () => {
   vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
   await mount(); open();
