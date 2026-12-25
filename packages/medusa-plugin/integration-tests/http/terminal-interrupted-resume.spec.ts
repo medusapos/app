@@ -340,6 +340,19 @@ medusaIntegrationTestRunner({
       await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
     })
 
+    it.each(['parked', 'interrupted'])('P38 keeps a started card refund unpaid when the session is closed (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await never(sale)
+      await refuseCash(sale)
+      await closeSession(sale)
+      if (state === 'interrupted') await interrupt(item)
+      await resolve(item.id, 'resume')
+      const park = (await ledger(item.id)).needs_admin_reason
+      expect(park).toMatchObject({ reason: 'session_closed', message: `session_closed: refund ${(await row(item.id)).id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` })
+      expectNoAmountToPay(park.message)
+      expect(await paidOut(sale)).toBe(0)
+      expect(await medusa(sale)).toEqual([])
+    })
+
     it('P10 refuses money-not-sent for a started card refund without changing the park', async () => {
       const sale = await sell(3, 400, 800), item = await never(sale)
       await refuseCash(sale)
@@ -545,9 +558,13 @@ medusaIntegrationTestRunner({
     it.each(['parked', 'interrupted'])('P17 refuses another payment before the goods were received (%s)', async state => {
       const sale = await sell(3, 400, 800), item = await failedReceive(sale)
       await refuseCash(sale)
-      await adminRefund(sale, 4)
+      const id = await adminRefund(sale, 4)
       const message = await resumeRefusal(sale, item, state, 'refund_unrecorded')
       expect(message).toBe(outsideMessage(sale.cards[0].id) + providerMessage(sale.system!))
+      const parked = await row(item.id), commandBefore = await ledger(item.id)
+      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(`Refund ${parked.id} has not been received; use resume`))
+      expect(await row(item.id)).toEqual(parked)
+      expect(await ledger(item.id)).toEqual(commandBefore)
     })
 
     it.each(['parked', 'interrupted'])('P17 records the exact Admin refund after the goods were received (%s)', async state => {

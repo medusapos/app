@@ -1028,7 +1028,7 @@ medusaIntegrationTestRunner({
       await resolve(order.id, 'resume')
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin',
         needs_admin_reason: { step: 'session', reason: 'session_closed',
-          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.` } })
+          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       const resend = await post([order])
       expect([resend.status, resend.data]).toEqual([409, parkedRefund(order.id, 'money_unconfirmed')])
       expect(await knex('tally_refund').where({ id: row.id }).first()).toMatchObject({ status: 'needs_admin', medusa_refund_id: null })
@@ -1097,7 +1097,7 @@ medusaIntegrationTestRunner({
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
         step: 'session', reason: 'session_closed',
-        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.` } })
+        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       expect(await loadSessionFigures(container, till.sessionId)).toEqual(figures)
       expect(await stockA()).toBe(stock)
       expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: Number(row.total_minor) / 100 }])
@@ -3199,6 +3199,8 @@ medusaIntegrationTestRunner({
         expect(await returns(sale.orderId)).toEqual([])
       })
 
+      const webCardMoneyUnconfirmed = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491."
+
       it('OC4: a parked Stripe web refund names Stripe and refuses money-not-sent', async () => {
         fakeStripe.reset()
         const { sale, workflow, unit } = await fulfilledOrder(1, 1)
@@ -3208,10 +3210,55 @@ medusaIntegrationTestRunner({
         const order = unit({ totalMinor: 1190 })
         expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
         const parked = await commandRow(order.id)
-        expect(parked.needs_admin_reason.message.endsWith("This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491.")).toBe(true)
-        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('is a Stripe payment the till did not take')
-        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin' })
+        expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: `money probe. ${webCardMoneyUnconfirmed}` } })
+        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(new Error(`Refund ${parked.needs_admin_reason.refundId}: payment ${sale.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked (money_unconfirmed)`))
+        expect(await commandRow(order.id)).toEqual(parked)
         expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('OC4a: moving a started web refund from a closed session keeps its money unconfirmed', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const row = await knexOf()('tally_refund').where({ command_id: order.id }).first()
+        await applied([command('register.session.transition', { sessionId: sale.sessionId, status: 'closed', at: closedAt, counted: { cash: 100 } })])
+        await resolve(order.id, 'resume')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'session_closed', message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+
+        const next = { sessionId: randomUUID(), registerId: sale.registerId }
+        await applied([command('register.session.open', { ...next, openedAt, countedFloatMinor: 100 })])
+        await resolve(order.id, 'move', next.sessionId)
+        expect(await knexOf()('tally_refund').where({ id: row.id }).first('session_id')).toEqual({ session_id: next.sessionId })
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: webCardMoneyUnconfirmed } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('OC4b: a refused second provider leaves a started web Stripe refund unconfirmed on resume', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const knex = knexOf(), payment = await knex('payment').where({ id: sale.paymentId }).first()
+        await knex('payment').insert({ ...payment, id: randomUUID(), provider_id: 'pp_paypal_paypal', payment_session_id: randomUUID() })
+        await resolve(order.id, 'resume')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: webCardMoneyUnconfirmed } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
       })
 
       it('OC5: an adjustment on top of a returned unit is refused as a credit line', async () => {
