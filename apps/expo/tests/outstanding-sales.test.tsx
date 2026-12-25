@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { RxCollection } from 'rxdb';
+import { NEVER } from 'rxjs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { watchFresh, type PosOrder } from '@tallyui/pos';
 import { mergeSales, OutstandingSalesProvider, useOutstandingSales } from '../lib/outstanding-sales';
 
 const watches: { next: (sales: PosOrder[]) => void; unsubscribe: ReturnType<typeof vi.fn> }[] = [];
 vi.mock('@tallyui/pos', () => ({
+  readFresh: vi.fn(async () => []),
   watchFresh: vi.fn(() => ({
     subscribe(next: (sales: PosOrder[]) => void) {
       const unsubscribe = vi.fn();
@@ -16,7 +18,7 @@ vi.mock('@tallyui/pos', () => ({
   })),
 }));
 
-const orders = {} as RxCollection<PosOrder>;
+const orders = { eventBulks$: NEVER } as unknown as RxCollection<PosOrder>;
 const refused = { id: 'one', syncStatus: 'rejected' } as PosOrder;
 const pending = { id: 'two', syncStatus: 'pending', saleId: refused.id } as PosOrder;
 const successor = { id: 'three', saleId: refused.id, syncStatus: 'applied' } as PosOrder;
@@ -80,7 +82,7 @@ it('drops both watches and their sales on the first render for another collectio
   act(() => watches[1].next([successor]));
   expect(seen).toHaveBeenLastCalledWith([refused, successor]);
   seen.mockClear();
-  const other = {} as RxCollection<PosOrder>;
+  const other = Object.create(orders) as RxCollection<PosOrder>;
   view.rerender(tree(other));
   expect(seen).toHaveBeenNthCalledWith(1, []);
   expect(watches[0].unsubscribe).toHaveBeenCalledTimes(1);
