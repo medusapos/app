@@ -1028,7 +1028,7 @@ medusaIntegrationTestRunner({
       await resolve(order.id, 'resume')
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin',
         needs_admin_reason: { step: 'session', reason: 'session_closed',
-          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
+          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       const resend = await post([order])
       expect([resend.status, resend.data]).toEqual([409, parkedRefund(order.id, 'money_unconfirmed')])
       expect(await knex('tally_refund').where({ id: row.id }).first()).toMatchObject({ status: 'needs_admin', medusa_refund_id: null })
@@ -1097,7 +1097,7 @@ medusaIntegrationTestRunner({
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
         step: 'session', reason: 'session_closed',
-        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
+        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       expect(await loadSessionFigures(container, till.sessionId)).toEqual(figures)
       expect(await stockA()).toBe(stock)
       expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: Number(row.total_minor) / 100 }])
@@ -3212,7 +3212,7 @@ medusaIntegrationTestRunner({
         const parked = await commandRow(order.id)
         expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
           reason: 'money_unconfirmed', message: `money probe. ${webCardMoneyUnconfirmed}` } })
-        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(new Error(`Refund ${parked.needs_admin_reason.refundId}: payment ${sale.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked (money_unconfirmed)`))
+        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(new Error(`Refund ${parked.needs_admin_reason.refundId}: payment ${sale.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked`))
         expect(await commandRow(order.id)).toEqual(parked)
         expect(fakeStripe.refunds()).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
@@ -3230,7 +3230,7 @@ medusaIntegrationTestRunner({
         await applied([command('register.session.transition', { sessionId: sale.sessionId, status: 'closed', at: closedAt, counted: { cash: 100 } })])
         await resolve(order.id, 'resume')
         expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
-          reason: 'session_closed', message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
+          reason: 'session_closed', message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
         expect(fakeStripe.refunds()).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
 

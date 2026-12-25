@@ -347,7 +347,7 @@ medusaIntegrationTestRunner({
       if (state === 'interrupted') await interrupt(item)
       await resolve(item.id, 'resume')
       const park = (await ledger(item.id)).needs_admin_reason
-      expect(park).toMatchObject({ reason: 'session_closed', message: `session_closed: refund ${(await row(item.id)).id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` })
+      expect(park).toMatchObject({ reason: 'session_closed', message: `session_closed: refund ${(await row(item.id)).id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` })
       expectNoAmountToPay(park.message)
       expect(await paidOut(sale)).toBe(0)
       expect(await medusa(sale)).toEqual([])
