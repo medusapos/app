@@ -97,8 +97,8 @@ const applied = (batch: OrderRefundEnvelope[], refundId = 'tref_1:0'): Transport
   return { kind: 'results', results: [{ id: batch[0].id, status: 'applied',
     refund: { totalMinor, byMethod: { cash: totalMinor }, refunds: [{ id: refundId, paymentId: 'pay_1', totalMinor, state: 'succeeded' }] } }] };
 };
-const rejected = (code: string) => (batch: OrderRefundEnvelope[]): TransportOutcome => ({ kind: 'results',
-  results: [{ id: batch[0].id, status: 'rejected', error: { code, message: `The store refused: ${code}` } }] });
+const rejected = (code: string, released?: true) => (batch: OrderRefundEnvelope[]): TransportOutcome => ({ kind: 'results',
+  results: [{ id: batch[0].id, status: 'rejected', ...(released && { released }), error: { code, message: `The store refused: ${code}` } }] });
 const sheet = ({ open = true, store = storeOrder, local = order, details }: { open?: boolean; store?: StoreOrder; local?: PosOrder; details?: 'loading' | 'failed' } = {}) => <>
   <OrderDetailSheet order={open ? local : null} onClose={vi.fn()} formatDate={(iso) => iso.slice(0, 10)}
     onRetry={vi.fn()} onFlush={vi.fn()} storeOrder={store} refunds={refunds} refundDetails={details} /><PortalHost /></>;
@@ -519,10 +519,27 @@ describe('Refund in the Orders sheet (#569)', () => {
     reason(form);
     await submit(form);
     fireEvent.click(await screen.findByTestId('order-refund-confirm'));
+    expect((await screen.findByTestId('refund-needs-admin-line')).textContent).toBe(refundNeedsAdminLine('resend_rejected'));
+    expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('The store refused: amount_mismatch');
+    expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(sent(1)).toEqual(sent(0));
+    expect(await refunds.findOne(sent().payload.clientRefundId).exec()).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
+  });
+
+  it('C5c: a released rejection on resume shows the store error and ends the refund', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' }).mockImplementationOnce(async (batch) => rejected('amount_mismatch', true)(batch));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    fireEvent.click(await screen.findByTestId('order-refund-confirm'));
     await waitFor(() => expect(screen.getByTestId('order-refund-error').textContent).toBe('The store refused: amount_mismatch'));
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
     expect(send).toHaveBeenCalledTimes(2);
     expect(sent(1)).toEqual(sent(0));
+    expect((await refunds.findOne(sent().payload.clientRefundId).exec())?.status).toBe('rejected');
   });
 
   it("C6: a rejection shows the store's message; the next confirm sends a new command id, the same refund id and the form's values", async () => {
@@ -1266,7 +1283,7 @@ describe('Resume and records (#642)', () => {
   });
 
   it.each([
-    ['D8b: Confirm with a closed register shows the rejection without retrying', 'order-refund-confirm'],
+    ['D8b: Confirm with a closed register parks a rejected resend without retrying', 'order-refund-confirm'],
     ['D8c: Check again with a closed register shows the store\'s new park without retrying', 'refund-needs-admin-check-again'],
   ])('%s', async (_name, action) => {
     if (action === 'order-refund-confirm') {
@@ -1291,8 +1308,10 @@ describe('Resume and records (#642)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'], shouldAdvanceTime: true });
     await act(async () => { fireEvent.click(button); });
     if (action === 'order-refund-confirm') {
-      expect((await screen.findByTestId('order-refund-error')).textContent).toBe('The store refused: session_closed');
+      expect((await screen.findByTestId('refund-needs-admin-line')).textContent).toBe(refundNeedsAdminLine('resend_rejected'));
+      expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('The store refused: session_closed');
       expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+      expect(await refunds.findOne(sent().payload.clientRefundId).exec()).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
     } else {
       await waitFor(() => expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('admin_check')));
       expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Check this refund in Admin');
