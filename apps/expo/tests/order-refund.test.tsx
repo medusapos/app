@@ -17,6 +17,7 @@ import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { installLogSinks, recentLogs } from '../lib/logging';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
@@ -36,6 +37,7 @@ function classes(node: Element) {
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn<(context: SyncContext, ids: readonly string[]) => Promise<StoreOrder[]>>() }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/pos-connector', async (original) => ({
   ...await original<typeof import('../lib/pos-connector')>(), createPosConnector: () => ({ id: 'medusa', getOrders }),
 }));
@@ -1043,6 +1045,95 @@ describe('Resume and records (#642)', () => {
       payload: { clientRefundId: 'refund-1', orderId: 'order_1', registerId: 'register-1', sessionId: 'session-1', createdAt,
         lines: [{ orderLineId: 'line_1', quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1200, destination: 'cash', reason: 'Damaged' } },
   };
+
+  describe('manager release of a parked refund', () => {
+    const { localStorage: storage, Storage } = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
+    const manager = { approvedBy: 'mgr', approvedByName: 'Mia' };
+    const finding = 'Store confirmed no refund was paid.';
+    const held = { ...pending, error: { code: 'needs_admin', message: 'Check in Admin', data: { reason: 'money_unconfirmed' } } };
+    beforeEach(async () => {
+      vi.stubGlobal('localStorage', storage);
+      installLogSinks();
+      sessionState.session!.capabilities = { ...REFUND_ON, pluginContract: 37 };
+      await refunds.insert(held);
+    });
+    afterEach(() => {
+      vi.mocked(useNetworkOnline).mockReturnValue(true);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      storage.clear();
+    });
+    async function askManager() {
+      render(sheet());
+      fireEvent.click(await screen.findByTestId('refund-needs-admin-release'));
+      fireEvent.change(await screen.findByTestId('refund-release-dialog-reason'), { target: { value: finding } });
+      fireEvent.click(screen.getByTestId('refund-release-dialog-confirm'));
+      expect((await screen.findByTestId('approval-context')).textContent).toBe("A manager's admin login approves the release.");
+    }
+    function signIn(body: object, status = 200) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body, { status })));
+      fireEvent.change(screen.getByTestId('approval-email'), { target: { value: 'mia@store.test' } });
+      fireEvent.change(screen.getByTestId('approval-password'), { target: { value: 'secret' } });
+      fireEvent.click(screen.getByTestId('approval-approve'));
+    }
+    const saved = async () => (await refunds.findOne(held.id).exec())!.toJSON();
+
+    it('records the manager, closes the dialog and sends the next refund under a new id', async () => {
+      await askManager();
+      signIn(manager);
+      await waitFor(() => expect(screen.queryByTestId('order-refund-dialog')).toBeNull());
+      expect(await saved()).toMatchObject({ status: 'rejected', error: { code: 'released_by_manager', data: { ...manager, reason: finding } } });
+      expect(recentLogs()).toContainEqual(expect.objectContaining({ data: expect.objectContaining({ context: expect.objectContaining({
+        type: 'register.refund-released', sessionId: 'session-1', registerId: 'register-1', currency: 'EUR', refundId: held.id,
+      }) }) }));
+      send.mockImplementationOnce(async batch => applied(batch));
+      const form = await openModal();
+      plus(form, 'line_1');
+      reason(form);
+      await submit(form);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      expect(sent().payload.clientRefundId).not.toBe(held.id);
+    });
+
+    it.each(['old plugin', 'offline', 'missing storage'])('explains the hold without offering release for %s', async (gate) => {
+      if (gate === 'old plugin') sessionState.session!.capabilities = { ...REFUND_ON, pluginContract: 36 };
+      if (gate === 'offline') vi.mocked(useNetworkOnline).mockReturnValue(false);
+      if (gate === 'missing storage') vi.stubGlobal('localStorage', undefined);
+      render(sheet());
+      expect((await screen.findByTestId('refund-needs-admin-release-line')).textContent).toBe('A manager can release this refund.');
+      expect(screen.queryByTestId('refund-needs-admin-release')).toBeNull();
+      expect(screen.getByText('No other refund of this order can be made until this one is finished or released.')).toBeTruthy();
+    });
+
+    it('keeps the refund parked on Cancel', async () => {
+      await askManager();
+      fireEvent.click(screen.getByTestId('approval-cancel'));
+      expect((await screen.findByTestId('refund-release-dialog-error')).textContent).toContain('A manager did not approve');
+      expect(await saved()).toMatchObject(held);
+    });
+
+    it.each([
+      [401, 'approval_invalid_credentials', 'Unknown credentials', "That email and password didn't work."],
+      [403, 'approval_forbidden', 'No release right', 'No release right'],
+      [429, 'approval_rate_limited', 'Too many attempts', 'Too many attempts'],
+    ] as const)('shows the refusal for %i and keeps the refund parked', async (status, code, message, expected) => {
+      await askManager();
+      signIn({ code, message }, status);
+      expect((await screen.findByTestId('approval-error')).textContent).toBe(expected);
+      expect(await saved()).toMatchObject(held);
+    });
+
+    it('keeps the refund parked and out of Health when storage is full', async () => {
+      await askManager();
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage full'); });
+      signIn(manager);
+      expect((await screen.findByTestId('refund-release-dialog-error')).textContent).toContain('could not be recorded');
+      expect(await saved()).toMatchObject(held);
+      expect(recentLogs()).not.toContainEqual(expect.objectContaining({ data: expect.objectContaining({
+        context: expect.objectContaining({ type: 'register.refund-released' }),
+      }) }));
+    });
+  });
 
   it('shows the admin notice without a processed toast when the store parks a resumed refund', async () => {
     await refunds.insert(pending);

@@ -79,7 +79,17 @@ export function requestDeviceClearApproval(baseUrl: string, token: string, { ema
   }, options);
 }
 
-// Both plugin approval routes' POST and refusals: the body of a 2xx answer, else the refusal as an ApprovalError. With
+export function requestReleaseApproval(baseUrl: string, token: string, { email, password }: { email: string; password: string },
+  options: ApprovalOptions = {}): Promise<Approval> {
+  return settleApproval(async (fetchWith) => {
+    const { approvedBy, approvedByName } = await postApproval(fetchWith, baseUrl, 'release-approvals', token,
+      { email, password }, DEVICE_CLEAR_REFUSALS, "This store's MedusaPOS plugin can't approve a release yet.");
+    if (typeof approvedBy !== 'string' || !approvedBy) throw new ApprovalError('failed', APPROVE_FAILED);
+    return { approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : email };
+  }, options);
+}
+
+// The plugin approval routes' POST and refusals: the body of a 2xx answer, else the refusal as an ApprovalError. With
 // `missing`, a 404 (a plugin without the route) rejects as `unsupported` with that message.
 async function postApproval(fetchWith: typeof fetch, baseUrl: string, route: string, token: string, payload: Record<string, unknown>,
   refusals = STORE_REFUSALS, missing?: string): Promise<Record<string, unknown>> {

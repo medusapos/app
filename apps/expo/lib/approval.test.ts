@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { APPROVAL_TIMEOUT_MS, ApprovalError, loadApprovers, rememberApprover, requestApproval, requestDeviceClearApproval, requestStoreApproval } from './approval';
+import { APPROVAL_TIMEOUT_MS, ApprovalError, loadApprovers, rememberApprover, requestApproval, requestDeviceClearApproval, requestReleaseApproval, requestStoreApproval } from './approval';
 import type { SessionStorage } from './session';
 
 const baseUrl = 'https://store.test';
@@ -190,6 +190,33 @@ describe('requestDeviceClearApproval', () => {
 
   it('maps a network failure to offline', async () => {
     await expect(clearRequest(route(() => { throw new TypeError('Failed to fetch'); }))).rejects.toMatchObject({ code: 'offline' });
+  });
+});
+
+describe('requestReleaseApproval', () => {
+  const credentials = { email: 'manager@store.test', password: 'secret' };
+  const request = (fetchImpl: typeof fetch) => requestReleaseApproval(baseUrl + '/', 'cashier-token', credentials, { fetchImpl });
+
+  it('posts the credentials with the cashier token and returns only the approver', async () => {
+    const manager = { approvedBy: 'mgr', approvedByName: 'Manager' };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(json({ ...manager, expiresAt: 'tomorrow' }));
+    await expect(request(fetchImpl)).resolves.toStrictEqual(manager);
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(baseUrl + '/tally/v1/release-approvals', expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer cashier-token', 'Content-Type': 'application/json' }),
+      body: JSON.stringify(credentials),
+    }));
+  });
+
+  it.each([
+    [400, 'invalid_payload', 'failed', 'Store refusal'],
+    [401, 'approval_invalid_credentials', 'invalid', "That email and password didn't work."],
+    [401, 'approval_mfa_unsupported', 'failed', 'Store refusal'],
+    [403, 'approval_forbidden', 'failed', 'Store refusal'],
+    [429, 'approval_rate_limited', 'failed', 'Store refusal'],
+    [404, '', 'unsupported', "This store's MedusaPOS plugin can't approve a release yet."],
+    [500, 'unknown', 'failed', "Couldn't check the approval. Try again."],
+  ] as const)('maps %i %s', async (status, code, error, message) => {
+    await expect(request(async () => json({ code, message: 'Store refusal' }, status))).rejects.toMatchObject({ code: error, message });
   });
 });
 
