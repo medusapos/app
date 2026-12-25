@@ -135,17 +135,36 @@ describe('orderDetailFigures', () => {
     }
   });
 
-  it('keeps the price before the discount on a tax-exempt sale', () => {
+  it.each(['order', 'line'])('strikes the original price after a %s discount on a tax-exempt sale', (kind) => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
-    builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1000, currency: 'EUR' } });
-    builder.applyOrderDiscount({ type: 'percentage', value: 10 });
+    const id = builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' } });
+    if (kind === 'line') builder.applyLineDiscount(id, { type: 'fixed', value: 240 });
+    else builder.applyOrderDiscount({ type: 'fixed', value: 240 });
     builder.setTaxExempt(true);
     builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5, taxExempt: true } });
+    const before = structuredClone(order);
     const figures = orderDetailFigures(order);
-    expect(figures.discount).toBe('−€2.00');
-    expect(figures.lineItems[0]).toMatchObject({ unitPrice: '€10.00', total: '€20.00' });
-    expect(figures.lineItems[0]).not.toHaveProperty('originalUnitPrice');
+    expect(figures).toMatchObject({
+      lineItems: [{ quantity: 2, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' }],
+      subtotal: '€24.00', discount: '−€2.40', tax: '€0.00', total: '€21.60',
+      taxLines: [{ label: 'Tax exempt', amount: '€0.00' }],
+    });
+    expect(order).toStrictEqual(before);
+    expect(buildReceiptDataFromPosOrder(order, { storeName: '' }).totals).toMatchObject({
+      subtotalMinor: 2400, discountMinor: 240, taxMinor: 0, totalMinor: 2160,
+    });
+  });
+
+  it('shows no struck price on a tax-exempt sale without a discount', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.setTaxExempt(true);
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5, taxExempt: true } });
+    const [line] = orderDetailFigures(order).lineItems;
+    expect(line).toMatchObject({ unitPrice: '€12.00', total: '€24.00' });
+    expect(line).not.toHaveProperty('originalUnitPrice');
   });
 
   it('keeps the price before the discount when the receipt and order use different tax modes', () => {

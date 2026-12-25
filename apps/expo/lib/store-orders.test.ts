@@ -89,6 +89,19 @@ describe('storeOrderDetailFigures', () => {
     expect(storeOrderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice, originalUnitPrice, total });
   });
 
+  it('strikes the original price and keeps the totals on a discounted tax-exempt store order', () => {
+    const order = storeOrder('order_1', {
+      taxExempt: true,
+      lines: [{ id: 'l1', name: 'Shirt', quantity: 2, subtotalMinor: 2400, subtotalTaxMinor: 0, totalMinor: 2160, taxMinor: 0 }],
+      discountMinor: 240, taxMinor: 0, totalMinor: 2160,
+    });
+    expect(storeOrderDetailFigures(order)).toMatchObject({
+      lineItems: [{ quantity: 2, unitPrice: '€10.80', originalUnitPrice: '€12.00', total: '€21.60' }],
+      subtotal: '€24.00', discount: '−€2.40', tax: '€0.00', total: '€21.60',
+      taxLines: [{ label: 'Tax exempt', amount: '€0.00' }],
+    });
+  });
+
   it('shows zero and the original price when the discount makes a line free', () => {
     const order = storeOrder('order_1', {
       lines: [{ id: 'l1', name: 'Shirt', quantity: 2, subtotalMinor: 2000, subtotalTaxMinor: 0, totalMinor: 0, taxMinor: 0 }],
