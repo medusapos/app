@@ -485,26 +485,35 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   const checkGoods = async (step: 'return' | 'receive') => {
     if (!ctx.continuing || row.received_at) return
     await probe(ctx.trx, order.id)
-    if (row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status === 'received') return
+    const ownStatus = row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status
+    if (ownStatus === 'received') return
+    if (ownStatus === 'partially_received') return park('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. Receive the rest of it in Medusa, then run tally-ledger-resolve ${id} resume.`, 'goods_returned')
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
     if (!outside.length && !noRoom.length) return
     const messages = outside.map(r => {
+      if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
+      if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
       const status = r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
       const kind = r.exchange_id ? 'Exchange return' : r.claim_id ? 'Claim return' : 'Return'
-      return `${kind} ${r.id} is ${status}.`
+      return `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
-    if (row.return_id) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
+    if (row.return_id && ownStatus !== 'canceled') messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     if (!outside.length || outside.some(r => r.exchange_id || r.claim_id)) {
       messages.push('This refund stays parked. Settle the rest in Medusa Admin.')
     } else {
       for (const r of outside) {
-        if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
         const command = `tally-ledger-resolve ${id} return ${r.id}`
-        messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
+        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, leave this refund parked and settle the rest in Medusa Admin. If not, use ${command} other.`)
+        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked. If this refund is for different units, use ${command} other.`)
+        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command: leave this refund parked and settle the rest in Medusa Admin.`)
+        else {
+          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
+          messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
+        }
       }
       messages.push(`After all listed returns are marked other or cancelled, run tally-ledger-resolve ${id} resume.`)
     }
@@ -566,6 +575,10 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       begun = true
     }
     if (lines.length && !row.received_at) {
+      if (!begun) {
+        const parked = await checkGoods('receive')
+        if (parked) return parked
+      }
       await probe(ctx.trx, order.id)
       try {
         await requestReturn(container, { returnId: row.return_id!, lines, actorId })
@@ -609,6 +622,12 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       if (message) return await park(step, message, 'refund_unrecorded')
       if (entry.startedAt) return await park(step, unconfirmed(entry), 'money_unconfirmed')
       await probe(ctx.trx, order.id)
+      if (ctx.continuing) {
+        const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
+          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0).whereRaw("c.reference is distinct from 'refund'")
+          .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
+        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
+      }
       entry.startedAt = new Date().toISOString()
       await write({ medusa_refunds: JSON.stringify(plan), money_started_at: row.money_started_at ??= new Date(entry.startedAt) })
       // Check the lock before paying, then record the refund id before probing for the next entry or applied.

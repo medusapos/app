@@ -1,30 +1,59 @@
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+import { minorToMajor } from '../tally-order-create/money'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
 import { cancelUnreceivedReturn, requestedReturnUnits } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
 
+// A target is resolved even after an "other" note, so the manager can repeat or correct it.
+async function refundGoods(db: Knex, row: RefundRow, target: string | null = null) {
+  const { rows: candidates } = await db.raw(`with candidates as (
+    select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag
+    from "return" r join tally_refund f on f.id = ?
+    where r.order_id = f.order_id and r.deleted_at is null and r.canceled_at is null and r.status <> 'canceled'
+      and exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null
+        and c.change_type in ('return_request', 'exchange', 'claim') and c.status = 'confirmed')
+      and (?::text = r.id or (r.id is distinct from f.return_id and exists (
+        select 1 from order_change c where c.return_id = r.id and c.deleted_at is null and c.status = 'confirmed'
+          and c.change_type in ('return_request', 'exchange', 'claim', 'return_receive')
+          and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute'))))
+    union all
+    select c.id, 'edit', null, null, null from order_change c join tally_refund f on f.id = ?
+    where c.order_id = f.order_id and c.status = 'confirmed' and c.change_type = 'edit' and c.deleted_at is null
+      and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute')
+      and exists (select 1 from order_change_action a where a.order_change_id = c.id and a.deleted_at is null
+        and a.action = 'ITEM_UPDATE' and a.details->>'reference_id' = any(?::text[])
+        and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
+    select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received])
+      from (select i.item_id, sum(i.quantity) held, sum(i.received_quantity) received from return_item i
+        where i.return_id = c.id and i.deleted_at is null group by i.item_id) u) as units
+    from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
+  [row.id, target, CLOCK_SKEW_MINUTES, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
+  const others = await db('tally_refund as f').join('tally_refund as own', 'own.order_id', 'f.order_id')
+    .where('own.id', row.id).whereNot('f.id', row.id).select('f.id', 'f.command_id', 'f.lines', 'f.return_id',
+      db.raw("f.status = 'applied' and f.updated_at < own.created_at as earlier"))
+  return (candidates as { id: string; status: string; exchange_id: string; claim_id: string; tag: string
+    units: Record<string, number[]> | null; notes: { returnId: string; refundId: string; goods: string }[] | null }[]).flatMap(r => {
+    const noted = (id: string, goods: string) => r.notes?.some(n => n.returnId === r.id && n.refundId === id && n.goods === goods)
+    const tagged = others.find(f => f.id === r.tag), recorded = others.filter(f => f.return_id === r.id)
+    const units = row.lines.map(({ orderLineId, quantity }) => {
+      const [held, received] = r.units?.[orderLineId] ?? [0, 0]
+      const taken = recorded.reduce((sum, f) => sum + (f.lines.find(l => l.orderLineId === orderLineId)?.quantity ?? 0), 0)
+      return { orderLineId, quantity, held, free: held - taken, received: received - taken }
+    })
+    if (!target && (noted(row.id, 'other') || tagged?.earlier || (r.status !== 'edit' && !units.some(u => u.held > 0)))) return []
+    const owner = tagged ?? (!units.some(u => u.free > 0) ? recorded.find(f => f.lines.some(l => r.units?.[l.orderLineId] &&
+      units.some(u => u.orderLineId === l.orderLineId && u.held > 0))) : undefined)
+    return [{ ...r, owner, partial: units.some(u => u.free < u.quantity), units,
+      tillMade: tagged || recorded.some(f => !noted(f.id, 'same')) }]
+  })
+}
+
 export async function goodsReturned(container: MedusaContainer, order: RefundOrder, row: RefundRow) {
-  const db = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const { rows: outside }: { rows: { id: string; status: string; exchange_id: string | null; claim_id: string | null }[] } =
-    await db.raw(`select r.id, r.status, r.exchange_id, r.claim_id
-      from "return" r join "order" o on o.id = r.order_id join tally_refund f on f.id = ?
-      where r.order_id = ? and r.deleted_at is null and r.canceled_at is null and r.status <> 'canceled'
-        and r.id is distinct from f.return_id
-        and not exists (select 1 from tally_refund tagged where tagged.id = r.metadata->>'tally_refund_id')
-        and exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null
-          and c.change_type in ('return_request', 'exchange', 'claim') and c.status = 'confirmed'
-          and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute'))
-        and not exists (select 1 from jsonb_array_elements(o.metadata->'tally_refund_returns') note
-          where note->>'refundId' = f.id and note->>'returnId' = r.id and note->>'goods' = 'other')
-        and exists (select 1 from return_item i where i.return_id = r.id and i.deleted_at is null
-          and i.item_id = any(?::text[]) group by i.item_id having sum(i.quantity) > coalesce((
-            select sum((line->>'quantity')::numeric) from tally_refund other, jsonb_array_elements(other.lines) line
-            where other.id <> f.id and other.return_id = r.id and line->>'orderLineId' = i.item_id
-          ), 0))
-      order by r.id`, [row.id, order.id, CLOCK_SKEW_MINUTES, row.lines.map(line => line.orderLineId)])
+  const outside = await refundGoods(container.resolve(ContainerRegistrationKeys.PG_CONNECTION), row)
   const own = row.return_id ? (await requestedReturnUnits(container, [row.return_id])).get(row.return_id) : undefined
   const noRoom = row.lines.flatMap(({ orderLineId, quantity }) => {
     const line = order.lines.find(candidate => candidate.id === orderLineId)
@@ -51,50 +80,45 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     if (row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId))
       throw new Error(`Refund ${row.id}'s money has started or been recorded; nothing written`)
 
-    // A till row pointing at R began it unless its same-goods entry records taking it over from Admin.
-    const { rows: [r] } = await trx.raw(`select r.status, r.exchange_id, r.claim_id from "return" r join "order" o on o.id = r.order_id
-      where r.id = ? and r.order_id = ? and r.deleted_at is null and r.canceled_at is null and r.status <> 'canceled'
-        and exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null
-          and c.change_type in ('return_request', 'exchange', 'claim') and c.status = 'confirmed')
-        and not exists (select 1 from tally_refund f where f.id = r.metadata->>'tally_refund_id'
-          or (f.return_id = r.id and not exists (select 1 from jsonb_array_elements(o.metadata->'tally_refund_returns') n
-            where n->>'refundId' = f.id and n->>'returnId' = r.id and n->>'goods' = 'same')))`, [returnId, orderId])
-    if (!r) throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
+    const [r] = await refundGoods(trx, row, returnId)
+    if (!r || (goods === 'same' && r.tillMade)) throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
+    const order = await loadRefundOrder(container, orderId)
+    if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
     const resume = `tally-ledger-resolve ${commandId} resume`
     let next = `Run ${resume}.`
     let warning: string
     if (goods === 'same') {
+      if (r.status === 'edit') throw new Error(`Order edit ${returnId} cannot be recorded as this refund's goods; nothing written`)
+      const own = await trx('return').where({ order_id: orderId }).whereNot('id', returnId).whereNull('deleted_at').whereNull('canceled_at')
+        .whereIn('status', ['open', 'requested', 'received', 'partially_received']).where(builder => builder.where({ id: row.return_id }).orWhereRaw("metadata->>'tally_refund_id' = ?", [row.id]))
+      const received = own.find(prior => ['received', 'partially_received'].includes(prior.status))
+      if (received) throw new Error(`This refund's own return ${received.id} is ${received.status === 'received' ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
       if (r.exchange_id || r.claim_id) throw new Error(`Return ${returnId} belongs to an exchange or claim; nothing written`)
       if (r.status !== 'received') throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
-      const { rows: units } = await trx.raw(`select i.item_id, sum(i.received_quantity) - coalesce((
-        select sum((line->>'quantity')::numeric) from tally_refund other, jsonb_array_elements(other.lines) line
-        where other.return_id = ? and other.id <> ? and line->>'orderLineId' = i.item_id
-      ), 0) as available from return_item i where i.return_id = ? and i.deleted_at is null group by i.item_id`, [returnId, row.id, returnId])
-      for (const line of row.lines) {
-        const available = units.find((item: { item_id: string }) => item.item_id === line.orderLineId)?.available
-        if (Number(available ?? 0) < line.quantity) throw new Error(`Return ${returnId} has too few received units of ${line.orderLineId}; nothing written`)
-      }
-      const own = await trx('return').where({ order_id: orderId }).whereNull('deleted_at').whereNull('canceled_at')
-        .whereIn('status', ['open', 'requested']).where(builder => builder.where({ id: row.return_id }).orWhereRaw("metadata->>'tally_refund_id' = ?", [row.id]))
+      const short = r.units.find(u => u.received < u.quantity)
+      if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.`)
       for (const prior of own) await cancelUnreceivedReturn(container, prior.id)
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })
       next = `Run ${resume}, or tally-ledger-resolve ${commandId} apply <medusaRefundId> if Medusa already shows this refund's money.`
-      warning = 'Before you resume, check that the customer was not already paid another way.'
+      const { totals } = await trx('order_summary').where({ order_id: orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+      const owed = Math.max(0, -Number(totals.raw_pending_difference?.value ?? totals.pending_difference))
+      warning = `Before you resume, check that the customer was not already paid another way. Medusa shows ${owed.toFixed(order.decimals)} owed on this order. Resume pays ${minorToMajor(Number(row.total_minor), order.decimals)}.`
     } else {
-      const order = await loadRefundOrder(container, orderId)
-      if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
       const { noRoom } = await goodsReturned(container, order, row)
       if (noRoom.length) throw new Error(`Order line ${noRoom[0].orderLineId} has ${noRoom[0].left} units left; this refund's units do not fit; nothing written`)
+      if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
+        await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
       warning = count === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
         : `Resume will return ${count} more units and pay for them. Use other only when the customer brought back ${count} other units.`
+      if (r.status !== 'edit' && r.partial && !r.owner) warning += " If some of its units are this refund's goods, leave this refund parked and settle the rest in Medusa Admin."
     }
 
     const note = { refundId: row.id, returnId, goods }
     await trx('order').where({ id: orderId }).whereRaw("not (coalesce(metadata->'tally_refund_returns', '[]'::jsonb) @> ?::jsonb)", [JSON.stringify([note])])
       .update({ metadata: trx.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb), '{tally_refund_returns}',
         coalesce(metadata->'tally_refund_returns', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify([{ ...note, at: new Date().toISOString() }])]) })
-    const decision = goods === 'same' ? `Goods recorded from return ${returnId}` : `Return ${returnId} recorded as other goods`
+    const decision = goods === 'same' ? `Goods recorded from return ${returnId}` : `${r.status === 'edit' ? 'Order edit' : 'Return'} ${returnId} recorded as other goods`
     const report = `${decision} for refund ${row.id}. This command moved no money and no stock. ${next}`
     const reason = command.needs_admin_reason
     if (reason?.reason === 'goods_returned') await trx('tally_command').where({ id: commandId }).update({
