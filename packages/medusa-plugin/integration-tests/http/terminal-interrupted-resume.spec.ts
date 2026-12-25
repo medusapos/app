@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { ContainerRegistrationKeys, FeatureFlag, MedusaError } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, FeatureFlag } from '@medusajs/framework/utils'
+import { beginOrderEditOrderWorkflow, beginReturnOrderWorkflow, cancelBeginOrderEditWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { fakeStripe } from '../fake-stripe'
 import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harness'
@@ -161,26 +162,98 @@ medusaIntegrationTestRunner({
       await checkResend(sale, item, 400, 1, 'applied')
     })
 
-    it.each(['parked', 'interrupted'])('I12 releases a %s command when its return cannot begin, then the till pays once', async state => {
-      const sale = await sell(), item = refund(sale)
-      // Park before beginReturn so the resume has no existing return to reuse.
+    async function parkBeforeReturn(sale: Sale) {
+      const item = refund(sale)
       jest.spyOn(steps(), 'findOwnOpenReturn').mockRejectedValueOnce(new Error('lookup interrupted'))
       expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
       const current = await row(item.id)
       expect(current).toMatchObject({ status: 'needs_admin', return_id: null, money_started_at: null })
-      if (state === 'interrupted') await interrupt(item)
-      const refusal = state === 'parked' ? new MedusaError(MedusaError.Types.INVALID_DATA, 'return refused') : new Error('return refused')
-      jest.spyOn(steps(), 'beginReturn').mockRejectedValueOnce(refusal)
-      const message = state === 'parked'
-        ? `Refund ${current.id} could not begin its return: ${MedusaError.Types.INVALID_DATA}: return refused; nothing moved; the till's next retry starts it again`
-        : `Refund ${current.id}: return refused; nothing moved`
-      await expect(resolve(item.id, 'resume')).rejects.toThrow(message)
-      expect(await ledger(item.id)).toBeUndefined()
-      expect(await row(item.id)).toBeUndefined()
-      expect(await paidOut(sale)).toBe(0)
+      return { item, refundId: current.id as string }
+    }
+
+    const edit = (sale: Sale) => beginOrderEditOrderWorkflow(getContainer()).run({ input: { order_id: sale.orderId } })
+    const endEdit = (sale: Sale) => cancelBeginOrderEditWorkflow(getContainer()).run({ input: { order_id: sale.orderId } })
+
+    async function expectBeginRefused(sale: Sale, item: Item, refundId: string, paid: number) {
+      expect(await row(item.id)).toMatchObject({ id: refundId, status: 'needs_admin', return_id: null, received_at: null, money_started_at: null })
+      const entry = await ledger(item.id)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { refundId, step: 'return' } })
+      const message = entry.needs_admin_reason.message
+      expect(message).toContain('Medusa would not start the return')
+      expect(message).toContain(`Order (${sale.orderId}) already has an existing active order change`)
+      expect(message).toContain('No money and no stock moved')
+      expect(message).toContain(`Close or finish the open order edit or return on the order, then run tally-ledger-resolve ${item.id} resume`)
+      expectNoAmountToPay(message)
+      expect(await paidOut(sale)).toBe(paid)
+    }
+
+    it.each(['parked', 'interrupted', 'till retry', 'move'])('I12 parks the %s refund while an order edit is open, then resume pays once', async state => {
+      const sale = await sell(3, 400, 800), { item, refundId } = await parkBeforeReturn(sale)
+      if (state === 'interrupted' || state === 'till retry') await interrupt(item)
+      await edit(sale)
+      if (state === 'till retry') {
+        expect(await send(item)).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'admin_check' })
+      } else if (state === 'move') {
+        await closeSession(sale)
+        const next = await open()
+        await resolve(item.id, 'move', next.sessionId)
+        expect((await row(item.id)).session_id).toBe(next.sessionId)
+      } else {
+        await resolve(item.id, 'resume')
+      }
+      await expectBeginRefused(sale, item, refundId, 0)
       expect(await medusa(sale)).toHaveLength(0)
-      expect(await result(item)).toMatchObject({ status: 'applied' })
+      await endEdit(sale)
+      await resolve(item.id, 'resume')
       await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('parks behind an unfinished Admin return and pays once after it is cancelled', async () => {
+      const sale = await sell(), { item, refundId } = await parkBeforeReturn(sale)
+      const { result: change } = await beginReturnOrderWorkflow(getContainer()).run({ input: { order_id: sale.orderId } })
+      await resolve(item.id, 'resume')
+      await expectBeginRefused(sale, item, refundId, 0)
+      await steps().cancelReturn(getContainer(), change.return_id!)
+      await resolve(item.id, 'resume')
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it.each(['parked', 'interrupted', 'till retry'])('a %s refund reuses its return when Medusa cannot cancel its confirmed request', async state => {
+      const sale = await sell(), { item, refundId } = await parkBeforeReturn(sale)
+      if (state !== 'parked') await interrupt(item)
+      const request = steps().requestReturn
+      jest.spyOn(steps(), 'requestReturn').mockImplementationOnce(async (...args) => {
+        await request(...args)
+        throw new Error('request response lost')
+      })
+      if (state === 'till retry') expect(await send(item)).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'admin_check' })
+      else await resolve(item.id, 'resume')
+      const current = await row(item.id)
+      expect(current).toMatchObject({ id: refundId, status: 'needs_admin', return_id: expect.any(String), received_at: null, money_started_at: null })
+      expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return',
+        message: expect.stringContaining(`request response lost (return ${current.return_id} left open: `) } })
+      expect(await paidOut(sale)).toBe(0)
+      await resolve(item.id, 'resume')
+      expect(await db()('return').where({ order_id: sale.orderId })).toEqual([expect.objectContaining({ id: current.return_id, status: 'received' })])
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('keeps a web refund parked across a refused return and a till retry after Admin already paid 4.00', async () => {
+      const sale = await sell(3, 400, 0)
+      const order = db()('order').where({ id: sale.orderId })
+      const { metadata } = await order.clone().first('metadata')
+      await order.update({ metadata: JSON.stringify(Object.fromEntries(Object.entries(metadata).filter(([key]) => !key.startsWith('tally_')))) })
+      const { item, refundId } = await parkBeforeReturn(sale)
+      const adminId = await adminRefund(sale, 4, sale.system!)
+      await edit(sale)
+      await resolve(item.id, 'resume')
+      await expectBeginRefused(sale, item, refundId, 400)
+      await endEdit(sale)
+      expect(await send(item)).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'admin_check' })
+      await expectBeginRefused(sale, item, refundId, 400)
+      await resolve(item.id, 'resume')
+      await checkResend(sale, item, 400, 1, 'needs_admin', 'refund_unrecorded')
+      expect(await medusa(sale)).toMatchObject([{ id: adminId }])
     })
 
     it('I13 lists the interrupted refund and its resume command only after the lease', async () => {
