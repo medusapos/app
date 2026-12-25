@@ -11,7 +11,8 @@ import {
   formatMoney, type OrderRefundEnvelope, type ServerCapabilities, type StoreOrder, type StoreOrderLine, type StoreOrderRefund, type SyncContext,
 } from '@tallyui/core';
 import {
-  addPosRefundCollection, createOrderBuilder, finalizeOrder, refundNeedsAdminLine, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
+  addPosRefundCollection, createOrderBuilder, finalizeOrder, RefundAnswerPendingError, refundNeedsAdminLine, submitOrderRefund,
+  type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
@@ -1255,6 +1256,41 @@ describe('Resume and records (#642)', () => {
     const records = (await refunds.find().exec()).map((doc) => doc.toJSON());
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ status: 'pending', error: { code: 'needs_admin' } });
+  });
+
+  // The plugin checks the refund right before it looks the command up, so this answer says nothing of the earlier send (#1981).
+  it.each([
+    ['after a lost answer', 'order-refund-confirm', 'resend_rejected', 'The store refused: forbidden'],
+    ['after a parked answer', 'refund-needs-admin-check-again', 'money_unconfirmed', 'Stored response'],
+  ])('D6d: a resend refused as forbidden without released keeps the refund and blocks a new one %s', async (_name, action, line, message) => {
+    if (action === 'order-refund-confirm') send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    else send.mockImplementationOnce(parked('money_unconfirmed', 'Stored response'));
+    send.mockImplementationOnce(async (batch) => rejected('forbidden')(batch));
+    const view = render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    fireEvent.click(await screen.findByTestId(action));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine(line)));
+    expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe(message);
+    expect(screen.getByTestId('refund-needs-admin-check-again')).toBeTruthy();
+    expect(sent(1)).toStrictEqual(sent(0));
+    const records = (await refunds.find().exec()).map((doc) => doc.toJSON());
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ id: sent().payload.clientRefundId, status: 'pending', error: { code: 'needs_admin' } });
+
+    // The order opened again shows the kept refund and no way to start another, and a new one sent past the screen is refused.
+    view.unmount();
+    render(sheet({ store: twoUnits }));
+    expect(await screen.findByTestId('refund-needs-admin-line')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-refund')).toBeNull();
+    expect(screen.queryByTestId('refund-modal')).toBeNull();
+    const next = { ...sent(), id: 'cmd-next', payload: { ...sent().payload, clientRefundId: 'refund-next' } };
+    await expect(submitOrderRefund({ refunds, transport: { send }, envelope: next })).rejects.toThrow(RefundAnswerPendingError);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await refunds.count().exec()).toBe(1);
   });
 
   it('D7: switching to another order waits for that order’s records', () => {
