@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag, MedusaError } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { fakeStripe } from '../fake-stripe'
 import { moneyNotSentHarness } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
@@ -641,7 +642,7 @@ medusaIntegrationTestRunner({
       expect(message).toBe(unpaidCard(sale) + 'In Medusa Admin, refund only the amount still to pay on each payment named for it. Then use tally-ledger-resolve apply <medusaRefundId>, once for each refund made. Do not use resume again before that.')
       const wrong = sale.cards[1].id, id = await adminRefund(sale, 4, wrong)
       const outside = await resumeRefusal(sale, item, state, 'refund_unrecorded')
-      expect(outside).toBe(outsideMessage(wrong) + ` This refund has nothing to pay on payment ${wrong}, so apply cannot take a refund made there. If it was made for this refund, the customer already has the money and no command can record it. See medusapos/app#1972. ` + readme)
+      expect(outside).toBe(outsideMessage(wrong) + ` This refund has nothing to pay on payment ${wrong}, so apply cannot take a refund made there. If it was made for this refund, the customer already has that amount and no command can record it. See medusapos/app#1972. ` + readme)
       const before = await snapshot(sale)
       await expect(resolve(item.id, 'apply', id)).rejects.toThrow(`Refund ${id} is not a refund of order ${sale.orderId}'s payment; nothing written`)
       expect(await snapshot(sale)).toEqual(before)
@@ -757,6 +758,109 @@ medusaIntegrationTestRunner({
       expect(await ledger(item.id)).toMatchObject({ status: 'applied', result: original })
       expect(await medusa(sale)).toEqual(refunds)
       expect(await paidOut(sale)).toBe(paid)
+    })
+
+    const applyEnding = ' and use tally-ledger-resolve apply <medusaRefundId>, once for each refund made'
+    const unreceivedEnding = ' once. No command can record it yet, because the returned goods were not received or the refund was made by an older plugin version (medusapos/app#1972)'
+    function expectRepayment(message: string, id: string, remaining: string, ending: string) {
+      expect(message).toContain(`Medusa refund ${id} was recorded after a refund on this order went unpaid, so the customer may already have this money. Work out what they are still owed. ` +
+        `If it is all of this refund (${remaining}), refund it in Medusa Admin${ending}; if it is less, it needs a manual correction, see the operator docs.`)
+      expect(message).not.toContain('Still to pay')
+    }
+
+    describe.each([true, false])('goods received: %s', received => {
+      it.each(['parked', 'interrupted'])('P31 checks the baselined refund before naming an amount (%s)', async state => {
+        const sale = await sell(3, 400, 800), item = received ? await receivedWithoutStart(sale) : await failedReceive(sale)
+        await refuseCash(sale)
+        const card = sale.cards[0].id, first = await adminRefund(sale, 4)
+        await baseline(sale.orderId, first, 'hand-made')
+        const message = await resumeRefusal(sale, item, state, 'payment_provider')
+        expectRepayment(message, first, `4.00 on payment ${card} (provider pp_stripe_terminal)`, received ? applyEnding : unreceivedEnding)
+        if (!received) expect(message).not.toContain('tally-ledger-resolve apply')
+        const second = await adminRefund(sale, 4)
+        const outside = await resumeRefusal(sale, item, state, 'refund_unrecorded')
+        expect(outside).toContain(`refund_unrecorded: payment ${card} shows 8.00 refunded, tally_refund records 4.00. Do not refund it again.`)
+        if (received) {
+          expect(outside).toContain(`If one Medusa refund of exactly 4.00 on payment ${card} was made for this refund, record it with tally-ledger-resolve apply <medusaRefundId>.`)
+          await resolve(item.id, 'apply', second)
+          expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refund_id: second })
+          expect((await ledger(item.id)).status).toBe('applied')
+        } else {
+          expect(outside).toContain('cannot be recorded with apply yet because its returned goods were not received or it was made by an older plugin version. See medusapos/app#1972.')
+          expect(outside).not.toContain('tally-ledger-resolve apply')
+        }
+        expect((await medusa(sale)).map(part => part.id).sort()).toEqual([first, second].sort())
+      })
+    })
+
+    it.each(['parked', 'interrupted'])('P32 checks a baselined remainder after the session closed (%s)', async state => {
+      const sale = await sell(3, 400, 400, 400), { item, id } = await firstCardRecorded(sale, 4, false)
+      await unlinkSecondCard(sale)
+      const cash = await adminRefund(sale, 4, sale.system!)
+      await baseline(sale.orderId, cash, 'hand-made')
+      await closeSession(sale)
+      const message = await resumeRefusal(sale, item, state, 'session_closed')
+      expectRepayment(message, cash, `4.00 on payment ${sale.cards[1].id} (provider pp_stripe_terminal), 4.00 on payment ${sale.system} (provider pp_system_default)`,
+        ' once. The register session has closed, so no command can record it (medusapos/app#1494)')
+      expect(message).not.toContain('tally-ledger-resolve apply')
+      expect((await medusa(sale)).map(part => part.id).sort()).toEqual([id, cash].sort())
+    })
+
+    it('P33 checks the same baselined card payment for both parked refunds', async () => {
+      const sale = await sell(3, 400, 800), first = await receivedWithoutStart(sale), second = await receivedWithoutStart(sale)
+      await refuseCash(sale)
+      for (const item of [first, second]) expect(await row(item.id)).toMatchObject({ status: 'needs_admin',
+        medusa_refunds: [{ paymentId: sale.cards[0].id, totalMinor: 400, startedAt: null, refundId: null }] })
+      const id = await adminRefund(sale, 4)
+      await baseline(sale.orderId, id, 'hand-made')
+      for (const item of [first, second]) expectRepayment(await resumeRefusal(sale, item, 'parked', 'payment_provider'), id,
+        `4.00 on payment ${sale.cards[0].id} (provider pp_stripe_terminal)`, applyEnding)
+      expect(await medusa(sale)).toMatchObject([{ id }])
+    })
+
+    describe.each([true, false])('goods received: %s', received => {
+      it.each(['parked', 'interrupted'])('P34 reports the refund made only in Stripe (%s)', async state => {
+        const sale = await sell(3, 400, 800), item = received ? await receivedWithoutStart(sale) : await failedReceive(sale)
+        await refuseCash(sale)
+        fakeStripe.addDashboardRefund(sale.cards[0].pi, 400)
+        const message = await resumeRefusal(sale, item, state, 'payment_provider')
+        expect(message).toBe(`Refund ${(await row(item.id)).id}: Stripe shows 400 refunded on payment ${sale.cards[0].id}, Medusa 0; check both in Medusa Admin and the Stripe dashboard; it stays parked.`)
+        expect(await medusa(sale)).toEqual([])
+      })
+    })
+
+    it.each(['parked', 'interrupted'])('P35 names only the total when the old payment is unknown (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await receivedWithoutStart(sale)
+      await refuseCash(sale)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]', money_started_at: null, medusa_refund_id: null })).toBe(1)
+      const before = await row(item.id)
+      expect(before).toMatchObject({ received_at: expect.any(Date), medusa_refunds: [], money_started_at: null, medusa_refund_id: null })
+      const message = await resumeRefusal(sale, item, state, 'payment_provider')
+      expect(message).toBe(`Still to pay: 4.00. The plugin cannot send it because it cannot refund payment ${sale.system} (provider pp_stripe_stripe) of this sale. ` +
+        'In Medusa Admin, refund only that amount, once, on the payment this refund was for. No command can record it yet, because the returned goods were not received or the refund was made by an older plugin version. Resume will then answer refund_unrecorded, which is expected. See medusapos/app#1972.')
+      expect(await row(item.id)).toEqual(state === 'parked' ? before : { ...before, updated_at: expect.any(Date) })
+      expect(await medusa(sale)).toEqual([])
+    })
+
+    it.each(['parked', 'interrupted'])('P37 checks a baselined refund when the old payment is unknown (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await receivedWithoutStart(sale)
+      await refuseCash(sale)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]', money_started_at: null, medusa_refund_id: null })).toBe(1)
+      const id = await adminRefund(sale, 4)
+      await baseline(sale.orderId, id, 'hand-made')
+      const message = await resumeRefusal(sale, item, state, 'payment_provider')
+      expectRepayment(message, id, '4.00', unreceivedEnding)
+      expect(message).not.toContain('tally-ledger-resolve apply')
+      expect(await medusa(sale)).toMatchObject([{ id }])
+    })
+
+    it.each(['parked', 'interrupted'])('P36 explains both outside refunds after one part was recorded (%s)', async state => {
+      const sale = await sell(4, 400, 800, 400), { item, id } = await firstCardRecorded(sale, 8)
+      const card = sale.cards[1].id, match = await adminRefund(sale, 4, card), cash = await adminCashRefund(sale)
+      const message = await resumeRefusal(sale, item, state, 'refund_unrecorded')
+      expect(message).toContain(`If one Medusa refund of exactly 4.00 on payment ${card} was made for this refund, record it with tally-ledger-resolve apply <medusaRefundId>.`)
+      expect(message).toContain(`This refund has nothing to pay on payment ${sale.system}, so apply cannot take a refund made there. If it was made for this refund, the customer already has that amount and no command can record it.`)
+      expect((await medusa(sale)).map(part => part.id).sort()).toEqual([id, match, cash].sort())
     })
   },
 })

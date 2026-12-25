@@ -2192,7 +2192,7 @@ medusaIntegrationTestRunner({
         const row = await knex('tally_refund').where({ command_id: order.id }).first()
         await expect(refusal).rejects.toThrow(row.id)
         await expect(refusal).rejects.toThrow(`tally-ledger-resolve.js ${order.id} apply ${medusa.id}`)
-        await expect(refusal).rejects.toThrow('or hand-made if an admin made it')
+        await expect(refusal).rejects.toThrow('or hand-made only if it was made for something else')
         await resolve(order.id, 'resume')
         expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'refund_unrecorded' } })
         expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: 1.17 }])
