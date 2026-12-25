@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { READER_UNCHECKED } from '../lib/card-reader';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -42,6 +43,7 @@ function products(state: 'offline' | 'synced') {
 
 beforeEach(async () => {
   setWindowWidth(1280);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
@@ -65,12 +67,13 @@ afterEach(async () => {
 /** Shirt €12.00 + 25% tax: €15.00 to pay, at the tender with Cash picked. */
 async function checkout(state: 'offline' | 'synced', phone = false) {
   products(state);
-  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  const view = await act(async () => render(<><ProductsScreen /><PortalHost /></>));
   fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
   if (phone) fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   expect(tenderBalance()).toBe('€15.00');
   pickMethod('cash');
+  return view;
 }
 
 async function takeAndAsk() {
@@ -88,6 +91,7 @@ it('offline: cash and manual card say they will be sent later and a cash take as
   const dialog = await takeAndAsk();
   expect(dialog.textContent).toContain('Take €15.00 in Cash while offline?');
   expect(dialog.textContent).toContain(DESCRIPTION);
+  expect(dialog.textContent).not.toContain(READER_UNCHECKED);
   expect(screen.getByTestId('tender-offline-confirm-confirm').textContent).toBe('Take €15.00 in Cash');
   expect(screen.getByTestId('tender-offline-confirm-cancel').textContent).toBe('Cancel');
   expect(tenderLegs()).toEqual([]);
@@ -132,7 +136,68 @@ it('offline: confirm takes the leg as an online take would', async () => {
   await screen.findByRole('button', { name: 'New sale' });
   expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
   expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 1500 })]);
+  expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference).toBeUndefined();
 }, 15000);
+
+function remember(terminal: { provider: string; currency: string[] } | null) {
+  localStorage.setItem('medusapos.store-terminal.' + useSession().session!.baseUrl,
+    JSON.stringify({ contract: 22, terminal, readAt: Date.now() }));
+}
+
+it('offers only the reader card after an offline restart at a reader store', async () => {
+  remember({ provider: 'stripe', currency: ['eur'] });
+  await checkout('offline');
+  expect(within(screen.getByTestId('tender-method-external')).getByText('Needs a connection')).toBeTruthy();
+  pickMethod('external');
+  const send = screen.getByRole('button', { name: /^Send .* to Card terminal$/ });
+  expect(send.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => { fireEvent.click(send); });
+  expect(screen.queryByRole('textbox', { name: 'Terminal reference' })).toBeNull();
+  expect(screen.queryByTestId('tender-reader-unchecked')).toBeNull();
+  expect(screen.queryByTestId('tender-offline-refused')).toBeNull();
+  expect(tenderLegs()).toEqual([]);
+  expect(useOutboxContext().record).not.toHaveBeenCalled();
+});
+
+it.each([['', 1280], ['A1B2', 390], ['💳'.repeat(120), 1280]] as const)(
+  'marks a manual card with its reference %s at %ipx when the reader was not checked', async (reference, width) => {
+    setWindowWidth(width);
+    await checkout('offline', width === 390);
+    expect(screen.getByTestId('tender-reader-unchecked').textContent).toBe(READER_UNCHECKED);
+    pickMethod('external');
+    if (reference) fireEvent.change(screen.getByLabelText('Terminal reference'), { target: { value: reference } });
+    const dialog = await takeAndAsk();
+    expect(within(dialog).getByText(`${DESCRIPTION} ${READER_UNCHECKED}`)).toBeTruthy();
+    await confirmOfflineTake();
+    await screen.findByRole('button', { name: 'New sale' });
+    const expected = reference ? `No reader checked · ${reference}`.slice(0, 255) : 'No reader checked';
+    expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference).toBe(expected);
+  });
+
+it('takes a manual card without a warning or a mark with a fresh remembered off answer', async () => {
+  remember(null);
+  await checkout('offline');
+  expect(screen.queryByTestId('tender-reader-unchecked')).toBeNull();
+  pickMethod('external');
+  expect((await takeAndAsk()).textContent).not.toContain(READER_UNCHECKED);
+  await confirmOfflineTake();
+  await screen.findByRole('button', { name: 'New sale' });
+  expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments[0].reference).toBeUndefined();
+});
+
+it('asks for the terminal when the store comes back until this run has an answer', async () => {
+  const view = await checkout('offline');
+  expect(screen.getByTestId('tender-reader-unchecked')).toBeTruthy();
+  const requests = vi.fn(async (url: string) => url.endsWith('/tally/v1/info')
+    ? Response.json({ contracts: {}, pluginContract: 22 }) : new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', requests);
+  for (const state of ['synced', 'offline', 'synced'] as const) {
+    products(state);
+    await act(async () => view.rerender(<><ProductsScreen /><PortalHost /></>));
+    expect(requests.mock.calls.filter(([url]) => url.endsWith('/tally/v1/info'))).toHaveLength(1);
+    expect(screen.queryByTestId('tender-reader-unchecked')).toBeNull();
+  }
+});
 
 it('online: no Offline marks, and a take records the leg with no question', async () => {
   await checkout('synced');

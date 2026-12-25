@@ -19,6 +19,7 @@ import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
 import { confirmOfflineTake, keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry, tenderLegRows } from './tender-pane';
+import { rememberNoReader } from './store-terminal-answer';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
@@ -71,6 +72,7 @@ beforeEach(async () => {
     variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 19.2, currency_code: 'eur' }] }] }],
     state: 'synced', error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null,
     reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
+  rememberNoReader(session.baseUrl);
   store = await openOrderStore(session.baseUrl);
   record.mockReset().mockResolvedValue(undefined);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, record, state: { pending: 0, sending: false },
