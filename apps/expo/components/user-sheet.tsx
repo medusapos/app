@@ -9,7 +9,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
-import { localDay, localDayStartIso, salesRoomFigures } from '../lib/reports';
+import { countedSales, localDay, localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
 
@@ -66,7 +66,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   }, [open, filters.range.from]);
   useEffect(() => {
     if (!open || !orders) return;
-    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe(setSales);
+    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe((rows) => setSales(countedSales(rows)));
     return () => subscription.unsubscribe();
   }, [open, orders, filters]);
   const { cashiers, names, signedInAt } = useMemo(() => {
@@ -96,8 +96,8 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const opener = openerName(register.session?.opened_by, session.email, displayName, names);
   const showAdmin = Platform.OS === 'web';
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
-  // A refused sale is left out: v2 counts completed orders only, and taken again as a new sale it would count twice.
-  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email && order.syncStatus !== 'rejected'),
+  // A refused sale counts until the drawer stops counting it.
+  const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email),
     filters, currency).figures.totals;
   const ownSales = salesCountText(totals.orderCount);
   const sinceText = since && `since ${since}`;

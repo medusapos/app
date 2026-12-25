@@ -484,6 +484,17 @@ describe('ReportsScreen', () => {
     const usd = closureContext('USD', { name: 'Test shop' }).formatMoney('5.00');
     expect(screen.getByTestId('reports-currency-USD').textContent).toBe(`USD: ${usd} · 1 order · average ${usd}`);
   });
+  it.each([false, true])('counts a refused sale once with a replacement present: %s', async (replaced) => {
+    const refused = order(900, 'cash', { syncStatus: 'rejected' });
+    await store.orders.insert(order(1550, 'cash'));
+    await store.orders.insert(refused);
+    if (replaced) await store.orders.insert(order(900, 'cash', { saleId: refused.id }));
+    mount();
+    const total = closureContext('EUR', { name: 'Test shop' }).formatMoney('24.50');
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(total));
+    expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
+  });
+
   it('shows yen totals and averages without decimals', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(500, 'cash', { currency: 'JPY' }));

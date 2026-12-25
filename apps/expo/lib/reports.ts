@@ -1,9 +1,16 @@
 import type { SalesFilters } from '@tallyui/components';
 import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, inRange, minorToDecimal, presetRange, productCategories, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import { adminRejected, clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, discardedWithPayBack, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, settledAwayOnStore, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { COUPON_DATE_PRESET_LABELS } from './coupon-filters';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
+
+/** The drawer's rule for refused sales follows TallyUI's replacement check and countsAsZTransaction. */
+export function countedSales(orders: readonly PosOrder[]): PosOrder[] {
+  const replaced = replacedOrderIds(orders);
+  return orders.filter((order) => !replaced.has(order.id) && !discardedWithPayBack(order)
+    && !adminRejected(order) && !settledAwayOnStore(order));
+}
 
 export function localDay(at: Date): string {
   return `${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;

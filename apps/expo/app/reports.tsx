@@ -23,7 +23,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, countedSales, downloadCsv, localDay, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -92,7 +92,7 @@ export default function ReportsScreen() {
   }, [filters]);
   useEffect(() => {
     if (!orders) return;
-    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(windowFrom) } } }).subscribe(setSales);
+    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(windowFrom) } } }).subscribe((rows) => setSales(countedSales(rows)));
     return () => subscription.unsubscribe();
   }, [orders, windowFrom]);
   const refundsWindow = useMemo(() => ({ from: windowFrom, to: filters.range.to }), [windowFrom, filters.range.to]);
