@@ -248,6 +248,10 @@ uncanceled fulfilment), the script logs it, exits non-zero and leaves the row `n
 run `reject` again, not `apply`: an `apply` would leave the cancelled order unmarked, and it would count next to the new one.
 Cancelling the order by hand is fine: `reject` still takes back the plugin's top-up. See the ADR 0003 amendment of 2026-09-29.
 `reject` marks the canceled order `tally_rejected`, and register figures skip it.
+
+A refund command refused with `released: true` stays refused. The till makes a new command id for a new attempt.
+A parked refund still has no `reject` action.
+
 **A parked `order.refund`** (ADR 0026) carries `needs_admin_reason` `{ orderId, clientRefundId, refundId, step, message, reason? }`, where
 `step` is where it stopped (`return`, `receive`, `refund`, `park` or `session`). Its `tally_refund` row records what already ran
 (`return_id`, `received_at`, `money_started_at`, `medusa_refund_id`). `tally-ledger-resolve.js <commandId> resume` runs the missing

@@ -9,6 +9,17 @@ const warnings = [
 const applied = { id: 'command_123', status: 'applied', serverRefs, warnings }
 const rejected = { id: 'command_123', status: 'rejected', error: { code: 'invalid', message: '' } }
 
+it('keeps released only on a stored refusal', () => {
+  expect(parseCommandResult({ ...rejected, released: true })).toEqual({ ...rejected, released: true })
+  for (const status of ['applied', 'duplicate']) {
+    expect(parseCommandResult({ ...applied, status, released: true })).toEqual({ ...applied, status })
+  }
+})
+
+it.each([false, 'true', 1, null])('drops released=%j on a refusal', released => {
+  expect(parseCommandResult({ ...rejected, released })).toEqual(rejected)
+})
+
 it('keeps a stored register_session_unknown warning and drops its unknown keys', () => {
   const warning = { code: 'register_session_unknown', sessionId: 'x'.repeat(36) }
   expect(parseCommandResult({ ...applied, warnings: [{ ...warning, extra: true }] }))

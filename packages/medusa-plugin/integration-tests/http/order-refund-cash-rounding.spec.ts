@@ -119,6 +119,7 @@ medusaIntegrationTestRunner({
     async function expectMismatch(till: Till, submission: ReturnType<typeof refund>, expectedRoundingMinor: number, requestedRoundingMinor: number) {
       const [result] = await post([submission])
       expect(result.status).toBe('rejected')
+      expect(result).toHaveProperty('released', true)
       expect(result.error).toEqual({ code: 'amount_mismatch', message: expect.any(String), data: { expectedRoundingMinor, requestedRoundingMinor } })
       expect(await refundRows(till.orderId)).toEqual([])
       expect(await medusaRefunds(till.orderId)).toEqual([])
@@ -213,6 +214,7 @@ medusaIntegrationTestRunner({
       const till = await sell(124, 2, 2)
       const [refused] = await post([refund(till, 2, 251, 2)])
       expect(refused.status).toBe('rejected')
+      expect(refused).toHaveProperty('released', true)
       expect(refused.error).toEqual({ code: 'amount_mismatch', message: expect.any(String), data: { expectedMinor: 251, serverMinor: 250 } })
       expect(await refundRows(till.orderId)).toEqual([])
       expect(await medusaRefunds(till.orderId)).toEqual([])
@@ -391,6 +393,7 @@ medusaIntegrationTestRunner({
       const { code, message, data } = quoted
       const [result] = await post([refund(till, 2, 251, 3)])
       expect(result.status).toBe('rejected')
+      expect(result).toHaveProperty('released', true)
       expect(result.error).toEqual({ code, message, data })
       expect(await refundRows(till.orderId)).toEqual([])
       expect(await medusaRefunds(till.orderId)).toEqual([])

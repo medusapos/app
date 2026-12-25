@@ -1672,6 +1672,19 @@ medusaIntegrationTestRunner({
         expect(await backfill('apply')).toEqual([summary(': marked 0', '1 (already marked 1, not canceled 0, missing 0, no orderId 0)')])
       })
 
+      it('tally-ledger-backfill-rejected reads only sales: a refused refund marks nothing and is never named', async () => {
+        const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        const { sale, orderId } = await rejectUnmarked()
+        const type = (value: string) => knex('tally_command').where({ id: sale.id }).update({ type: value })
+        await type('order.refund')
+        expect(await backfill('apply')).toEqual([summary(': marked 0')])
+        expect((await orderRow(orderId)).metadata).not.toHaveProperty('tally_rejected')
+        await type('order.create')
+        expect((await backfill('apply')).pop()).toBe(summary(': marked 1'))
+        await type('order.refund')
+        expect((await backfill('undo'))[0]).toBe(`tally_ledger_backfill_rejected: command none, order ${orderId}, session none: cash 1000`)
+      })
+
       it('tally-ledger-backfill-rejected without apply writes nothing and reports what it would mark', async () => {
         const sessionId = await openSession()
         const { sale, orderId } = await rejectUnmarked(sessionSale(sessionId))
