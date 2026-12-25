@@ -43,7 +43,7 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     // Only orders apply marked: an order tally-ledger-resolve marked itself has no tally_rejected_by.
     const orders: Order[] = await knex('order').select(columns).whereNull('deleted_at')
       .whereRaw("metadata->>'tally_rejected_by' = 'backfill'").orderBy('id')
-    const commands: { id: string; order_id: string }[] = await knex('tally_command').where({ status: 'rejected' }).whereNull('deleted_at')
+    const commands: { id: string; order_id: string }[] = await knex('tally_command').where({ type: 'order.create', status: 'rejected' }).whereNull('deleted_at')
       .select('id', knex.raw("result->'error'->'data'->>'orderId' as order_id"))
     for (const order of orders) order.sessions = sessionsOf(order)
     for (const order of orders) order.command = commands.find(row => row.order_id === order.id)?.id ?? 'none'
@@ -54,7 +54,7 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     return
   }
   const rows: { id: string; order_id: string | null }[] = await knex('tally_command')
-    .select('id', knex.raw("result->'error'->'data'->>'orderId' as order_id")).where({ status: 'rejected' })
+    .select('id', knex.raw("result->'error'->'data'->>'orderId' as order_id")).where({ type: 'order.create', status: 'rejected' })
     .whereRaw("result->'error'->>'code' = 'platform_error'")
     .whereRaw("result->'error'->'data'->>'platformCode' = 'TALLY_ADMIN_REJECTED'")
     .whereNull('deleted_at')
