@@ -2941,7 +2941,7 @@ medusaIntegrationTestRunner({
         const entry = await commandRow(item.id)
         expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return', refundId: id } })
         expect(entry.needs_admin_reason.message).toContain(`Cannot request to return more items than what was fulfilled for item ${sale.lineId}`)
-        expect(entry.needs_admin_reason.message).toContain('No money and no stock moved')
+        expect(entry.needs_admin_reason.message).toContain('This run moved no money and no stock')
         expect(entry.needs_admin_reason.message).toContain(`tally-ledger-resolve ${item.id} resume`)
         const cancelled = await knex('return').where({ order_id: sale.orderId }).whereNot({ id: other })
         expect(cancelled).toEqual([expect.objectContaining({ deleted_at: expect.any(Date), metadata: { tally_refund_id: id } })])
