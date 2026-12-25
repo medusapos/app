@@ -9,6 +9,11 @@ import { seed } from './seed'
 const openedAt = '2026-01-01T08:00:00.000Z'
 const built = '../../.medusa/server/src'
 
+export function expectNoAmountToPay(message: string) {
+  expect(message).not.toMatch(/\d+[.,]\d\d/)
+  expect(message).not.toMatch(/refund it in Medusa Admin|refund only|still to pay/i)
+}
+
 export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptions, 'api' | 'getContainer'>) {
   let container: MedusaContainer, data: Awaited<ReturnType<typeof seed>>, headers: Record<string, string>, restoreFetch: () => void
   beforeAll(() => { restoreFetch = installFakeStripeFetch() })
