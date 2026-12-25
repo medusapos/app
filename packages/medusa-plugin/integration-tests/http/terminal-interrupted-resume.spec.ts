@@ -435,5 +435,19 @@ medusaIntegrationTestRunner({
       expect(await medusa(sale)).toHaveLength(0)
       expect(await paidOut(sale)).toBe(0)
     })
+
+    it('P16 completes an old applied refund that never recorded its payments, even with a refused provider', async () => {
+      const sale = await sell(3, 400, 800), item = refund(sale), original = await result(item)
+      expect(original.status).toBe('applied')
+      await interrupt(item, 'applied')
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })).toBe(1)
+      expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refund_id: expect.any(String) })
+      expect(await db()('payment').whereIn('id', sale.ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(sale.ids.length)
+      const paid = await paidOut(sale), refunds = await medusa(sale)
+      await resolve(item.id, 'resume')
+      expect(await ledger(item.id)).toMatchObject({ status: 'applied', needs_admin_reason: null, result: original })
+      expect(await paidOut(sale)).toBe(paid)
+      expect(await medusa(sale)).toEqual(refunds)
+    })
   },
 })
