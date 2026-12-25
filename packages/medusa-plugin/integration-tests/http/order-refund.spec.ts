@@ -14,6 +14,7 @@ import { loadRefundOrder, refundEligibilityAndPrice } from '../../src/workflows/
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
 import Stripe, { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
+import { expectNoAmountToPay } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
 const openedAt = '2026-01-01T08:00:00.000Z'
@@ -21,7 +22,7 @@ const closedAt = '2026-01-01T10:00:00.000Z'
 const built = '../../.medusa/server/src'
 
 const refundMessages = {
-  session_closed: 'The register session closed before this refund finished, so no money was refunded. A manager can finish it in the store admin.',
+  session_closed: 'The register session closed before this refund was finished here.',
   money_unconfirmed: 'The store could not confirm whether this refund went through. A manager must check it in the store admin.',
   refund_unrecorded: "This order's refunds do not match the till's records. A manager must check them in the store admin.",
   park_unrecorded: 'The store could not finish recording this refund. A manager must check it in the store admin.',
@@ -1032,7 +1033,7 @@ medusaIntegrationTestRunner({
       await resolve(order.id, 'resume')
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin',
         needs_admin_reason: { step: 'session', reason: 'session_closed',
-          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.` } })
+          message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       const resend = await post([order])
       expect([resend.status, resend.data]).toEqual([409, parkedRefund(order.id, 'money_unconfirmed')])
       expect(await knex('tally_refund').where({ id: row.id }).first()).toMatchObject({ status: 'needs_admin', medusa_refund_id: null })
@@ -1101,7 +1102,7 @@ medusaIntegrationTestRunner({
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
         step: 'session', reason: 'session_closed',
-        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.` } })
+        message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
       expect(await loadSessionFigures(container, till.sessionId)).toEqual(figures)
       expect(await stockA()).toBe(stock)
       expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: Number(row.total_minor) / 100 }])
@@ -1631,7 +1632,9 @@ medusaIntegrationTestRunner({
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
       expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
-    const providerMessage = "This sale's payment uses provider pp_stripe_stripe, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576."
+    const providerMessage = (payment: string) => `The plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
+      "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
+      "What can be recorded, and how: see payment_provider in the plugin's README."
 
     it('G1: a refund of a sale paid through another provider is refused order_state: no row, no return, no refund', async () => {
       const till = await tillSale()
@@ -1658,13 +1661,15 @@ medusaIntegrationTestRunner({
       await otherProvider(till.orderId)
       await expect(resolve(order.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
       expect((await bytes(order.id))[0]).toBe(row)
-      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'payment',
-        reason: 'payment_provider', message: providerMessage } })
+      const entry = await commandRow(order.id)
+      expectNoAmountToPay(entry.needs_admin_reason.message)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'payment',
+        reason: 'payment_provider', message: providerMessage(JSON.parse(row).medusa_refunds[0].paymentId) } })
       expect(await returns(till.orderId)).toEqual(before)
       expect(await medusaRefunds(till.orderId)).toEqual([])
     })
 
-    it('G3: resume money-not-sent of a money_unconfirmed refund on another provider keeps money_started_at and re-parks', async () => {
+    it('G3: money-not-sent refuses a started cash refund on another provider and preserves its park', async () => {
       const till = await tillSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
       jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
@@ -1673,13 +1678,64 @@ medusaIntegrationTestRunner({
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
       const started = (await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at
       expect(started).toEqual(expect.any(Date))
-      const [row] = await bytes(order.id)
+      const before = await bytes(order.id)
       await otherProvider(till.orderId)
-      await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('stays parked (payment_provider)')
-      expect((await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at).toEqual(started)
-      expect((await bytes(order.id))[0]).toBe(row)
-      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'payment_provider' } })
       expect(await medusaRefunds(till.orderId)).toEqual([])
+      const refusal = resolve(order.id, 'resume', 'money-not-sent')
+      await expect(refusal).rejects.toThrow(/pp_stripe_stripe.*cannot send this refund again.*nothing written/)
+      await refusal.catch((error: Error) => expectNoAmountToPay(error.message))
+      expect((await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at).toEqual(started)
+      expect(await bytes(order.id)).toEqual(before)
+      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
+    it('G4: resume keeps a started cash refund unconfirmed when the payment has a refused provider', async () => {
+      const till = await tillSale()
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
+      jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+      const order = refund(till)
+      expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+      const started = (await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at
+      expect(started).toEqual(expect.any(Date))
+      await otherProvider(till.orderId)
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      await resolve(order.id, 'resume')
+      expect(await knexOf()('tally_refund').where({ command_id: order.id }).first()).toMatchObject({ status: 'needs_admin', money_started_at: started })
+      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', reason: 'money_unconfirmed' } })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
+    it.each(['unstarted', 'money_started_at', 'medusa_refund_id'])('G5: resume of an old refund on another provider (%s)', async marker => {
+      const till = await tillSale()
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
+      const unstarted = marker === 'unstarted'
+      jest.spyOn(workflow, unstarted ? 'receiveStep' : 'moneyStep').mockRejectedValueOnce(new Error('park probe'))
+      const order = refund(till)
+      expect((await post([order])).data).toEqual(parkedRefund(order.id, unstarted ? 'admin_check' : 'money_unconfirmed'))
+      const [row] = await knexOf()('tally_refund').where({ command_id: order.id }).update({
+        medusa_refunds: '[]', ...(marker === 'medusa_refund_id' && { money_started_at: null, medusa_refund_id: 'ref_old' })
+      }).returning('*')
+      expect(row.money_started_at).toEqual(marker === 'money_started_at' ? expect.any(Date) : null)
+      expect(row.medusa_refund_id).toBe(marker === 'medusa_refund_id' ? 'ref_old' : null)
+      const before = await bytes(order.id)
+      await otherProvider(till.orderId)
+      if (unstarted) {
+        await expect(resolve(order.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
+        expect((await bytes(order.id))[0]).toBe(before[0])
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'payment_provider' } })
+        expect(await medusaRefunds(till.orderId)).toEqual([])
+        return
+      }
+      const message = `Refund ${row.id}: this refund began before the plugin recorded which payment it is for, ` +
+        "and that payment is no longer one the plugin refunds through. Its money may already have been sent. " +
+        "Check the payment provider's own records and the order's refunds in Medusa before anyone pays the customer. Moved no money."
+      for (const args of [[], ['money-not-sent']]) {
+        await expect(resolve(order.id, 'resume', ...args)).rejects.toThrow(message)
+        expect(await bytes(order.id)).toEqual(before)
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+        expect(await medusaRefunds(till.orderId)).toEqual([])
+      }
     })
 
     it('U1: a zombie whose request throws while a retry holds the row never cancels the return or deletes the row', async () => {
@@ -2146,7 +2202,7 @@ medusaIntegrationTestRunner({
         const row = await knex('tally_refund').where({ command_id: order.id }).first()
         await expect(refusal).rejects.toThrow(row.id)
         await expect(refusal).rejects.toThrow(`tally-ledger-resolve.js ${order.id} apply ${medusa.id}`)
-        await expect(refusal).rejects.toThrow('or hand-made if an admin made it')
+        await expect(refusal).rejects.toThrow('or hand-made only if it was made for something else')
         await resolve(order.id, 'resume')
         expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'refund_unrecorded' } })
         expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: 1.17 }])
@@ -3148,6 +3204,8 @@ medusaIntegrationTestRunner({
         expect(await returns(sale.orderId)).toEqual([])
       })
 
+      const webCardMoneyUnconfirmed = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491."
+
       it('OC4: a parked Stripe web refund names Stripe and refuses money-not-sent', async () => {
         fakeStripe.reset()
         const { sale, workflow, unit } = await fulfilledOrder(1, 1)
@@ -3157,10 +3215,55 @@ medusaIntegrationTestRunner({
         const order = unit({ totalMinor: 1190 })
         expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
         const parked = await commandRow(order.id)
-        expect(parked.needs_admin_reason.message.endsWith("This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491.")).toBe(true)
-        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('is a Stripe payment the till did not take')
-        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin' })
+        expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: `money probe. ${webCardMoneyUnconfirmed}` } })
+        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(new Error(`Refund ${parked.needs_admin_reason.refundId}: payment ${sale.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked`))
+        expect(await commandRow(order.id)).toEqual(parked)
         expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('OC4a: moving a started web refund from a closed session keeps its money unconfirmed', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const row = await knexOf()('tally_refund').where({ command_id: order.id }).first()
+        await applied([command('register.session.transition', { sessionId: sale.sessionId, status: 'closed', at: closedAt, counted: { cash: 100 } })])
+        await resolve(order.id, 'resume')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'session_closed', message: `session_closed: refund ${row.id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.` } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+
+        const next = { sessionId: randomUUID(), registerId: sale.registerId }
+        await applied([command('register.session.open', { ...next, openedAt, countedFloatMinor: 100 })])
+        await resolve(order.id, 'move', next.sessionId)
+        expect(await knexOf()('tally_refund').where({ id: row.id }).first('session_id')).toEqual({ session_id: next.sessionId })
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: webCardMoneyUnconfirmed } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('OC4b: a refused second provider leaves a started web Stripe refund unconfirmed on resume', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const knex = knexOf(), payment = await knex('payment').where({ id: sale.paymentId }).first()
+        await knex('payment').insert({ ...payment, id: randomUUID(), provider_id: 'pp_paypal_paypal', payment_session_id: randomUUID() })
+        await resolve(order.id, 'resume')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: {
+          reason: 'money_unconfirmed', message: webCardMoneyUnconfirmed } })
+        expect(fakeStripe.refunds()).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
       })
 
       it('OC5: an adjustment on top of a returned unit is refused as a credit line', async () => {

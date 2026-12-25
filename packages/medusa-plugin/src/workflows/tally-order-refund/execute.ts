@@ -49,15 +49,13 @@ class LockLost extends Error {}
 const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await takeOrderLock(trx, orderId).catch((error: Error) => {
   throw new LockLost(`order lock lost: ${error.message}`) })) throw new LockLost(`order lock lost: order ${orderId}`) }
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
-const providerResumeMessage = (providerId: string) =>
-  `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
 const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, use tally-ledger-resolve adopt-stripe <re_id> <your name> to record that refund without sending money. Do not refund it again in Medusa Admin or use money-not-sent. Do this before the register session closes."
-const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491."
+const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
 const sessionClosedMessage = (id: string) =>
-  `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.`
+  `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.`
 
 /** What a refund needs of a Medusa order, in minor units. */
 export interface RefundOrder {
@@ -73,6 +71,8 @@ export interface RefundOrder {
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
   ({ kind: 'result', result: { id, status: 'rejected', error: { code, message, ...(data ? { data } : {}) } } as CommandResult })
+const alreadyRefunded = (id: string, clientRefundId: string, refundId: string) =>
+  rejected(id, 'invalid_payload', `clientRefundId: ${clientRefundId} is already refund ${refundId}`)
 
 export async function loadRefundOrder(container: MedusaContainer, orderId: string): Promise<RefundOrder | null> {
   const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', fields: [
@@ -331,7 +331,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
     if (payload && row && row.command_id !== id) {
       // Amendment 3: an applied clientRefundId under a new command is reconciled by the till; one still running is in progress.
       if (row.status !== 'applied') return busy
-      return { outcome: rejected(id, 'invalid_payload', `clientRefundId: ${payload.clientRefundId} is already refund ${row.id}`), keepClaim: false }
+      return { outcome: alreadyRefunded(id, payload.clientRefundId, row.id), keepClaim: false }
     }
     // A parked row whose command park never landed (a takeover before the row insert, or a crash between the two parks) is
     // parked again by command id. No money step runs here: it returns before sessionTakesMoney, pricing, the insert and runSteps.
@@ -381,8 +381,52 @@ async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: st
 
 export const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
   [{ paymentId: order.payment!.id, totalMinor: Number(row.total_minor), startedAt: row.money_started_at?.toISOString() ?? null, refundId: row.medusa_refund_id }]
+const resumePayments = (row: RefundRow, order: RefundOrder) => row.status === 'applied' ? [] :
+  order.payments.filter(payment => payment.terminalClientPaymentId &&
+    rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId))
 const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
   (order.tillId || !isStripeFamilyProvider(part.providerId)))
+
+// Never tell an operator to pay again in Admin if the refund was paid or its money step started.
+async function paymentRefusalMessageForResume(db: Knex, row: RefundRow, order: RefundOrder, moneyNotSent = false) {
+  const refused = refusedPayment(order)
+  if (!refused || row.status === 'applied') return
+  const legacy = !row.medusa_refunds.length && Number(row.total_minor) > 0
+  const unknownPayment = legacy && !order.payment
+  if (unknownPayment) {
+    if (row.money_started_at || row.medusa_refund_id) throw new Error(`Refund ${row.id}: this refund began before the plugin recorded which payment it is for, ` +
+      "and that payment is no longer one the plugin refunds through. Its money may already have been sent. " +
+      "Check the payment provider's own records and the order's refunds in Medusa before anyone pays the customer. Moved no money.")
+  }
+  const plan = unknownPayment ? [] : rowPlan(row, order)
+  if (!unknownPayment && plan.every(entry => entry.refundId)) return
+  if (plan.some(entry => entry.startedAt && !entry.refundId)) {
+    if (moneyNotSent) throw new Error(`Refund ${row.id}: this sale has a payment through ${refused.providerId}, so the plugin cannot send this refund again. ` +
+      "Check the payment provider's own records and the order's refunds in Medusa. If Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>. " +
+      "If only the provider shows it, do not refund it again. For a card payment taken at the till, record it with tally-ledger-resolve adopt-stripe <stripeRefundId> <who>. " +
+      "If neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Moved no money; nothing written")
+    return
+  }
+  const recorded = plan.filter(entry => entry.refundId)
+  const { rows: [session] } = await db.raw(`select id, status from tally_register_session where id = coalesce(
+    (select id from tally_register_session where id = ?), (select session_id from tally_register_session_alias where id = ?))`, [row.session_id, row.session_id])
+  const closed = !await sessionTakesMoney(session, async (sql, params) => (await db.raw(sql, params)).rows)
+  const outside: string[] = []
+  for (const payment of order.payments) {
+    const counted = await recordedRefundsMinor(db, order, payment.id)
+    if (payment.refundedMinor > counted) outside.push(`refund_unrecorded: Medusa shows more refunded on payment ${payment.id} than the till recorded.`)
+  }
+  if (!outside.length && closed && !recorded.length) return { step: 'session', reason: 'session_closed' as const, message:
+    `session_closed: refund ${row.id} did not finish before its register session closed. Do not pay the customer yet. Use tally-ledger-resolve move first to take this refund to an open session.` }
+  const message = (outside.length ? outside.join(' ') + ' Do not refund it again. ' : '') +
+    `The plugin cannot send this refund, because it cannot refund payment ${refused.id} (provider ${refused.providerId}) of this sale. ` +
+    "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
+    (recorded.length ? `Already recorded for this refund: ${recorded.map(entry => `Medusa refund ${entry.refundId} on payment ${entry.paymentId}`).join(', ')}. ` : '') +
+    (closed && !outside.length ? 'The register session has closed, so no command can record the rest. See medusapos/app#1494. ' : '') +
+    "What can be recorded, and how: see payment_provider in the plugin's README."
+  if (outside.length) return { step: 'payment', reason: 'refund_unrecorded' as const, message }
+  return closed ? { step: 'session', reason: 'session_closed' as const, message } : { step: 'payment', reason: 'payment_provider' as const, message }
+}
 
 async function repaymentRefusal(container: MedusaContainer, trx: Knex.Transaction, order: RefundOrder, refundId: string): Promise<string | null> {
   const own = await trx('tally_refund').where({ id: refundId }).first()
@@ -557,7 +601,25 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     const order = await loadRefundOrder(container, payload.orderId)
     if (!order) return rejected(id, 'not_till_order', 'This order was not taken at a till.')
     const refusal = orderRefundRefusal(order, payload)
-    if (refusal) return rejected(id, refusal.code, refusal.message, refusal.data)
+    if (refusal) {
+      // These checks are for starting a refund. An existing row means it has already begun.
+      const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+      const query = knex('tally_refund').where({ command_id: id }).orWhere({ client_refund_id: payload.clientRefundId })
+      const row = await query.first('id', 'command_id', 'status')
+      if (!row) return rejected(id, refusal.code, refusal.message, refusal.data)
+      if (row.command_id !== id) {
+        return row.status === 'applied' ? alreadyRefunded(id, payload.clientRefundId, row.id) : { kind: 'in_progress', id }
+      }
+      if (!await knex('tally_command').where({ id }).first('id')) {
+        const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+        try {
+          await ledger.claim({ id, type: command.type, fingerprint: commandFingerprint(command) })
+        } catch (error) {
+          if (!MedusaError.isMedusaError(error) || error.type !== MedusaError.Types.CONFLICT) throw error
+        }
+      }
+      return { kind: 'in_progress', id }
+    }
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     const fingerprint = commandFingerprint(command)
     let claim: Awaited<ReturnType<TallyLedgerModuleService['claim']>>
@@ -601,21 +663,16 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
     const row: RefundRow = await trx('tally_refund').where({ command_id: commandId }).first()
     const order = await loadRefundOrder(container, row.order_id)
     if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
-    const refused = refusedPayment(order)
-    // Never tell an operator to pay again in Admin if the refund was paid or its money step started.
-    const plan = refused && row.status !== 'applied' ? rowPlan(row, order) : null
-    const allRecorded = plan && plan.length > 0 && plan.every(entry => entry.refundId)
-    if (refused && plan && !allRecorded && !plan.some(entry => entry.startedAt && !entry.refundId)) {
-      const message = providerResumeMessage(refused.providerId)
+    const refusal = await paymentRefusalMessageForResume(trx, row, order)
+    if (refusal) {
       await probe(trx, order.id)
       await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
       await ledger.markNeedsAdmin(commandId, claimToken, { orderId: row.order_id, clientRefundId: row.client_refund_id,
-        refundId: row.id, step: 'payment', reason: 'payment_provider', message })
-      throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
+        refundId: row.id, ...refusal })
+      throw new Error(`Refund ${row.id}: ${refusal.message} Moved no money and no stock; it stays parked (${refusal.reason})`)
     }
     // If the check throws, the new token stays in_progress. Another resume can take it over after the lease.
-    await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
-      rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
+    await checkResumeRefunds(container, row.id, resumePayments(row, order))
     const { outcome, keepClaim } = await runLocked(container, { id: commandId, claimToken, order, row }, trx)
     if (!keepClaim) {
       await ledger.release(commandId, claimToken)
@@ -689,19 +746,17 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     if (sessionClosed) throw new Error(`Refund ${row.id}'s register session is closed; moved no money and no stock; it stays parked (session_closed)`)
     return { kind: 'result', result }
   }
-  const refused = refusedPayment(order)
-  if (refused) {
-    const message = providerResumeMessage(refused.providerId)
+  const refusal = await paymentRefusalMessageForResume(knex, row, order, moneyNotSent)
+  if (refusal) {
     await knex('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ needs_admin_reason: JSON.stringify({ orderId: row.order_id,
-      clientRefundId: row.client_refund_id, refundId: row.id, step: 'payment', reason: 'payment_provider', message }), updated_at: knex.fn.now() })
-    throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
+      clientRefundId: row.client_refund_id, refundId: row.id, ...refusal }), updated_at: knex.fn.now() })
+    throw new Error(`Refund ${row.id}: ${refusal.message} Moved no money and no stock; it stays parked (${refusal.reason})`)
   }
   if (moneyNotSent && !order.tillId) {
     const unsent = rowPlan(row, order).find(entry => !entry.refundId && order.payments.some(part => part.id === entry.paymentId && isStripeFamilyProvider(part.providerId)))
-    if (unsent) throw new Error(`Refund ${row.id}: payment ${unsent.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked (money_unconfirmed)`)
+    if (unsent) throw new Error(`Refund ${row.id}: payment ${unsent.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, check whether the customer was paid another way, and work out what they are still owed before anyone pays them. Only if they are still owed all of it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked`)
   }
-  await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
-    rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
+  await checkResumeRefunds(container, row.id, resumePayments(row, order))
   const claimToken = randomUUID()
   const claimAndRun = async (trx?: Knex.Transaction, clearStart?: () => Promise<void>) => {
     const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })
