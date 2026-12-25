@@ -44,12 +44,14 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   const snapshot = cell?.snapshot;
   const price = snapshot?.basePrice;
   const input = useRef<TextInput>(null), cancelling = useRef(false);
+  const typed = useRef(false);
   const snapshotText = price ? inputText(price.amount, price.currency, format?.decimalSeparator || '.') : '';
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [focused, setFocused] = useState(false);
   const [catalogue, setCatalogue] = useState({ snapshot, regularPrice, follow: false });
   const notice = cell?.notice?.field === 'basePrice' ? cell.notice : null;
+  useEffect(() => { typed.current = false; }, [snapshot]);
   useEffect(() => {
     setText(snapshotText);
     setError(undefined);
@@ -71,6 +73,9 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     if (cell.phase !== 'open' || !price) return;
     const amount = parsePrice(text, price.currency, format);
     if (typeof amount === 'string') setError(amount);
+    else if (amount === price.amount && typed.current && catalogue.follow) {
+      setError(`The price changed to ${regularPrice} while this field was open. Press the field to read it again.`);
+    }
     else edit.commit(target, 'basePrice', amount);
   };
   const value = (fresh: ProductEditSnapshot) => {
@@ -87,6 +92,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
       value={showText ? text : regularPrice}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
+        typed.current = false;
         setText(snapshotText);
         setError(undefined);
         cancelling.current = true;
@@ -95,7 +101,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
       }}
       onFocus={() => { setFocused(true); edit.open(target, 'basePrice'); }}
       onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit}
-      onChangeText={(next) => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />}
+      onChangeText={(next) => { if (cell.phase === 'open') { typed.current = true; setText(next); setError(undefined); } }} />}
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-busy-${id}`} /> : null}
     {error ? <Text className="text-xs text-destructive" testID={`product-edit-error-${id}`}>{error}</Text> : null}
     {notice ? <View className="flex-row items-center gap-2" testID={`product-edit-notice-${id}`}>
