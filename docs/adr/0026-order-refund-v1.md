@@ -232,3 +232,10 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
 Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every later copy with the same payload gets the stored refusal. If recording fails, the answer omits the mark.
 
 Payload, client time, permission and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
+
+## Amendment — 2026-12-25 — goods returned in Medusa Admin
+
+A continued refund parks as `goods_returned` when another confirmed return may hold its goods or its units no longer fit.
+Under the order lock, `return <returnId> same` cancels the till refund's outstanding return and records the Admin return's received units. Multiple refunds can use distinct units from that return.
+`return <returnId> other` records different goods only when the refund's own units still fit. Either decision is recorded on the order and leaves the refund parked.
+Neither decision receives goods or pays. After checking whether the customer was already paid, the manager continues with `resume` or records the existing Medusa refund with `apply`.

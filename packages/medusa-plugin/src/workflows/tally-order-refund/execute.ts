@@ -515,7 +515,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     await probe(ctx.trx, order.id)
     if (ctx.continuing) {
       if (row.return_id) await write({ return_id: null })
-      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
+      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, resume stops and names that return; it does not return or refund them again.`)
     }
     await knex('tally_refund').where({ id: row.id }).delete()
     return { outcome: failedOutcome(container, id, error), keepClaim: false }
@@ -759,7 +759,7 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   const order = await loadRefundOrder(container, row.order_id)
   if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
   if (action === 'apply') {
-    if (row.lines.length && row.received_at === null) throw new Error(`Refund ${row.id} has not been received; use resume`)
+    if (row.lines.length && row.received_at === null) throw new Error(`Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
     if (!medusaRefundId || !order.payments.length) throw new Error('Usage: apply <medusaRefundId> (a refund on the order\'s payment)')
     if (row.medusa_refund_id && row.medusa_refund_id !== medusaRefundId) {
       throw new Error(`Refund ${row.id} already records Medusa refund ${row.medusa_refund_id}; use resume; nothing written`)

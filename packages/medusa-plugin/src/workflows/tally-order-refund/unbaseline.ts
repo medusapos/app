@@ -53,7 +53,7 @@ export async function unbaselineOrderRefund(container: MedusaContainer, input: {
       [refundId, JSON.stringify([{ refundId }])]).first('id')
     if (recorded) return refuse(`Already recorded by refund ${recorded.id}; check Medusa Admin`)
     if (row.lines.length && !row.received_at)
-      return refuse(`Refund ${row.id} has not been received. If Medusa refund ${refundId} paid for it, run tally-ledger-resolve ${commandId} resume first: it receives the goods and parks again without paying. Then run this command again`)
+      return refuse(`Refund ${row.id} has not been received. If Medusa refund ${refundId} paid for it, run tally-ledger-resolve ${commandId} resume to receive the goods and park again without paying, or return <returnId> same if its goods were returned in Medusa Admin. Then run this command again`)
     if (refund.created_at.getTime() < row.created_at.getTime() - 60_000)
       return refuse(`Created more than 60 seconds before refund ${row.id}; check the refund id`)
     if (entry.reason === PRE_TILL_REFUND_REASON)

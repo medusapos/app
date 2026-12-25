@@ -2265,7 +2265,7 @@ medusaIntegrationTestRunner({
       const figures = await loadSessionFigures(container, till.sessionId)
       await expect(resolve(order.id, 'apply', medusa.id)).rejects.toThrow(received
         ? `Refund ${medusa.id} is 1, refund ${row.id} is 117; nothing written`
-        : `Refund ${row.id} has not been received; use resume`)
+        : `Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toEqual(parked)
       expect([await stockOf(data.inventoryA), await stockOf(data.inventoryC)]).toEqual(stock)
