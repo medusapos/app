@@ -625,6 +625,8 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       if (ctx.continuing) {
         const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
           .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0).whereRaw("c.reference is distinct from 'refund'")
+          // Later order versions copy the line with a new id and created_at, preserving its original version.
+          .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
           .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
         if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
       }
