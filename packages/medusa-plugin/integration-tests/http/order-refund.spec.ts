@@ -1659,7 +1659,7 @@ medusaIntegrationTestRunner({
       expect(await medusaRefunds(till.orderId)).toEqual([])
     })
 
-    it('G3: resume money-not-sent of a money_unconfirmed refund on another provider keeps money_started_at and re-parks', async () => {
+    it('G3: money-not-sent refuses a started cash refund on another provider and preserves its park', async () => {
       const till = await tillSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
       jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
@@ -1668,13 +1668,62 @@ medusaIntegrationTestRunner({
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
       const started = (await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at
       expect(started).toEqual(expect.any(Date))
-      const [row] = await bytes(order.id)
+      const before = await bytes(order.id)
       await otherProvider(till.orderId)
-      await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('stays parked (payment_provider)')
-      expect((await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at).toEqual(started)
-      expect((await bytes(order.id))[0]).toBe(row)
-      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'payment_provider' } })
       expect(await medusaRefunds(till.orderId)).toEqual([])
+      await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow(/pp_stripe_stripe.*cannot send this refund again.*nothing written/)
+      expect((await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at).toEqual(started)
+      expect(await bytes(order.id)).toEqual(before)
+      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
+    it('G4: resume keeps a started cash refund unconfirmed when the payment has a refused provider', async () => {
+      const till = await tillSale()
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
+      jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+      const order = refund(till)
+      expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+      const started = (await knexOf()('tally_refund').where({ command_id: order.id }).first()).money_started_at
+      expect(started).toEqual(expect.any(Date))
+      await otherProvider(till.orderId)
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      await resolve(order.id, 'resume')
+      expect(await knexOf()('tally_refund').where({ command_id: order.id }).first()).toMatchObject({ status: 'needs_admin', money_started_at: started })
+      expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', reason: 'money_unconfirmed' } })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
+    it.each(['unstarted', 'money_started_at', 'medusa_refund_id'])('G5: resume of an old refund on another provider (%s)', async marker => {
+      const till = await tillSale()
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
+      const unstarted = marker === 'unstarted'
+      jest.spyOn(workflow, unstarted ? 'receiveStep' : 'moneyStep').mockRejectedValueOnce(new Error('park probe'))
+      const order = refund(till)
+      expect((await post([order])).data).toEqual(parkedRefund(order.id, unstarted ? 'admin_check' : 'money_unconfirmed'))
+      const [row] = await knexOf()('tally_refund').where({ command_id: order.id }).update({
+        medusa_refunds: '[]', ...(marker === 'medusa_refund_id' && { money_started_at: null, medusa_refund_id: 'ref_old' })
+      }).returning('*')
+      expect(row.money_started_at).toEqual(marker === 'money_started_at' ? expect.any(Date) : null)
+      expect(row.medusa_refund_id).toBe(marker === 'medusa_refund_id' ? 'ref_old' : null)
+      const before = await bytes(order.id)
+      await otherProvider(till.orderId)
+      if (unstarted) {
+        await expect(resolve(order.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
+        expect((await bytes(order.id))[0]).toBe(before[0])
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'payment_provider' } })
+        expect(await medusaRefunds(till.orderId)).toEqual([])
+        return
+      }
+      const message = `Refund ${row.id}: this refund began before the plugin recorded which payment it is for, ` +
+        "and that payment is no longer one the plugin refunds through. Its money may already have been sent. " +
+        "Check the payment provider's own records and the order's refunds in Medusa before anyone pays the customer. Moved no money."
+      for (const args of [[], ['money-not-sent']]) {
+        await expect(resolve(order.id, 'resume', ...args)).rejects.toThrow(message)
+        expect(await bytes(order.id)).toEqual(before)
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+        expect(await medusaRefunds(till.orderId)).toEqual([])
+      }
     })
 
     it('U1: a zombie whose request throws while a retry holds the row never cancels the return or deletes the row', async () => {

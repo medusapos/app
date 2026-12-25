@@ -10,7 +10,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, send, result, row, ledger, resolve, baseline, sell, refund, medusa, paidOut, snapshot, adminRefund, never } =
+    const { db, command, send, result, row, ledger, resolve, baseline, open, sell, refund, medusa, paidOut, snapshot, adminRefund, never } =
       moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
@@ -279,6 +279,86 @@ medusaIntegrationTestRunner({
       await db()('tally_command').insert({ id: randomUUID(), type: 'order.refund', status: 'in_progress',
         fingerprint: randomUUID(), claim_token: randomUUID(), updated_at: db().raw("now() - interval '1 hour'") })
       expect((await listParkedRefunds(getContainer())).interrupted).toMatchObject([{ command_id: item.id }])
+    })
+
+    async function refuseCash(sale: Sale) {
+      expect(sale.system).toBeDefined()
+      expect(await db()('payment').where({ id: sale.system! }).update({ provider_id: 'pp_stripe_stripe' })).toBe(1)
+    }
+
+    it('P5 keeps a started card refund unconfirmed when the cash payment has a refused provider', async () => {
+      const sale = await sell(3, 400, 800), item = await never(sale)
+      await refuseCash(sale)
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+      await resolve(item.id, 'resume')
+      const { message } = (await ledger(item.id)).needs_admin_reason
+      expect(message).toBe("The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, use tally-ledger-resolve adopt-stripe <re_id> <your name> to record that refund without sending money. Do not refund it again in Medusa Admin or use money-not-sent. Do this before the register session closes.")
+      expect(message).not.toContain('Refund it in Medusa Admin, then')
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it('P7 parks a started card refund as unrecorded when Admin already refunded that payment', async () => {
+      const sale = await sell(3, 400, 800), item = await never(sale)
+      await refuseCash(sale)
+      const id = await adminRefund(sale, 4)
+      await checkResend(sale, item, 400, 1, 'needs_admin', 'money_unconfirmed')
+      await resolve(item.id, 'resume')
+      expect(await medusa(sale)).toMatchObject([{ id, payment_id: sale.cards[0].id }])
+      await checkResend(sale, item, 400, 1, 'needs_admin', 'refund_unrecorded')
+    })
+
+    it('P8 completes a parked refund with every part recorded and no new payment', async () => {
+      const sale = await sell(3, 400, 800), item = refund(sale), original = await result(item)
+      expect(original.status).toBe('applied')
+      const recorded = await row(item.id)
+      expect(recorded.medusa_refunds).toMatchObject([{ paymentId: sale.cards[0].id, refundId: expect.any(String) }])
+      expect(await db()('tally_refund').where({ id: recorded.id }).update({ status: 'needs_admin' })).toBe(1)
+      expect(await db()('tally_command').where({ id: item.id }).update({ status: 'needs_admin', result: null,
+        needs_admin_reason: { orderId: sale.orderId, clientRefundId: recorded.client_refund_id, refundId: recorded.id,
+          step: 'refund', reason: 'money_unconfirmed', message: 'Check the recorded refund' } })).toBe(1)
+      await refuseCash(sale)
+      await checkResend(sale, item, 400, 1, 'needs_admin', 'money_unconfirmed')
+      const refunds = await medusa(sale)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).result).toEqual(original)
+      expect(await medusa(sale)).toEqual(refunds)
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('P9 moves a started card refund to an open session and keeps it unconfirmed', async () => {
+      const sale = await sell(3, 400, 800), item = await never(sale)
+      await refuseCash(sale)
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed',
+        at: '2026-01-01T10:00:00.000Z', counted: { cash: 500, external: 800 } }))).toMatchObject({ status: 'applied' })
+      const next = await open()
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+      await resolve(item.id, 'move', next.sessionId)
+      expect((await row(item.id)).session_id).toBe(next.sessionId)
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it('P10 refuses money-not-sent for a started card refund without changing the park', async () => {
+      const sale = await sell(3, 400, 800), item = await never(sale)
+      await refuseCash(sale)
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+      const before = await snapshot(sale)
+      await expect(resolve(item.id, 'resume', 'money-not-sent')).rejects.toThrow(/pp_stripe_stripe.*do not refund it again.*nothing written/)
+      expect(await snapshot(sale)).toEqual(before)
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it.each(['unstarted', 'money_started_at', 'medusa_refund_id'])('P11 resumes an old interrupted refund on a refused provider without guessing (%s)', async marker => {
+      const sale = await sell(3, 400, 800), item = await interrupt(await never(sale))
+      await refuseCash(sale)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]',
+        money_started_at: marker === 'money_started_at' ? db().fn.now() : null, medusa_refund_id: marker === 'medusa_refund_id' ? 'ref_old' : null })).toBe(1)
+      const paid = await paidOut(sale), refunds = await medusa(sale)
+      await expect(resolve(item.id, 'resume')).rejects.toThrow(marker === 'unstarted' ? 'stays parked (payment_provider)'
+        : 'this refund began before the plugin recorded which payment it is for')
+      expect(await paidOut(sale)).toBe(paid)
+      expect(await medusa(sale)).toEqual(refunds)
+      expect(await row(item.id)).toMatchObject({ status: marker === 'unstarted' ? 'needs_admin' : 'in_progress', medusa_refunds: [] })
+      expect((await ledger(item.id)).status).toBe(marker === 'unstarted' ? 'needs_admin' : 'in_progress')
     })
   },
 })
