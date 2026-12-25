@@ -3844,7 +3844,7 @@ describe('the Regular price edit', () => {
     expect(screen.getByTestId('product-edit-error-v1').textContent).toBe(
       'The price changed to €14.00 while this field was open. Press the field to read it again.');
     expect(input.value).toBe('10.00');
-    return { productEdit, input };
+    return { productEdit, input, catalogue };
   };
 
   it('keeps the typed old price with a warning until refocus, then writes from the fresh price', async () => {
@@ -3858,6 +3858,17 @@ describe('the Regular price edit', () => {
     expect(productEdit.update).toHaveBeenCalledTimes(1);
     expect(productEdit.update).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' },
       { field: 'basePrice', from: 1400, to: 1000, basis: { currency: 'EUR', taxInclusive: false } });
+  });
+
+  it('says nothing when the price field is read again and left untouched while the catalogue changes', async () => {
+    const { productEdit, input, catalogue } = await blurWithStalePrice();
+    productEdit.read.mockResolvedValue(snapshot(1400));
+    await act(async () => { fireEvent.focus(input); });
+    const variant = { ...products[0].variants[0], prices: eur(1600) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    await act(async () => { fireEvent.blur(input); });
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(input.value).toBe('€16.00');
   });
 
   it('accepts typing back to the original price silently when the catalogue has not changed', async () => {
@@ -4147,7 +4158,7 @@ describe('the Stock count edit', () => {
     expect(screen.getByTestId('product-edit-stock-error-v1').textContent).toBe(
       'The count changed to 8 while this field was open. Press the field to read it again.');
     expect(input.value).toBe('6');
-    return { input, writes };
+    return { input, writes, catalogue };
   };
 
   it('keeps the typed old count with a warning until refocus, then writes from the fresh count', async () => {
@@ -4157,6 +4168,16 @@ describe('the Stock count edit', () => {
     expect(input.value).toBe('8');
     await typeAndBlur(input, '6');
     expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 8, stockedQuantity: 6 }]);
+  });
+
+  it('says nothing when the count field is read again and left untouched while the catalogue changes', async () => {
+    const { input, writes, catalogue } = await blurWithStaleCount();
+    await act(async () => { fireEvent.focus(input); });
+    act(() => publishCatalogue({ ...catalogue, products }));
+    await act(async () => { fireEvent.blur(input); });
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(input.value).toBe('5');
+    expect(writes()).toEqual([]);
   });
 
   it('accepts typing back to the original count silently when the catalogue has not changed', async () => {
