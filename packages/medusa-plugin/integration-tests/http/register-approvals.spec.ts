@@ -54,6 +54,10 @@ medusaIntegrationTestRunner({
       return api.post('/tally/v1/device-clear-approvals', { email: manager.email, password },
         { headers, validateStatus: () => true })
     }
+    function approveRelease(password: string, actorHeaders = headers) {
+      return api.post('/tally/v1/release-approvals', { email: manager.email, password },
+        { headers: actorHeaders, validateStatus: () => true })
+    }
     beforeEach(async () => {
       container = getContainer()
       service = container.resolve('tally_register')
@@ -175,6 +179,33 @@ medusaIntegrationTestRunner({
       const response = await clearDevice(manager.password)
       expect(response.status).toBe(429)
       expect(response.data).toEqual({ code: 'approval_rate_limited', message: 'Too many failed approvals. Try again in a few minutes.' })
+    })
+
+    it('shares the actor limit with release approvals: five release failures refuse a register and a device-clear approval', async () => {
+      for (let i = 0; i < 5; i++) expect((await approveRelease('wrong-password')).status).toBe(401)
+      const release = await approveRelease(manager.password)
+      expect(release.status).toBe(429)
+      expect(release.data).toEqual({ code: 'approval_rate_limited', message: 'Too many failed approvals. Try again in a few minutes.' })
+      for (const response of [await approve(), await clearDevice(manager.password)]) {
+        expect(response.status).toBe(429)
+        expect(response.data.code).toBe('approval_rate_limited')
+      }
+      expect((await approveRelease(manager.password, await cashier())).status).toBe(200)
+    })
+
+    it('five register failures refuse a release approval, and so do five device-clear failures', async () => {
+      for (let i = 0; i < 5; i++) expect((await approve({ password: 'wrong-password' })).status).toBe(401)
+      expect((await approveRelease(manager.password)).status).toBe(429)
+      manager = await makeUser()
+      headers = await cashier()
+      for (let i = 0; i < 5; i++) expect((await clearDevice('wrong-password')).status).toBe(401)
+      expect((await approveRelease(manager.password)).status).toBe(429)
+    })
+
+    it('a successful release approval counts toward no limit', async () => {
+      for (let i = 0; i < 6; i++) expect((await approveRelease(manager.password)).status).toBe(200)
+      expect((await approve()).status).toBe(200)
+      expect((await clearDevice(manager.password)).status).toBe(200)
     })
 
     // Each actor fires `each` wrong-password register approvals (one session apiece) and `each` device-clear approvals

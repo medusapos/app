@@ -7,14 +7,17 @@ import type { TaxRounding } from '@tallyui/core' with { 'resolution-mode': 'impo
 // Version 10 records each payment's optional platform methodId without changing its tender method.
 // Version 11 accepts informational customer addresses without changing the sale's tax address.
 // Version 12 records order meta, customer tax IDs and edited catalogue SKUs without changing the sale's figures.
-export const SUPPORTED_ORDER_CREATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+// Version 17 adds payment sessionId. The till uses the highest version and sends 13–16 only to stores
+// that advertise their features. This plugin leaves that gap deliberately.
+export const SUPPORTED_ORDER_CREATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17]
 // ADR 0021: Medusa cannot preserve per-line exemptions and has no tax classes.
 export const LINE_TAX = { none: false, classes: false }
 // Version 2 adds take-over fields to the open (ADR to follow).
 // Version 3 adds approval to the closure (ADR 0023); the other commands are unchanged at 3.
 // Version 4 adds the optional openingFloat to the closure (TallyUI 6.11.0, desk ruling 2026-12-04); the other commands are unchanged at 4.
 // Version 5 adds the optional countNote to the closure (TallyUI #1218, desk ruling 2026-12-14); the other commands are unchanged at 5.
-export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4, 5]
+// Version 7 adds heldPayments and refundIds to the closure. Version 6 is reserved for money in store units.
+export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 7]
 // The order.refund versions this plugin accepts (TallyUI ADR-080, ADR 0026).
 // Version 2 adds cashRoundingMinor (TallyUI#1530, ADR 0026 decision 9).
 export const SUPPORTED_ORDER_REFUND_VERSIONS: readonly number[] = [1, 2]
@@ -60,8 +63,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 34: customerId=guest on GET /tally/v1/orders, orders with no customer (AUDIT 18)
 // Contract 35 adds GET and POST /tally/v1/orders/:id/note: read and change metadata.tally_note of a finished order (AUDIT 18)
 // Contract 36 adds editProductDetails on GET /tally/v1/permissions: Medusa's own product update permission for this login (AUDIT 30, desk 2026-12-24)
+// Contract 37 adds POST /tally/v1/release-approvals for parked refunds and reader payments
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 36
+export const PLUGIN_CONTRACT = 37
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

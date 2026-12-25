@@ -141,7 +141,7 @@ medusaIntegrationTestRunner({
       for (const requestHeaders of [{ Authorization: headers.Authorization }, { Cookie: cookie }] as Record<string, string>[]) {
         const response = await info(requestHeaders)
         expect([response.status, response.data]).toEqual([200, {
-          contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
+          contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], sync: [1] },
           taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
           lineTax: { none: false, classes: false },
           coupons: true,
@@ -149,7 +149,7 @@ medusaIntegrationTestRunner({
           registerApproval: { thresholdMinor: 500 },
           saleChannel: { id: expect.stringMatching(/^sc_/), stockLocationId: expect.stringMatching(/^sloc_/) },
           chargeTaxMode: true,
-          pluginContract: 36,
+          pluginContract: 37,
           pluginVersion: require('../../package.json').version,
           medusaVersion: MEDUSA_VERSION,
           customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
@@ -171,7 +171,7 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
       expect(response.data).toEqual({
-        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
+        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         lineTax: { none: false, classes: false },
         coupons: true,
@@ -179,7 +179,7 @@ medusaIntegrationTestRunner({
         registerApproval: { thresholdMinor: 500 },
         saleChannel: { id: expect.stringMatching(/^sc_/), stockLocationId: expect.stringMatching(/^sloc_/) },
         chargeTaxMode: true,
-        pluginContract: 36,
+        pluginContract: 37,
         pluginVersion: require('../../package.json').version,
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
@@ -194,7 +194,7 @@ medusaIntegrationTestRunner({
       expect(response.status).toBe(200)
       expect(response.data.results).toEqual([
         { id: unsupported.id, status: 'rejected', error: { code: 'unsupported_version',
-          message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12', data: { orderCreate: 12 } } },
+          message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17', data: { orderCreate: 17 } } },
         expect.objectContaining({ id: supported.id, status: 'applied' }),
       ])
       expect(await ledger.listTallyCommands({ id: unsupported.id })).toHaveLength(0)
@@ -207,8 +207,8 @@ medusaIntegrationTestRunner({
       const unsupported = await post([{ ...sale, version: 13 }])
       expect(unsupported.status).toBe(200)
       expect(unsupported.data.results).toEqual([{ id: sale.id, status: 'rejected', error: {
-        code: 'unsupported_version', message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12',
-        data: { orderCreate: 12 },
+        code: 'unsupported_version', message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17',
+        data: { orderCreate: 17 },
       } }])
       const supported = await post([sale])
       expect(supported.status).toBe(200)
@@ -1701,6 +1701,19 @@ medusaIntegrationTestRunner({
         expect(dry).toEqual([
           `tally_ledger_backfill_rejected: session ${sessionId} (open): expected cash 1100 -> 100; salesCount 1 -> 0; orders ${orderId}`])
         expect(sessionLines(await backfill('apply'))).toEqual(dry)
+      })
+
+      it('tally-ledger-backfill-rejected: a sale paid in two sessions changes both, as the dry run said', async () => {
+        const [first, second] = [await openSession(), await openSession()]
+        const sale = sessionSale(second)
+        const payment = (amountMinor: number, sessionId: string) => ({ clientPaymentId: randomUUID(), method: 'cash', amountMinor, sessionId })
+        const { orderId } = await rejectUnmarked({ ...sale, version: 17, payload: { ...sale.payload,
+          payments: [payment(600, first), payment(400, second)] } } as unknown as CommandEnvelope<OrderCreatePayload>)
+        const lines = [
+          `tally_ledger_backfill_rejected: session ${first} (open): expected cash 700 -> 100; salesCount 0 -> 0; orders ${orderId}`,
+          `tally_ledger_backfill_rejected: session ${second} (open): expected cash 500 -> 100; salesCount 1 -> 0; orders ${orderId}`].sort()
+        expect((await backfill()).slice(1, -1)).toEqual(lines)
+        expect((await backfill('apply')).slice(1, -1)).toEqual(lines)
       })
 
       it('tally-ledger-backfill-rejected: a closed session whose closure lists the order reports what apply shows', async () => {

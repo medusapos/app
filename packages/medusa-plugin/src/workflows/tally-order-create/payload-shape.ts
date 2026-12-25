@@ -51,7 +51,7 @@ const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor:
 const SHIPPING_FIELDS = since<OrderCreateShipping>({ clientShippingId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5, methodId: 5 })
 const CUSTOM_FIELDS = since<OrderCreateCustomLine>({ name: 5, sku: 5, taxClass: 5, taxStatus: 5 })
 const PAYMENT_FIELDS = since<OrderCreatePayment>({ clientPaymentId: 1, method: 1, amountMinor: 1, tenderedMinor: 1,
-  changeMinor: 1, reference: 1, methodId: 10 })
+  changeMinor: 1, reference: 1, methodId: 10, sessionId: 17 })
 const CUSTOMER_FIELDS = since<NonNullable<OrderCreatePayloadV3['customer']>>({ email: 1, customerId: 3, billing: 8, shipping: 8, taxIds: 12 })
 const ADDRESS_FIELDS = since<NonNullable<NonNullable<OrderCreatePayloadV3['customer']>['billing']>>({ firstName: 11, lastName: 11,
   company: 11, address1: 11, address2: 11, city: 11, state: 11, postcode: 11, country: 11, phone: 11 })
@@ -118,6 +118,10 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
       }
       if (!isLines && version >= 10 && item.methodId !== undefined) {
         check(typeof item.methodId === 'string' && item.methodId.length > 0, `${path}.methodId`, 'a non-empty string')
+      }
+      if (!isLines && version >= 17 && item.sessionId !== undefined) {
+        check(typeof item.sessionId === 'string' && item.sessionId.length > 0 && item.sessionId.length <= 36
+          && !item.sessionId.includes('\0'), `${path}.sessionId`, 'a string of 1 to 36 characters without NUL')
       }
       const optionalString = isLines ? 'title' : 'reference'
       if (item[optionalString] !== undefined) {
