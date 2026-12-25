@@ -894,6 +894,22 @@ medusaIntegrationTestRunner({
       expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 3.53 }])
     })
 
+    it('A-request-fails: a first attempt whose request fails cancels its return and deletes its row; a new refund still refunds 353', async () => {
+      const till = await remainderSale()
+      const stock = await stockOf(data.inventoryA)
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      jest.spyOn(workflow, 'requestReturn').mockRejectedValueOnce(new TypeError('request probe'))
+      expect((await post([till.full])).data.results[0]).toMatchObject({ status: 'rejected', error: { code: 'internal_error' } })
+      const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+      expect(await knex('tally_refund').where({ command_id: till.full.id }).first()).toBeUndefined()
+      expect(await knex('return').where({ order_id: till.orderId })).toEqual([expect.objectContaining({ deleted_at: expect.any(Date) })])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      expect(await stockOf(data.inventoryA)).toBe(stock)
+      const full = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID() })
+      expect((await applied([full]))[0].refund.totalMinor).toBe(353)
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 3.53 }])
+    })
+
     it('I9: a Medusa refund made outside the plugin is refused up front (#547): no row, no return, no stock moves, no refund', async () => {
       const till = await remainderSale()
       const stock = [await stockOf(data.inventoryA), await stockOf(data.inventoryC)]
