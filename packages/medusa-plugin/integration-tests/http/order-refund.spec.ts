@@ -3210,15 +3210,17 @@ medusaIntegrationTestRunner({
         return a
       }
 
-      it.each(['parked', 'interrupted', 'till retry'])('a %s refund clears its cancelled return and restocks once on resume', async state => {
-        const order = await fulfilledOrder(2, 1), { sale, stock, workflow } = order
+      it.each(['parked', 'interrupted', 'till retry'])('a %s refund waits for the Admin request to be cancelled and restocks once on resume', async state => {
+        const order = await fulfilledOrder(2, 1), { sale, stock } = order
         const item = await parkedBeforeReturn(order), knex = knexOf()
         const refundRow = () => knex('tally_refund').where({ command_id: item.id }).first()
         const { id } = await refundRow()
         // Admin requests the only fulfilled unit while the till refund is parked.
-        const other = await workflow.beginReturn(container, { orderId: sale.orderId, locationId: data.berlinId,
-          note: 'Admin return', refundRowId: 'tref_admin_return' })
-        await workflow.requestReturn(container, { returnId: other, lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }] })
+        const created = await api.post('/admin/returns', { order_id: sale.orderId, location_id: data.berlinId }, { headers })
+        expect(created.status).toBe(200)
+        const other = created.data.return.id, route = `/admin/returns/${other}`
+        expect((await api.post(`${route}/request-items`, { items: [{ id: sale.lineId, quantity: 1 }] }, { headers })).status).toBe(200)
+        expect((await api.post(`${route}/request`, {}, { headers })).status).toBe(200)
         if (state !== 'parked') {
           await knex('tally_refund').where({ id }).update({ status: 'in_progress' })
           await knex('tally_command').where({ id: item.id }).update({ status: 'in_progress', needs_admin_reason: null })
@@ -3228,12 +3230,11 @@ medusaIntegrationTestRunner({
         else await resolve(item.id, 'resume')
         expect(await refundRow()).toMatchObject({ id, status: 'needs_admin', return_id: null, received_at: null, money_started_at: null })
         const entry = await commandRow(item.id)
-        expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return', refundId: id } })
-        expect(entry.needs_admin_reason.message).toContain(`Cannot request to return more items than what was fulfilled for item ${sale.lineId}`)
+        expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return', reason: 'goods_returned', refundId: id } })
+        expect(entry.needs_admin_reason.message).toContain(`Return ${other} is requested.`)
         expect(entry.needs_admin_reason.message).toContain('This run moved no money and no stock')
         expect(entry.needs_admin_reason.message).toContain(`tally-ledger-resolve ${item.id} resume`)
-        const cancelled = await knex('return').where({ order_id: sale.orderId }).whereNot({ id: other })
-        expect(cancelled).toEqual([expect.objectContaining({ deleted_at: expect.any(Date), metadata: { tally_refund_id: id } })])
+        expect(await knex('return').where({ order_id: sale.orderId }).whereNot({ id: other })).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await stockA()).toBe(stock)
 
@@ -3241,7 +3242,7 @@ medusaIntegrationTestRunner({
         await resolve(item.id, 'resume')
         const finished = await refundRow()
         expect(finished).toMatchObject({ id, status: 'applied', return_id: expect.any(String) })
-        expect(finished.return_id).not.toBe(cancelled[0].id)
+        expect(finished.return_id).not.toBe(other)
         expect(await returns(sale.orderId)).toEqual(expect.arrayContaining([expect.objectContaining({ id: finished.return_id, status: 'received' })]))
         expect(await commandRow(item.id)).toMatchObject({ status: 'applied' })
         expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: sale.unitMinor / 100 }])
