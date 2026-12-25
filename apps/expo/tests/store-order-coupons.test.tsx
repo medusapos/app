@@ -7,6 +7,7 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import type { Session } from '../lib/session';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),

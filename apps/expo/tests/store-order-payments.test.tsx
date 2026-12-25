@@ -7,6 +7,8 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { SessionProvider } from '../lib/session-context';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+
 const cash = { id: 'pay_cash', method: 'cash', kind: 'cash', amountMinor: 1200 } as const;
 const sale: StoreOrder = {
   id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',

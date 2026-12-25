@@ -28,7 +28,9 @@ export type RegisterSessionOpenInput = RegisterSessionOpenV2Payload & { deviceId
 export type RegisterSessionTransitionInput = RegisterSessionTransitionPayload & { contract?: number }
 export type RegisterMovementRecordInput = RegisterMovementRecordPayload & { contract?: number }
 export type RegisterMovementVoidInput = RegisterMovementVoidPayload & { contract?: number }
-export type RegisterClosureSubmitInput = RegisterClosureSubmitV5Payload & { contract?: number; commandId?: string; thresholdMinor?: number
+export type HeldPayment = { clientPaymentId: string; method: string; amountMinor: number }
+export interface RegisterClosureSubmitV7Payload extends RegisterClosureSubmitV5Payload { heldPayments?: HeldPayment[]; refundIds?: string[] }
+export type RegisterClosureSubmitInput = RegisterClosureSubmitV7Payload & { contract?: number; commandId?: string; thresholdMinor?: number
   /** Contract 3 with unsyncedCount 0, or a false unsynced claim (the server holds every orderIds sale): the server's expected figures, which then decide the approval gate (ADR 0023). */
   serverExpected?: () => Promise<Record<string, number> | undefined>
   /** Under the same condition: the session's applied refunds, which replace a differing periodRefundsTotalMinor (#544). */

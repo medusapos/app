@@ -78,7 +78,7 @@ beforeEach(() => {
     stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), unlisted: undefined, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() });
   vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(),
     registers: [{ id: 'register-1', name: 'Register 1' }, { id: 'register-2', name: 'Register 2' }] });
-  vi.mocked(useParkedSales).mockReturnValue({ parked: [], discard: vi.fn(), discardWithApproval: vi.fn() });
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [],
     savesInFlight: 0, stuckCommandIds: [], record: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn() });
 });
@@ -626,7 +626,7 @@ it.each([0, 1])('signs out without a session with %i parked sales', async (count
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, session: null } });
   if (count) vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { id: 'parked-1', itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' },
-  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  ], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
   if (count) {
@@ -804,7 +804,7 @@ it('shows only the carts parked by each hand-to cashier', async () => {
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
     { ...draft, id: 'admin-1', parkedBy: 'admin@store.test' }, { ...draft, id: 'unstamped' },
-  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  ], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   const ben = screen.getByTestId('cashier-sheet-hand-to-ben@store.test');
   const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
@@ -816,7 +816,7 @@ it('shows the singular label for a cashier with one open cart', async () => {
   seedHandToCashiers();
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { id: 'ana-1', itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local', parkedBy: 'ana@store.test' },
-  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  ], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
   expect(within(ana).getByTestId('cashier-sheet-open-carts-ana@store.test').textContent).toBe('1 open cart');
@@ -831,7 +831,7 @@ it.each([
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { ...draft, id: 'admin-1', parkedBy: 'admin@store.test' },
     { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
-  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  ], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   fireEvent.click(screen.getByTestId(button));
   expect(screen.getByTestId('switch-warning-parkedSales').textContent).toBe(warning);
@@ -842,7 +842,7 @@ it('omits the parked sales warning when handing over to Ben and only Ben has car
   const draft = { itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' as const };
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
-  ], discard: vi.fn(), discardWithApproval: vi.fn() });
+  ], discard: vi.fn(), discardCash: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');

@@ -1,13 +1,13 @@
 import type { ExecArgs } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
-import { loadSessionFigures } from '../workflows/tally-register-command/figures'
+import { type FigureOrder, deriveRejected, loadSessionFigures, selectSessionPayments } from '../workflows/tally-register-command/figures'
 
 // npx medusa exec <built path>/tally-ledger-backfill-rejected.js [apply | undo]
 // One-off and idempotent: marks tally_rejected on the order each tally-ledger-resolve reject parked, for rejects made
 // before that script marked the order itself. No other order is touched (see the plugin README).
 // A manual script: no migration, job, subscriber or loader runs it. Without an argument it is a dry run that writes nothing;
 // apply also writes tally_rejected_by: 'backfill', the undo record, and undo removes both keys. Each run logs the sessions' figures.
-type Order = { id: string; session: string | null; client: string | null; payments: unknown; command?: string; sessions: string[] }
+type Order = FigureOrder & { id: string; session: string | null; client: string | null; command?: string; sessions: string[] }
 type Figures = Awaited<ReturnType<typeof loadSessionFigures>>
 const PREFIX = 'tally_ledger_backfill_rejected'
 
@@ -19,12 +19,26 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
   const service = container.resolve(Modules.ORDER)
   const columns = ['id', knex.raw("metadata->>'tally_session_id' as session"), knex.raw("metadata->'tally_payments' as payments"),
     knex.raw("metadata->>'tally_client_id' as client")]
-  // The sessions whose figures count an order, as loadSessionFigures decides: a closed session exactly the orders its closure lists
-  // (whatever their tally_session_id), an open one the orders sent with its id.
-  const closures: { session_id: string; order_ids: unknown[] }[] = await knex('tally_register_closure').select('session_id', 'order_ids')
-  const sessionsOf = (order: { session: string | null; client: string | null }) => [
-    ...order.session === null || closures.some(closure => closure.session_id === order.session) ? [] : [order.session],
-    ...closures.filter(closure => order.client !== null && closure.order_ids.includes(order.client)).map(closure => closure.session_id)]
+  const closures = await knex('tally_register_closure').select('session_id', 'order_ids', 'held_payments')
+  const aliases = await knex('tally_register_session_alias').select('id', 'session_id')
+  const claimed = new Set<string>(closures.flatMap(row => (row.held_payments ?? []).map(payment => payment.clientPaymentId)))
+  const contribution = (order: FigureOrder & { client: string | null }, id: string) => {
+    const closure = closures.find(row => row.session_id === id)
+    const sessionIds = [id, ...aliases.filter(row => row.session_id === id).map(row => row.id)]
+    // Marking an order never removes money the drawer named, including this closure's own held payments.
+    const selected = selectSessionPayments(closure && !closure.order_ids.includes(order.client) ? [] : [order], { sessionIds, closed: !!closure, claimed })
+    return { count: selected.count, byMethod: deriveRejected(selected.orders).byMethod }
+  }
+  const sessionsOf = (order: FigureOrder & { client: string | null }) => {
+    const payments = Array.isArray(order.payments) ? order.payments : []
+    const ids = [order.session, ...payments.map(payment => payment?.sessionId)].filter((id): id is string => typeof id === 'string' && !!id)
+    const candidates = new Set<string>([...ids.map(id => aliases.find(row => row.id === id)?.session_id ?? id),
+      ...closures.filter(row => row.order_ids.includes(order.client)).map(row => row.session_id)])
+    return [...candidates].filter(id => {
+      const { count, byMethod } = contribution(order, id)
+      return count > 0 || Object.keys(byMethod).length > 0
+    })
+  }
   if (mode === 'undo') {
     // Only orders apply marked: an order tally-ledger-resolve marked itself has no tally_rejected_by.
     const orders: Order[] = await knex('order').select(columns).whereNull('deleted_at')
@@ -72,10 +86,12 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     // As if the marks were written: each marked order's payments and sale leave the figures of each session that counts it.
     after = new Map([...before].map(([session, figures]) => [session, figures &&
       { ...figures, expected: { ...figures.expected }, variance: figures.variance && { ...figures.variance } }]))
-    for (const order of orders) for (const figures of order.sessions.map(id => after.get(id))) {
+    for (const order of orders) for (const id of order.sessions) {
+      const figures = after.get(id)
       if (!figures) continue
-      figures.salesCount--
-      for (const [method, amount] of Object.entries(amounts(order.payments))) {
+      const { count, byMethod } = contribution(order, id)
+      figures.salesCount -= count
+      for (const [method, amount] of Object.entries(byMethod)) {
         figures.expected[method] = (figures.expected[method] ?? 0) - amount
         // A variance is counted less expected, for the methods counted.
         if (figures.variance?.[method] !== undefined) figures.variance[method] += amount

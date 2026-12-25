@@ -10,6 +10,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('react-native', async (original) => {
   const actual = await original<typeof import('react-native')>();
   return { ...actual, Text: (props: import('react-native').TextProps) =>

@@ -57,6 +57,8 @@ export const GUEST_ORDERS_PLUGIN_CONTRACT = 34;
 export const ORDER_NOTE_PLUGIN_CONTRACT = 35;
 // GET /tally/v1/permissions also answers editProductDetails.
 export const PRODUCT_DETAILS_PLUGIN_CONTRACT = 36;
+// POST /tally/v1/release-approvals checks a manager for a refund or card payment release.
+export const RELEASE_APPROVAL_PLUGIN_CONTRACT = 37;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -74,6 +76,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   GUEST_ORDERS_PLUGIN_CONTRACT,
   ORDER_NOTE_PLUGIN_CONTRACT,
   PRODUCT_DETAILS_PLUGIN_CONTRACT,
+  RELEASE_APPROVAL_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */

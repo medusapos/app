@@ -42,6 +42,7 @@ import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
+import { useReleaseApproval } from '../components/release-approval';
 import { countScanMatches, findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -320,7 +321,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: recordNamed,
     restartLookup,
-    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
+    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, earlierCash: register.actions, drafts, orders, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
@@ -565,6 +566,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
   } };
   const tender = useTender(tenderSale, methods);
+  const { approve: approveRelease, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string, symbology?: string) => {
@@ -683,7 +685,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
-        legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
+        legNote={legNote} drivers={drivers} approveRelease={approveRelease} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} settlesLater={settlesLater} beforeTake={online ? undefined : confirmOfflineTake}
@@ -1207,11 +1209,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         afterSubtotal={<><OrderDiscountRow sale={tenderCartSale} readOnly />
           {couponsEnabled(session.capabilities) ? <AppliedCoupons sale={tenderCartSale} readOnly /> : null}</>}
         couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
-        tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true, legNote }} />
+        tenderLedger={{ methods, drivers, approveRelease, confirmVoid: true, readOnlyLines: true, legNote }} />
     </View>}
   </View>;
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
+      {releaseApprovalDialog}
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender shows "Checkout Order" followed by the order reference and a close button.

@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
-import type { RegisterClosureSubmitV3Payload, RegisterSessionOpenPayload } from '../../src/modules/tally-register/types'
+import type { RegisterClosureSubmitV7Payload, RegisterSessionOpenPayload } from '../../src/modules/tally-register/types'
 import { seed } from './seed'
 
 jest.setTimeout(180000)
@@ -37,8 +37,8 @@ medusaIntegrationTestRunner({
     function close(sessionId: string) {
       return command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted: { cash: 1601 } })
     }
-    function closure(session: RegisterSessionOpenPayload = opening.payload, overrides: Partial<RegisterClosureSubmitV3Payload> = {}) {
-      return command<RegisterClosureSubmitV3Payload>('register.closure.submit', {
+    function closure(session: RegisterSessionOpenPayload = opening.payload, overrides: Partial<RegisterClosureSubmitV7Payload> = {}) {
+      return command<RegisterClosureSubmitV7Payload>('register.closure.submit', {
         closureId: randomUUID(), sessionId: session.sessionId, registerId: session.registerId, number: 1, openedAt, closedAt,
         tillExpected: { cash: 1100 }, counted: { cash: 1601 }, periodSalesTotalMinor: 1000, periodRefundsTotalMinor: 0,
         perpetualSalesTotalMinor: 1000, perpetualRefundsTotalMinor: 0, unsyncedCount: 0, unsyncedTotalMinor: 0,
@@ -84,6 +84,41 @@ medusaIntegrationTestRunner({
       manager = await makeUser()
       opening = open()
       expect((await post([opening, close(opening.payload.sessionId)])).map(result => result.status)).toEqual(['applied', 'applied'])
+    })
+
+    it('T2: 6.00 on the cart before closing and 4.00 at checkout after closing need no approval', async () => {
+      const first = opening.payload
+      const paid = { clientPaymentId: randomUUID(), method: 'cash', amountMinor: 600 }
+      const firstClose = { ...closure(first, { heldPayments: [paid], counted: { cash: 1700 }, tillExpected: { cash: 1700 } }), version: 7 }
+      const [firstResult] = await post([firstClose])
+      expect(firstResult).toMatchObject({ status: 'applied', register: { closure: { approvalVerified: false, expected: { cash: 1700 }, variance: { cash: 0 } } } })
+      const second = open(first.registerId)
+      const { variantB } = await seed(container)
+      const order = sale(variantB, second.payload.sessionId)
+      const split = { ...order, version: 17, payload: { ...order.payload, payments: [{ ...paid, sessionId: first.sessionId },
+        { clientPaymentId: randomUUID(), method: 'cash', amountMinor: 400, sessionId: second.payload.sessionId }] } }
+      const secondClose = { ...closure(second.payload, { number: 2, orderIds: [order.payload.clientOrderId],
+        tillExpected: { cash: 1500 }, counted: { cash: 1500 }, heldPayments: [] }), version: 7 }
+      const results = await post([second, split, close(second.payload.sessionId), secondClose])
+      expect(results.map(row => row.status)).toEqual(['applied', 'applied', 'applied', 'applied'])
+      expect(results[3].register.closure).toMatchObject({ approvalVerified: false, expected: { cash: 1500 }, variance: { cash: 0 } })
+      const rows = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_register_closure')
+        .where({ register_id: first.registerId }).orderBy('number').select('expected', 'variance', 'held_payments', 'approval_id')
+      expect(rows).toEqual([{ expected: { cash: 1700 }, variance: { cash: 0 }, held_payments: [paid], approval_id: null },
+        { expected: { cash: 1500 }, variance: { cash: 0 }, held_payments: [], approval_id: null }])
+    })
+
+    it('T12: with a missing sale the till decides the gate even for a payment another drawer already claimed', async () => {
+      const paid = { clientPaymentId: randomUUID(), method: 'cash', amountMinor: 600 }
+      const firstClose = { ...closure(opening.payload, { heldPayments: [paid], counted: { cash: 1700 } }), version: 7 }
+      expect((await post([firstClose]))[0].status).toBe('applied')
+      const second = open(opening.payload.registerId)
+      const closing = { ...closure(second.payload, { number: 2, orderIds: [randomUUID()], unsyncedCount: 1, unsyncedTotalMinor: 400,
+        heldPayments: [paid], tillExpected: { cash: 2100 }, counted: { cash: 2150 } }), version: 7 }
+      const results = await post([second, close(second.payload.sessionId), closing])
+      expect(results.map(row => row.status)).toEqual(['applied', 'applied', 'applied'])
+      expect(await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_register_closure').where({ id: closing.payload.closureId }).first())
+        .toMatchObject({ held_payments: [], expected: { cash: 2100 }, variance: { cash: 50 }, approval_id: null })
     })
 
     it('requires approval for cash variance 501 and returns the payload variance', async () => {

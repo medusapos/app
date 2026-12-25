@@ -6,6 +6,8 @@ import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
 import { exactRefundMinor, unlandedRefunds } from '../components/order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from '../components/order-refunds-section';
 
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+
 // v2's Refunds section (AUDIT 19 · DEMO 10.3): the combination table's rows 2-8, rendered straight from built fixtures.
 const money = (minor: number) => formatMoney({ amount: minor, currency: 'EUR' }) ?? '';
 const line = (id: string, name: string, sku?: string): StoreOrder['lines'][number] => ({ id, name, ...(sku ? { sku } : {}), quantity: 2,

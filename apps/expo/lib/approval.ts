@@ -1,3 +1,4 @@
+import type { ApprovalNeeded } from '@tallyui/pos';
 import { authHeaders } from './pos-connector';
 import { login, LoginError, type SessionStorage } from './session';
 
@@ -36,7 +37,7 @@ export function requestApproval(baseUrl: string, email: string, password: string
 
 type ApprovalOptions = { signal?: AbortSignal; fetchImpl?: typeof fetch; timeoutMs?: number };
 export type StoreApproval = Approval & { approval: string; expiresAt?: string };
-export type StoreApprovalRequest = { sessionId: string; variance: Record<string, number>; email: string; password: string };
+export type StoreApprovalRequest = Pick<ApprovalNeeded, 'sessionId' | 'variance' | 'refundIds' | 'heldPayments'> & { email: string; password: string };
 const APPROVE_FAILED = "Couldn't check the approval. Try again.";
 // The route's refusals whose own `message` the dialog shows (ADR 0023, `POST /tally/v1/register-approvals`).
 const STORE_REFUSALS = ['approval_mfa_unsupported', 'approval_forbidden', 'approval_session_unknown', 'approval_session_closed',
@@ -47,13 +48,13 @@ const STORE_REFUSALS = ['approval_mfa_unsupported', 'approval_forbidden', 'appro
  * plugin's route with the cashier's token, and resolves the store's opaque proof and the approver. As in
  * `requestApproval`, the password goes only in the POST body and nothing here stores, logs or returns it.
  */
-export function requestStoreApproval(baseUrl: string, token: string, { sessionId, variance, email, password }: StoreApprovalRequest,
+export function requestStoreApproval(baseUrl: string, token: string, request: StoreApprovalRequest,
   options: ApprovalOptions = {}): Promise<StoreApproval> {
   return settleApproval(async (fetchWith) => {
-    const answer = await postApproval(fetchWith, baseUrl, 'register-approvals', token, { sessionId, variance, email, password });
+    const answer = await postApproval(fetchWith, baseUrl, 'register-approvals', token, request);
     const { approval, approvedBy, approvedByName, expiresAt } = answer;
     if (typeof approval !== 'string' || !approval || typeof approvedBy !== 'string' || !approvedBy) throw new ApprovalError('failed', APPROVE_FAILED);
-    return { approval, approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : email,
+    return { approval, approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : request.email,
       ...(typeof expiresAt === 'string' ? { expiresAt } : {}) };
   }, options);
 }
@@ -78,7 +79,17 @@ export function requestDeviceClearApproval(baseUrl: string, token: string, { ema
   }, options);
 }
 
-// Both plugin approval routes' POST and refusals: the body of a 2xx answer, else the refusal as an ApprovalError. With
+export function requestReleaseApproval(baseUrl: string, token: string, { email, password }: { email: string; password: string },
+  options: ApprovalOptions = {}): Promise<Approval> {
+  return settleApproval(async (fetchWith) => {
+    const { approvedBy, approvedByName } = await postApproval(fetchWith, baseUrl, 'release-approvals', token,
+      { email, password }, DEVICE_CLEAR_REFUSALS, "This store's MedusaPOS plugin can't approve a release yet.");
+    if (typeof approvedBy !== 'string' || !approvedBy) throw new ApprovalError('failed', APPROVE_FAILED);
+    return { approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : email };
+  }, options);
+}
+
+// The plugin approval routes' POST and refusals: the body of a 2xx answer, else the refusal as an ApprovalError. With
 // `missing`, a 404 (a plugin without the route) rejects as `unsupported` with that message.
 async function postApproval(fetchWith: typeof fetch, baseUrl: string, route: string, token: string, payload: Record<string, unknown>,
   refusals = STORE_REFUSALS, missing?: string): Promise<Record<string, unknown>> {

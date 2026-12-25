@@ -3,12 +3,13 @@ import { View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, Label, Notice, RefundNeedsAdminNotice, Switch, Text, Textarea } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import {
-  RefundAnswerPendingError, submitOrderRefund, type OrderRefundOutcome, type PosOrder, type PosRefund, type PosRefundCollection,
+  RefundAnswerPendingError, releaseRefund, submitOrderRefund, type OrderRefundOutcome, type PosOrder, type PosRefund, type PosRefundCollection,
 } from '@tallyui/pos';
 import { paymentLabel } from '../lib/order-detail';
 import { REFUND_REASON_MAX } from '../lib/refund';
 import { useRegister } from '../lib/register-context';
 import { useStoreOffline } from './offline-mark';
+import { useReleaseApproval } from './release-approval';
 
 export const REFUND_IN_PROGRESS = 'This refund is still in progress. Try again in a moment.';
 
@@ -54,8 +55,9 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   /** Shown as the first error message: why a refund form handed this refund over unanswered. */
   notice?: string;
 }) {
-  const { commandTransport } = useRegister();
+  const { commandTransport, register, boundRegisterId } = useRegister();
   const online = !useStoreOffline();
+  const { approve, dialog } = useReleaseApproval(online);
   const { lines, shippingMinor, totalMinor, destination, reason } = resume.envelope.payload;
   const restock = lines.every((line) => line.restock);
   const [pending, setPending] = useState(false);
@@ -94,7 +96,7 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   }
 
   const hold = !online ? 'Refunds need a connection' : null;
-  return <Dialog open onOpenChange={(next) => { if (!next && !pending) onClose(); }}>
+  return <><Dialog open onOpenChange={(next) => { if (!next && !pending) onClose(); }}>
     <DialogContent testID="order-refund-dialog" className="gap-4">
       <DialogTitle>{`Refund order ${order.reference}`}</DialogTitle>
       <View className="gap-1">
@@ -115,7 +117,19 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
       <Textarea testID="order-refund-reason" value={reason} editable={false} placeholder="Reason"
         accessibilityLabel="Reason" maxLength={REFUND_REASON_MAX} />
       {hold ? <Notice tone="info" title={hold} testID="order-refund-hold" /> : null}
-      {needsAdmin ? <RefundNeedsAdminNotice {...needsAdmin} onCheckAgain={confirm} /> : null}
+      {needsAdmin ? <>
+        <Text>No other refund of this order can be made until this one is finished or released.</Text>
+        <RefundNeedsAdminNotice {...needsAdmin} onCheckAgain={confirm} release={{
+          refundId: resume.id, amount: money(totalMinor), orderReference: order.reference, approve,
+          onRelease: async (input) => {
+            const result = await releaseRefund({ ...input, refunds, id: resume.id, commandId: resume.commandId,
+              sessionId: register.session?.status === 'open' ? register.session.id : undefined,
+              registerId: boundRegisterId ?? undefined, currency: order.currency });
+            if (result.released) onClose();
+            return result;
+          },
+        }} />
+      </> : null}
       {message ? <Notice tone="bad" title={message} testID="order-refund-error" /> : null}
       <DialogFooter>
         <Button variant="outline" testID="order-refund-cancel" disabled={pending} onPress={onClose}><Text>Cancel</Text></Button>
@@ -124,5 +138,5 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
         </Button>}
       </DialogFooter>
     </DialogContent>
-  </Dialog>;
+  </Dialog>{dialog}</>;
 }

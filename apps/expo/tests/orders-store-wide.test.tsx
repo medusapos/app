@@ -38,6 +38,7 @@ const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt }
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
   connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null, orderEdit: null as OrderEdit | null },
 }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/orders',

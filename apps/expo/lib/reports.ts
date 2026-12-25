@@ -1,15 +1,18 @@
 import type { SalesFilters } from '@tallyui/components';
 import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { adminRejected, clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, discardedWithPayBack, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, settledAwayOnStore, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, saleFigures, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { COUPON_DATE_PRESET_LABELS } from './coupon-filters';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
 
-/** The drawer's rule for refused sales follows TallyUI's replacement check and countsAsZTransaction. */
+/** List unreplaced sales that count or have money taken, unconfirmed or failed. */
 export function countedSales(orders: readonly PosOrder[]): PosOrder[] {
   const replaced = replacedOrderIds(orders);
-  return orders.filter((order) => !replaced.has(order.id) && !discardedWithPayBack(order)
-    && !adminRejected(order) && !settledAwayOnStore(order));
+  return orders.filter((order) => {
+    if (replaced.has(order.id)) return false;
+    const { counts, taken, toCheckMinor, failedMinor } = saleFigures(order);
+    return counts || taken.length > 0 || toCheckMinor !== 0 || failedMinor !== 0;
+  });
 }
 
 export function localDay(at: Date): string {
@@ -130,11 +133,21 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     && (filters.registerId === null || order.registerId === filters.registerId)
     && (filters.cashierId === null || order.cashierRef === filters.cashierId)
     && (filters.status === 'all' || order.syncStatus === filters.status));
-  const counted = leftOut?.size ? matching.filter((order) => !leftOut.has(order.id)) : matching;
+  const included = leftOut?.size ? matching.filter((order) => !leftOut.has(order.id)) : matching;
   const compare = comparisonRange(filters.range, filters.compare, filters.preset === 'custom' ? undefined : filters.preset);
-  const reportOrders = counted.map((order) => reportOrderFromPosOrder(withoutTaxNames(order), join)).map((order) => ({
-    ...order, payments: order.payments.map((payment) => ({ ...payment, label: payment.label || paymentMethodLabel(payment.method) })),
-  }));
+  const sales = included.map((order) => {
+    const { counts, taken } = saleFigures(order);
+    const report = reportOrderFromPosOrder(withoutTaxNames(order), join);
+    const held = taken.length === order.payments.length ? report.payments : reportOrderFromPosOrder({ ...order, payments: taken }).payments;
+    const payments = held.map((payment) => ({ ...payment, label: payment.label || paymentMethodLabel(payment.method) }));
+    const takenMinor = held.reduce((sum, payment) => sum + payment.amountMinor, 0);
+    // A leg already returned still settles its part of the original total.
+    const paidEarlierMinor = counts ? (report.paidEarlierMinor ?? 0)
+      + report.payments.reduce((sum, payment) => sum + payment.amountMinor, 0) - takenMinor : 0;
+    return { order, counts, report: { ...report, payments, paidEarlierMinor, totalMinor: counts ? report.totalMinor : takenMinor } };
+  });
+  const counted = sales.filter((sale) => sale.counts);
+  const reportOrders = counted.map((sale) => sale.report);
   // connector-medusa drops each refund's own date, so a store refund is dated at its sale's instant and counts on the
   // sale's day, as TallyUI counts a report order's embedded refunds; only counted sales' refunds are passed. Without
   // store refunds no `refunds` key at all, so the report keeps its embedded basis.
@@ -144,7 +157,7 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   const options = { range: filters.range, compare, timezone: 'device', bucket: 'hour', ...(dated ? { refunds: dated } : {}) } as const;
   const groupRows = (field: 'registerId' | 'cashierRef'): SummaryGroupRow[] => {
     const partitions = new Map<string, typeof reportOrders>();
-    counted.forEach((order, index) => {
+    counted.forEach(({ order }, index) => {
       const key = order[field] ?? '';
       const partition = partitions.get(key) ?? [];
       partition.push(reportOrders[index]);
@@ -160,6 +173,9 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   // Web orders have no register, cashier or till status, so those filters leave them out.
   const webCounts = filters.registerId === null && filters.cashierId === null && filters.status !== 'pending';
   const figures = salesFigures({ ...options, orders: reportOrders });
+  if (counted.length !== sales.length) {
+    figures.payments = salesFigures({ ...options, orders: sales.map((sale) => sale.report) }).payments;
+  }
   return {
     byRegister: groupRows('registerId'), byCashier: groupRows('cashierRef'),
     figures: web && webCounts ? withWebOrders(figures, web.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()

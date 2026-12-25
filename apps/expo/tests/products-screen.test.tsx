@@ -3937,6 +3937,23 @@ describe('ProductsScreen tender gated on the order store opening', () => {
   });
 
   // While orders is null the register isn't enabled either (its collections are in the same store, ADR 0017).
+  it('passes the order store and earlier cash actions to useSale while opening and with register sessions off', async () => {
+    const outbox = useOutboxContext();
+    const fixture = openRegisterFixture({ enabled: false });
+    vi.mocked(useRegister).mockReturnValue({ ...fixture, registerPending: true });
+    vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, orders: null });
+    const view = await mount();
+    const options = () => vi.mocked(useSale).mock.lastCall?.[1];
+    expect(options()?.orders).toBeNull();
+    expect(options()?.earlierCash).toBe(fixture.register.actions);
+
+    vi.mocked(useRegister).mockReturnValue(fixture);
+    vi.mocked(useOutboxContext).mockReturnValue(outbox);
+    await act(async () => { view.rerender(<SessionProvider><ProductsScreen /></SessionProvider>); });
+    expect(options()?.orders).toBe(outbox.orders);
+    expect(options()?.earlierCash).toBe(fixture.register.actions);
+  });
+
   it('refuses to start a tender while orders is null, saying so, then tenders once it opens', async () => {
     vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
     vi.mocked(useRegister).mockReturnValue(openRegisterFixture({ enabled: false }));

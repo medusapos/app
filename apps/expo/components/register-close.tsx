@@ -24,22 +24,22 @@ export const APPROVE_REFUSED_SALES = "The store refused these sales, so its expe
 /** A sale the store refused, listed on a refused closure's re-approval: its reference, its cash and its refusal code. */
 export type RefusedSale = { id: string; reference: string; amount: string; code: string };
 
-/** The dialog's approver; store-verified (ADR 0023), also the store's proof and the variance it was issued for. */
-export type DialogApproval = Approval & { approval?: string; approvedVariance?: Record<string, number> };
+/** The approver and, for store verification, the proof and closure inputs approved. */
+export type DialogApproval = Approval & { approval?: string } &
+  Pick<Parameters<Register['actions']['closeSession']>[0], 'approvedVariance' | 'approvedRefundIds' | 'approvedHeldPayments'>;
 /** What Approve sends the email and password to; without one, ADR 0018's second login. */
 export type ApprovalRequest = (email: string, password: string, signal: AbortSignal) => Promise<DialogApproval>;
 
-/**
- * The store-verified request (ADR 0023): posts `sessionId` and the variance `variance()` reads at Approve to the store's
- * approval route with the cashier's token, and resolves the store's proof, its approver and that variance.
- */
+/** Reads the closure inputs at Approve and returns the same values with the store's proof. */
 export function storeApproval(baseUrl: string, token: string, sessionId: string,
-  variance: () => Promise<Record<string, number>>): ApprovalRequest {
+  readInput: () => ReturnType<Register['actions']['closureApprovalInput']>): ApprovalRequest {
   return async (email, password, signal) => {
-    const sent = await variance();
+    const { variance, refundIds, heldPayments } = await readInput();
     const { approvedBy, approvedByName, approval } = await requestStoreApproval(baseUrl, token,
-      { sessionId, variance: sent, email, password }, { signal, timeoutMs: APPROVAL_TIMEOUT_MS });
-    return { approvedBy, approvedByName, approval, approvedVariance: sent };
+      { sessionId, variance, ...(refundIds && { refundIds }), ...(heldPayments && { heldPayments }), email, password },
+      { signal, timeoutMs: APPROVAL_TIMEOUT_MS });
+    return { approvedBy, approvedByName, approval, approvedVariance: variance,
+      ...(refundIds && { approvedRefundIds: refundIds }), ...(heldPayments && { approvedHeldPayments: heldPayments }) };
   };
 }
 
