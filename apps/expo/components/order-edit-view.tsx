@@ -33,7 +33,7 @@ export function EditView({ testIDPrefix, order, edit, cashier, tillKinds }: {
   const { note, billingAddress, shippingAddress, locked } = view.form;
   const payment = storeOrderTableCells(order, tillKinds).payment;
   const paymentDetails = <>
-    <Text className="min-w-0 flex-1 text-sm text-foreground">{payment}</Text>
+    <Text className="min-w-0 flex-1 text-sm text-foreground">{payment === '—' ? null : payment}</Text>
     <Text className="shrink-0 text-xs text-muted-foreground">Set at checkout</Text>
   </>;
   const wrap = <Change, Result extends { kind: string }>(field: OrderEditField, save?: (change: Change) => Promise<Result>) => save && (async (change: Change) => {

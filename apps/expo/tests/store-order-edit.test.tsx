@@ -98,10 +98,10 @@ it('lists both payment methods once, joined with a plus', async () => {
   expect(within(screen.getByTestId(payment)).getByText('cash + Stripe')).toBeTruthy();
 });
 
-it('shows a dash for an order without payments', async () => {
+it('shows only the payment label and checkout hint for an order without payments', async () => {
   const unpaid = { ...order, payments: [] };
   await openEdit(options(unpaid), unpaid);
-  expect(within(screen.getByTestId(payment)).getByText('—')).toBeTruthy();
+  expect(screen.getByTestId(payment).textContent).toBe('PaymentSet at checkout');
 });
 
 it('waits for the till payment kind before showing the row', async () => {

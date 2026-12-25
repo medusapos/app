@@ -1064,6 +1064,28 @@ describe('Resume and records (#642)', () => {
     } finally { vi.mocked(useNetworkOnline).mockReturnValue(true); }
   });
 
+  it('holds Check again while the store is offline and sends once when it syncs', async () => {
+    await refunds.insert({ ...pending, error: { code: 'needs_admin', message: 'Stored response', data: { reason: 'session_closed' } } });
+    const snapshot: CatalogueSnapshot = { owner: 'sale', baseUrl: sessionState.session!.baseUrl, products: [],
+      traits: medusaProductTraits, currency: 'EUR', status: 'ready', pullState: 'offline' };
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    send.mockImplementationOnce(async (batch) => applied(batch));
+    try {
+      publishCatalogue(snapshot);
+      render(sheet());
+      expect((await screen.findByTestId('order-refund-hold')).textContent).toBe('Refunds need a connection');
+      const checkAgain = screen.getByTestId('refund-needs-admin-check-again');
+      await act(async () => { fireEvent.click(checkAgain); });
+      expect(send).not.toHaveBeenCalled();
+
+      act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
+      expect(screen.queryByTestId('order-refund-hold')).toBeNull();
+      fireEvent.click(checkAgain);
+      await screen.findByTestId('order-detail-refunded');
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally { act(() => withdrawCatalogue(snapshot.owner)); }
+  });
+
   it('D4: Refund and resume wait for the order’s first records emission', async () => {
     const doc = await refunds.insert(pending);
     const rows = new Subject<(typeof doc)[]>();
