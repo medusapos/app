@@ -3832,6 +3832,63 @@ describe('the Regular price edit', () => {
     expect(input.value).toBe('€14.00');
   });
 
+  const blurWithStalePrice = async () => {
+    const { productEdit, catalogue } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    fireEvent.change(input, { target: { value: '12.50' } });
+    const variant = { ...products[0].variants[0], prices: eur(1400) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    await typeAndBlur(input, '10.00');
+    expect(productEdit.update).not.toHaveBeenCalled();
+    expect(screen.getByTestId('product-edit-error-v1').textContent).toBe(
+      'The price changed to €14.00 while this field was open. Press the field to read it again.');
+    expect(input.value).toBe('10.00');
+    return { productEdit, input, catalogue };
+  };
+
+  it('keeps the typed old price with a warning until refocus, then writes from the fresh price', async () => {
+    const { productEdit, input } = await blurWithStalePrice();
+    productEdit.read.mockResolvedValue(snapshot(1400));
+    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: snapshot(1000) });
+    await act(async () => { fireEvent.focus(input); });
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(input.value).toBe('14.00');
+    await typeAndBlur(input, '10.00');
+    expect(productEdit.update).toHaveBeenCalledTimes(1);
+    expect(productEdit.update).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' },
+      { field: 'basePrice', from: 1400, to: 1000, basis: { currency: 'EUR', taxInclusive: false } });
+  });
+
+  it('says nothing when the price field is read again and left untouched while the catalogue changes', async () => {
+    const { productEdit, input, catalogue } = await blurWithStalePrice();
+    productEdit.read.mockResolvedValue(snapshot(1400));
+    await act(async () => { fireEvent.focus(input); });
+    const variant = { ...products[0].variants[0], prices: eur(1600) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    await act(async () => { fireEvent.blur(input); });
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(input.value).toBe('€16.00');
+  });
+
+  it('accepts typing back to the original price silently when the catalogue has not changed', async () => {
+    const { productEdit } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    fireEvent.change(input, { target: { value: '12.50' } });
+    await typeAndBlur(input, '10.00');
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
+
+  it('Escape clears the stale price warning and shows the catalogue price', async () => {
+    const { productEdit, input } = await blurWithStalePrice();
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(input.value).toBe('€14.00');
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
+
   it('U5: a refused forbidden write shows its notice and does not sync', async () => {
     const { productEdit, sync } = setUp();
     productEdit.update.mockResolvedValue({ status: 'refused', code: 'forbidden' });
@@ -4087,6 +4144,58 @@ describe('the Stock count edit', () => {
     expect(input.value).toBe('6');
     act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
     expect(input.value).toBe('8');
+  });
+
+  const blurWithStaleCount = async () => {
+    const { catalogue, writes, store } = setUp();
+    await mountRead();
+    const input = await openInput();
+    fireEvent.change(input, { target: { value: '9' } });
+    store.quantity = 8;
+    act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
+    await typeAndBlur(input, '6');
+    expect(writes()).toEqual([]);
+    expect(screen.getByTestId('product-edit-stock-error-v1').textContent).toBe(
+      'The count changed to 8 while this field was open. Press the field to read it again.');
+    expect(input.value).toBe('6');
+    return { input, writes, catalogue };
+  };
+
+  it('keeps the typed old count with a warning until refocus, then writes from the fresh count', async () => {
+    const { input, writes } = await blurWithStaleCount();
+    await act(async () => { fireEvent.focus(input); });
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(input.value).toBe('8');
+    await typeAndBlur(input, '6');
+    expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 8, stockedQuantity: 6 }]);
+  });
+
+  it('says nothing when the count field is read again and left untouched while the catalogue changes', async () => {
+    const { input, writes, catalogue } = await blurWithStaleCount();
+    await act(async () => { fireEvent.focus(input); });
+    act(() => publishCatalogue({ ...catalogue, products }));
+    await act(async () => { fireEvent.blur(input); });
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(input.value).toBe('5');
+    expect(writes()).toEqual([]);
+  });
+
+  it('accepts typing back to the original count silently when the catalogue has not changed', async () => {
+    const { writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    fireEvent.change(input, { target: { value: '9' } });
+    await typeAndBlur(input, '6');
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+
+  it('Escape clears the stale count warning and shows the catalogue count', async () => {
+    const { input, writes } = await blurWithStaleCount();
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(input.value).toBe('8');
+    expect(writes()).toEqual([]);
   });
 
   it('keeps the saved count until the catalogue brings another count', async () => {

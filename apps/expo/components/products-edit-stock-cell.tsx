@@ -17,8 +17,10 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const [focused, setFocused] = useState(false);
   const [catalogue, setCatalogue] = useState({ snapshot, stock: row.stock, follow: false });
   const input = useRef<TextInput>(null), cancelling = useRef(false);
+  const typed = useRef(false);
   const snapshotText = String(stock?.quantity ?? '');
   const notice = cell?.notice?.field === 'stockOnHand' ? cell.notice : null;
+  useEffect(() => { typed.current = false; }, [snapshot]);
   useEffect(() => { setText(snapshotText); setError(undefined); }, [snapshot, snapshotText]);
   useEffect(() => {
     if (notice?.kind === 'refused') setText(snapshotText);
@@ -35,6 +37,9 @@ export function EditableStockCount({ row, edit, readOnly }: {
     if (cell.phase !== 'open' || !stock) return;
     const count = Number(text);
     if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(count)) setError('Enter a whole number of 0 or more.');
+    else if (count === stock.quantity && typed.current && catalogue.follow) {
+      setError(`The count changed to ${row.stock} while this field was open. Press the field to read it again.`);
+    }
     else edit.commit(target, 'stockOnHand', count);
   };
   return <View className="w-full items-center gap-1">
@@ -43,13 +48,14 @@ export function EditableStockCount({ row, edit, readOnly }: {
       value={showText ? text : row.stock} onFocus={() => { setFocused(true); edit.open(target, 'stockOnHand'); }}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
+        typed.current = false;
         setText(snapshotText);
         setError(undefined);
         cancelling.current = true;
         input.current?.blur();
         cancelling.current = false;
       }}
-      onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
+      onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { typed.current = true; setText(next); setError(undefined); } }} />
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
     {error ? <Text className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
     {notice ? <View className="flex-row items-center justify-center gap-2" testID={`product-edit-stock-notice-${id}`}>
