@@ -3,6 +3,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
 import { refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
 import { refundIdempotencyKey } from '../../modules/tally-terminal/refund-event'
+import { StripeTerminalError } from '../../modules/tally-terminal/stripe-terminal'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor, stripeForProvider } from '../tally-order-create/terminal-legs'
@@ -11,6 +12,9 @@ import { untracedCreditLine } from './credit-line-trace'
 import type { MoneyEntry } from './money-plan'
 import { medusaSumMinor } from './price'
 import type { SplitEntry } from './split'
+
+// Stripe keeps Events for 30 days. Allow one more day so a record that may just have expired still refuses.
+const REFUND_RECORD_WINDOW_MS = 31 * 24 * 60 * 60 * 1000
 
 export async function refundFailed(container: MedusaContainer, commandId: string, now = new Date()): Promise<{
   orderId: string; refundId: string; paymentId: string; amountMinor: number; correctionId: string | null
@@ -97,12 +101,35 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     let unproven: string[] | undefined
     if (stripeId == null) {
       const own: typeof sameAmount = []
+      const otherKeys = new Map<string, string>()
+      let failedRead = false
+      const events: Pick<typeof client, 'listRefundEvents'> = {
+        async listRefundEvents(filters) {
+          try {
+            return await client.listRefundEvents(filters)
+          } catch (error) {
+            if (!(error instanceof StripeTerminalError && error.statusCode === 403)) failedRead = true
+            throw error
+          }
+        },
+      }
       for (const refund of sameAmount) {
-        if (await refundIdempotencyKey(client, refund) === refundId) own.push(refund)
+        const key = await refundIdempotencyKey(events, refund)
+        if (key === refundId) own.push(refund)
+        else if (key !== null) otherKeys.set(refund.id, key)
       }
       const paid = own.find(refund => refund.status !== 'failed' && refund.status !== 'canceled')
       if (paid) return refuse(`Stripe links Medusa refund ${refundId} to Stripe refund ${paid.id}, which is ${paid.status}`)
+      if (failedRead) return refuse(`Stripe's record of the refunds could not be read. Run the command again; ${figures}`)
       if (!own.length) {
+        const unreadable = matches.filter(refund => !otherKeys.has(refund.id))
+        if (!unreadable.length) {
+          const others = matches.map(refund => `${refund.id} (request ${otherKeys.get(refund.id)})`).join(', ')
+          return refuse(`Every failed Stripe refund near Medusa refund ${refundId} belongs to another refund: ${others}. Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; ${figures}`)
+        }
+        if (unreadable.some(refund => now.getTime() - refund.created * 1000 < REFUND_RECORD_WINDOW_MS)) {
+          return refuse(`Stripe's record of which refund is Medusa refund ${refundId} could not be read. Stripe keeps it for 30 days. Give the plugin's Stripe key read access to Events and run the command again. If the key already has that access, check the Stripe Dashboard; ${figures}`)
+        }
         const explained = refunds.filter(refund => {
           const otherId = refund.metadata?.stripe_refund_id
           if (refund.id === refundId || otherId == null) return false
@@ -113,7 +140,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
         if (stripe.countedMinor > medusa - explainedMinor - amountMinor) {
           return refuse(`Other tagged Medusa refunds explain ${explainedMinor} minor units of the difference. Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; ${figures}`)
         }
-        unproven = matches.map(refund => refund.id)
+        unproven = unreadable.map(refund => refund.id)
       }
     }
 

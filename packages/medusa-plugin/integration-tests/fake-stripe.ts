@@ -24,6 +24,7 @@ type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: str
 type IntentCreateHook = (paymentIntentId: string) => Promise<void> | void
 type IntentCancelHook = (paymentIntentId: string) => Promise<void> | void
 type RefundEvent = 'missing' | 'duplicate' | 'keyless'
+type EventsRead = 'normal' | 403 | 500 | 'network'
 
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
@@ -33,6 +34,7 @@ const state = {
   refundKeys: new Map<string, string>(),
   refundRequests: new Map<string, { id: string; amount?: number }>(),
   refundEvents: new Map<string, RefundEvent>(),
+  eventsReads: [] as EventsRead[],
   loseRefund: false,
   readers: new Map<string, FakeReader>(),
   // Readers mid-authorization: cancel_action answers terminal_reader_busy.
@@ -238,6 +240,10 @@ function readerFor(id: string) {
 
 function rest(method: string, path: string, query: URLSearchParams, form: URLSearchParams): unknown {
   if (method === 'GET' && path === '/v1/events') {
+    const read = state.eventsReads.shift()
+    if (read === 'network') throw new TypeError('fetch failed')
+    if (read === 403) throw new FakeStripeError('permission_denied', 'The API key cannot read Events', 403)
+    if (read === 500) throw new FakeStripeError('server_error', 'Internal server error', 500)
     const type = query.get('type')
     if (!type) throw new FakeStripeError('parameter_missing', 'Missing required param: type.')
     const since = Math.max(Number(query.get('created[gte]')), Math.floor(Date.now() / 1000) - 30 * 86400)
@@ -398,6 +404,7 @@ export const fakeStripe = {
   addDashboardRefund: storeRefund,
   refundKey(refundId: string) { return state.refundKeys.get(refundId)! },
   setRefundEvent(refundId: string, event: RefundEvent) { state.refundEvents.set(refundId, event) },
+  scriptEventsReads(...reads: EventsRead[]) { state.eventsReads.push(...reads) },
   loseNextRefund() { state.loseRefund = true },
   setRefundStatus(id: string, status: string) { state.refunds.get(id)!.status = status },
   setRefundCreated(id: string, created: number) { state.refunds.get(id)!.created = created },
@@ -412,6 +419,7 @@ export const fakeStripe = {
     state.refundKeys.clear()
     state.refundRequests.clear()
     state.refundEvents.clear()
+    state.eventsReads = []
     state.loseRefund = false
     state.readers.clear()
     state.authorizing.clear()
