@@ -670,6 +670,7 @@ medusaIntegrationTestRunner({
       ['R70 just past retention', 'failed', true, 'failed', 1, null, false, 'rule 5', { ageSeconds: 30 * day + 3600 }],
       ['R71 past 31 days', 'failed', true, 'failed', 1, null, false, 'unproven', { ageSeconds: 31 * day + 3600 }],
       ['R72 Stripe created later', 'failed', true, 'failed', 1, null, false, 'rule 5', { ageSeconds: 31 * day + 30, stripeLater: true }],
+      ['R73 old, till read answers 401', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 2', { ...old, reads: ['normal', 401] }],
     ])('%s checks the till refund against its own Stripe record', async (_, status, tagged, d1Status, units, extraStatus, event, outcome, options = {}) => {
       const sale = await sell(2 + units, 400, (2 + units) * 400), id = await issue(sale, 'succeeded')
       const pi = await intent(sale), { refundId } = (await row(id)).medusa_refunds[0]

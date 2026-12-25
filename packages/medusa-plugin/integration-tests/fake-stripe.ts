@@ -24,7 +24,7 @@ type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: str
 type IntentCreateHook = (paymentIntentId: string) => Promise<void> | void
 type IntentCancelHook = (paymentIntentId: string) => Promise<void> | void
 type RefundEvent = 'missing' | 'duplicate' | 'keyless'
-type EventsRead = 'normal' | 403 | 500 | 'network'
+type EventsRead = 'normal' | 401 | 403 | 500 | 'network'
 
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
@@ -242,6 +242,7 @@ function rest(method: string, path: string, query: URLSearchParams, form: URLSea
   if (method === 'GET' && path === '/v1/events') {
     const read = state.eventsReads.shift()
     if (read === 'network') throw new TypeError('fetch failed')
+    if (read === 401) throw new FakeStripeError('authentication_error', 'Invalid API key', 401)
     if (read === 403) throw new FakeStripeError('permission_denied', 'The API key cannot read Events', 403)
     if (read === 500) throw new FakeStripeError('server_error', 'Internal server error', 500)
     const type = query.get('type')
