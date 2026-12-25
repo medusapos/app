@@ -16,6 +16,10 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Clear All Local Data names unfinished sales.** A sale still in progress is listed as an "unfinished sale", apart from parked sales; sales already in your parked list, "Unfinished" ones included, count as parked sales. Clearing either needs a manager's approval online, and is refused offline, as before. A sale that has already reached the till's Orders isn't listed again. (#1415)
 - **The filter bar follows your order.** Drag In Stock, On Sale, Tag and Collection into any order in Product settings, and the Sale's filter bar shows them in that order. Before, In Stock and On Sale always came first. (TallyUI 6.50.0, medusapos/app#1500)
 - **Sync on the product sheet.** A product opened from the Products area has a Sync button at the bottom. It brings in the store's latest product changes, as the arrow under the list does, and the open product updates. (TallyUI 6.50.0, medusapos/app#1500)
+- **A till started offline remembers whether the store takes cards on a reader.** (#1144)
+  - **The store uses a reader:** Card reads "Needs a connection" until the store is back. Before, a till started offline showed the card method for a separate terminal, where the cashier types a reference.
+  - **The store had no reader when the till last asked, up to seven days ago:** the separate-terminal card works as before.
+  - **The till has no answer, or a "no reader" answer older than seven days:** the separate-terminal card still works, but the tender says no reader was checked. The payment's reference starts with "No reader checked", and that prints on the receipt.
 
 ## Register figures
 

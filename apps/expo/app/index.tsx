@@ -71,7 +71,7 @@ import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/ti
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { settlesLater, storePaymentMethods } from '../lib/card-payments';
-import { connectReader, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
+import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
@@ -80,7 +80,7 @@ import { loadCustomerAddresses } from '../lib/customer-billing';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import { saleCustomer, withSaleTaxIds } from '../lib/sale-customer';
 import { isDemoAccount } from '../lib/demo';
-import { clampNote } from '../lib/note-text';
+import { clampNote, clampText } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
 import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
@@ -140,6 +140,7 @@ const IN_STOCK_HIDES: readonly string[] = ['out_of_stock', 'backorder'];
 
 // v2's offline-take question (docs getting-started/offline, off-3), word for word.
 const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when the store is back. If the store refuses it, the sale appears under Needs attention in Orders.';
+const REFERENCE_MAX = 255; // PAYLOAD_STRING_MAX in @tallyui/pos src/pos-order/command.ts (UTF-16 units).
 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
@@ -200,8 +201,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (pullState === 'synced' && storeDown.current) {
       storeDown.current = false;
       onStoreReachable?.();
+      if (storeRead?.contract == null || storeRead.rememberedAt !== undefined) void rereadStoreTerminal(session.baseUrl);
     }
-  }, [pullState, onStoreReachable]);
+  }, [pullState, onStoreReachable, storeRead, session.baseUrl]);
   const previousToken = useRef(session.token);
   useEffect(() => {
     if (previousToken.current !== session.token) resumePull();
@@ -554,7 +556,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The Tender pane beside this read-only Cart already shows the sale's error.
   const tenderCartSale = useMemo(() => ({ ...sortedCartSale, error: null }), [sortedCartSale]);
   // v2's Pay by item: one tender reducer for the pane and the bill beside it, so the bill's picks are this payment.
-  const tender = useTender(sale, methods);
+  const uncheckedCard = readerUnchecked(storeRead) ? methods.find((m) => m.kind === 'card' && m.capture.mode === 'manual') : undefined;
+  const uncheckedId = useRef(uncheckedCard?.id);
+  uncheckedId.current = uncheckedCard?.id;
+  const tenderSale = { ...sale, addTender(input: Parameters<typeof sale.addTender>[0]) {
+    if (input.method !== 'external' || input.captureMode && input.captureMode !== 'manual' || (input.methodId ?? input.method) !== uncheckedId.current) return sale.addTender(input);
+    const reference = input.reference ? `No reader checked · ${input.reference}` : 'No reader checked';
+    return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
+  } };
+  const tender = useTender(tenderSale, methods);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string, symbology?: string) => {
@@ -669,7 +679,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
-      <Tender tender={tender} sale={sale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      {uncheckedCard && <Text testID="tender-reader-unchecked" className="px-4 py-1 text-sm text-muted-foreground">{READER_UNCHECKED}</Text>}
+      <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
         legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
@@ -681,7 +692,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
         tone="default" testID="tender-offline-confirm" onConfirm={() => settleOfflineTake(true)}
         title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
-        description={OFFLINE_TAKE_DESCRIPTION}
+        description={uncheckedCard && offlineTake?.method === uncheckedCard.title ? `${OFFLINE_TAKE_DESCRIPTION} ${READER_UNCHECKED}` : OFFLINE_TAKE_DESCRIPTION}
         confirmLabel={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method}` : ''} />
       {refusedMethod !== null && <AlertDialog open onOpenChange={(open) => { if (!open) setRefusedMethod(null); }}>
         <AlertDialogContent testID="tender-offline-refused">

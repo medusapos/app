@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { clampNote } from './note-text';
+import { clampNote, clampText } from './note-text';
 
 const LONE_SURROGATE = /\p{Cs}/u;
+
+it.each([
+  ['ab', 'ab'],
+  ['abc', 'abc'],
+  ['ab😀', 'ab'],
+  ['a😀d', 'a😀'],
+])('clamps %s to three UTF-16 units', (text, expected) => {
+  expect(clampText(text, 3)).toBe(expected);
+});
 
 describe('clampNote', () => {
   it('leaves a short note unchanged', () => {

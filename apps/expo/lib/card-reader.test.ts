@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createPaymentDriverRegistry, createServerTerminalDriver } from '@tallyui/pos';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectReader, loadCardReader, rereadStoreTerminal, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from './card-reader';
+import { connectReader, loadCardReader, readerUnchecked, rereadStoreTerminal, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from './card-reader';
 import { createTerminalClient, type TerminalReaders } from './terminal-client';
 
 vi.mock('./pos-connector', () => ({ authHeaders: (token: string) => ({ authorization: `Bearer ${token}` }) }));
@@ -118,8 +118,97 @@ describe('shared store terminal', () => {
   const session = { baseUrl: 'https://store.example', token: 'first' };
   const terminal = { provider: 'stripe', currency: ['eur'] };
   const info = (pluginContract = 22) => Response.json({ contracts: {}, pluginContract, terminal });
-  beforeEach(resetCardReaderStoreForTests);
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  const key = 'medusapos.store-terminal.' + session.baseUrl;
+  const now = Date.UTC(2026, 11, 12);
+  const week = 7 * 86400000;
+  beforeEach(() => {
+    resetCardReaderStoreForTests();
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: vi.fn((k: string) => data.get(k) ?? null),
+      setItem: vi.fn((k: string, value: string) => data.set(k, value)) });
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+  });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it.each([
+    ['reader on, older than a week', terminal, 'EUR', week + 1, true, false],
+    ['reader off for this currency', terminal, 'USD', 0, false, false],
+    ['off for exactly a week', null, 'EUR', week, false, false],
+    ['off for over a week', null, 'EUR', week + 1, false, true],
+    ['off, dated in the future', null, 'EUR', -1, false, true],
+  ] as const)('uses the remembered answer on first render and after a failed read: %s', async (_case, saved, currency, age, on, unchecked) => {
+    const text = JSON.stringify({ contract: 22, terminal: saved, readAt: now - age });
+    localStorage.setItem(key, text);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const { result } = renderHook(() => useStoreTerminal(session, currency, null));
+    const first = result.current;
+    expect(first).toMatchObject({ on, readers: null, rememberedAt: now - age });
+    expect(readerUnchecked(first)).toBe(unchecked);
+    await act(() => rereadStoreTerminal(session.baseUrl));
+    expect(result.current).toBe(first);
+    expect(localStorage.getItem(key)).toBe(text);
+  });
+
+  it.each([null, 'unreadable', 'null', '{}', '{"contract":"22","terminal":null,"readAt":1}',
+    '{"contract":0,"readAt":1}', '{"contract":0,"terminal":null,"readAt":"1"}',
+    '{"contract":22,"terminal":{"provider":"stripe","currency":[3]},"readAt":1}'])(
+    'reports no reader checked without a usable stored answer (%s) and a failed read', async (text) => {
+      if (text !== null) localStorage.setItem(key, text);
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+      const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+      expect(result.current).toBeNull();
+      await act(() => rereadStoreTerminal(session.baseUrl));
+      expect(result.current).toMatchObject({ contract: null, on: false });
+      expect(readerUnchecked(result.current)).toBe(true);
+      expect(localStorage.getItem(key)).toBe(text);
+    });
+
+  it('still uses the live answer when reading and writing storage throw', async () => {
+    const unavailable = () => { throw new Error('unavailable'); };
+    vi.stubGlobal('localStorage', { getItem: unavailable, setItem: unavailable });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ contracts: {} })));
+    const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+    expect(readerUnchecked(result.current)).toBe(true);
+    await waitFor(() => expect(result.current?.contract).toBe(0));
+    expect(readerUnchecked(result.current)).toBe(false);
+  });
+
+  it('stores the on answer and its time for this store alone, then replaces it with a live off answer on a cold start', async () => {
+    localStorage.setItem(key, JSON.stringify({ contract: 0, terminal: null, readAt: now - week }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
+      .mockResolvedValueOnce(Response.json({ contracts: {} })).mockRejectedValue(new Error('offline')));
+    const till = renderHook(() => useStoreTerminal(session, 'EUR', null));
+    await waitFor(() => expect(till.result.current?.on).toBe(true));
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ contract: 22, terminal, readAt: now });
+    till.unmount();
+    resetCardReaderStoreForTests();
+    const cold = renderHook(() => useStoreTerminal({ ...session, token: 'another' }, 'EUR', null));
+    expect(cold.result.current).toMatchObject({ on: true, readers: null });
+    await waitFor(() => expect(cold.result.current).toMatchObject({ contract: 0, on: false }));
+    expect(readerUnchecked(cold.result.current)).toBe(false);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ contract: 0, terminal: null, readAt: now });
+    const other = renderHook(() => useStoreTerminal({ ...session, baseUrl: 'https://other.example' }, 'EUR', null));
+    expect(other.result.current).toBeNull();
+    await act(() => rereadStoreTerminal('https://other.example'));
+    expect(readerUnchecked(other.result.current)).toBe(true);
+  });
+
+  it.each([['USD', 'EUR'], ['EUR', 'USD']])('uses the live terminal answer after a failed read moving from %s to %s', async (from, to) => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(info());
+    if (from === 'EUR') fetchImpl.mockResolvedValueOnce(Response.json(hardware([front])));
+    fetchImpl.mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchImpl);
+    const { result, rerender } = renderHook((currency: string) => useStoreTerminal(session, currency, null), { initialProps: from });
+    await waitFor(() => expect(result.current).toMatchObject({ contract: 22, on: from === 'EUR' }));
+    fetchImpl.mockClear();
+    await act(async () => rerender(to));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result.current?.on).toBe(true);
+    expect(readerUnchecked(result.current)).toBe(false);
+    const previous = result.current;
+    rerender(to);
+    expect(result.current).toBe(previous);
+  });
 
   it('a failed readers re-read keeps the last readers', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
@@ -154,6 +243,7 @@ describe('shared store terminal', () => {
       expect(result.current).toBe(previous);
     }
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ contract: 22, terminal: { ...terminal, currency: [] }, readAt: now });
   });
 
   it('two callers for one store share one read; a null-currency caller uses the shared read', async () => {
@@ -239,7 +329,9 @@ describe('shared store terminal', () => {
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
     rerender(next);
     await waitFor(() => expect(result.current?.readers).toEqual(hardware([back])));
+    vi.mocked(localStorage.setItem).mockClear();
     await act(async () => { answerLate(Response.json(hardware([]))); await late; });
+    expect(localStorage.setItem).not.toHaveBeenCalled();
     expect(result.current?.readers).toEqual(hardware([back]));
     expect(fetchImpl).toHaveBeenCalledTimes(6);
   });
