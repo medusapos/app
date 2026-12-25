@@ -487,7 +487,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     await probe(ctx.trx, order.id)
     const ownStatus = row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status
     if (ownStatus === 'received') return
-    if (ownStatus === 'partially_received') return park('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. Receive the rest of it in Medusa, then run tally-ledger-resolve ${id} resume.`, 'goods_returned')
+    if (ownStatus === 'partially_received') return park('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
