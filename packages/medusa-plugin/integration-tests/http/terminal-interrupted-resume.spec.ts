@@ -449,5 +449,37 @@ medusaIntegrationTestRunner({
       expect(await paidOut(sale)).toBe(paid)
       expect(await medusa(sale)).toEqual(refunds)
     })
+
+    it('P22 restores a missing command on resend and lets resume take over the stale claim', async () => {
+      const sale = await sell(3, 400, 800), item = await interrupt(await never(sale))
+      const original = await ledger(item.id)
+      expect(await db()('tally_command').where({ id: item.id }).delete()).toBe(1)
+      await refuseCash(sale)
+      const before = await snapshot(sale)
+      expect(await send(item)).toEqual({ code: 'in_progress', id: item.id })
+      const claim = await ledger(item.id)
+      expect(claim).toMatchObject({ status: 'in_progress', type: item.type, fingerprint: original.fingerprint, claim_token: expect.any(String) })
+      expect(await snapshot(sale)).toEqual({ ...before, commands: [claim] })
+      expect(await send(item)).toEqual({ code: 'in_progress', id: item.id })
+      expect(await snapshot(sale)).toEqual({ ...before, commands: [claim] })
+      expect(await db()('tally_command').where({ id: item.id }).update({ updated_at: db().raw("now() - interval '1 hour'") })).toBe(1)
+      await resolve(item.id, 'resume')
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it.each(['unfinished', 'applied'])('P23 resends a clientRefundId under a new command while the refund is %s', async state => {
+      const sale = await sell(3, 400, 800), item = state === 'unfinished' ? await loseThis(sale) : refund(sale)
+      if (state === 'applied') expect(await result(item)).toMatchObject({ status: 'applied' })
+      await refuseCash(sale)
+      const before = await snapshot(sale), resend = { ...item, id: randomUUID() }
+      if (state === 'unfinished') {
+        expect(await send(resend)).toEqual({ code: 'in_progress', id: resend.id })
+      } else {
+        expect(await result(resend)).toMatchObject({ id: resend.id, status: 'rejected', error: { code: 'invalid_payload',
+          message: `clientRefundId: ${item.payload.clientRefundId} is already refund ${before.tally[0].id}` } })
+      }
+      expect(await ledger(resend.id)).toBeUndefined()
+      expect(await snapshot(sale)).toEqual(before)
+    })
   },
 })

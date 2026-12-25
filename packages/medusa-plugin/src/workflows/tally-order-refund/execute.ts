@@ -73,6 +73,8 @@ export interface RefundOrder {
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
   ({ kind: 'result', result: { id, status: 'rejected', error: { code, message, ...(data ? { data } : {}) } } as CommandResult })
+const alreadyRefunded = (id: string, clientRefundId: string, refundId: string) =>
+  rejected(id, 'invalid_payload', `clientRefundId: ${clientRefundId} is already refund ${refundId}`)
 
 export async function loadRefundOrder(container: MedusaContainer, orderId: string): Promise<RefundOrder | null> {
   const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', fields: [
@@ -331,7 +333,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
     if (payload && row && row.command_id !== id) {
       // Amendment 3: an applied clientRefundId under a new command is reconciled by the till; one still running is in progress.
       if (row.status !== 'applied') return busy
-      return { outcome: rejected(id, 'invalid_payload', `clientRefundId: ${payload.clientRefundId} is already refund ${row.id}`), keepClaim: false }
+      return { outcome: alreadyRefunded(id, payload.clientRefundId, row.id), keepClaim: false }
     }
     // A parked row whose command park never landed (a takeover before the row insert, or a crash between the two parks) is
     // parked again by command id. No money step runs here: it returns before sessionTakesMoney, pricing, the insert and runSteps.
@@ -381,6 +383,9 @@ async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: st
 
 export const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
   [{ paymentId: order.payment!.id, totalMinor: Number(row.total_minor), startedAt: row.money_started_at?.toISOString() ?? null, refundId: row.medusa_refund_id }]
+const resumePayments = (row: RefundRow, order: RefundOrder) => row.status === 'applied' ? [] :
+  order.payments.filter(payment => payment.terminalClientPaymentId &&
+    rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId))
 const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
   (order.tillId || !isStripeFamilyProvider(part.providerId)))
 
@@ -588,8 +593,23 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     if (refusal) {
       // These checks are for starting a refund. An existing row means it has already begun.
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-      if (await knex('tally_refund').where({ command_id: id }).first('id')) return { kind: 'in_progress', id }
-      return rejected(id, refusal.code, refusal.message, refusal.data)
+      const refused = refusedPayment(order)
+      const query = knex('tally_refund').where({ command_id: id })
+      if (refused) query.orWhere({ client_refund_id: payload.clientRefundId })
+      const row = await query.first('id', 'command_id', 'status')
+      if (!row) return rejected(id, refusal.code, refusal.message, refusal.data)
+      if (row.command_id !== id) {
+        return row.status === 'applied' ? alreadyRefunded(id, payload.clientRefundId, row.id) : { kind: 'in_progress', id }
+      }
+      if (refused && !await knex('tally_command').where({ id }).first('id')) {
+        const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+        try {
+          await ledger.claim({ id, type: command.type, fingerprint: commandFingerprint(command) })
+        } catch (error) {
+          if (!MedusaError.isMedusaError(error) || error.type !== MedusaError.Types.CONFLICT) throw error
+        }
+      }
+      return { kind: 'in_progress', id }
     }
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     const fingerprint = commandFingerprint(command)
@@ -643,8 +663,7 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
       throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
     }
     // If the check throws, the new token stays in_progress. Another resume can take it over after the lease.
-    await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
-      rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
+    await checkResumeRefunds(container, row.id, resumePayments(row, order))
     const { outcome, keepClaim } = await runLocked(container, { id: commandId, claimToken, order, row }, trx)
     if (!keepClaim) {
       await ledger.release(commandId, claimToken)
@@ -728,8 +747,7 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     const unsent = rowPlan(row, order).find(entry => !entry.refundId && order.payments.some(part => part.id === entry.paymentId && isStripeFamilyProvider(part.providerId)))
     if (unsent) throw new Error(`Refund ${row.id}: payment ${unsent.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked (money_unconfirmed)`)
   }
-  await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
-    rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
+  await checkResumeRefunds(container, row.id, resumePayments(row, order))
   const claimToken = randomUUID()
   const claimAndRun = async (trx?: Knex.Transaction, clearStart?: () => Promise<void>) => {
     const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })
