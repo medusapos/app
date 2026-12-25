@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- A refund that had already started could tell you to refund it in Medusa Admin after its payment provider changed, which could pay the customer twice. Resume now flags unconfirmed or unrecorded money, and if an older refund’s payment cannot be identified, it asks you to check the provider’s records and the order’s refunds in Medusa before paying. If you see an old `payment_provider` park, run `resume` again before refunding in Admin (#1551).
+- A refund that had already started could tell you to refund it in Medusa Admin after its payment provider changed, which could pay the customer twice. Resume now flags unconfirmed or unrecorded money, and if an older refund’s payment cannot be identified, it asks you to check the provider’s records and the order’s refunds in Medusa before paying. For a refund that is already paid in part, it names what is still to pay. A till that sends such a refund again is no longer told that it was refused. If you see an old `payment_provider` park, run `resume` again before refunding in Admin; if Stripe already shows the refund and Medusa doesn’t, use `adopt-stripe` instead (#1551).
 - **The Guest filter in Orders** now lists only orders with no customer and no email, matching the offline till (#1917). Through plugin 0.9.0 it also listed orders with an email but no customer.
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.

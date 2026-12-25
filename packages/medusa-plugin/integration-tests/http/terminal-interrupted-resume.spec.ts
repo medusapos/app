@@ -10,7 +10,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, send, result, row, ledger, resolve, baseline, open, sell, refund, medusa, paidOut, snapshot, adminRefund, never } =
+    const { db, command, send, result, row, ledger, resolve, baseline, open, sell, refund, medusa, paidOut, snapshot, adminRefund, never, loseThis } =
       moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
@@ -342,7 +342,7 @@ medusaIntegrationTestRunner({
       await refuseCash(sale)
       await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
       const before = await snapshot(sale)
-      await expect(resolve(item.id, 'resume', 'money-not-sent')).rejects.toThrow(/pp_stripe_stripe.*do not refund it again.*nothing written/)
+      await expect(resolve(item.id, 'resume', 'money-not-sent')).rejects.toThrow(/pp_stripe_stripe.*do not refund it again.*tally-ledger-resolve adopt-stripe <stripeRefundId> <who>.*nothing written/)
       expect(await snapshot(sale)).toEqual(before)
       await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
     })
@@ -359,6 +359,81 @@ medusaIntegrationTestRunner({
       expect(await medusa(sale)).toEqual(refunds)
       expect(await row(item.id)).toMatchObject({ status: marker === 'unstarted' ? 'needs_admin' : 'in_progress', medusa_refunds: [] })
       expect((await ledger(item.id)).status).toBe(marker === 'unstarted' ? 'needs_admin' : 'in_progress')
+    })
+
+    it.each(['parked', 'interrupted'])('P12 names the recorded refund and only the unpaid remainder (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await never(sale, false, refund(sale, 3, 1200))
+      const id = await adminRefund(sale, 8)
+      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(`Recorded ${id} on payment ${sale.cards[0].id}; run tally-ledger-resolve resume to finish the rest`)
+      await refuseCash(sale)
+      if (state === 'interrupted') await interrupt(item)
+      const before = await row(item.id), refunds = await medusa(sale)
+      expect(before.medusa_refunds).toMatchObject([
+        { paymentId: sale.cards[0].id, totalMinor: 800, refundId: id },
+        { paymentId: sale.system, totalMinor: 400, startedAt: null, refundId: null },
+      ])
+      expect(await paidOut(sale)).toBe(800)
+      await expect(resolve(item.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
+      const entry = await ledger(item.id)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'payment_provider' } })
+      const message = entry.needs_admin_reason.message
+      expect(message).toContain(`Already paid: 8.00 on payment ${sale.cards[0].id} (Medusa refund ${id}). Still to pay: 4.00 on payment ${sale.system} (provider pp_stripe_stripe).`)
+      expect(message).toContain('refund only the amount still to pay on each payment named for it. Then use tally-ledger-resolve apply <medusaRefundId>')
+      expect(message).not.toContain('Refund it in Medusa Admin')
+      expect(await row(item.id)).toEqual(state === 'parked' ? before : { ...before, status: 'needs_admin', updated_at: expect.any(Date) })
+      expect(await paidOut(sale)).toBe(800)
+      expect(await medusa(sale)).toEqual(refunds)
+      // Follow the message. The test app has no pp_stripe_stripe, so the Admin refund runs on the original provider.
+      const provider = (provider_id: string) => db()('payment').where({ id: sale.system! }).update({ provider_id })
+      expect(await provider('pp_system_default')).toBe(1)
+      const rest = await adminRefund(sale, 4, sale.system)
+      expect(await provider('pp_stripe_stripe')).toBe(1)
+      await resolve(item.id, 'apply', rest)
+      expect((await ledger(item.id)).status).toBe('applied')
+      expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refunds: [{ totalMinor: 800, refundId: id }, { totalMinor: 400, refundId: rest }] })
+      expect((await medusa(sale)).map(part => part.id).sort()).toEqual([id, rest].sort())
+    })
+
+    it.each(['parked', 'interrupted'])('P13 keeps a started remainder unconfirmed after the first part was paid (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await never(sale, true, refund(sale, 3, 1200))
+      await refuseCash(sale)
+      if (state === 'interrupted') await interrupt(item)
+      const refunds = await medusa(sale)
+      expect((await row(item.id)).medusa_refunds).toMatchObject([
+        { paymentId: sale.cards[0].id, refundId: expect.any(String) },
+        { paymentId: sale.system, startedAt: expect.any(String), refundId: null },
+      ])
+      expect(await paidOut(sale)).toBe(800)
+      await resolve(item.id, 'resume')
+      await checkResend(sale, item, 800, 1, 'needs_admin', 'money_unconfirmed')
+      expect(await medusa(sale)).toEqual(refunds)
+    })
+
+    it.each(['started but unpaid', 'paid only in Stripe', 'unstarted'])('P14 leaves an interrupted refund untouched on resend (%s)', async state => {
+      const sale = await sell(3, 400, 800)
+      const item = state === 'unstarted' ? await failedReceive(sale) : state === 'paid only in Stripe' ? await loseThis(sale) : await never(sale)
+      await interrupt(item)
+      await refuseCash(sale)
+      const before = await snapshot(sale), entry = await ledger(item.id)
+      expect(await paidOut(sale)).toBe(state === 'paid only in Stripe' ? 400 : 0)
+      expect(await medusa(sale)).toHaveLength(0)
+      expect(await send(item)).toEqual({ code: 'in_progress', id: item.id })
+      expect(await snapshot(sale)).toEqual(before)
+      expect(await ledger(item.id)).toEqual(entry)
+    })
+
+    it.each(['parked', 'interrupted'])('P15 finishes a stock-only return on a refused provider (%s)', async state => {
+      const sale = await sell(3, 400, 800), item = await failedReceive(sale)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({
+        total_minor: 0, medusa_refunds: '[]', by_method: {}, refunds: '[]',
+      })).toBe(1)
+      await refuseCash(sale)
+      if (state === 'interrupted') await interrupt(item)
+      await resolve(item.id, 'resume')
+      expect(await row(item.id)).toMatchObject({ status: 'applied', received_at: expect.any(Date), money_started_at: null, medusa_refunds: [] })
+      expect(await ledger(item.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 0, byMethod: {}, refunds: [] } } })
+      expect(await medusa(sale)).toHaveLength(0)
+      expect(await paidOut(sale)).toBe(0)
     })
   },
 })
