@@ -145,9 +145,9 @@ medusaIntegrationTestRunner({
         metadata: (await db()('order').where({ id: sale.orderId }).first('metadata')).metadata,
       }
     }
-    async function refused(sale: Sale, id: string, message: RegExp | string) {
+    async function refused(sale: Sale, id: string, message: RegExp | string, now?: Date) {
       const before = await snapshot(sale), calls = fakeStripe.counters.refunds
-      await expect(undo(id)).rejects.toThrow(message)
+      await expect(undo(id, now)).rejects.toThrow(message)
       expect(await snapshot(sale)).toEqual(before)
       expect(fakeStripe.counters.refunds).toBe(calls)
     }
@@ -618,6 +618,118 @@ medusaIntegrationTestRunner({
       await db()('refund').where({ id: refundId }).update({ metadata: { stripe_refund_id: 're_missing' } })
       await close(sale)
       await refused(sale, id, `Medusa refund ${refundId} is Stripe refund re_missing, which is not listed on PaymentIntent ${await intent(sale)}, not failed or canceled; nothing written`)
+    })
+
+    async function owe(sale: Sale, units: number) {
+      const { beginReturn, requestReturn, receiveStep } = require(`${built}/workflows/tally-order-refund/workflow`)
+      const returnId = await beginReturn(container, { orderId: sale.orderId, locationId: data.berlinId, note: 'Return without refund', refundRowId: randomUUID() })
+      const lines = [{ orderLineId: sale.lineId, quantity: units, restock: true }]
+      await requestReturn(container, { returnId, lines })
+      await receiveStep(container, { returnId, lines })
+      expect(Number((await summary(sale)).pending_difference)).toBe(-4 * units)
+    }
+
+    type Status = 'succeeded' | 'failed' | 'pending' | 'requires_action'
+    type Options = {
+      ageSeconds?: number; reads?: Parameters<typeof fakeStripe.scriptEventsReads>; keepExtraEvent?: boolean
+      secondFailure?: boolean; missingTag?: boolean; stripeLater?: boolean
+    }
+    const day = 86400, old = { ageSeconds: 32 * day }
+    it.each<[string, Status, boolean, Status, number, Status | null, boolean, string, Options?]>([
+      // Title, till status, D1 tagged, D1 status, D1 units, extra Stripe refund, till event, outcome
+      ['R41 C1', 'succeeded', true, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R42 C2', 'succeeded', true, 'failed', 1, 'failed', false, 'rule 4', old],
+      ['R43 C3', 'failed', true, 'failed', 1, null, true, 'proven'],
+      ['R44 C4', 'failed', true, 'failed', 1, null, false, 'unproven', old],
+      ['R45 C5', 'failed', true, 'failed', 1, 'succeeded', true, 'proven'],
+      ['R46 C6', 'failed', true, 'failed', 1, 'succeeded', false, 'rule 4', old],
+      ['R47 C7', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R48 C8 (open limit)', 'succeeded', false, 'failed', 1, 'failed', false, 'unproven', old],
+      ['R49 C9a', 'failed', true, 'succeeded', 1, null, true, 'proven'],
+      ['R50 C9b', 'failed', true, 'succeeded', 1, null, false, 'unproven', old],
+      ['R51 C10', 'succeeded', true, 'failed', 2, 'failed', false, 'rule 4', old],
+      ['R52 young C2', 'succeeded', true, 'failed', 1, 'failed', false, 'rule 5'],
+      ['R53 young C4', 'failed', true, 'failed', 1, null, false, 'rule 5'],
+      ['R54 young C6', 'failed', true, 'failed', 1, 'succeeded', false, 'rule 5'],
+      ['R55 young C8', 'succeeded', false, 'failed', 1, 'failed', false, 'rule 5'],
+      ['R56 young C9b', 'failed', true, 'succeeded', 1, null, false, 'rule 5'],
+      ['R57 young C10', 'succeeded', true, 'failed', 2, 'failed', false, 'rule 5'],
+      ['R58 no Events permission', 'failed', true, 'failed', 1, null, true, 'rule 5', { reads: [403, 403] }],
+      ['R59 old, no Events permission', 'failed', true, 'failed', 1, null, true, 'unproven', { ...old, reads: [403, 403] }],
+      // The extra refund sorts first (same created, inserted last), then the till refund, then D1 an hour earlier.
+      ['R60 till read answers 500', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 2', { reads: ['normal', 500] }],
+      ['R61 old, till read loses connection', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 2', { ...old, reads: ['normal', 'network'] }],
+      ['R62 extra read answers 500', 'failed', true, 'failed', 1, 'succeeded', true, 'rule 2', { reads: [500] }],
+      ['R63 extra read fails, till paid', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 1', { reads: [500] }],
+      ['R64 failure belongs to another request', 'succeeded', false, 'failed', 1, 'failed', false, 'rule 3', { keepExtraEvent: true }],
+      ['R65 old, failure belongs to another request', 'succeeded', false, 'failed', 1, 'failed', false, 'rule 3', { ...old, keepExtraEvent: true }],
+      ['R66 old, second failure has no record', 'succeeded', false, 'failed', 1, 'failed', false, 'unproven', { ...old, keepExtraEvent: true, secondFailure: true }],
+      ['R67 till pending', 'pending', false, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R68 till requires action', 'requires_action', false, 'failed', 1, 'failed', true, 'rule 1'],
+      ['R69 tag absent from PaymentIntent', 'succeeded', true, 'failed', 1, 'failed', false, 'rule 4', { ...old, missingTag: true }],
+      ['R70 just past retention', 'failed', true, 'failed', 1, null, false, 'rule 5', { ageSeconds: 30 * day + 3600 }],
+      ['R71 past 31 days', 'failed', true, 'failed', 1, null, false, 'unproven', { ageSeconds: 31 * day + 3600 }],
+      ['R72 Stripe created later', 'failed', true, 'failed', 1, null, false, 'rule 5', { ageSeconds: 31 * day + 30, stripeLater: true }],
+      ['R73 old, till read answers 401', 'succeeded', false, 'failed', 1, 'failed', true, 'rule 2', { ...old, reads: ['normal', 401] }],
+    ])('%s checks the till refund against its own Stripe record', async (_, status, tagged, d1Status, units, extraStatus, event, outcome, options = {}) => {
+      const sale = await sell(2 + units, 400, (2 + units) * 400), id = await issue(sale, 'succeeded')
+      const pi = await intent(sale), { refundId } = (await row(id)).medusa_refunds[0]
+      const [own] = fakeStripe.refunds()
+      expect(fakeStripe.refundKey(own.id)).toBe(refundId)
+      await owe(sale, units)
+      if (tagged) {
+        const d1 = fakeStripe.addDashboardRefund(pi, units * 400, { created: own.created - 3600 })
+        const { applyStripe } = require(`${built}/workflows/tally-order-refund/apply-stripe`)
+        const applied = await applyStripe(container, d1.id)
+        const [recorded] = await db()('refund').where({ id: applied.refundId }).update({ created_at: new Date(d1.created * 1000) }).returning('metadata')
+        expect(recorded.metadata.stripe_refund_id).toBe(d1.id)
+        if (options.missingTag) await db()('refund').where({ id: applied.refundId }).update({ metadata: { ...recorded.metadata, stripe_refund_id: 're_missing' } })
+        fakeStripe.setRefundStatus(d1.id, d1Status)
+      } else {
+        await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4 * units } })
+        const d1 = fakeStripe.refunds()[1]
+        const admin = await db()('refund').where({ payment_id: sale.card }).whereNot('id', refundId).first('id', 'metadata')
+        expect(admin.metadata?.stripe_refund_id).toBeUndefined()
+        await ageRefund(admin.id, d1, 3600)
+        fakeStripe.setRefundStatus(d1.id, d1Status)
+      }
+      expect(await liveLines(sale.orderId)).toHaveLength(0)
+      fakeStripe.setRefundStatus(own.id, status)
+      const extra = extraStatus && fakeStripe.addDashboardRefund(pi, 400, { status: extraStatus, created: own.created })
+      if (!event) {
+        fakeStripe.setRefundEvent(own.id, 'missing')
+        if (extra && !options.keepExtraEvent) fakeStripe.setRefundEvent(extra.id, 'missing')
+      }
+      const second = options.secondFailure && fakeStripe.addDashboardRefund(pi, 400, { status: 'failed', created: own.created })
+      if (second) fakeStripe.setRefundEvent(second.id, 'missing')
+      await sweep()
+      await close(sale)
+      let createdMs = own.created * 1000
+      if (options.stripeLater) {
+        const { created_at } = await db()('refund').where({ id: refundId }).first('created_at')
+        createdMs = created_at.getTime()
+        fakeStripe.setRefundCreated(own.id, Math.floor(createdMs / 1000) + 100)
+      }
+      const now = options.ageSeconds === undefined ? undefined : new Date(createdMs + options.ageSeconds * 1000)
+      if (options.reads) fakeStripe.scriptEventsReads(...options.reads)
+      if (outcome === 'rule 1') {
+        await refused(sale, id, `Stripe links Medusa refund ${refundId} to Stripe refund ${own.id}, which is ${status}; nothing written`, now)
+      } else if (outcome === 'rule 2') {
+        await refused(sale, id, `Stripe's record of the refunds could not be read. Run the command again; PaymentIntent ${pi}`, now)
+      } else if (outcome === 'rule 3') {
+        await refused(sale, id, `Every failed Stripe refund near Medusa refund ${refundId} belongs to another refund: ${extra!.id} (request ${fakeStripe.refundKey(extra!.id)}). Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; PaymentIntent ${pi}`, now)
+      } else if (outcome === 'rule 4') {
+        await refused(sale, id, `Other tagged Medusa refunds explain ${units * 400} minor units of the difference. Refund ${refundId} may have reached the customer. Check the Stripe Dashboard; PaymentIntent ${pi}`, now)
+      } else if (outcome === 'rule 5') {
+        await refused(sale, id, `Stripe's record of which refund is Medusa refund ${refundId} could not be read. Stripe keeps it for 30 days. Give the plugin's Stripe key read access to Events and run the command again. If the key already has that access, check the Stripe Dashboard; PaymentIntent ${pi}`, now)
+      } else {
+        const result = await undo(id, now)
+        expect(result).toMatchObject({ refundId, amountMinor: 400 })
+        if (outcome === 'proven') expect(result).not.toHaveProperty('unproven')
+        else expect(result.unproven).toEqual([second ? second.id : status === 'failed' ? own.id : extra!.id])
+        expect(await db()('refund').where({ id: refundId }).first('deleted_at')).toEqual({ deleted_at: expect.any(Date) })
+      }
+      expect(fakeStripe.refunds().find(refund => refund.id === own.id)?.status).toBe(status)
     })
   },
 })

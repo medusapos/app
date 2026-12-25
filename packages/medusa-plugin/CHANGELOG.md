@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Before undoing a failed till card refund, `refund-failed` now checks Stripe's own record of which refund failed, and whether another recorded refund explains the missing money. It refuses when Stripe can't be read, and for 31 days when Stripe has no readable record of the till refund. The Stripe key needs read access to Events. After that it can undo the refund without the record, and lists the refund ids to check in the Stripe Dashboard (#1495).
 - **The Guest filter in Orders** now lists only orders with no customer and no email, matching the offline till (#1917). Through plugin 0.9.0 it also listed orders with an email but no customer.
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
