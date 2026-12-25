@@ -11,7 +11,7 @@ import { loadRefundOrder, refundEligibilityAndPrice } from '../../src/workflows/
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
 import Stripe, { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
-import { expectNoAmountToPay } from '../../src/workflows/tally-order-refund/__tests__/amount-to-pay.unit.spec'
+import { expectNoAmountToPay } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
 const openedAt = '2026-01-01T08:00:00.000Z'
@@ -1627,7 +1627,7 @@ medusaIntegrationTestRunner({
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
       expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
-    const providerMessage = (payment: string) => `the plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
+    const providerMessage = (payment: string) => `The plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
       "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
       "What can be recorded, and how: see payment_provider in the plugin's README."
 

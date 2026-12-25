@@ -3,8 +3,7 @@ import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag, MedusaError } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { fakeStripe } from '../fake-stripe'
-import { moneyNotSentHarness } from './money-not-sent-harness'
-import { expectNoAmountToPay } from '../../src/workflows/tally-order-refund/__tests__/amount-to-pay.unit.spec'
+import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
 FeatureFlag.setFlag('rbac', true)
@@ -538,7 +537,7 @@ medusaIntegrationTestRunner({
     const recordedPart = (id: string, payment: string) => `Already recorded for this refund: Medusa refund ${id} on payment ${payment}. `
     const closedMessage = 'The register session has closed, so no command can record the rest. See medusapos/app#1494. '
     function providerMessage(payment: string, provider = 'pp_stripe_stripe', details = '') {
-      return `the plugin cannot send this refund, because it cannot refund payment ${payment} (provider ${provider}) of this sale. ` +
+      return `The plugin cannot send this refund, because it cannot refund payment ${payment} (provider ${provider}) of this sale. ` +
         "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
         details + "What can be recorded, and how: see payment_provider in the plugin's README."
     }

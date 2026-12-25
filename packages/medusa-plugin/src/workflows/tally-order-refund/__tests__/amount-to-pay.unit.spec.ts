@@ -45,30 +45,22 @@ function inspect(file: string, source: string) {
   return violations
 }
 
-export function expectNoAmountToPay(message: string) {
-  expect(message).not.toMatch(/\d+[.,]\d\d/)
-  expect(message).not.toMatch(/refund it in Medusa Admin|refund only|still to pay/i)
-}
+it('finds no sentence naming an amount to pay except the one in repaymentRefusal', () => {
+  const files = ts.sys.readDirectory(src, ['.ts', '.tsx'], ['**/__tests__/**'])
+  expect(files).toContain(implementation)
+  for (const file of files) expect(inspect(file, readFileSync(file, 'utf8'))).toEqual([])
+})
 
-// The HTTP specs also use the message assertion above.
-if (expect.getState().testPath === __filename) {
-  it('finds no sentence naming an amount to pay except the one in repaymentRefusal', () => {
-    const files = ts.sys.readDirectory(src, ['.ts', '.tsx'], ['**/__tests__/**'])
-    expect(files).toContain(implementation)
-    for (const file of files) expect(inspect(file, readFileSync(file, 'utf8'))).toEqual([])
-  })
-
-  it.each([
-    ["'Still ' + 'to pay: ' + remaining", 1],
-    ['`For ${part.totalMinor}, ` + `refund it in Medusa Admin.`', 1],
-    ['`For payment ${payment.id}, refund it in Medusa Admin.`', 0],
-    ['`Total ${part.totalMinor}. Refund only on payment ${payment.id}.`', 0],
-    ['`Pay ${remaining} to the customer.`', 1],
-    ['`Hand ${remaining} over in cash.`', 1],
-    ['`Give back ${remaining}.`', 1],
-    ['`Refund ${remaining} in Medusa Admin.`', 1],
-    ['`They are owed ${remaining}.`', 1],
-  ] as const)('checks the amount and instruction in %s', (expression, count) => {
-    expect(inspect(implementation, `function elsewhere() { return ${expression} }`)).toHaveLength(count)
-  })
-}
+it.each([
+  ["'Still ' + 'to pay: ' + remaining", 1],
+  ['`For ${part.totalMinor}, ` + `refund it in Medusa Admin.`', 1],
+  ['`For payment ${payment.id}, refund it in Medusa Admin.`', 0],
+  ['`Total ${part.totalMinor}. Refund only on payment ${payment.id}.`', 0],
+  ['`Pay ${remaining} to the customer.`', 1],
+  ['`Hand ${remaining} over in cash.`', 1],
+  ['`Give back ${remaining}.`', 1],
+  ['`Refund ${remaining} in Medusa Admin.`', 1],
+  ['`They are owed ${remaining}.`', 1],
+] as const)('checks the amount and instruction in %s', (expression, count) => {
+  expect(inspect(implementation, `function elsewhere() { return ${expression} }`)).toHaveLength(count)
+})

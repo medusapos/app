@@ -419,7 +419,7 @@ async function paymentRefusalMessageForResume(db: Knex, row: RefundRow, order: R
   if (!outside.length && closed && !recorded.length) return { step: 'session', reason: 'session_closed' as const, message:
     `session_closed: refund ${row.id} did not finish before its register session closed. Do not pay the customer yet. Use tally-ledger-resolve move first to take this refund to an open session.` }
   const message = (outside.length ? outside.join(' ') + ' Do not refund it again. ' : '') +
-    `the plugin cannot send this refund, because it cannot refund payment ${refused.id} (provider ${refused.providerId}) of this sale. ` +
+    `The plugin cannot send this refund, because it cannot refund payment ${refused.id} (provider ${refused.providerId}) of this sale. ` +
     "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
     (recorded.length ? `Already recorded for this refund: ${recorded.map(entry => `Medusa refund ${entry.refundId} on payment ${entry.paymentId}`).join(', ')}. ` : '') +
     (closed && !outside.length ? 'The register session has closed, so no command can record the rest. See medusapos/app#1494. ' : '') +
