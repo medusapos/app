@@ -889,7 +889,7 @@ medusaIntegrationTestRunner({
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       jest.spyOn(workflow, 'beginReturn').mockRejectedValueOnce(new TypeError('begin probe'))
       const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
-      expect((await post([first])).data.results[0]).toMatchObject({ status: 'rejected', error: { code: 'internal_error' } })
+      expect((await post([first])).data.results[0]).toMatchObject({ status: 'rejected', released: true, error: { code: 'internal_error' } })
       expect(await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund').where({ command_id: first.id }).first()).toBeUndefined()
       expect(await returns(till.orderId)).toEqual([])
       expect(await medusaRefunds(till.orderId)).toEqual([])
@@ -903,7 +903,7 @@ medusaIntegrationTestRunner({
       const stock = await stockOf(data.inventoryA)
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       jest.spyOn(workflow, 'requestReturn').mockRejectedValueOnce(new TypeError('request probe'))
-      expect((await post([till.full])).data.results[0]).toMatchObject({ status: 'rejected', error: { code: 'internal_error' } })
+      expect((await post([till.full])).data.results[0]).toMatchObject({ status: 'rejected', released: true, error: { code: 'internal_error' } })
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       expect(await knex('tally_refund').where({ command_id: till.full.id }).first()).toBeUndefined()
       expect(await knex('return').where({ order_id: till.orderId })).toEqual([expect.objectContaining({ deleted_at: expect.any(Date) })])
@@ -1613,6 +1613,26 @@ medusaIntegrationTestRunner({
       } finally { await hold.rollback() }
       const { status, data } = await answer
       expect([status, data]).toEqual([409, { code: 'in_progress', id: order.id }])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress', result: null })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    })
+
+    it('L8: a refused copy keeps the command when an older copy recorded its refund after the first look', async () => {
+      const finished = await splitSale(), model = cashRefund(finished)
+      await applied([model])
+      const till = await splitSale(), order = cashRefund(till)
+      // Refused before the lock, so the look under the lock is the one that finds the record.
+      await knexOf()('order').where({ id: till.orderId }).update({ status: 'canceled' })
+      const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE), claim = ledger.claim.bind(ledger)
+      const spy = jest.spyOn(ledger, 'claim').mockImplementationOnce(async input => {
+        await knexOf().raw(`insert into tally_refund select (jsonb_populate_record(r, ?::jsonb)).* from tally_refund r where r.command_id = ?`,
+          [JSON.stringify({ id: `tref_${randomUUID()}`, command_id: order.id, client_refund_id: order.payload.clientRefundId, order_id: till.orderId,
+            status: 'in_progress', return_id: null, received_at: null, medusa_refund_id: null, money_started_at: null }), model.id])
+        return claim(input)
+      })
+      const answer = await post([order])
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect([answer.status, answer.data]).toEqual([409, { code: 'in_progress', id: order.id }])
       expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress', result: null })
       expect(await medusaRefunds(till.orderId)).toEqual([])
     })

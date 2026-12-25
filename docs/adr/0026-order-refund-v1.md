@@ -229,6 +229,6 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
 
 ## Amendment — 2026-12-25
 
-Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every copy gets the stored refusal. If recording fails, the answer omits the mark.
+Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every later copy with the same payload gets the stored refusal. If recording fails, the answer omits the mark.
 
 Payload, client time, permission and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
