@@ -8,7 +8,7 @@ import {
 import { paymentLabel } from '../lib/order-detail';
 import { REFUND_REASON_MAX } from '../lib/refund';
 import { useRegister } from '../lib/register-context';
-import { useNetworkOnline } from '../lib/use-network-online';
+import { useStoreOffline } from './offline-mark';
 
 export const REFUND_IN_PROGRESS = 'This refund is still in progress. Try again in a moment.';
 
@@ -55,7 +55,7 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   notice?: string;
 }) {
   const { commandTransport } = useRegister();
-  const online = useNetworkOnline();
+  const online = !useStoreOffline();
   const { lines, shippingMinor, totalMinor, destination, reason } = resume.envelope.payload;
   const restock = lines.every((line) => line.restock);
   const [pending, setPending] = useState(false);
