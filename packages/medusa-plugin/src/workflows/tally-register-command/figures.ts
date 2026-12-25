@@ -3,7 +3,7 @@ import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
-import type { HeldPayment } from '../../modules/tally-register/types'
+import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
 export type FigureOrder = { session?: string | null; payments: Payment[] }
@@ -47,8 +47,8 @@ export function deriveSessionFigures(input: {
   orders: FigureOrder[]
   selection?: PaymentSelection
   movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null }[]
-  // ADR-080 decision 6: the session's applied refunds, as @tallyui/core 4.1.0 deriveSessionFigures takes them.
-  refunds?: { byMethod: Record<string, number> }[]
+  // A refund can affect the drawer and the period independently (ADR 0026 decision 6).
+  refunds?: { byMethod: Record<string, number>; inExpected?: boolean; inPeriod?: boolean }[]
 }): { expected: Record<string, number>; salesCount: number; refundsTotalMinor?: number } {
   const { orders, count } = input.selection ? selectSessionPayments(input.orders, input.selection) : { orders: input.orders, count: input.orders.length }
   const expected: Record<string, number> = Object.assign(Object.create(null), { cash: input.countedFloatMinor })
@@ -74,8 +74,8 @@ export function deriveSessionFigures(input: {
       || (Object.getPrototypeOf(byMethod) !== Object.prototype && Object.getPrototypeOf(byMethod) !== null)) continue
     for (const [method, amount] of Object.entries(byMethod)) {
       if (!method.length || !Number.isSafeInteger(amount) || amount < 0) continue
-      expected[method] = (expected[method] ?? 0) - amount
-      refundsTotalMinor += amount
+      if (refund.inExpected !== false) expected[method] = (expected[method] ?? 0) - amount
+      if (refund.inPeriod !== false) refundsTotalMinor += amount
     }
   }
   return { expected: { ...expected }, salesCount: count, ...(input.refunds !== undefined ? { refundsTotalMinor } : {}) }
@@ -104,7 +104,7 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureO
   return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held }
 }
 
-export async function loadSessionFigures(container: MedusaContainer, sessionId: string, held?: HeldPayment[]) {
+export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: Pick<RegisterClosureSubmitV7Payload, 'heldPayments' | 'refundIds'>) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
   if (!input) return null
@@ -113,13 +113,18 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
   const movements = input.closure
     ? input.movements.filter(row => row.type === 'void' || input.closure!.movementIds.includes(row.id))
     : input.movements
-  // A refund counts in the session that made it (ADR 0026 decision 6); passed only when there is one, so a session
-  // without refunds keeps today's figures exactly.
-  // Non-till refunds store by_method {}, so own-payment money lowers no expected figure and is not in refundsTotalMinor (TallyUI 6.18.0 deriveSessionFigures, #1914).
-  const refunds = await knex('tally_refund').select('by_method as byMethod').where('status', 'applied')
-    .whereRaw('session_id = any(?)', [input.sessionIds]).orderBy('created_at', 'asc')
+  const closure = input.closure ?? submitted
+  const ids = closure?.refundIds
+  // Only applied till methods count. Period totals always follow the refund's own session.
+  const refunds = await knex('tally_refund as r').select('by_method as byMethod',
+    knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]),
+    knex.raw(`(? or r.client_refund_id = any(?)) and (? or not exists (select from tally_register_closure c
+      where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id))) as "inExpected"`,
+    [ids === undefined, ids ?? [], !closure, input.sessionIds[0]]))
+    .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
+      .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, input, orders, input.closure?.heldPayments ?? held),
+    selection: await paymentSelection(knex, input, orders, closure?.heldPayments),
     ...(refunds.length ? { refunds } : {}) })
   return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
 }

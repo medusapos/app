@@ -98,7 +98,7 @@ export async function executeRegisterCommand(container: MedusaContainer, command
           // Loaded once per submit; #544: the same condition decides whether the server's refunds (none applied: 0) replace the till's.
           const loadServerFigures = async () => command.version >= 3
             && (closing.unsyncedCount === 0 || await holdsEveryOrder(container, closing.orderIds))
-            ? loadSessionFigures(container, closing.sessionId, closing.heldPayments) : undefined
+            ? loadSessionFigures(container, closing.sessionId, closing) : undefined
           let loaded: ReturnType<typeof loadServerFigures> | undefined
           const serverFigures = () => { loaded ??= loadServerFigures(); return loaded }
           const serverExpected = async () => (await serverFigures())?.expected

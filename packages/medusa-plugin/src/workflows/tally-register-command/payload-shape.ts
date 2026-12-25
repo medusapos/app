@@ -40,7 +40,7 @@ const CLOSURE_V5_FIELDS = fields<RegisterClosureSubmitV5Payload>({ closureId: tr
   counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
   movementIds: true, approval: true, openingFloat: true, countNote: true })
-const CLOSURE_V7_FIELDS = [...CLOSURE_V5_FIELDS, 'heldPayments']
+const CLOSURE_V7_FIELDS = [...CLOSURE_V5_FIELDS, 'heldPayments', 'refundIds']
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -163,6 +163,12 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
           check(PAYMENT_METHODS.includes(method as string), `${field}.method`, 'a payment method (cash or external)')
           check(Number.isSafeInteger(amountMinor) && (amountMinor as number) > 0, `${field}.amountMinor`, 'a positive safe integer')
         }
+      }
+      if (version >= 7 && payload.refundIds !== undefined) {
+        check(Array.isArray(payload.refundIds), 'refundIds', 'an array of ids')
+        if (Array.isArray(payload.refundIds)) payload.refundIds.forEach((id, index) =>
+          check(typeof id === 'string' && id.length > 0 && id.length <= 64 && !id.includes('\0'),
+            `refundIds[${index}]`, 'a string of 1 to 64 characters without NUL'))
       }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]

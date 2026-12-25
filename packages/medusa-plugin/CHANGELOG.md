@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- When the till receives a refund confirmation late, the refund comes off the drawer that pays it out. A refund no till reports at closing stays in the store’s refund list and comes off no drawer. During the update, a refund can come off two closes if an older till already counted it and an updated till reports it again.
 - When a customer pays part now and the rest after the drawer closes, each payment counts in the drawer that took it. This includes money the till reports on a parked, discarded or refused sale. Older tills still count payments with the finished sale. A card payment whose capture failed and a sale cancelled in Medusa still count in the store’s figure. If the store refuses a sale only after the drawer closes, that close stays short.
 - Before undoing a failed till card refund, `refund-failed` now checks Stripe's own record of which refund failed, and whether another recorded refund explains the missing money. It refuses when Stripe can't be read, and for 31 days when Stripe has no readable record of the till refund. The Stripe key needs read access to Events. After that it can undo the refund without the record, and lists the refund ids to check in the Stripe Dashboard (#1495).
 - **The Guest filter in Orders** now lists only orders with no customer and no email, matching the offline till (#1917). Through plugin 0.9.0 it also listed orders with an email but no customer.

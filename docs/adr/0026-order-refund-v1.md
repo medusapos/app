@@ -188,6 +188,8 @@ So a refund that leaves every product line fully refunded prices its lines at th
   - **2026-11-24 (#544):** when the server holds every sale (the ADR 0023 condition of 2026-11-22/23), the session's applied refunds are stored as the period, and a differing till figure is kept in `till_period_refunds_total_minor`. The stored perpetual is the register counter plus the stored period, read and written under the register lock. The result carries `closure.refunds = { tillMinor, serverMinor }`, the difference is logged as a warning, and there is no gate. The till adopts the counters raise-only, so its own counter can stay high on its screen until TallyUI adopts a lowered counter.
 - **Contract.** The register contract version does not change.
 
+**Amendment, 2026-12-25.** A version 7 closure may send `refundIds`. Its expected figure deducts each named applied refund once, by its stored till methods, whichever session the refund names. An empty list deducts nothing. A closure without the list uses its session’s applied refunds. In either case it skips refunds already named by another closure. The period and perpetual refund totals still follow the refund’s own session, even when another drawer pays it out.
+
 ### 7. Who may refund: the closure-approval manager check (ruling E)
 Under ADR 0023, a refund needs a user whose roles grant `tally_pos:approve_variance`, read live with `hasPermission`, as for closure approval. With RBAC off, every admin counts.
 

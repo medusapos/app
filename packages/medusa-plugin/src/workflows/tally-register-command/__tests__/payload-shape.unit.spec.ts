@@ -47,14 +47,34 @@ describe('closure heldPayments', () => {
     expect(validate(payments)).toEqual([expect.stringContaining(`payload.${field}:`)])
   })
 
-  it('refuses unknown payment fields and refundIds at version 7', () => {
+  it('refuses unknown payment fields at version 7', () => {
     expect(validate([{ ...cash, extra: true }])).toEqual(['payload.heldPayments[0].extra: unknown field for register.closure.submit version 7'])
-    expect(registerPayloadErrors('register.closure.submit', { ...closure, refundIds: [] }, 7))
-      .toEqual(['payload.refundIds: unknown field for register.closure.submit version 7'])
   })
 
   it.each([1, 2, 3, 4, 5])('refuses heldPayments as an unknown field at version %i', version => {
     expect(validate([], version)).toEqual([`payload.heldPayments: unknown field for register.closure.submit version ${version}`])
+  })
+})
+
+describe('closure refundIds', () => {
+  const validate = (refundIds: unknown, version = 7) =>
+    registerPayloadErrors('register.closure.submit', { ...closure, refundIds }, version)
+
+  it('accepts empty lists, repeated ids and ids of up to 64 characters', () => {
+    expect(validate([])).toEqual([])
+    expect(validate(['r', 'r', 'r'.repeat(64)])).toEqual([])
+  })
+
+  it.each([
+    [null, 'refundIds'], ['r', 'refundIds'], [{}, 'refundIds'], [[null], 'refundIds[0]'],
+    [[3], 'refundIds[0]'], [['ok', ''], 'refundIds[1]'], [['r'.repeat(65)], 'refundIds[0]'],
+    [['r\0s'], 'refundIds[0]'],
+  ] as const)('refuses %p and names %s', (ids, field) => {
+    expect(validate(ids)).toEqual([expect.stringContaining(`payload.${field}:`)])
+  })
+
+  it.each([1, 2, 3, 4, 5])('refuses refundIds as an unknown field at version %i', version => {
+    expect(validate([], version)).toEqual([`payload.refundIds: unknown field for register.closure.submit version ${version}`])
   })
 })
 

@@ -136,6 +136,13 @@ describe('payment sessions', () => {
 })
 
 describe('session figures with refunds (ADR-080 decision 6)', () => {
+  it('deducts the selected methods from the drawer and sums only refunds from this period', () => {
+    expect(deriveSessionFigures({ ...workedExample, refunds: [
+      { byMethod: { cash: 800 }, inExpected: false, inPeriod: true },
+      { byMethod: { cash: 300, external: 200 }, inExpected: true, inPeriod: false },
+    ] })).toEqual({ expected: { cash: 14456, external: -200 }, salesCount: 1, refundsTotalMinor: 800 })
+  })
+
   it('F1: refunds lower expected per method and return refundsTotalMinor; without refunds the result is unchanged', () => {
     const without = deriveSessionFigures(workedExample)
     expect(without).toStrictEqual({ expected: { cash: 14756 }, salesCount: 1 })
