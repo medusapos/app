@@ -54,9 +54,12 @@ afterEach(async () => {
 
 it.each(['old plugin', 'offline', 'missing storage'])('withholds approval for %s', (gate) => {
   if (gate === 'old plugin') vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session, capabilities: { ...session.capabilities, pluginContract: 36 } }));
-  if (gate === 'offline') vi.mocked(useNetworkOnline).mockReturnValue(false);
   if (gate === 'missing storage') vi.stubGlobal('localStorage', undefined);
-  expect(renderHook(useReleaseApproval).result.current.approve).toBeUndefined();
+  expect(renderHook(() => useReleaseApproval(gate !== 'offline')).result.current.approve).toBeUndefined();
+});
+
+it('offers approval when online and eligible', () => {
+  expect(renderHook(() => useReleaseApproval(true)).result.current.approve).toBeTypeOf('function');
 });
 
 it.each([

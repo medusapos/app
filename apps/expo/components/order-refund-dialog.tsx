@@ -56,8 +56,8 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   notice?: string;
 }) {
   const { commandTransport, register, boundRegisterId } = useRegister();
-  const { approve, dialog } = useReleaseApproval();
   const online = !useStoreOffline();
+  const { approve, dialog } = useReleaseApproval(online);
   const { lines, shippingMinor, totalMinor, destination, reason } = resume.envelope.payload;
   const restock = lines.every((line) => line.restock);
   const [pending, setPending] = useState(false);

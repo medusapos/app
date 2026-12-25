@@ -3,12 +3,11 @@ import { requestReleaseApproval, type Approval } from '../lib/approval';
 import { RELEASE_APPROVAL_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { useStoreOffline } from './offline-mark';
 import { ApprovalDialog } from './register-close';
 
-export function useReleaseApproval() {
+// Callers pass online because the sale screen publishes the catalogue snapshot that useStoreOffline reads.
+export function useReleaseApproval(online: boolean) {
   const { session } = useSession();
-  const online = !useStoreOffline();
   const [pending, setPending] = useState<{ resolve: (result: Approval | null) => void } | null>(null);
   const approve = session && (session.capabilities?.pluginContract ?? 0) >= RELEASE_APPROVAL_PLUGIN_CONTRACT && online && defaultStorage()
     ? () => new Promise<Approval | null>((resolve) => setPending({ resolve })) : undefined;

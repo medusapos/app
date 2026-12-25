@@ -566,7 +566,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
   } };
   const tender = useTender(tenderSale, methods);
-  const { approve: approveRelease, dialog: releaseApprovalDialog } = useReleaseApproval();
+  const { approve: approveRelease, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string, symbology?: string) => {
