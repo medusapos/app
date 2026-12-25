@@ -40,6 +40,7 @@ const CLOSURE_V5_FIELDS = fields<RegisterClosureSubmitV5Payload>({ closureId: tr
   counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
   movementIds: true, approval: true, openingFloat: true, countNote: true })
+const CLOSURE_V7_FIELDS = [...CLOSURE_V5_FIELDS, 'heldPayments']
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -54,6 +55,7 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
   if (!object(payload)) return ['payload: expected an object']
   for (const key of Object.keys(payload)) {
     const known = (type === 'register.session.open' && version >= 2 ? OPEN_V2_FIELDS
+      : type === 'register.closure.submit' && version >= 7 ? CLOSURE_V7_FIELDS
       : type === 'register.closure.submit' && version >= 5 ? CLOSURE_V5_FIELDS
       : type === 'register.closure.submit' && version >= 4 ? CLOSURE_V4_FIELDS
       : type === 'register.closure.submit' && version >= 3 ? CLOSURE_V3_FIELDS : REGISTER_FIELDS.get(type))?.includes(key) ?? false
@@ -141,6 +143,26 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
         check(typeof note === 'string' && note.trim().length > 0 && Array.from(note).length <= MAX_COUNT_NOTE_CODE_POINTS,
           'countNote', 'a non-blank string of at most 1000 code points')
         if (typeof note === 'string') check(!note.includes('\u0000'), 'countNote', 'a string without NUL characters')
+      }
+      if (version >= 7 && payload.heldPayments !== undefined) {
+        check(Array.isArray(payload.heldPayments), 'heldPayments', 'an array')
+        const ids = new Set<string>()
+        if (Array.isArray(payload.heldPayments)) for (const [index, payment] of payload.heldPayments.entries()) {
+          const field = `heldPayments[${index}]`
+          check(object(payment), field, 'an object')
+          if (!object(payment)) continue
+          for (const key of Object.keys(payment)) {
+            if (!['clientPaymentId', 'method', 'amountMinor'].includes(key) && errors.length < MAX_PAYLOAD_ERRORS)
+              errors.push(`payload.${field}.${key}: unknown field for ${type} version ${version}`)
+          }
+          const { clientPaymentId, method, amountMinor } = payment
+          check(typeof clientPaymentId === 'string' && clientPaymentId.length > 0 && clientPaymentId.length <= 64
+            && !clientPaymentId.includes('\0') && !ids.has(clientPaymentId), `${field}.clientPaymentId`,
+          'a unique string of 1 to 64 characters without NUL')
+          if (typeof clientPaymentId === 'string') ids.add(clientPaymentId)
+          check(PAYMENT_METHODS.includes(method as string), `${field}.method`, 'a payment method (cash or external)')
+          check(Number.isSafeInteger(amountMinor) && (amountMinor as number) > 0, `${field}.amountMinor`, 'a positive safe integer')
+        }
       }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]

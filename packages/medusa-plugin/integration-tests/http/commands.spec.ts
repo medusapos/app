@@ -141,7 +141,7 @@ medusaIntegrationTestRunner({
       for (const requestHeaders of [{ Authorization: headers.Authorization }, { Cookie: cookie }] as Record<string, string>[]) {
         const response = await info(requestHeaders)
         expect([response.status, response.data]).toEqual([200, {
-          contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
+          contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], sync: [1] },
           taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
           lineTax: { none: false, classes: false },
           coupons: true,
@@ -171,7 +171,7 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
       expect(response.data).toEqual({
-        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
+        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         lineTax: { none: false, classes: false },
         coupons: true,
@@ -194,7 +194,7 @@ medusaIntegrationTestRunner({
       expect(response.status).toBe(200)
       expect(response.data.results).toEqual([
         { id: unsupported.id, status: 'rejected', error: { code: 'unsupported_version',
-          message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12', data: { orderCreate: 12 } } },
+          message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17', data: { orderCreate: 17 } } },
         expect.objectContaining({ id: supported.id, status: 'applied' }),
       ])
       expect(await ledger.listTallyCommands({ id: unsupported.id })).toHaveLength(0)
@@ -207,8 +207,8 @@ medusaIntegrationTestRunner({
       const unsupported = await post([{ ...sale, version: 13 }])
       expect(unsupported.status).toBe(200)
       expect(unsupported.data.results).toEqual([{ id: sale.id, status: 'rejected', error: {
-        code: 'unsupported_version', message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12',
-        data: { orderCreate: 12 },
+        code: 'unsupported_version', message: 'order.create version 13 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17',
+        data: { orderCreate: 17 },
       } }])
       const supported = await post([sale])
       expect(supported.status).toBe(200)

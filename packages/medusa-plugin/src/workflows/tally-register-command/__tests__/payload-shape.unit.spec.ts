@@ -16,6 +16,48 @@ const closure = {
   unsyncedCount: 0, unsyncedTotalMinor: 0, tillExpected: { cash: 150 }, counted: { cash: 150 }, orderIds: ['o'], movementIds: ['m'],
 }
 
+describe('closure heldPayments', () => {
+  const cash = { clientPaymentId: 'c', method: 'cash', amountMinor: 1 }
+  const external = { clientPaymentId: 'e'.repeat(64), method: 'external', amountMinor: Number.MAX_SAFE_INTEGER }
+  const validate = (heldPayments: unknown, version = 7) =>
+    registerPayloadErrors('register.closure.submit', { ...closure, heldPayments }, version)
+
+  it('accepts a v7 closure with payments, an empty list or no list', () => {
+    expect(validate([cash, external])).toEqual([])
+    expect(validate([])).toEqual([])
+    expect(registerPayloadErrors('register.closure.submit', closure, 7)).toEqual([])
+  })
+
+  it.each([
+    [null, 'heldPayments'], [{}, 'heldPayments'], [[null], 'heldPayments[0]'], [[[]], 'heldPayments[0]'],
+    [[{ method: 'cash', amountMinor: 1 }], 'heldPayments[0].clientPaymentId'],
+    [[{ ...cash, clientPaymentId: '' }], 'heldPayments[0].clientPaymentId'],
+    [[{ ...cash, clientPaymentId: 'c'.repeat(65) }], 'heldPayments[0].clientPaymentId'],
+    [[{ ...cash, clientPaymentId: 1 }], 'heldPayments[0].clientPaymentId'],
+    [[{ ...cash, clientPaymentId: 'c\0x' }], 'heldPayments[0].clientPaymentId'],
+    [[cash, { ...external, clientPaymentId: 'c' }], 'heldPayments[1].clientPaymentId'],
+    [[{ clientPaymentId: 'c', amountMinor: 1 }], 'heldPayments[0].method'],
+    [[{ ...cash, method: 'card' }], 'heldPayments[0].method'],
+    [[{ clientPaymentId: 'c', method: 'cash' }], 'heldPayments[0].amountMinor'],
+    [[{ ...cash, amountMinor: 0 }], 'heldPayments[0].amountMinor'],
+    [[{ ...cash, amountMinor: -1 }], 'heldPayments[0].amountMinor'],
+    [[{ ...cash, amountMinor: 1.5 }], 'heldPayments[0].amountMinor'],
+    [[{ ...cash, amountMinor: Number.MAX_SAFE_INTEGER + 1 }], 'heldPayments[0].amountMinor'],
+  ] as const)('refuses %p and names %s', (payments, field) => {
+    expect(validate(payments)).toEqual([expect.stringContaining(`payload.${field}:`)])
+  })
+
+  it('refuses unknown payment fields and refundIds at version 7', () => {
+    expect(validate([{ ...cash, extra: true }])).toEqual(['payload.heldPayments[0].extra: unknown field for register.closure.submit version 7'])
+    expect(registerPayloadErrors('register.closure.submit', { ...closure, refundIds: [] }, 7))
+      .toEqual(['payload.refundIds: unknown field for register.closure.submit version 7'])
+  })
+
+  it.each([1, 2, 3, 4, 5])('refuses heldPayments as an unknown field at version %i', version => {
+    expect(validate([], version)).toEqual([`payload.heldPayments: unknown field for register.closure.submit version ${version}`])
+  })
+})
+
 it('a v5 closure accepts countNote', () => {
   expect(registerPayloadErrors('register.closure.submit', { ...closure, countNote: 'counted\u0007 twice' }, 5)).toEqual([])
 })
