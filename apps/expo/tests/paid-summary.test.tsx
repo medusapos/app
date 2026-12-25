@@ -318,3 +318,22 @@ it.each(['none', 'line', 'order'])('shows each coupon saving once with additiona
     expect(label.nextElementSibling!.textContent).toBe('−€3.00');
   }
 });
+
+it('shows a coupon on tax-inclusive prices once, tax included, and strikes the line total before it', () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+  const lineId = builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  builder.setCoupons(['save2'], { kind: 'store-priced', basis: couponPricingBasis(builder.getSnapshot()),
+    priced: new Map([['save2', { couponId: 'save2', lines: [{ lineId, amountMinor: 200 }] }]]) });
+  builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+  const order = builder.getSnapshot();
+  const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 6 } });
+  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={() => 'VAT'} awaiting={false} />);
+  const summary = within(screen.getByTestId('paid-summary'));
+  expect(summary.getByTestId('paid-summary-coupon-save2').textContent).toBe('SAVE2−€2.00');
+  // The coupon's row carries the whole saving, tax included: nothing is left for a second row.
+  expect(summary.queryByText('Discount')).toBeNull();
+  const line = within(summary.getByTestId(`paid-summary-line-${lineId}`));
+  expect(Array.from(line.getByTestId('cart-line-price').nextElementSibling!.children, (text) => text.textContent)).toEqual(['€12.00', '€10.00']);
+  expect(summary.getByTestId('paid-summary-tax-0').textContent).toBe('VATIncluding tax€1.67');
+  expect(summary.getAllByText('Total').at(-1)!.parentElement!.textContent).toBe('Total€10.00');
+});

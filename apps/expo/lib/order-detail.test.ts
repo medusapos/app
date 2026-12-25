@@ -116,6 +116,25 @@ describe('orderDetailFigures', () => {
     expect(lineItems[2].total).toBe('€36.63');
   });
 
+  it('strikes nothing on a sale without a discount when its lines have the other tax mode', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+    for (const [name, quantity, amount] of [['Shirt', 3, 1506], ['Hat', 1, 1138], ['Bag', 1, 970]] as const) {
+      builder.addLine({ productId: name, name, quantity, unitPrice: { amount, currency: 'EUR', taxInclusive: false } });
+    }
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    // Rounding alone puts the hat a cent below its display amount.
+    expect(receipt.totals.discountMinor).toBe(0);
+    expect([receipt.lineItems[1].lineTotalMinor, receipt.lineItems[1].displayAmountMinor]).toEqual([1365, 1366]);
+    // With the sale its stored lines answer too; from the receipt alone only the missing discount does.
+    for (const figures of [orderDetailFigures(order), receiptDetailFigures(receipt)]) {
+      expect(figures).not.toHaveProperty('discount');
+      expect(figures.lineItems.map((line) => 'originalUnitPrice' in line)).toEqual([false, false, false]);
+      expect(figures.lineItems[1]).toMatchObject({ unitPrice: '€13.66', total: '€13.66' });
+    }
+  });
+
   it.each(['order', 'line'])('strikes the original price after a %s discount on a tax-exempt sale', (kind) => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200_000 } });
     const id = builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' } });
