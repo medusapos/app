@@ -21,7 +21,7 @@ export function receiptDetailFigures(receipt: ReceiptData, order?: PosOrder): {
 } {
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
   // Till line totals use the order's tax mode, while display amounts use the receipt's.
-  const canShowDiscount = receipt.totals.discountMinor > 0 && !receipt.totals.taxExempt
+  const canShowDiscount = receipt.totals.discountMinor > 0
     && (!order || order.pricesIncludeTax === receipt.totals.taxInclusive);
   const feesMinor = receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0);
   return {
