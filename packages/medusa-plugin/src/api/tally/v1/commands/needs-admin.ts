@@ -35,12 +35,16 @@ export async function loadNeedsAdminAnswer(container: MedusaContainer, id: strin
     if (command.type === 'order.refund' && storedReason === 'session_closed') {
       try {
         const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-        const row = await knex('tally_refund').where({ command_id: id }).first('order_id', 'money_started_at', 'medusa_refund_id')
-        if (row?.money_started_at === null && row.medusa_refund_id === null) {
+        const readMarkers = () => knex('tally_refund').where({ command_id: id }).first('order_id', 'money_started_at', 'medusa_refund_id', 'medusa_refunds')
+        const row = await readMarkers()
+        const clear = (markers: typeof row) => markers?.money_started_at === null && markers.medusa_refund_id === null &&
+          markers.medusa_refunds.every(entry => !entry.refundId && !entry.startedAt)
+        if (clear(row)) {
           const order = await loadRefundOrder(container, row.order_id)
-          if (order?.payment && order.payment.refundedMinor <= await recordedRefundsMinor(knex, order, order.payment.id)) {
-            const markers = await knex('tally_refund').where({ command_id: id }).first('money_started_at', 'medusa_refund_id')
-            sessionClosedProven = markers?.money_started_at === null && markers.medusa_refund_id === null
+          if (order?.payment) {
+            const accounted = await Promise.all(order.payments.map(async payment =>
+              payment.refundedMinor <= await recordedRefundsMinor(knex, order, payment.id)))
+            sessionClosedProven = accounted.every(Boolean) && clear(await readMarkers())
           }
         }
       } catch (error) {

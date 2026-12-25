@@ -1626,7 +1626,9 @@ medusaIntegrationTestRunner({
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
       expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
-    const providerMessage = "This sale's payment uses provider pp_stripe_stripe, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576."
+    const providerMessage = (payment: string) => `Still to pay: 10.00 on payment ${payment} (provider pp_stripe_stripe). ` +
+      `The plugin cannot send it because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
+      'In Medusa Admin, refund only the amount still to pay on each payment named for it, once. No command can record it yet, because the returned goods were not received or the refund was made by an older plugin version. Resume will then answer refund_unrecorded, which is expected. See medusapos/app#1972.'
 
     it('G1: a refund of a sale paid through another provider is refused order_state: no row, no return, no refund', async () => {
       const till = await tillSale()
@@ -1654,7 +1656,7 @@ medusaIntegrationTestRunner({
       await expect(resolve(order.id, 'resume')).rejects.toThrow('stays parked (payment_provider)')
       expect((await bytes(order.id))[0]).toBe(row)
       expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'payment',
-        reason: 'payment_provider', message: providerMessage } })
+        reason: 'payment_provider', message: providerMessage(JSON.parse(row).medusa_refunds[0].paymentId) } })
       expect(await returns(till.orderId)).toEqual(before)
       expect(await medusaRefunds(till.orderId)).toEqual([])
     })
