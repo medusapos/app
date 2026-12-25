@@ -198,4 +198,6 @@ Desk ruling, 22 Nov: the approval gate decides on the server's own figures (as T
 
 An open session counts payments from any counted order when the payment names that session or one of its aliases. A payment with no session uses the order’s session. The approval gate includes the held payments submitted with the close.
 
-After the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply. Once a closure has claimed a held payment, another closure can count it from neither source.
+The approval gate and the stored `expected` still take every order of the session. A late sale that reaches the store before its closure is therefore counted there, although `orderIds` leaves it out: a known limit, older than this amendment.
+
+In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply. Once a closure has claimed a held payment, another closure can count it from neither source.

@@ -551,8 +551,9 @@ TallyUI registers c2 syncs a till's drawer to the store: sessions, cash movement
   - `register.closure.submit` results carry `closure.expected` and `closure.variance` (counted − expected), with no `salesCount`.
   - They're derived from the orders' `tally_payments` and the session's movements.
   - Orders count when completed, archived or canceled.
-  - **Before the closure, only orders whose `tally_session_id` is the session count**, which means `order.create` v3 sales with a `sessionId`. A v1 or v2 sale doesn't show up until the closure.
-  - After the closure, the closure's `orderIds` decide.
+  - **Before the closure, a payment counts in the session it names** (`order.create` v17), whichever session its order belongs to. A payment that names none counts in its order's session, which needs an `order.create` v3 sale with a `sessionId`. A v1 or v2 sale doesn't show up until the closure.
+  - After the closure, the closure's `orderIds` decide which orders count, and its `heldPayments` count as well.
+  - A close is checked, and its `expected` stored, on every order of the session plus the closure's `heldPayments` and `refundIds`. So a late sale (one that finished as the register closed) that reaches the store before its closure is counted in the stored `expected`, although `orderIds` leaves it out (medusapos/app#1983).
   - The till's own `tillExpected` and `counted` are stored unchanged as the fiscal record.
 - **`POST /tally/v1/release-approvals`** checks a manager before the till releases a parked refund or a reader payment it can't check or cancel. The cashier sends the manager's `{ email, password }` with the cashier's own login. The manager needs `tally_pos:approve_variance` when RBAC is enabled. Success returns `{ approvedBy, approvedByName }`. Failed attempts share the limit with register approvals (`POST /tally/v1/register-approvals`), device clears (`POST /tally/v1/device-clear-approvals`) and closure recounts.
 - **`GET /tally/v1/registers/{id}`** (the drawer id) returns `{ counters, session? }`: the register's counters, plus its latest session (the non-closed one first) with `expected` and `salesCount`. An unknown register is a `404`. It uses the same admin authentication and CORS as the command endpoint.
