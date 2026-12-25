@@ -152,10 +152,15 @@ describe('orderFilters', () => {
     })
   })
 
-  it('filters guests by a null customer id and keeps real and empty ids distinct', () => {
-    expect(orderFilters(query({ customerId: 'guest' }), 'all')).toEqual({ is_draft_order: false, customer_id: null })
+  it('filters guests by a null customer id and a null or empty email, and keeps real and empty ids distinct', () => {
+    const guest = { is_draft_order: false, customer_id: null, $and: [{ $or: [{ email: null }, { email: '' }] }] }
+    expect(orderFilters(query({ customerId: 'guest' }), 'all')).toEqual(guest)
     expect(orderFilters(query({ customerId: 'guest', status: 'pending', registerId: 'reg_1' }), 'all')).toEqual({
-      is_draft_order: false, customer_id: null, status: 'pending', metadata: { tally_register_id: 'reg_1' },
+      ...guest, status: 'pending', metadata: { tally_register_id: 'reg_1' },
+    })
+    const modifiedAfter = '2026-06-01T12:00:00.000Z'
+    expect(orderFilters(query({ customerId: 'guest', modifiedAfter }), 'all', ['order_b'])).toEqual({
+      ...guest, $or: [{ updated_at: { $gte: modifiedAfter } }, { id: ['order_b'] }],
     })
     expect(orderFilters(query({ customerId: 'cus_1' }), 'all')).toEqual({ is_draft_order: false, customer_id: 'cus_1' })
     expect(orderFilters(query({ customerId: '' }), 'all')).toBeNull()

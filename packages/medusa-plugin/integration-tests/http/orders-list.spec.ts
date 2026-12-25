@@ -228,18 +228,25 @@ medusaIntegrationTestRunner({
       expect(short.data.orders.map(order => order.id)).not.toContain(orderId)
     })
 
-    it('counts and pages only orders without a customer for customerId=guest', async () => {
+    it('counts and pages only orders without a customer or email for customerId=guest', async () => {
       const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ email: 'buyer@example.com' })
-      const named = await container.resolve(Modules.ORDER).createOrders({
+      const orders = container.resolve(Modules.ORDER)
+      await orders.updateOrders(sales[1].orderId, { email: '' })
+      const withEmail = await orders.createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, email: 'unreadable-address',
+      })
+      const named = await orders.createOrders({
         currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id,
       })
-      expect((await list()).data.orders.map(order => order.id)).toContain(named.id)
+      expect((await list()).data.orders.map(order => order.id)).toEqual(expect.arrayContaining([named.id, withEmail.id]))
       const first = await list('?customerId=guest&perPage=1')
       expect(first.data).toMatchObject({ hasMore: true, total: 2 })
       expect(first.data.orders.map(order => order.id)).toEqual([sales[1].orderId])
       const second = await list('?customerId=guest&perPage=1&page=2')
       expect(second.data).toMatchObject({ hasMore: false, total: 2 })
       expect(second.data.orders.map(order => order.id)).toEqual([sales[0].orderId])
+      const byNumber = await list(`?customerId=guest&search=%23${withEmail.display_id}`)
+      expect(byNumber.data).toEqual({ orders: [], hasMore: false, total: 0 })
     })
 
     it('finds exactly the display id after #', async () => {

@@ -176,6 +176,7 @@ export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string
   if (scope !== 'all') filters.sales_channel_id = scope.salesChannelId
   if (query.status !== undefined) filters.status = query.status
   if (query.customerId !== undefined) filters.customer_id = query.customerId === 'guest' ? null : query.customerId
+  if (query.customerId === 'guest') filters.$and = [{ $or: [{ email: null }, { email: '' }] }]
   if (query.registerId !== undefined) filters.metadata = { tally_register_id: query.registerId }
   const { after, before } = query.dateRange ?? {}
   if (after !== undefined || before !== undefined) {
