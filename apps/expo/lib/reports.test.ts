@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -281,6 +281,54 @@ describe('reportScope', () => {
     expect(range).not.toContain(' · ');
     expect(range).toContain('28 Oct');
     expect(range).toContain('3 Nov');
+  });
+});
+
+describe('countedSales', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  const sent = order({ id: 'sent', totalMinor: 1550, cashierRef: 'Ana' });
+  const refused = order({ id: 'refused', totalMinor: 900, syncStatus: 'rejected', cashierRef: 'Ana' });
+  const replacement = order({ id: 'replacement', saleId: refused.id, totalMinor: 900, cashierRef: 'Ben' });
+
+  it('credits the replacement to its cashier and preserves the order of the surviving sales', () => {
+    const counted = countedSales([replacement, refused, sent]);
+    expect(counted).toEqual([replacement, sent]);
+    const report = salesRoomFigures(counted, filters, 'EUR');
+    expect(report.figures.totals).toMatchObject({ orderCount: 2, grossMinor: 2450 });
+    expect(report.byCashier).toEqual([
+      { key: 'Ana', orderCount: 1, grossMinor: 1550 }, { key: 'Ben', orderCount: 1, grossMinor: 900 },
+    ]);
+  });
+
+  it.each([
+    [false, 2450, 0],
+    [true, 1550, 900],
+  ] as const)('reports yesterday and today with a replacement today: %s', (replaced, yesterdayGross, todayGross) => {
+    const yesterday = '2026-11-09';
+    const createdAt = new Date(2026, 10, 9, 12).toISOString();
+    const counted = countedSales([{ ...sent, createdAt }, { ...refused, createdAt }, ...(replaced ? [replacement] : [])]);
+    expect(salesRoomFigures(counted, { ...filters, range: { from: yesterday, to: yesterday } }, 'EUR').figures.totals.grossMinor)
+      .toBe(yesterdayGross);
+    expect(salesRoomFigures(counted, filters, 'EUR').figures.totals.grossMinor).toBe(todayGross);
+  });
+
+  it.each([
+    ['money given back', { reopenedAt: refused.createdAt, payments: refused.payments.map((leg) => ({ ...leg, amountMinor: 0, paidBackMinor: 900 })) }, 1550],
+    ['cash kept', { reopenedAt: refused.createdAt }, 2450],
+    ['admin rejection', { error: { code: 'platform_error', message: 'Refused', data: { platformCode: 'TALLY_ADMIN_REJECTED' } } }, 1550],
+  ] as const)('reports the drawer total after %s', (_reason, changes, grossMinor) => {
+    const counted = countedSales([sent, { ...refused, ...changes }]);
+    expect(salesRoomFigures(counted, filters, 'EUR').figures.totals.grossMinor).toBe(grossMinor);
+  });
+
+  it.each([
+    ['cancel', 'done', 1550], ['reverse', 'done', 1550], ['pay', 'done', 2450],
+    ['cancel', 'sending', 2450], ['cancel', 'refused', 2450], ['cancel', 'gone', 2450],
+    ['reverse', 'sending', 2450], ['reverse', 'refused', 2450], ['reverse', 'gone', 2450],
+  ] as const)('reports the drawer total for a store %s that is %s', (kind, state, grossMinor) => {
+    const counted = countedSales([sent, { ...refused, storeSettlement: { kind, state, attemptId: 'attempt', at: refused.createdAt } }]);
+    expect(salesRoomFigures(counted, filters, 'EUR').figures.totals.grossMinor).toBe(grossMinor);
   });
 });
 

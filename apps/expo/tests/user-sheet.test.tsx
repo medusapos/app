@@ -116,12 +116,25 @@ it('shows the signed-in cashier’s sales today on this till in the store curren
     { selector: { createdAt: { $gte: localDayStartIso(presetRange('today', new Date(), 'device').from) } } });
 });
 
-it('leaves a sale the store refused out of sales today and keeps one waiting to be sent', async () => {
+it('counts a sale the store refused in sales today and keeps one waiting to be sent', async () => {
   const me = 'admin@store.test';
   const [refused, waiting, sent] = todayOrders([[900, 'register-1', 'EUR', me], [1200, 'register-1', 'EUR', me], [350, 'register-1', 'EUR', me]]);
   sales.orders = [{ ...refused, syncStatus: 'rejected' }, { ...waiting, syncStatus: 'pending' }, { ...sent, syncStatus: 'applied' }];
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€15.50');
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€24.50');
+});
+
+it.each([
+  ['admin@store.test', 'admin@store.test', '24.50'],
+  ['admin@store.test', 'other@store.test', '15.50'],
+  ['other@store.test', 'admin@store.test', '9.00'],
+])('credits only the replacement when %s rang the original and %s took it again', async (first, second, expected) => {
+  const [sent, refused, replacement] = todayOrders([
+    [1550, 'register-1', 'EUR', first], [900, 'register-1', 'EUR', first], [900, 'register-1', 'EUR', second],
+  ]);
+  sales.orders = [sent, { ...refused, syncStatus: 'rejected' }, { ...replacement, saleId: refused.id }];
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe(`Your sales today€${expected}`);
 });
 
 it('shows zero sales today with no orders', async () => {
