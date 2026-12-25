@@ -220,6 +220,7 @@ order.create needs **no new version**:
 ### 3. Readers: the store lists them, each till keeps its own choice on the device
 
 - **Settings › Card readers**, at the new contract, lists `GET /terminal/readers`. Each row has its label, Online/Offline and the method's name, and **Use this reader** or **Selected**. When `lockToDefault` is set, the default reader reads **Set by the store** and the other rows have no button. This copies v2 (`hardware/card-readers/index.mdx:46-60`).
+- **Starting offline** (added 2026-12-25, #1144): the till keeps the store's last definite `/info` answer, with its time, per store on the device. A remembered terminal keeps the reader method at any age, so no manual card is offered offline. A remembered "no terminal" is trusted for 7 days. With no answer, or an older one, the manual card stays available: the tender says no reader was checked, and the payment's `reference` starts with `No reader checked`. An answer read in this run replaces the stored one. Once this run has read a terminal, a later "no terminal" is stored, but the till keeps the reader method until it restarts.
 - Below the contract, the page stays as today (`settings.tsx:408-418`).
 - **The chosen reader id is device-local, per store.** It is a `defaultStorage()` key `medusapos.card-reader.<baseUrl>`, like `medusapos.till-name.<baseUrl>` (`lib/till-name.ts:4,28`) and the printing settings (`lib/printing-settings.ts:10`).
   - v2: "Each till keeps its own reader: what you connect here is not shared with your other tills" (`hardware/card-readers/index.mdx:14`).

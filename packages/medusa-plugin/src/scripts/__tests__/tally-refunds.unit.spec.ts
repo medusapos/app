@@ -1,12 +1,28 @@
 import type { ExecArgs } from '@medusajs/framework/types'
 import { baselineOrderRefund, listParkedRefunds } from '../../workflows/tally-order-refund/admin'
 import { applyStripe } from '../../workflows/tally-order-refund/apply-stripe'
+import { refundFailed } from '../../workflows/tally-order-refund/refund-failed'
 import { unbaselineOrderRefund } from '../../workflows/tally-order-refund/unbaseline'
 import tallyRefunds, { parkedRefundLine } from '../tally-refunds'
 
 jest.mock('../../workflows/tally-order-refund/admin', () => ({ baselineOrderRefund: jest.fn(), listParkedRefunds: jest.fn() }))
 jest.mock('../../workflows/tally-order-refund/unbaseline', () => ({ unbaselineOrderRefund: jest.fn() }))
 jest.mock('../../workflows/tally-order-refund/apply-stripe', () => ({ applyStripe: jest.fn() }))
+jest.mock('../../workflows/tally-order-refund/refund-failed', () => ({ refundFailed: jest.fn() }))
+
+it.each<[string[] | undefined, string]>([
+  [undefined, ''],
+  [['re_1'], ". Stripe's own record of which refund this was is no longer available, so check the Stripe Dashboard for re_1."],
+  [['re_1', 're_2'], ". Stripe's own record of which refund this was is no longer available, so check the Stripe Dashboard for re_1, re_2."],
+])('logs the refund-failed line with unproven %j', async (unproven, suffix) => {
+  const info = jest.fn()
+  const payment = () => ({ where: () => ({ first: async () => ({ currency_code: 'eur' }) }) })
+  const args = { args: ['refund-failed', 'cmd_1'], container: { resolve: (key: string) => key === 'logger' ? { info } : payment } } as unknown as ExecArgs
+  jest.mocked(refundFailed).mockResolvedValueOnce({ orderId: 'order_1', refundId: 'ref_1', paymentId: 'pay_1', amountMinor: 400,
+    correctionId: 'corr_1', ...(unproven && { unproven }) })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([[`tally refund failed: order order_1, Medusa refund ref_1 undone, 4.00 eur, correction corr_1${suffix}`]])
+})
 
 describe('parkedRefundLine', () => {
   const row = { id: 'refund_1', command_id: 'cmd_1', order_id: 'order_1', display_id: 12, session_id: 'session_1',

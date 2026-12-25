@@ -329,13 +329,24 @@ It also undoes a till refund that went back to a web order's Stripe payment, onc
 
 The order's refunded total and transaction total move back by the refund. Its pending difference goes down by the refund, because the store still owes that money to the customer.
 
-**When it refuses.** It refuses and writes nothing whenever it can't prove which refund failed. That includes:
+**When it refuses.** Any of the following makes the command refuse and write nothing.
+
 - Stripe can't be read;
 - Stripe shows no unused failed refund of that amount;
 - two refunds of the same amount can't be told apart;
 - the Medusa refund is tagged with a Stripe refund id, as `apply-stripe` does, and Stripe doesn't show that exact refund as failed or canceled.
 
-When in doubt, the command refuses.
+A refund tagged with a Stripe refund id is checked by that id alone. For any other till refund, the command also reads Stripe's own record of which refund this was, and refuses when:
+
+- Stripe's record links the till refund to a Stripe refund whose status is anything other than failed or canceled: the customer was paid, or may still be;
+- that record could not be read because Stripe did not answer or answered with an error other than "no permission". Run the command again;
+- every failed refund it could match belongs to another refund, by Stripe's own record;
+- there is no readable record of the till refund and a failed refund it matched is less than 31 days old. Stripe keeps the record for 30 days; the extra day covers a record that may just have expired;
+- there is no readable record, and after leaving out other live Medusa refunds tagged with Stripe refunds that failed, were canceled or are missing from the PaymentIntent, the remaining difference is too small to cover the till refund.
+
+**Access the Stripe key needs.** The record is on Stripe's `refund.created` event, so a restricted key needs **read access to Events**. Without it the command refuses for 31 days. If the key has that access and the command still finds no record, check the refund in the Stripe Dashboard; the command keeps refusing until the 31 days are over.
+
+**Do not wait for the 31 days to get past a refusal.** If the command refused because Stripe's record shows the refund was paid, or belongs to another refund, do not run it again after 31 days. The record is gone by then, and the command may undo a refund the customer received.
 
 **Gaps that need a manual correction.** Medusa Admin 2.21 cannot do these corrections:
 - It has no way to void a refund or remove an order transaction.
@@ -347,8 +358,13 @@ Until the plugin covers these cases (#1396), they need a hand-written `medusa ex
 - **Order transaction.** The refund has no live order transaction, more than one, or one for a different amount.
 
 **Limits of the matching.** It pairs a Medusa refund with a failed Stripe refund created within −60 s/+120 s of it.
+
+- **Stripe's record.** Medusa sends its refund id as the idempotency key, and Stripe keeps it on the `refund.created` event for 30 days. For an untagged till refund the command reads it for every Stripe refund of that amount on the payment. After 31 days it can undo a refund without this proof. It then lists the failed or canceled Stripe refund ids it matched and asks you to check them in the Stripe Dashboard.
 - **Clock skew.** If the database clock is more than 60 s fast or 120 s slow against Stripe, a genuine failure falls outside that window and the command refuses. Fix the clock and run it again.
-- **Stripe-only refunds.** A refund made only in the Stripe dashboard, or a provider timeout that left a Stripe refund with no Medusa row, can make the command pair the wrong refund. That needs all of these within about two minutes: such a refund, a failure, and a second refund of the same amount on the same payment. Check the order's refunds in the Stripe Dashboard before running the command on a payment with several refunds of the same amount.
+- **A correct undo can be refused after 31 days.** Suppose the till refund and a tagged Dashboard refund both failed, and a later refund that succeeded only in Stripe uses up part of the difference. Without Stripe's record, the tagged refund explains the rest. Check in the Stripe Dashboard what the customer received and pay the missing amount back there. Do not record it in Medusa. The first sweep that runs more than 10 minutes after that refund clears the mismatch. For a web order's payment this works only while the till refund is less than 30 days old; after that the sweep no longer checks the payment and the mismatch stays listed. If the card can't take the money, pay the customer another way; the mismatch then stays listed too.
+- **A refusal can be right and money still be missing.** When the till refund did reach the customer, the difference belongs to another refund that failed. The mismatch stays until that money is paid. Pay it back in the Stripe Dashboard in the same way.
+- **Stripe-only refunds.** After 31 days, the command can miss another failed refund that has no Stripe refund id on its Medusa record: one made in Medusa Admin, one that Stripe never made although Medusa recorded it, or another till refund that failed and has not been undone yet, of any amount. A till refund that succeeded can then be paired with a nearby failure of the same amount on the same payment, made only in the Stripe Dashboard or left without a Medusa row by a provider timeout. Undo the other failed till refund first; the command then refuses the one that was paid. Check the order's refunds in the Stripe Dashboard before running the command on a payment with several refunds.
+- **Two till refunds of the same amount within about two minutes.** The command can't tell them apart and refuses, even when Stripe's record could.
 
 ### Recording a refund made in the Stripe Dashboard
 

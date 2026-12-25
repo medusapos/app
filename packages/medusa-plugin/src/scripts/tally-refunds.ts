@@ -49,7 +49,8 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
   if (action === 'refund-failed' && args.length === 2 && orderId && !orderId.startsWith('-')) {
     const undone = await refundFailed(container, orderId)
     const { currency_code } = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('payment').where({ id: undone.paymentId }).first('currency_code')
-    logger.info(`tally refund failed: order ${undone.orderId}, Medusa refund ${undone.refundId} undone, ${minorToMajor(undone.amountMinor, currencyDecimals(currency_code))} ${currency_code}, ${undone.correctionId === null ? 'no closure correction' : `correction ${undone.correctionId}`}`)
+    const warning = undone.unproven ? `. Stripe's own record of which refund this was is no longer available, so check the Stripe Dashboard for ${undone.unproven.join(', ')}.` : ''
+    logger.info(`tally refund failed: order ${undone.orderId}, Medusa refund ${undone.refundId} undone, ${minorToMajor(undone.amountMinor, currencyDecimals(currency_code))} ${currency_code}, ${undone.correctionId === null ? 'no closure correction' : `correction ${undone.correctionId}`}${warning}`)
     return
   }
   if (action === 'apply-stripe' && args.length === 2 && orderId && !orderId.startsWith('-')) {
