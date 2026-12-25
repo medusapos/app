@@ -28,6 +28,8 @@ const CASHIER_TOKEN = 'cashier-token-abc';
 const PROOF = 'store-proof-123';
 const STORE_CAPABILITIES = { register: 3, registerApproval: { thresholdMinor: 500 } } as Session['capabilities'];
 const VARIANCE = { cash: -1000 };
+const refundIds = ['refund-1'];
+const heldPayments = [{ clientPaymentId: 'payment-1', method: 'cash', amountMinor: 125 }];
 // The close resolves with an RxDocument: an id, and toJSON() for the plain closure row.
 const CLOSURE = { id: 'closure-1', number: 1 } as unknown as Closure;
 const CLOSED_DOC = { id: CLOSURE.id, toJSON: () => CLOSURE };
@@ -48,7 +50,7 @@ function stubStore() {
 const calls = (fetch: ReturnType<typeof stubStore>, path: string) => fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname === path);
 
 let context: RegisterContextValue;
-let closureVariance: ReturnType<typeof vi.fn>;
+let closureApprovalInput: ReturnType<typeof vi.fn>;
 let reapproveClosure: ReturnType<typeof vi.fn>;
 function signIn(capabilities: Session['capabilities']) {
   vi.mocked(useSession).mockReturnValue({ session: { baseUrl, email: 'admin@store.test', token: CASHIER_TOKEN, capabilities } } as ReturnType<typeof useSession>);
@@ -56,10 +58,10 @@ function signIn(capabilities: Session['capabilities']) {
 /** The fixture's register, counting (or between sessions with `extra`), with this test's actions. */
 function withRegister(extra: Record<string, unknown>) {
   const fixture = openRegisterFixture();
-  closureVariance = vi.fn(async () => VARIANCE);
+  closureApprovalInput = vi.fn(async () => ({ variance: VARIANCE }));
   reapproveClosure = vi.fn(async () => {});
   const register = { ...fixture.register, varianceThreshold: 500, ...extra,
-    actions: { ...fixture.register.actions, closureVariance, reapproveClosure } } as unknown as RegisterContextValue['register'];
+    actions: { ...fixture.register.actions, closureApprovalInput, reapproveClosure } } as unknown as RegisterContextValue['register'];
   context = { ...fixture, register, close: { ...fixture.close, run: vi.fn(async () => CLOSED_DOC) } } as unknown as RegisterContextValue;
   vi.mocked(useRegister).mockReturnValue(context);
 }
@@ -92,19 +94,26 @@ async function approve(email = 'mia@store.test', password = 'manager-secret') {
 }
 
 describe('the count over the threshold', () => {
-  it("store-verified: the close carries the store's proof, the approver and the approved variance", async () => {
-    signIn(STORE_CAPABILITIES);
+  it.each([
+    { name: 'refunds and held payments', register: 7, lists: { refundIds, heldPayments }, approved: { approvedRefundIds: refundIds, approvedHeldPayments: heldPayments } },
+    { name: 'empty lists', register: 7, lists: { refundIds: [], heldPayments: [] }, approved: { approvedRefundIds: [], approvedHeldPayments: [] } },
+    { name: 'variance only', register: 3, lists: {}, approved: {} },
+  ])("store-verified: the close carries the store's proof, approver and approved inputs ($name)", async ({ register, lists, approved }) => {
+    signIn({ ...STORE_CAPABILITIES, register } as Session['capabilities']);
     const fetch = stubStore();
     const count = await mountCount(true);
+    expect(closureApprovalInput).not.toHaveBeenCalled();
+    closureApprovalInput.mockResolvedValueOnce({ variance: VARIANCE, ...lists });
     await approve();
     expect(count.queryByTestId('count-error')).toBeNull();
-    expect(closureVariance).toHaveBeenCalledWith({ cash: 9000 });
+    expect(closureApprovalInput).toHaveBeenCalledTimes(1);
+    expect(closureApprovalInput).toHaveBeenCalledWith({ cash: 9000 });
     const [route] = calls(fetch, '/tally/v1/register-approvals');
-    expect(JSON.parse(String(route[1]!.body))).toEqual({ sessionId: OPEN_SESSION.id, variance: VARIANCE, email: 'mia@store.test', password: 'manager-secret' });
+    expect(JSON.parse(String(route[1]!.body))).toStrictEqual({ sessionId: OPEN_SESSION.id, variance: VARIANCE, ...lists, email: 'mia@store.test', password: 'manager-secret' });
     expect(new Headers(route[1]!.headers).get('Authorization')).toBe(`Bearer ${CASHIER_TOKEN}`);
     expect(calls(fetch, '/auth/user/emailpass')).toEqual([]);
-    expect(context.close.run).toHaveBeenCalledWith({ counted: { cash: 9000 }, approvedBy: 'user_store', approvedByName: 'Sam Store',
-      approval: PROOF, approvedVariance: VARIANCE }, true);
+    expect(vi.mocked(context.close.run).mock.calls).toStrictEqual([[{ counted: { cash: 9000 }, approvedBy: 'user_store', approvedByName: 'Sam Store',
+      approval: PROOF, approvedVariance: VARIANCE, ...approved }, true]]);
     expect(screen.queryByTestId('approval-dialog')).toBeNull();
     expect(JSON.parse(localStorage.getItem(`medusapos.approvers.${baseUrl}`)!)).toEqual({ user_store: 'Sam Store' });
   });
@@ -131,14 +140,14 @@ describe('the count over the threshold', () => {
     expect(count.queryByTestId('count-error')).toBeNull();
     expect(calls(fetch, '/tally/v1/register-approvals')).toEqual([]);
     expect(calls(fetch, '/auth/user/emailpass')).toHaveLength(1);
-    expect(closureVariance).not.toHaveBeenCalled();
-    expect(context.close.run).toHaveBeenCalledWith({ counted: { cash: 9000 }, approvedBy: 'user_mgr', approvedByName: 'Mia Manager' }, true);
+    expect(closureApprovalInput).not.toHaveBeenCalled();
+    expect(vi.mocked(context.close.run).mock.calls).toStrictEqual([[{ counted: { cash: 9000 }, approvedBy: 'user_mgr', approvedByName: 'Mia Manager' }, true]]);
   });
 });
 
 describe('a closure the store refused', () => {
   const needed = (liveAtStore: boolean): ApprovalNeeded => ({ closureId: 'closure-9', sessionId: 'session-9', variance: { cash: -1500 },
-    code: 'register_approval_invalid', liveAtStore });
+    refundIds, heldPayments, code: 'register_approval_invalid', liveAtStore });
   // The till's own pos_orders (memory storage), as the outbox holds them.
   let store: Awaited<ReturnType<typeof openOrderStore>>;
   beforeEach(async () => {
@@ -232,7 +241,8 @@ describe('a closure the store refused', () => {
     await mountCard(true);
     await approve();
     const [route] = calls(fetch, '/tally/v1/register-approvals');
-    expect(JSON.parse(String(route[1]!.body))).toMatchObject({ sessionId: 'session-9', variance: { cash: -1500 } });
+    expect(JSON.parse(String(route[1]!.body))).toStrictEqual({ sessionId: 'session-9', variance: { cash: -1500 }, refundIds, heldPayments,
+      email: 'mia@store.test', password: 'manager-secret' });
     expect(new Headers(route[1]!.headers).get('Authorization')).toBe(`Bearer ${CASHIER_TOKEN}`);
     expect(reapproveClosure).toHaveBeenCalledWith({ closureId: 'closure-9', approval: PROOF, approvedBy: 'user_store' });
     expect(screen.queryByTestId('approval-dialog')).toBeNull();

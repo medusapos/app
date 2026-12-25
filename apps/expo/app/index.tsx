@@ -320,7 +320,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: recordNamed,
     restartLookup,
-    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
+    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, earlierCash: register.actions, drafts, orders, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
