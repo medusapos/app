@@ -364,7 +364,9 @@ medusaIntegrationTestRunner({
 
     async function refused(sale: Sale, commandId: string, reason: RegExp, ...words: string[]) {
       const before = await snapshot(sale), entry = await ledger(commandId), medusaBefore = await effects(sale)
-      await expect(resolve(commandId, 'return', ...words)).rejects.toThrow(reason)
+      // A Medusa workflow can throw a plain object, which rejects.toThrow doesn't take for an error.
+      const failure = await resolve(commandId, 'return', ...words).then(() => undefined, error => error)
+      expect(failure?.message).toMatch(reason)
       expect(await snapshot(sale)).toEqual(before)
       expect(await ledger(commandId)).toEqual(entry)
       expect(await effects(sale)).toEqual(medusaBefore)
