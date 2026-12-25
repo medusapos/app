@@ -483,6 +483,89 @@ describe('salesRoomFigures', () => {
   });
 });
 
+describe('salesRoomFigures for applied card captures', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  function sale(cash: number, card: number, code?: 'payment_capture_failed' | 'payment_capture_uncertain') {
+    const clientPaymentId = crypto.randomUUID();
+    const paymentIntentId = crypto.randomUUID();
+    const payments: PosOrder['payments'] = [];
+    if (cash) payments.push({ id: crypto.randomUUID(), method: 'cash', amountMinor: cash });
+    if (card) payments.push({ id: clientPaymentId, method: 'external', methodId: 'card', amountMinor: card });
+    return order({ id: crypto.randomUUID(), totalMinor: cash + card, payments, registerId: 'front', cashierRef: 'ana',
+      warnings: code === 'payment_capture_failed' ? [{ code, clientPaymentId, paymentIntentId, holdReleased: true }]
+        : code ? [{ code, clientPaymentId, paymentIntentId }] : [] });
+  }
+  const cash = sale(100, 0), card = sale(0, 200);
+  const failed = sale(0, 400, 'payment_capture_failed'), uncertain = sale(0, 800, 'payment_capture_uncertain');
+  const split = sale(1600, 3200, 'payment_capture_failed');
+  const sales = countedSales([cash, card, failed, uncertain, split]);
+
+  it.each([failed, uncertain])('lists the $totalMinor card sale with no sale, refund or payment figure', (order) => {
+    const listed = countedSales([order]);
+    const refunds = new Map([[order.id, [{ id: 'refund', amountMinor: 125 }]]]);
+    const { periodOrders, figures } = salesRoomFigures(listed, filters, 'EUR', refunds);
+    expect(periodOrders).toEqual([order]);
+    expect(figures.totals).toMatchObject({ orderCount: 0, grossMinor: 0, refundsMinor: 0 });
+    expect(figures.payments).toEqual({ takenMinor: 0, rows: [] });
+  });
+
+  it('keeps only the cash beside a failed card, until the cashier leaves the sale out', () => {
+    const kept = salesRoomFigures([split], filters, 'EUR');
+    expect(kept.figures.totals).toMatchObject({ orderCount: 0, grossMinor: 0 });
+    expect(kept.figures.payments).toEqual({ takenMinor: 1600,
+      rows: [{ method: 'cash', label: 'Cash', amountMinor: 1600, orders: 1 }] });
+    const omitted = salesRoomFigures([split], filters, 'EUR', undefined, undefined, undefined, new Set([split.id]));
+    expect(omitted.figures.payments).toEqual({ takenMinor: 0, rows: [] });
+  });
+
+  it('keeps the unknown remainder on a counting sale that owes money', () => {
+    const owing = order({ payments: cash.payments, totalMinor: 300 });
+    const { figures } = salesRoomFigures([owing], filters, 'EUR');
+    expect(figures.totals).toMatchObject({ orderCount: 1, grossMinor: 300 });
+    expect(figures.payments).toEqual({ takenMinor: 300, rows: [
+      { method: 'unknown', label: '', amountMinor: 200, orders: 1 },
+      { method: 'cash', label: 'Cash', amountMinor: 100, orders: 1 },
+    ] });
+  });
+
+  it('counts a reversal in progress and records only the leg still held', () => {
+    const reversing = sale(100, 200);
+    reversing.storeSettlement = { kind: 'reverse', state: 'sending', at: reversing.createdAt, attemptId: crypto.randomUUID(),
+      legs: reversing.payments.map((leg) => ({ paymentId: leg.id, commandId: crypto.randomUUID(), done: leg.method === 'external' })) };
+    const { figures } = salesRoomFigures([reversing], filters, 'EUR');
+    expect(figures.totals).toMatchObject({ orderCount: 1, grossMinor: 300 });
+    expect(figures.payments).toEqual({ takenMinor: 100, rows: [{ method: 'cash', label: 'Cash', amountMinor: 100, orders: 1 }] });
+  });
+
+  it('keeps the store order held by a failed sale out of Where sold', () => {
+    const web = storeOrder();
+    const listed = countedSales([{ ...failed, storeOrderId: web.id }]);
+    const result = salesRoomFigures(listed, filters, 'EUR', undefined, undefined, undefined, undefined, webStoreOrders(listed, [web]));
+    expect(result.periodOrders).toEqual([{ ...failed, storeOrderId: web.id }]);
+    expect(result.figures.whereSold.channel).toEqual([]);
+  });
+
+  it('uses the counting sales for the other-currency line', () => {
+    expect(otherCurrencyFigures(sales.map((order) => ({ ...order, currency: 'USD' })), filters, 'EUR'))
+      .toEqual([{ currency: 'USD', orderCount: 2, grossMinor: 300, averageMinor: 150 }]);
+  });
+
+  it('uses the counting sales for the register, cashier, category and their lines', () => {
+    const join = () => ({ category: { id: 'clothes', name: 'Clothes' } });
+    const result = salesRoomFigures(sales, filters, 'EUR', undefined, join, 'clothes');
+    const expected = salesRoomFigures([cash, card], filters, 'EUR', undefined, join, 'clothes');
+    expect(result.byRegister).toEqual([{ key: 'front', orderCount: 2, grossMinor: 300 }]);
+    expect(result.byCashier).toEqual([{ key: 'ana', orderCount: 2, grossMinor: 300 }]);
+    expect(result.categoryFigures).toEqual(expected.categoryFigures);
+    expect(result.categoryFigures?.totals).toMatchObject({ orderCount: 2, grossMinor: 300 });
+    expect(result.figures).toEqual({ ...expected.figures, payments: { takenMinor: 1900, rows: [
+      { method: 'cash', label: 'Cash', amountMinor: 1700, orders: 2 },
+      { method: 'card', label: 'card', amountMinor: 200, orders: 1 },
+    ] } });
+  });
+});
+
 describe('otherCurrencyFigures', () => {
   const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
     status: 'all', cashierId: null, registerId: null };
