@@ -121,6 +121,23 @@ medusaIntegrationTestRunner({
       expect(response.data.closure.corrections[0].figures.variance).toEqual({ cash: -100, external: 10 })
     })
 
+    it('T13: recounts against the stored figure that includes cash taken on a parked sale', async () => {
+      const registerId = randomUUID(), sessionId = randomUUID(), closureId = randomUUID()
+      const counted = { cash: 1600 }
+      const heldPayments = [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 500 }]
+      const closing = command('register.closure.submit', { closureId, sessionId, registerId, number: 1, openedAt, closedAt,
+        tillExpected: { cash: 1100 }, counted, periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0, perpetualSalesTotalMinor: 0,
+        perpetualRefundsTotalMinor: 0, unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [], movementIds: [], heldPayments })
+      await post([command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 1100 }),
+        command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted }), { ...closing, version: 7 }])
+      const before = await rawClosure(closureId)
+      expect(before).toMatchObject({ expected: { cash: 1600 }, variance: { cash: 0 }, held_payments: heldPayments })
+      const response = await recount(closureId, { counted: { cash: 1500 } })
+      expect(response.status).toBe(200)
+      expect(response.data.closure.corrections[0].figures).toEqual({ counted: { cash: 1500 }, variance: { cash: -100 } })
+      expect(await rawClosure(closureId)).toEqual(before)
+    })
+
     it('T2: a cashier without approval is refused approval_required and nothing is written', async () => {
       const closureId = await makeClosure()
       const response = await recount(closureId, {}, (await cashier()).headers)

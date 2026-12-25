@@ -16,7 +16,7 @@ import type {
   RegisterCommandResult, RegisterCounters, RegisterOutcome, RegisterSessionOpenInput,
   RegisterSessionTransitionInput, RegisterMovementRecordInput, RegisterMovementVoidInput,
   RegisterClosureSubmitInput, RegisterSessionStatus, AdmitApprovalResult, IssueApprovalResult, StoredClosure,
-  StoredClosureCorrection, AppendRecountInput, AppendRecountResult,
+  HeldPayment, StoredClosureCorrection, AppendRecountInput, AppendRecountResult,
 } from './types'
 
 // A proof lives for 15 minutes (ADR 0023).
@@ -285,6 +285,7 @@ export default class TallyRegisterModuleService extends MedusaService({
       const sentSessionId = p.sessionId
       const v3 = (p.contract ?? 1) >= 3
       const session = await this.lockSession(p.sessionId, em)
+      if (p.heldPayments?.length) await em.execute("select pg_advisory_xact_lock(hashtext('tally_register_closure.held_payments'))")
       if (!session) return { kind: 'invalid', message: 'unknown session' }
       p = { ...p, sessionId: session.id }
       let [closure] = await em.execute(`select id, session_id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
@@ -294,6 +295,14 @@ export default class TallyRegisterModuleService extends MedusaService({
         if (session.status === 'superseded') return this.supersededOutcome(session, em)
         if (closure) return { kind: 'conflict', code: 'register_closure_exists', data: { closureId: closure.id } }
         let approval: { id: string; approved_by: string } | undefined
+        let held = p.heldPayments
+        if (held?.length) {
+          const [row] = await em.execute(`select coalesce(jsonb_agg(payment order by n), '[]') as held
+            from jsonb_array_elements(?::jsonb) with ordinality as submitted(payment, n)
+            where not exists (select from tally_register_closure where held_payments @>
+              jsonb_build_array(jsonb_build_object('clientPaymentId', payment->'clientPaymentId')))`, [JSON.stringify(held)])
+          held = row.held
+        }
         let server: number | undefined
         let expected: Record<string, number> | undefined
         let variance: Record<string, number> | undefined
@@ -327,14 +336,15 @@ export default class TallyRegisterModuleService extends MedusaService({
           ? await em.execute(`insert into tally_register_closure
             (id, session_id, register_id, number, business_day, opened_at, closed_at, closed_by, approved_by,
              till_expected, counted, period_sales_total_minor, period_refunds_total_minor, perpetual_sales_total_minor,
-             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor, expected, variance, count_note)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::jsonb, ?::jsonb, ?)
+             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor, expected, variance, count_note, held_payments)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb)
             on conflict do nothing returning id`,
           [p.closureId, p.sessionId, p.registerId, p.number, p.businessDay ?? null, p.openedAt, p.closedAt, p.closedBy ?? null,
             approval ? approval.approved_by : p.approvedBy ?? null, JSON.stringify(p.tillExpected), JSON.stringify(p.counted), p.periodSalesTotalMinor,
             refunds.period, p.perpetualSalesTotalMinor, refunds.perpetual, p.unsyncedCount, p.unsyncedTotalMinor,
             p.softwareVersion, JSON.stringify(p.orderIds), JSON.stringify(p.movementIds), approval?.id ?? null, refunds.till,
-            expected === undefined ? null : JSON.stringify(expected), variance === undefined ? null : JSON.stringify(variance), countNoteForStorage(p.countNote)]) : []
+            expected === undefined ? null : JSON.stringify(expected), variance === undefined ? null : JSON.stringify(variance), countNoteForStorage(p.countNote),
+            held === undefined ? null : JSON.stringify(held)]) : []
         if (inserted.length) {
           await em.execute(`update tally_register set last_closure_number = ?,
             perpetual_sales_total_minor = greatest(perpetual_sales_total_minor, ?),
@@ -370,7 +380,7 @@ export default class TallyRegisterModuleService extends MedusaService({
     sessionIds: string[]
     countedFloatMinor: number
     movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null }[]
-    closure: { orderIds: string[]; movementIds: string[]; counted: Record<string, number> } | null
+    closure: { heldPayments?: HeldPayment[]; orderIds: string[]; movementIds: string[]; counted: Record<string, number> } | null
   } | null> {
     return (sharedContext.manager as EntityManager).transactional(async (em) => {
       const [session] = await em.execute(`select id, json_build_object('countedFloatMinor', counted_float_minor,
@@ -380,8 +390,8 @@ export default class TallyRegisterModuleService extends MedusaService({
       if (!session) return null
       const movements = await em.execute(`select json_build_object('id', id, 'type', type,
         'amountMinor', amount_minor, 'voids', voids) as movement from tally_register_movement where session_id = ?`, [session.id])
-      const [closure] = await em.execute(`select json_build_object('orderIds', order_ids, 'movementIds', movement_ids,
-        'counted', counted) as closure from tally_register_closure where session_id = ?`, [session.id])
+      const [closure] = await em.execute(`select json_strip_nulls(json_build_object('orderIds', order_ids, 'movementIds', movement_ids,
+        'heldPayments', held_payments, 'counted', counted)) as closure from tally_register_closure where session_id = ?`, [session.id])
       return { ...session.input, movements: movements.map(row => row.movement), closure: closure?.closure ?? null }
     })
   }

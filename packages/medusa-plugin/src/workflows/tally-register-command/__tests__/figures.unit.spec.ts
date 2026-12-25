@@ -105,6 +105,36 @@ describe('session figures', () => {
   })
 })
 
+describe('payment sessions', () => {
+  const input = { countedFloatMinor: 1100, movements: [], selection: { sessionIds: ['one', 'alias'], closed: false, claimed: new Set<string>() } }
+
+  it('takes payments from other orders by payment session or alias, and counts sales by order session', () => {
+    const orders = [
+      { session: 'two', payments: [{ sessionId: 'alias', method: 'cash', amountMinor: 600 }, { method: 'cash', amountMinor: 400 }] },
+      { session: 'alias', payments: [{ sessionId: 'two', method: 'cash', amountMinor: 700 }, { method: 'external', amountMinor: 100 }] },
+    ]
+    expect(deriveSessionFigures({ ...input, orders })).toEqual({ expected: { cash: 1700, external: 100 }, salesCount: 1 })
+    expect(deriveSessionFigures({ ...input, orders, selection: { ...input.selection, closed: true } }))
+      .toEqual({ expected: { cash: 2100, external: 100 }, salesCount: 2 })
+  })
+
+  it('uses the named amount and method once and skips earlier claims even on an untagged order payment', () => {
+    const cash = { method: 'cash', amountMinor: 400 }
+    const orders = [{ session: 'one', payments: [{ ...cash, clientPaymentId: 'named' }, { ...cash, clientPaymentId: 'earlier' }] }]
+    const held = [{ method: 'external', amountMinor: 600, clientPaymentId: 'named' }, { ...cash, clientPaymentId: 'earlier' }]
+    expect(deriveSessionFigures({ ...input, orders, selection: { ...input.selection, claimed: new Set(['earlier']), held } }))
+      .toEqual({ expected: { cash: 1100, external: 600 }, salesCount: 1 })
+  })
+
+  it('skips malformed payments and uses the order for missing, empty and non-string payment sessions', () => {
+    const cash = { method: 'cash', amountMinor: 100 }
+    const orders = [{ session: 'one', payments: [null, {}, { ...cash, amountMinor: '100' }, cash,
+      { ...cash, sessionId: '' }, { ...cash, sessionId: 7 }, { ...cash, sessionId: 'two' }] },
+      { session: 'one', payments: {} }] as unknown as typeof workedExample.orders
+    expect(deriveSessionFigures({ ...input, orders })).toEqual({ expected: { cash: 1400 }, salesCount: 2 })
+  })
+})
+
 describe('session figures with refunds (ADR-080 decision 6)', () => {
   it('F1: refunds lower expected per method and return refundsTotalMinor; without refunds the result is unchanged', () => {
     const without = deriveSessionFigures(workedExample)

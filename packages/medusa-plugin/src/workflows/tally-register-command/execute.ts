@@ -8,7 +8,7 @@ import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
 import type { RegisterOutcome, RegisterSessionOpenV2Payload, RegisterSessionOpenInput, RegisterSessionTransitionPayload,
   RegisterSessionTransitionInput, RegisterMovementRecordInput, RegisterMovementVoidInput, RegisterClosureSubmitInput,
-  RegisterMovementRecordPayload, RegisterMovementVoidPayload, RegisterClosureSubmitV3Payload } from '../../modules/tally-register/types'
+  RegisterMovementRecordPayload, RegisterMovementVoidPayload, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
 import { approvalThresholdMinor } from '../../api/tally/v1/versions'
 import type { TallyPluginOptions } from '../tally-order-create/run'
 import type { ExecuteOutcome } from '../tally-order-create/execute'
@@ -92,13 +92,13 @@ export async function executeRegisterCommand(container: MedusaContainer, command
         case 'register.movement.record': outcome = await service.recordMovement({ ...(payload as RegisterMovementRecordPayload), contract: command.version } satisfies RegisterMovementRecordInput); break
         case 'register.movement.void': outcome = await service.voidMovement({ ...(payload as RegisterMovementVoidPayload), contract: command.version } satisfies RegisterMovementVoidInput); break
         case 'register.closure.submit': {
-          const closing = payload as RegisterClosureSubmitV3Payload
+          const closing = payload as RegisterClosureSubmitV7Payload
           // ADR 0023 amendment: with every sale synced, the approval gate decides on the server's own expected figures.
           // Desk ruling 2026-11-23: an unsynced claim is false when the server holds every orderIds sale.
           // Loaded once per submit; #544: the same condition decides whether the server's refunds (none applied: 0) replace the till's.
           const loadServerFigures = async () => command.version >= 3
             && (closing.unsyncedCount === 0 || await holdsEveryOrder(container, closing.orderIds))
-            ? loadSessionFigures(container, closing.sessionId) : undefined
+            ? loadSessionFigures(container, closing.sessionId, closing.heldPayments) : undefined
           let loaded: ReturnType<typeof loadServerFigures> | undefined
           const serverFigures = () => { loaded ??= loadServerFigures(); return loaded }
           const serverExpected = async () => (await serverFigures())?.expected
@@ -117,7 +117,7 @@ export async function executeRegisterCommand(container: MedusaContainer, command
       }
       if (outcome.kind === 'ok') {
         const register = outcome.register
-        const figures = await loadSessionFigures(container, register.session?.id ?? (payload as RegisterClosureSubmitV3Payload).sessionId)
+        const figures = await loadSessionFigures(container, register.session?.id ?? (payload as RegisterClosureSubmitV7Payload).sessionId)
         if (figures) {
           if (register.session) Object.assign(register.session, { expected: figures.expected, salesCount: figures.salesCount })
           if (register.closure && register.closure.expected === undefined) Object.assign(register.closure, { expected: figures.expected, variance: figures.variance })

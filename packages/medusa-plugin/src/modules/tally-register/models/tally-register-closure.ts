@@ -30,6 +30,7 @@ export const TallyRegisterClosure = model.define('tally_register_closure', {
   // The migration uses bigint for this integer; results use JSON numeric values.
   unsynced_total_minor: model.number(),
   software_version: model.text(),
+  held_payments: model.json().nullable(),
   order_ids: model.json(),
   movement_ids: model.json(),
 }).indexes([

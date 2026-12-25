@@ -1703,6 +1703,19 @@ medusaIntegrationTestRunner({
         expect(sessionLines(await backfill('apply'))).toEqual(dry)
       })
 
+      it('tally-ledger-backfill-rejected: a sale paid in two sessions changes both, as the dry run said', async () => {
+        const [first, second] = [await openSession(), await openSession()]
+        const sale = sessionSale(second)
+        const payment = (amountMinor: number, sessionId: string) => ({ clientPaymentId: randomUUID(), method: 'cash', amountMinor, sessionId })
+        const { orderId } = await rejectUnmarked({ ...sale, version: 17, payload: { ...sale.payload,
+          payments: [payment(600, first), payment(400, second)] } } as unknown as CommandEnvelope<OrderCreatePayload>)
+        const lines = [
+          `tally_ledger_backfill_rejected: session ${first} (open): expected cash 700 -> 100; salesCount 0 -> 0; orders ${orderId}`,
+          `tally_ledger_backfill_rejected: session ${second} (open): expected cash 500 -> 100; salesCount 1 -> 0; orders ${orderId}`].sort()
+        expect((await backfill()).slice(1, -1)).toEqual(lines)
+        expect((await backfill('apply')).slice(1, -1)).toEqual(lines)
+      })
+
       it('tally-ledger-backfill-rejected: a closed session whose closure lists the order reports what apply shows', async () => {
         const sessionId = await openSession()
         const { sale, orderId } = await rejectUnmarked(sessionSale(sessionId))
