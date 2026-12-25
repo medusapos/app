@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **The Guest filter in Orders** now lists only orders with no customer and no email, matching the offline till (#1917). Through plugin 0.9.0 it also listed orders with an email but no customer.
 - **Order search** now finds a till sale by the shipping or billing recipient's name, company or phone. You can also search for an order number together with other words, such as `1042 watch`.
 - **The order list's tax rows** (`GET /tally/v1/orders`): two tax rates with the same percentage and tax code are no longer both listed under the first rate's name. The row carries the tax code, or the percentage when there is no code.
 - **"POS manager" could not change a price, a barcode or a stock count** on a store with Medusa RBAC on. The till reads the store's price lists before each of these edits, and the role lacked `price_list:read`. The `tally-pos-roles` script now adds it. **If you already created the role, run the script again after upgrading, then restart the backend:** `npx medusa exec ./node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-pos-roles.js`.
