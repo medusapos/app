@@ -1302,7 +1302,7 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), item = unit(sale)
       const variant = await db()('product_variant').where({ sku: 'B' }).first('id')
       await editOrder(sale, 'items', { items: [{ variant_id: variant.id, quantity: 2 }] })
-      expect(await send(item)).toMatchObject({ id: item.id, status: 'applied' })
+      expect(await result(item)).toMatchObject({ id: item.id, status: 'applied' })
       expect((await effects(sale)).money).toEqual([[expect.any(String), 10]])
     })
 
