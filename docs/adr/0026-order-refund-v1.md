@@ -193,7 +193,7 @@ So a refund that leaves every product line fully refunded prices its lines at th
 ### 7. Who may refund: the closure-approval manager check (ruling E)
 Under ADR 0023, a refund needs a user whose roles grant `tally_pos:approve_variance`, read live with `hasPermission`, as for closure approval. With RBAC off, every admin counts.
 
-Anyone else is refused `forbidden`, and the app shows TallyUI's own text for that refusal.
+Anyone else is refused `forbidden`, and the app shows the store's message for that refusal.
 
 ### 8. Contract and capability
 - `/info` advertises `contracts['order.refund'] = [1]`, and `PLUGIN_CONTRACT` goes from 4 to 5.
@@ -233,7 +233,7 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
 
 Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every later copy with the same payload gets the stored refusal. If recording fails, the answer omits the mark.
 
-Payload, client time, permission and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
+Payload, client time and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. (A permission refusal is recorded and marked since the amendment "may not refund" is final, below.) Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
 
 ## Amendment — 2026-12-25 — goods returned in Medusa Admin
 
@@ -259,7 +259,7 @@ A refund that Medusa recorded without lowering the order balance is a limit too.
 ## Amendment — 2026-12-26 — "may not refund" is final
 
 A login that may not refund could resend a manager's refund before the manager's copy had claimed its command. It was told `forbidden` and nothing was stored, so the copy could still pay after the till had ended the refund on that answer, and the refund made again paid a second time (#1992).
-Now the store claims the command, looks once more for a refund row by command id or refund id, stores the refusal with `released: true` and only then answers. The manager's late copy gets the stored refusal. If the store can't write the refusal, it gives the claim back and answers `transient`.
+Now the store claims the command, looks once more for a refund row by command id or refund id, stores the refusal with `released: true` and only then answers. The manager's late copy gets the stored refusal. If the store can't write the refusal, it tries to give the claim back and answers `transient`. When only the connection was lost and the refusal is stored after all, the manager's copy gets that refusal and a new command pays.
 The stored message is read by the cashier and by a manager, so it says what happened and not who is reading: "The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again."
 A refused command id stays refused, also for a manager. The refund id stays free, so a manager's new command for it runs normally.
-The command table holds no refund id. The same refund under a new command, while the first one runs without a row, is therefore refused although the first still pays. A till makes a new command for a refund only after the first was refused, and after this change such a command can't pay. When the process dies between the claim and the stored refusal, the command stays `in_progress` until the claim runs out after two minutes.
+The command table holds no refund id. The same refund under a new command, while the first one runs without a row, is therefore refused although the first still pays. A till makes a new command for a refund only after the first was refused, and after this change such a command can't pay. When the process dies between the claim and the stored refusal, or the store can write neither the refusal nor the release of the claim, the command stays `in_progress`. After two minutes a manager's resend of it runs and pays; a login that may not refund keeps getting `in_progress`, and no list shows the command. The fingerprint stored with a refusal is that of the refused copy, so a manager's copy with other contents under the same id gets `idempotency_mismatch`. The till resends a refund unchanged.
