@@ -244,6 +244,26 @@ moduleIntegrationTestRunner<TallyLedgerModuleService>({
       expect(await service.retrieveTallyCommand(input.id)).toEqual(command)
     })
 
+    it('only the current claim can make a running command available for immediate retry', async () => {
+      const { command } = await service.claim(input)
+      await service.expireClaim(input.id, 'another-token')
+      expect(await service.claim(input)).toEqual({ claimed: false, command })
+      await service.expireClaim(input.id, command.claim_token)
+      const aged = await service.retrieveTallyCommand(input.id)
+      expect(aged.updated_at.getTime()).toBeGreaterThan(command.updated_at.getTime() - (CLAIM_LEASE_SECONDS + 2) * 1000)
+      expect(await service.claim({ ...input, fingerprint: 'b'.repeat(64) })).toEqual({ claimed: false, command: aged })
+      expect((await service.claim(input)).claimed).toBe(true)
+    })
+
+    it.each(['applied', 'needs_admin'])('expiring a claim preserves a %s command', async status => {
+      const { command } = await service.claim(input)
+      if (status === 'applied') await service.complete(input.id, command.claim_token, result)
+      else await service.markNeedsAdminByCommand(input.id, { step: 'refund' })
+      const before = await service.retrieveTallyCommand(input.id)
+      await service.expireClaim(input.id, command.claim_token)
+      expect(await service.retrieveTallyCommand(input.id)).toEqual(before)
+    })
+
     it('hard-deletes an in-progress command so it can be claimed again', async () => {
       const { command: claim } = await service.claim(input)
       await service.release(input.id, claim.claim_token)

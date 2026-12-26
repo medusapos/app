@@ -204,6 +204,15 @@ export default class TallyLedgerModuleService extends MedusaService({ TallyComma
   }
 
   @InjectManager()
+  async expireClaim(id: string, claimToken: string, @MedusaContext() sharedContext: Context = {}): Promise<void> {
+    await (sharedContext.manager as EntityManager).execute(
+      `update "tally_command" set "updated_at" = now() - make_interval(secs => ?)
+       where "id" = ? and "status" = 'in_progress' and "claim_token" = ?`,
+      [CLAIM_LEASE_SECONDS + 1, id, claimToken]
+    )
+  }
+
+  @InjectManager()
   async release(
     id: string,
     claimToken: string,

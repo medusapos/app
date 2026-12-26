@@ -242,3 +242,9 @@ Under the order lock, `return <returnId> same` cancels the till refund's outstan
 `return <returnId> other` records different goods only when the refund's own units still fit, and forgets the refund's own return if that was cancelled. Either decision is recorded on the order and leaves the refund parked.
 Before paying, a continued refund also parks when a credit line that settles money owed (a negative amount, as Medusa Admin's store credit writes it) was added to the order after it began, whatever its reference. The plugin can't tell whether that line is this refund's money.
 A cancelled fulfilment is not looked at (#1987). Neither decision receives goods or pays. After checking whether the customer was already paid, the manager continues with `resume` or records the existing Medusa refund with `apply`.
+
+## Amendment — 2026-12-26 — a recorded refund keeps its command
+
+A resend from a login without refund permission reports an unfinished refund as still in progress. It can restore a missing command and finish the command from an applied refund. Only a login with refund permission may start, continue or park the refund.
+Once a refund has a record, releasing its claim keeps its command. If the run loses its order lock, it expires its own claim so the interrupted refund appears in the operator’s list and a resend or `resume` can take it over immediately.
+Writing the first refund record requires the running command’s live claim. The insert checks the claim token and locks the command row until the record commits, independently of the order transaction.
