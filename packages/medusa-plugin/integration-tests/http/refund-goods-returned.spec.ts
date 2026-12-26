@@ -1300,9 +1300,20 @@ medusaIntegrationTestRunner({
 
     it('K1: the first attempt is not compared with the balance', async () => {
       const sale = await cashSale(), item = unit(sale)
-      const variant = await db()('product_variant').where({ sku: 'B' }).first('id')
-      await editOrder(sale, 'items', { items: [{ variant_id: variant.id, quantity: 2 }] })
+      const receive = steps().receiveStep, summaries = db()('order_summary').where({ order_id: sale.orderId })
+      let owed: unknown
+      const lowered = jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args: Parameters<typeof receive>) => {
+        const received = await receive(...args)
+        const latest = await summaries.clone().orderBy('version', 'desc').first()
+        owed = latest.totals.pending_difference
+        await summaries.clone().where({ id: latest.id }).update({
+          totals: { ...latest.totals, pending_difference: -7, raw_pending_difference: { value: '-7', precision: 20 } } })
+        return received
+      })
       expect(await result(item)).toMatchObject({ id: item.id, status: 'applied' })
+      expect(lowered).toHaveBeenCalledTimes(1)
+      lowered.mockRestore()
+      expect(Number(owed)).toBe(-10)
       expect((await effects(sale)).money).toEqual([[expect.any(String), 10]])
     })
 
