@@ -1013,7 +1013,7 @@ medusaIntegrationTestRunner({
       const sale = await sell(3, 1000, 1500), item = refund(sale, 2, 2000)
       const money = steps().moneyStep
       const fail = jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(money).mockRejectedValueOnce(new Error('interrupted before cash'))
-      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
       expect(fail).toHaveBeenCalledTimes(2)
       fail.mockRestore()
       expect((await ledger(item.id)).needs_admin_reason.reason).toBe('money_unconfirmed')
