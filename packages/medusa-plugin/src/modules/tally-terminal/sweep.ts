@@ -63,9 +63,9 @@ async function checkFailedLeg(container: MedusaContainer, id: string, now: Date)
 }
 
 /**
- * One sweep: captures recorded legs not yet captured, under their leg lock (captureTerminalLegs re-reads the row), and
- * cancels stale pending and authorized legs through the cancel route's own path, which takes the lock, re-reads and
- * refuses a recorded row. A busy leg is skipped until the next sweep; one row's failure never stops the others.
+ * One sweep: captures recorded legs not yet captured, under their leg lock (captureTerminalLegs re-reads the row),
+ * reads recently failed legs again until their hold is released (checkFailedLeg), and cancels stale pending and
+ * authorized legs through the cancel route's own path, which takes the lock, re-reads and refuses a recorded row. A busy leg is skipped until the next sweep; one row's failure never stops the others.
  */
 export async function sweepTerminalLegs(container: MedusaContainer, now = new Date()): Promise<void> {
   if (!container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions().terminal) return
