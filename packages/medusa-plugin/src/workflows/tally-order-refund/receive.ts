@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { loadRefundOrder, probe, returnGoods, takeOrderLock, type RefundRow } from './execute'
+import { unitsBack } from './workflow'
 
 /**
  * Records a parked refund's returned goods in Medusa and stops (#1972): no money, no claim. Whatever happens, the refund's
@@ -27,8 +28,8 @@ export async function receiveRefundGoods(container: MedusaContainer, commandId: 
       .update({ needs_admin_reason: { ...command.needs_admin_reason, ...fields }, updated_at: db.fn.now() })
     if (row.return_id) {
       const own = await db('return').where({ id: row.return_id }).first('status', 'canceled_at', 'deleted_at')
-      // Deleting a return leaves its received units counted. Only a return that received nothing may be replaced.
-      if (!own || ((own.deleted_at || own.canceled_at || own.status === 'canceled') && own.status !== 'received' && own.status !== 'partially_received')) {
+      // Let go of it exactly when it is missing, deleted or cancelled and none of the refund's units came back on it.
+      if (!own || ((own.deleted_at || own.canceled_at || own.status === 'canceled') && !(await unitsBack(db, row.return_id, row.lines)).back)) {
         await probe(trx, orderId)
         await db('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: db.fn.now() })
         row.return_id = null
@@ -44,7 +45,7 @@ export async function receiveRefundGoods(container: MedusaContainer, commandId: 
         await probe(trx, orderId)
         await db('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: db.fn.now() })
       }
-      throw new Error(`Refund ${row.id}: Medusa did not record its goods: ${stopped.message}. This command moved no money; the refund stays parked. If an order edit is open, confirm or cancel it. ${stopped.refused ? 'Cancel an open return, claim or exchange of the same goods, do not receive it. ' : ''}Then run tally-ledger-resolve ${commandId} receive again`)
+      throw new Error(`Refund ${row.id}: Medusa did not record its goods: ${stopped.message}. This command moved no money; the refund stays parked. If an order edit is open, confirm or cancel it; if a return, claim or exchange was started and never finished, cancel it. ${stopped.refused ? 'Cancel an open return, claim or exchange of the same goods, do not receive it. ' : ''}Then run tally-ledger-resolve ${commandId} receive again`)
     }
     const message = `Goods recorded from return ${row.return_id} for refund ${row.id}. This command moved no money. If the customer is still owed this refund, run tally-ledger-resolve ${commandId} resume: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${commandId} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`
     await explain({ step: 'refund', message, ...(command.needs_admin_reason?.reason === 'goods_returned' && { reason: undefined }) })

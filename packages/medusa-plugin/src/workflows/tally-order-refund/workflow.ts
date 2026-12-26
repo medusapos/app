@@ -1,3 +1,4 @@
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import {
@@ -55,6 +56,17 @@ export async function requestedReturnUnits(container: MedusaContainer, returnIds
   return new Map(data.map(found => [found.id, (!confirmed.has(found.id) || found.status === 'canceled' ? [] : found.items ?? [])
     .reduce((units, item) => item ? units.set(item.item_id, (units.get(item.item_id) ?? 0) + Number(item.quantity)) : units,
       new Map<string, number>())]))
+}
+
+/**
+ * How many of a refund's units its return already took back, damaged ones included. Medusa deletes a return's items together
+ * with it and leaves their units counted, so those count here too; an item deleted from a live return does not.
+ */
+export async function unitsBack(db: Knex, returnId: string, lines: { orderLineId: string; quantity: number }[]) {
+  const items: { item_id: string; units: string }[] = await db('return_item as i').join('return as r', 'r.id', 'i.return_id').where('r.id', returnId)
+    .where(item => item.whereNull('i.deleted_at').orWhereNotNull('r.deleted_at')).groupBy('i.item_id').select('i.item_id', db.raw('sum(i.received_quantity) as units'))
+  return { total: lines.reduce((sum, line) => sum + line.quantity, 0),
+    back: lines.reduce((sum, line) => sum + Math.min(line.quantity, Number(items.find(item => item.item_id === line.orderLineId)?.units ?? 0)), 0) }
 }
 
 /**
