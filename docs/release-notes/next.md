@@ -33,7 +33,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 ## Before you update
 
 - **The first opening may ask about old refunds.** After the update, the first time a register opens, it asks about every older cash refund that is on no closure. Have the person who knows those refunds open the register.
-- **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. If an earlier version opens again on that device, its Orders screen shows none of the orders kept on the device, not even those from before the update, it doesn't show refunds, and its printers list is empty. A sale still waiting to be sent can't be sent from there. Nothing is lost: they are all back once the new version opens again. Before you update, send all waiting sales and refunds to the store.
+- **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. If an earlier version opens again on that device, its Orders screen shows none of the orders kept on the device, not even those from before the update. Printers you added are missing there, and refunds and an open register can be missing too. A sale still waiting to be sent can't be sent from there. Nothing is lost: they are all back once the new version opens again. Before you update, send all waiting sales and refunds to the store.
 
 ## Known limits
 
