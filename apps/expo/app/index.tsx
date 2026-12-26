@@ -254,7 +254,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const switchSale = async (id: string | null) => {
     if (!register.closing) customerGeneration.current++;
     const text = register.closing ? REGISTER_CLOSING : await sale.switchSale(id);
-    setSwitchRefusal(text === null ? null : { id, text });
+    setSwitchRefusal(text === null ? null : { id, text, pricing });
     return text;
   };
   const switchTo = (id: string | null) => void switchSale(id);
@@ -679,8 +679,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
   const clock = getCalendars()[0]?.uses24hourClock;
   const hour12 = clock == null ? undefined : !clock;
-  const parkedDiscard = useParkedDiscard({ refusal: switchRefusal, clearRefusal: () => setSwitchRefusal(null), sales: parkedSales, sale, register, ask: askApproval,
-    online: networkOnline && online, pluginContract: session.capabilities?.pluginContract ?? 0, switchSale, currency: pricing.currency, hour12 });
+  const parkedDiscard = useParkedDiscard({ refusal: switchRefusal, setRefusal: setSwitchRefusal, drafts, sales: parkedSales, sale, register, ask: askApproval,
+    online: networkOnline && online, pluginContract: session.capabilities?.pluginContract ?? 0, switchSale, pricing, hour12 });
   // The order store may still be opening when a sale reaches tender (ADR 0015's backstop can take up to 10 s):
   // Complete would have nothing to save to, so the tender pane waits for it, live, instead. Cart and the
   // catalogue don't need a store to add lines, so only this pane is gated.
