@@ -16,7 +16,7 @@ addRxPlugin(RxDBDevModePlugin);
 
 const opened: RxDatabase[] = [];
 async function database() {
-  const db = await createRxDatabase({ name: `printers${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  const db = await createRxDatabase({ name: `printers${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
   opened.push(db);
   return { db, printers: await addPrinterProfileCollection(db) };
 }
@@ -117,7 +117,7 @@ describe('printers', () => {
 
   it('usePrinterProfiles is the built-in alone with no orders, else the live collection, built-in first', async () => {
     expect(renderHook(() => usePrinterProfiles(null)).result.current).toEqual([BUILT_IN_PRINTER]);
-    const bare = await createRxDatabase({ name: `printers${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+    const bare = await createRxDatabase({ name: `printers${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
     opened.push(bare);
     expect(renderHook(() => usePrinterProfiles({ database: bare } as unknown as RxCollection<PosOrder>)).result.current).toEqual([BUILT_IN_PRINTER]);
 

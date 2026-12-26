@@ -13,7 +13,7 @@ const setSavesHold = vi.fn();
 const reportNoPosAccess = vi.fn();
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null, setSavesHold, reportNoPosAccess }) }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe('useSessionOutbox order.create version', () => {
   const session: Session = { baseUrl: 'https://store.test', email: 'test@example.com', token: 'token',
@@ -43,13 +43,79 @@ describe('useSessionOutbox order.create version', () => {
   });
 });
 
+describe('useSessionOutbox payment outcomes', () => {
+  const session: Session = { baseUrl: 'https://store.test', email: 'test@example.com', token: 'token-1',
+    capabilities: { orderCreate: 4, paymentOutcomes: 1 } };
+  const payments = [{ orderId: 'order_1', clientOrderId: 'client-order', clientPaymentId: 'client-payment' }];
+  const outcome = { clientOrderId: 'client-order', clientPaymentId: 'client-payment', state: 'captured' };
+  // Cleared here too: Vitest calls the mock that the `beforeEach` above returns, as its cleanup.
+  beforeEach(() => { vi.mocked(useOrderOutbox).mockReset().mockReturnValue({ orders: null } as UseOrderOutboxResult); });
+  const mount = (initial: Session | null) => {
+    const view = renderHook(({ session }) => useSessionOutbox(session, 'register-1'), { initialProps: { session: initial } });
+    return { set: (next: Session | null) => view.rerender({ session: next }),
+      ask: vi.mocked(useOrderOutbox).mock.calls[0][0].paymentOutcomes! };
+  };
+
+  it('asks this store through the connector, with the token of the moment', async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ payments: [outcome] })));
+    vi.stubGlobal('fetch', fetch);
+    const { ask, set } = mount(session);
+    const run = ask(session.baseUrl)!;
+    await expect(run(payments)).resolves.toEqual([outcome]);
+    expect(fetch.mock.calls[0][0]).toBe('https://store.test/tally/v1/payment-outcomes');
+    expect(new Headers(fetch.mock.calls[0][1].headers).get('authorization')).toBe('Bearer token-1');
+    // A refreshed token, without a new store: the function already handed out uses it too.
+    set({ ...session, token: 'token-2' });
+    await run(payments);
+    expect(new Headers(fetch.mock.calls[1][1].headers).get('authorization')).toBe('Bearer token-2');
+  });
+
+  it('offers nothing without the capability, for another store or signed out', () => {
+    const { ask, set } = mount({ ...session, capabilities: { orderCreate: 4 } });
+    expect(ask(session.baseUrl)).toBeUndefined();
+    set(session);
+    expect(ask(session.baseUrl)).toBeTypeOf('function');
+    expect(ask('https://other.test')).toBeUndefined();
+    set(null);
+    expect(ask(session.baseUrl)).toBeUndefined();
+  });
+});
+
+describe('OutboxProvider back online', () => {
+  it('asks how undecided card payments ended once the till is back online, and only then', async () => {
+    const ask = vi.fn(async () => {});
+    // A new outbox object, with a new function, on every render.
+    vi.mocked(useOrderOutbox).mockImplementation(() => ({ orders: null, state: { pending: 0, sending: false }, savesInFlight: 0,
+      // Its own promise: Vitest handles the rejection of the one a mock returns.
+      askPaymentOutcomes: async () => { await ask(); } }) as unknown as UseOrderOutboxResult);
+    const tree = () => <OutboxProvider>{null}</OutboxProvider>;
+    const go = (event: 'online' | 'offline') => act(async () => { window.dispatchEvent(new Event(event)); });
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(tree()); });
+    await act(async () => { view.rerender(tree()); });
+    expect(ask).not.toHaveBeenCalled();
+    await go('offline');
+    expect(ask).not.toHaveBeenCalled();
+    // A failed ask must not become an unhandled rejection, which fails the run.
+    ask.mockRejectedValueOnce(new Error('no answer'));
+    await go('online');
+    expect(ask).toHaveBeenCalledTimes(1);
+    await act(async () => { view.rerender(tree()); });
+    await go('online');
+    expect(ask).toHaveBeenCalledTimes(1);
+    await go('offline');
+    await go('online');
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+});
+
 // The #85 re-review: TallyUI counts the saves in flight, and OutboxProvider holds the session's sign-out on them.
 describe('OutboxProvider savesInFlight', () => {
   it('passes TallyUI\'s outbox through and holds sign-out while a save is in flight; its unmount releases without running', async () => {
     let outbox!: UseOrderOutboxResult;
     const next = (savesInFlight: number) => {
       outbox = { orders: null, state: { pending: 0, sending: false }, recent: [], record: vi.fn(),
-        isStored: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), savesInFlight, stuckCommandIds: [] };
+        isStored: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), savesInFlight, stuckCommandIds: [] };
     };
     vi.mocked(useOrderOutbox).mockImplementation(() => outbox);
     let seen!: UseOrderOutboxResult;
@@ -88,7 +154,7 @@ describe('OutboxProvider savesInFlight', () => {
 describe('OutboxProvider POS access', () => {
   it('reports a 403 refusal but not other or absent refusals', async () => {
     let outbox: UseOrderOutboxResult = { orders: null, state: { pending: 0, sending: false }, recent: [],
-      record: vi.fn(), isStored: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), savesInFlight: 0, stuckCommandIds: [] };
+      record: vi.fn(), isStored: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), savesInFlight: 0, stuckCommandIds: [] };
     vi.mocked(useOrderOutbox).mockImplementation(() => outbox);
     const tree = () => <OutboxProvider>{null}</OutboxProvider>;
     let view!: ReturnType<typeof render>;

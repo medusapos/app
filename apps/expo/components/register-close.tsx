@@ -6,6 +6,7 @@ import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/c
 import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
+import { carriedCardRows, lateCardSection } from '../lib/closure-late-cards';
 import { closureReportHtml, netSalesDisplay, printHtml, PRINT_FAILED } from '../lib/closure-print';
 import { nativePrintHtml } from '../lib/native-print';
 import { paymentMethodLabel } from '../lib/reports';
@@ -154,6 +155,13 @@ const I18N = {
   cards_to_check: ENGLISH_CLOSURE_LABELS.cards_to_check,
   terminal_refunds_owed: ENGLISH_CLOSURE_LABELS.terminal_refunds_owed,
   refund_tax_unassigned: ENGLISH_CLOSURE_LABELS.refund_tax_unassigned,
+  late_card_payments: ENGLISH_CLOSURE_LABELS.late_card_payments,
+  late_card_confirmed: ENGLISH_CLOSURE_LABELS.late_card_confirmed,
+  late_card_not_taken: ENGLISH_CLOSURE_LABELS.late_card_not_taken,
+  late_card_hold_open: ENGLISH_CLOSURE_LABELS.late_card_hold_open,
+  late_card_in: ENGLISH_CLOSURE_LABELS.late_card_in,
+  late_card_out: ENGLISH_CLOSURE_LABELS.late_card_out,
+  late_card_net: ENGLISH_CLOSURE_LABELS.late_card_net,
 };
 
 export function closureContext(currency: string, store: { name: string; address?: string }): ClosureContext {
@@ -182,10 +190,11 @@ export function printClosure(closure: Closure, currency: string, store: { name: 
   return printHtml(closureReportHtml(buildClosureDocument(closure, context), { netSalesDisplay: netSalesDisplay(closure, context) }));
 }
 
-const Row = ({ label, value, testID }: { label: string; value: ReactNode; testID?: string }) =>
+// `wrapLabel`: a long label wraps instead of pushing its amount off a phone's sheet.
+const Row = ({ label, value, testID, wrapLabel }: { label: string; value: ReactNode; testID?: string; wrapLabel?: boolean }) =>
   <View className="min-h-11 flex-row items-center justify-between gap-3">
-    <Text className="shrink-0 text-muted-foreground">{label}</Text>
-    <Text testID={testID} className="shrink text-right tabular-nums">{value}</Text>
+    <Text className={`${wrapLabel ? 'shrink' : 'shrink-0'} text-muted-foreground`}>{label}</Text>
+    <Text testID={testID} className={`${wrapLabel ? 'shrink-0' : 'shrink'} text-right tabular-nums`}>{value}</Text>
   </View>;
 
 /**
@@ -212,6 +221,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
   const others = z.tenders.filter((tender) => tender.name !== 'cash');
   const cards = z.cards_to_check;
+  const lateCards = lateCardSection(z);
   const owed = z.terminal_refunds_owed as { count: number; amount_display: string };
   const counts = (tender: (typeof z.tenders)[number]) => <>
     <Row label="Counted" value={tender.counted_display} testID={`last-closure-counted-${tender.name}`} />
@@ -261,6 +271,8 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
         </View> : null}
         {z.has_cards_to_check && cards ? <Row label={`${cards.name} · ${cards.count}`} value={cards.amount_display}
           testID="last-closure-cards-to-check" /> : null}
+        {carriedCardRows(z).map(({ label, value }, index) => <Row key={index} wrapLabel label={label} value={value}
+          testID={`last-closure-card-carried-${index}`} />)}
         {z.has_terminal_refunds_owed ? <Row label={`Refunds owed · ${owed.count}`} value={owed.amount_display} testID="last-closure-refunds-owed" /> : null}
         {movements.length ? <View testID="last-closure-movements" className="border-t border-border pt-2">
           <Text className="font-semibold">Paid in / out</Text>
@@ -279,6 +291,19 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
             </View>;
           })}
           <Text testID="last-closure-late-refund-note">{z.late_refund_note}</Text>
+        </View> : null}
+        {lateCards ? <View testID="last-closure-late-cards" className="border-t border-border pt-2">
+          <Text className="font-semibold">{lateCards.title}</Text>
+          {/* A blind register shows no figures here, as on TallyUI's own closure sheet. */}
+          {register.blind ? null : <>
+            {[...lateCards.lines, ...lateCards.totals].map(({ label, value }, index) =>
+              <Row key={index} wrapLabel label={label} value={value} />)}
+            {lateCards.unknown.map((card, index) => <View key={index}>
+              <Row wrapLabel label={card.label} value={card.value} />
+              <Text>{card.note}</Text>
+            </View>)}
+          </>}
+          <Text testID="last-closure-late-card-note">{lateCards.note}</Text>
         </View> : null}
         {typeof note === 'string' && note.trim() ? <Text testID="last-closure-count-note">{`Note · ${note}`}</Text> : null}
         {z.tax_rounding_note ? <Text testID="last-closure-tax-rounding-note">{z.tax_rounding_note}</Text> : null}

@@ -903,7 +903,7 @@ describe('Refund form across a reread (#636)', () => {
     reason(remounted, 'Damaged');
     await submit(remounted);
 
-    // TallyUI 6.57.0 runs an order's refund calls one at a time, so the second form waits instead of handing over.
+    // TallyUI runs an order's refund calls one at a time, so the second form waits instead of handing over.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(send).toHaveBeenCalledTimes(1);
     expect(await refunds.count().exec()).toBe(1);

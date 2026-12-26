@@ -2,6 +2,7 @@ import {
   buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
   handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
+import { carriedCardRows, lateCardSection } from './closure-late-cards';
 import { nativePrintHtml } from './native-print';
 import { isPrintCancelled } from './print-failure';
 
@@ -46,6 +47,7 @@ export function closureReportHtml(document: ClosureDocument, extras?: { netSales
   const note = (z.breakdowns as Record<string, unknown>).variance_note;
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
   const { cards_to_check: cards, terminal_refunds_owed: owed } = z;
+  const lateCards = lateCardSection(z);
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
 <body><main class="z-report">
@@ -92,7 +94,12 @@ export function closureReportHtml(document: ClosureDocument, extras?: { netSales
         + (tax !== undefined ? row('Tax', entry.tax_display) : '')
         + (cash_rounding !== undefined && Number(cash_rounding) !== 0 ? row('Rounding', entry.cash_rounding_display) : '');
     }).join('')}
-  </tbody></table><p class="note">${escapeHtml(z.late_refund_note)}</p></section>` : ''}
+  </tbody></table><p class="note">${escapeHtml(z.late_refund_note)}</p></section>` : ''}${lateCards ? `
+  <section class="late-cards" data-testid="z-late-cards"><h3>${escapeHtml(lateCards.title)}</h3>${lateCards.lines.length ? `<table class="rows"><tbody>
+    ${[...lateCards.lines, ...lateCards.totals].map(({ label, value }) => row(label, value)).join('')}
+  </tbody></table>` : ''}${lateCards.unknown.map((card) => `<table class="rows"><tbody>
+    ${row(card.label, card.value)}
+  </tbody></table><p class="note">${escapeHtml(card.note)}</p>`).join('')}<p class="note">${escapeHtml(lateCards.note)}</p></section>` : ''}
   ${z.has_perpetual ? `<section class="perpetual"><h3>Perpetual totals</h3><table class="rows"><tbody>
     ${row('Perpetual sales', z.perpetual_sales_total_display)}
     ${row('Perpetual refunds', z.perpetual_refunds_total_display)}
@@ -102,7 +109,8 @@ export function closureReportHtml(document: ClosureDocument, extras?: { netSales
   <p class="note">${escapeHtml(z.tax_store_paid_note)}</p>` : ''}${z.refund_tax_note ? `
   <p class="note">${escapeHtml(z.refund_tax_note)}</p>` : ''}
   ${z.unsynced_count > 0 ? `<p class="warning">${escapeHtml(`${z.unsynced_count} ${z.unsynced_count === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`)}</p>` : ''}${z.has_cards_to_check && cards ? `
-  <p class="warning" data-testid="z-cards-to-check">${escapeHtml(`${cards.name} · ${cards.count} · ${cards.amount_display}`)}</p>` : ''}${z.has_terminal_refunds_owed && owed ? `
+  <p class="warning" data-testid="z-cards-to-check">${escapeHtml(`${cards.name} · ${cards.count} · ${cards.amount_display}`)}</p>` : ''}${carriedCardRows(z).map(({ label, value }) => `
+  <p class="warning" data-testid="z-card-carried">${escapeHtml(`${label} · ${value}`)}</p>`).join('')}${z.has_terminal_refunds_owed && owed ? `
   <p class="warning" data-testid="z-refunds-owed">${escapeHtml(`${owed.name} · ${owed.count} · ${owed.amount_display}`)}</p>` : ''}
   ${approver ? `<p class="approved">Approved by ${escapeHtml(approver)}</p>` : ''}
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
