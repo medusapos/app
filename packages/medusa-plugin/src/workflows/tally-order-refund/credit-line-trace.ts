@@ -3,6 +3,11 @@ import type { BigNumberInput } from '@medusajs/framework/types'
 import { MathBN } from '@medusajs/framework/utils'
 import type { MoneyEntry } from './money-plan'
 
+export async function orderPendingDifference(db: Knex, orderId: string): Promise<BigNumberInput | null | undefined> {
+  const { totals } = await db('order_summary').where({ order_id: orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+  return totals.raw_pending_difference?.value ?? totals.pending_difference
+}
+
 export function refundCreditLineAmount(pendingDifferenceAfter: BigNumberInput, refundAmount: BigNumberInput): ReturnType<typeof MathBN.convert> {
   const pendingBefore = MathBN.sub(pendingDifferenceAfter, refundAmount)
   return MathBN.lt(pendingBefore, 0) ? MathBN.max(0, MathBN.add(refundAmount, pendingBefore)) : MathBN.convert(refundAmount)
