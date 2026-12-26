@@ -1379,7 +1379,10 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('tender-headline')).toHaveText(/^Remaining/);
     // A phone's Back out of a part-paid tender asks to void the payment; a wide screen's keeps it on the sale.
     const viewport = page.viewportSize()!;
-    if (phone(size)) await page.setViewportSize({ width: 1280, height: 800 });
+    if (phone(size)) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(page.getByTestId('till-panels')).toBeVisible();
+    }
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tender-pane')).toHaveCount(0);
     await page.setViewportSize(viewport);
