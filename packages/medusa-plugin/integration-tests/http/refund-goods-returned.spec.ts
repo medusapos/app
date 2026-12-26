@@ -894,6 +894,20 @@ medusaIntegrationTestRunner({
       await pending(sale, 0)
     })
 
+    it('J28: an Admin credit still counts long after it was given', async () => {
+      const sale = await cashSale(), item = await stop(sale), id = await adminReturn(sale)
+      await db()('tally_refund').where({ command_id: item.id }).update({ created_at: db().raw("now() - interval '1 hour'") })
+      await post(`/admin/orders/${sale.orderId}/credit-lines`, { amount: -10, reference: 'refund', reference_id: sale.orderId })
+      const { id: credit } = await db()('order_credit_line').where({ order_id: sale.orderId, reference: 'refund' }).first('id')
+      expect(await db()('order_credit_line').where({ id: credit }).update({ created_at: db().raw("now() - interval '30 minutes'") })).toBe(1)
+      await mark(sale, item, id, 'same')
+      await resolve(item.id, 'resume')
+      expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund',
+        message: expect.stringContaining(`Credit line ${credit} was added to this order`) } })
+      expect(await medusa(sale)).toEqual([])
+      await pending(sale, 0)
+    })
+
     it.each(['earlier', 'excess refund'])('J16: %s credit line allows resume', async kind => {
       const sale = await cashSale(), credits = db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')
       if (kind === 'excess refund') {

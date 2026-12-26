@@ -273,9 +273,10 @@ A person decides which units the customer brought back. The message says what fi
 | a return of different units | `return <returnId> other`, then `resume` |
 | a return that holds only part of this refund's units | `return <returnId> other` only if none of them are this refund's goods. If some are, use neither command: leave the refund parked and settle the rest in Medusa Admin |
 | a return that belongs to another till refund | if that refund already covers these goods, never run `resume` for this one (see below). If this refund is for different units, `return <returnId> other`, then `resume` |
+| an exchange or claim | if it holds this refund's goods, leave the refund parked and settle the rest in Medusa Admin. If it holds a different unit, `return <returnId> other`, then `resume` |
 | an order edit that took units off a line | if those are the goods the customer brought back, leave the refund parked and settle the rest in Medusa Admin. If not, `return <orderEditId> other`, then `resume` |
 | the refund's own return, partly received | receive the units that are still missing in Medusa, then `resume`. If all of them are already in stock, receive nothing more: leave the refund parked and settle the rest in Medusa Admin |
-| the refund's own return, finished with fewer units than the refund | leave the refund parked and settle the rest in Medusa Admin |
+| the refund's own return, finished with fewer units than the refund | leave the refund parked and settle the rest in Medusa Admin. `same` and `other` are both refused here |
 
 After `same`, the plugin cancels the refund's own unfinished return and records the goods from Admin's return. Before you resume, check that the customer was not already paid another way. The command prints what Medusa shows as owed next to what `resume` pays; they differ when, for example, Admin charged a return fee. Use `apply <medusaRefundId>` if Medusa already shows this refund's money. Otherwise, once you know the customer is still owed the refund, run `resume`.
 
@@ -291,7 +292,11 @@ What the check can't settle or see:
 - If somebody cancelled the refund's own return in Medusa Admin and nothing else took its units, every `resume` parks with "Return … is canceled". Settle that refund in Medusa Admin too.
 - A return that was only requested before the refund began isn't asked about while it is only requested: the refund was priced without its units. Once it is received, wholly or partly, the refund asks.
 - `other` covers the whole return, also units received on it later. Say `other` only when none of its units, now or later, are this refund's goods.
-- Once the refund's own goods are recorded as received, a second till refund of the same goods isn't asked about, and `resume` pays the first one as well.
+- The refund doesn't check that Medusa still owes the customer the money (#1988). It pays in full in the three cases below. The amounts are from a refund of 10.00. Before you run `resume`, look at the order in Medusa Admin: if it shows less owed to the customer than the returned goods are worth, leave the refund parked and settle the rest there.
+  - An order edit added goods or a charge after the refund stopped, and the customer didn't pay for them. With goods for 11.90, the customer owes the shop 1.90 and still gets 10.00. With a charge of 3.57, Medusa owes the customer 6.43 and 10.00 is paid. Raising the refund's own line does the same (test `J13 increase`).
+  - After the refund's own goods were received, the customer exchanged another unit for dearer goods and the open 10.00 was set off against the price. With goods for 23.80, the customer owes the shop 3.80 and still gets 10.00.
+  - The refund's own return was finished in Medusa Admin with a return fee. With a fee of 3.57, Medusa owes the customer 6.43 and 10.00 is paid. Only `same` prints both amounts.
+- Once the refund's own goods are received, in its own return or by `same`, a second till refund of the same goods isn't asked about, and `resume` pays the first one as well.
 - A cancelled fulfilment isn't seen. If somebody cancels the fulfilment while the refund is stopped and then fulfils fewer units, `resume` puts the refund's units into stock again; it still pays once (#1987).
 - A return confirmed between the check and the receive isn't seen. The goods are then returned twice and the refund is paid. Check the order before confirming a return while a till refund is running.
 - Medusa can't show money paid outside its records. Check the provider and whether the customer was paid another way before anyone pays.
