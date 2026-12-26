@@ -187,7 +187,7 @@ export function canPrintHtml(): boolean {
 
 export function printClosure(closure: Closure, currency: string, store: { name: string; address?: string }): Promise<void> {
   const context = closureContext(currency, store);
-  return printHtml(closureReportHtml(buildClosureDocument(closure, context), { netSalesDisplay: netSalesDisplay(closure, context) }));
+  return printHtml(closureReportHtml(buildClosureDocument(closure, context), context, { netSalesDisplay: netSalesDisplay(closure, context) }));
 }
 
 // `wrapLabel`: a long label wraps instead of pushing its amount off a phone's sheet.
@@ -221,7 +221,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
   const others = z.tenders.filter((tender) => tender.name !== 'cash');
   const cards = z.cards_to_check;
-  const lateCards = lateCardSection(z);
+  const lateCards = lateCardSection(z, context);
   const owed = z.terminal_refunds_owed as { count: number; amount_display: string };
   const counts = (tender: (typeof z.tenders)[number]) => <>
     <Row label="Counted" value={tender.counted_display} testID={`last-closure-counted-${tender.name}`} />
@@ -296,11 +296,9 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
           <Text className="font-semibold">{lateCards.title}</Text>
           {/* A blind register shows no figures here, as on TallyUI's own closure sheet. */}
           {register.blind ? null : <>
-            {[...lateCards.lines, ...lateCards.totals].map(({ label, value }, index) =>
-              <Row key={index} wrapLabel label={label} value={value} />)}
-            {lateCards.unknown.map((card, index) => <View key={index}>
+            {[...lateCards.lines, ...lateCards.totals, ...lateCards.unknown].map((card, index) => <View key={index}>
               <Row wrapLabel label={card.label} value={card.value} />
-              <Text>{card.note}</Text>
+              {card.note ? <Text>{card.note}</Text> : null}
             </View>)}
           </>}
           <Text testID="last-closure-late-card-note">{lateCards.note}</Text>

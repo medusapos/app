@@ -27,22 +27,24 @@ const card = (overrides: Record<string, unknown> = {}) => ({
   order_id: 'order-1', payment_id: 'payment-1', session_id: 'session-12', closure_number: 12, closed_at: CLOSED_AT,
   method: 'card', state: 'captured', amount_minor: 2400, ...overrides,
 });
-const late = (overrides: Record<string, unknown>) =>
-  lateCardSection(documentOf({ late_card_payments: { lines: [], in_minor: 0, out_minor: 0, net_minor: 0, sale_count: 0, tax_rates: [], ...overrides } }));
+const late = (overrides: Record<string, unknown>, ctx = context) =>
+  lateCardSection(documentOf({ late_card_payments: { lines: [], in_minor: 0, out_minor: 0, net_minor: 0, sale_count: 0, tax_rates: [], ...overrides } }), ctx);
+const ADDS_SALE = 'Counts this sale and its tax in the totals of this list.';
+const REMOVES_SALE = 'Takes this sale and its tax off the totals of this list.';
 const carried = (rows: Record<string, unknown>[]) => carriedCardRows(documentOf({ cards_to_check: { count: 3, amount_minor: 5000,
   carried: rows.map((row, i) => ({ order_id: `order-${i}`, payment_id: `payment-${i}`, session_id: 'session-12', amount_minor: 1500, ...row })) } }));
 
 describe('lateCardSection', () => {
   it('is undefined for a closure without late card payments', () => {
-    expect(lateCardSection(documentOf({}))).toBeUndefined();
-    expect(lateCardSection(documentOf({ late_card_payments: { lines: [], unknown: [] } }))).toBeUndefined();
+    expect(lateCardSection(documentOf({}), context)).toBeUndefined();
+    expect(lateCardSection(documentOf({ late_card_payments: { lines: [], unknown: [] } }), context)).toBeUndefined();
   });
 
   it('names a confirmed payment with its session and date, then the totals', () => {
     expect(late({ lines: [card({ sale_count: 1 })], in_minor: 2400, net_minor: 2400, sale_count: 1,
       tax_rates: [{ rate_ppm: 200000, net_minor: 2000, tax_minor: 400 }] })).toEqual({
       title: 'Card payments decided after their session closed', note: LATE_CARD_PAYMENTS_NOTE,
-      lines: [{ label: `Confirmed · session #12, ${date}`, value: '€24.00' }],
+      lines: [{ label: `Confirmed · session #12, ${date}`, value: '€24.00', note: ADDS_SALE }],
       totals: [{ label: 'Added', value: '€24.00' }, { label: 'Net change', value: '€24.00' }, { label: 'Sales', value: '+1' },
         { label: 'Tax 20% on €20.00', value: '€4.00' }],
       unknown: [],
@@ -53,9 +55,35 @@ describe('lateCardSection', () => {
     const section = late({ lines: [card({ state: 'failed', hold_released: true, amount_minor: -2400, sale_count: -1 }),
       card({ payment_id: 'payment-2', state: 'failed', hold_released: false, amount_minor: -1000 })],
       out_minor: 3400, net_minor: -3400, sale_count: -1 })!;
-    expect(section.lines).toEqual([{ label: `Not taken · session #12, ${date}`, value: '€-24.00' },
+    expect(section.lines).toEqual([{ label: `Not taken · session #12, ${date}`, value: '€-24.00', note: REMOVES_SALE },
       { label: `Not taken, hold still open · session #12, ${date}`, value: '€-10.00' }]);
-    expect(section.totals).toEqual([{ label: 'Taken off', value: '€34.00' }, { label: 'Net change', value: '€-34.00' }, { label: 'Sales', value: '-1' }]);
+    expect(section.totals).toEqual([{ label: 'Taken off', value: '€-34.00' }, { label: 'Net change', value: '€-34.00' }, { label: 'Sales', value: '-1' }]);
+  });
+
+  it('says which way a line moves the sale and its tax, also at 0, and nothing without a sale count of 1 or -1', () => {
+    const notes = [card({ sale_count: 1 }), card({ sale_count: 1, amount_minor: 0 }), card({ sale_count: -1 }), card(), card({ sale_count: 0 }), card({ sale_count: 2 })]
+      .map((line) => late({ lines: [line] })!.lines[0].note);
+    expect(notes).toEqual([ADDS_SALE, ADDS_SALE, REMOVES_SALE, undefined, undefined, undefined]);
+    // The document drops any other count; one that reached the section would still say nothing.
+    const { late_card_payments } = documentOf({ late_card_payments: { lines: [card({ sale_count: 1 })] } });
+    const odd = { ...late_card_payments!, lines: late_card_payments!.lines.map((line) => ({ ...line, sale_count: 2 })) };
+    expect(lateCardSection({ late_card_payments: odd }, context)!.lines[0].note).toBeUndefined();
+  });
+
+  it('has no Taken off row when nothing came off or the closure does not say', () => {
+    for (const out_minor of [0, undefined]) {
+      expect(late({ lines: [card()], out_minor })!.totals.map(({ label }) => label)).not.toContain('Taken off');
+    }
+  });
+
+  it('writes the tax rate in the locale of the closure', () => {
+    const label = (rate_ppm: number, locale: string) => late({ lines: [card()], tax_rates: [{ rate_ppm, net_minor: 2000, tax_minor: 110 }] },
+      { ...context, locale })!.totals.at(-1)!.label;
+    expect(label(55000, 'de-DE')).toBe('Tax 5,5% on €20.00');
+    expect(label(55000, 'en-GB')).toBe('Tax 5.5% on €20.00');
+    expect(label(88750, 'de-DE')).toBe('Tax 8,875% on €20.00');
+    expect(label(81234, 'en-GB')).toBe('Tax 8.1234% on €20.00');
+    expect(label(200000, 'de-DE')).toBe('Tax 20% on €20.00');
   });
 
   it('leaves no comma or empty date when the closing date is absent', () => {
@@ -65,14 +93,14 @@ describe('lateCardSection', () => {
   it('keeps a line of 0 that only carries a sale and its tax', () => {
     const section = late({ lines: [card({ amount_minor: 0, sale_count: -1 })], sale_count: -1,
       tax_rates: [{ rate_ppm: 55000, net_minor: -2000, tax_minor: -110 }] })!;
-    expect(section.lines).toEqual([{ label: `Confirmed · session #12, ${date}`, value: '€0.00' }]);
+    expect(section.lines).toEqual([{ label: `Confirmed · session #12, ${date}`, value: '€0.00', note: REMOVES_SALE }]);
     expect(section.totals).toEqual([{ label: 'Net change', value: '€0.00' }, { label: 'Sales', value: '-1' },
       { label: 'Tax 5.5% on €-20.00', value: '€-1.10' }]);
   });
 
   it('shows Sales as 0 and leaves out the totals the closure does not have', () => {
     expect(late({ lines: [card()] })!.totals).toEqual([{ label: 'Net change', value: '€0.00' }, { label: 'Sales', value: '0' }]);
-    expect(lateCardSection(documentOf({ late_card_payments: { lines: [card()] } }))!.totals).toEqual([]);
+    expect(lateCardSection(documentOf({ late_card_payments: { lines: [card()] } }), context)!.totals).toEqual([]);
   });
 
   it('gives unknown payments their own note and no totals', () => {

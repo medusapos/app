@@ -65,7 +65,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const askRef = useRef(outbox.askPaymentOutcomes);
   askRef.current = outbox.askPaymentOutcomes;
   useEffect(() => {
-    // A failed ask is not lost: TallyUI asks again on its own timer.
+    // A failed ask is not lost. TallyUI asks again every 15 minutes while a sale under 7 days old is undecided, and
+    // about an older sale at the next start, sign-in or reconnect.
     if (online && !wasOnline.current) askRef.current().catch(() => {});
     wasOnline.current = online;
   }, [online]);

@@ -545,7 +545,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.58.0 with pos
       // register_sessions migration 2 moves it to v2 and sets count_note to null on every row;
       // 6.52.0's migration 3 moves it to v3 and does the same for the opening count (counted, held, held orders) and closed_without. Nothing else changes.
       // The app's printer_profiles collection (#472, Settings › Printing) is new to the current build, stored at v1 (TallyUI 6.58.0).
-      // #559's pos_refunds is new since the released build, stored at v1 (TallyUI 6.0.0's addPosRefundCollection).
+      // #559's pos_refunds is new since the released build, stored at v3 (TallyUI 6.0.0's addPosRefundCollection).
       // #852's request_metrics (device-local request counts for Health › Performance) is new since the released build, stored at v0.
       expect(NEW.stored).toStrictEqual([...OLD.stored.map(entry => entry.name === 'pos_orders' ? { ...entry, version: 35 }
         : entry.name === 'register_sessions' ? { ...entry, version: 3 } : entry), { name: 'pos_refunds', version: 3 }, { name: 'printer_profiles', version: 1 }, { name: 'request_metrics', version: 0 }]

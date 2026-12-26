@@ -38,7 +38,7 @@ export function netSalesDisplay(closure: Closure, context: ClosureContext): stri
   return context.formatMoney(minorToDecimal(closure.period_sales_total_minor - (closure.period_refunds_total_minor ?? 0), context.exponent));
 }
 
-export function closureReportHtml(document: ClosureDocument, extras?: { netSalesDisplay?: string }): string {
+export function closureReportHtml(document: ClosureDocument, context: ClosureContext, extras?: { netSalesDisplay?: string }): string {
   const { store, fiscal, register, closure: z, order } = document;
   const { opening_float: float, tax_rates: rates } = z.breakdowns;
   const hasExpected = typeof float.expected === 'string' && float.expected.length > 0;
@@ -47,7 +47,7 @@ export function closureReportHtml(document: ClosureDocument, extras?: { netSales
   const note = (z.breakdowns as Record<string, unknown>).variance_note;
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
   const { cards_to_check: cards, terminal_refunds_owed: owed } = z;
-  const lateCards = lateCardSection(z);
+  const lateCards = lateCardSection(z, context);
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
 <body><main class="z-report">
@@ -96,7 +96,8 @@ export function closureReportHtml(document: ClosureDocument, extras?: { netSales
     }).join('')}
   </tbody></table><p class="note">${escapeHtml(z.late_refund_note)}</p></section>` : ''}${lateCards ? `
   <section class="late-cards" data-testid="z-late-cards"><h3>${escapeHtml(lateCards.title)}</h3>${lateCards.lines.length ? `<table class="rows"><tbody>
-    ${[...lateCards.lines, ...lateCards.totals].map(({ label, value }) => row(label, value)).join('')}
+    ${[...lateCards.lines, ...lateCards.totals].map(({ label, value, note }) => row(label, value)
+      + (note ? `<tr><td colspan="2" style="text-align: left">${escapeHtml(note)}</td></tr>` : '')).join('')}
   </tbody></table>` : ''}${lateCards.unknown.map((card) => `<table class="rows"><tbody>
     ${row(card.label, card.value)}
   </tbody></table><p class="note">${escapeHtml(card.note)}</p>`).join('')}<p class="note">${escapeHtml(lateCards.note)}</p></section>` : ''}

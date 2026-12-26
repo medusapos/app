@@ -193,9 +193,21 @@ describe('the last closure row on the Open register card', () => {
     expect(screen.getByTestId('last-closure-cards-to-check').parentElement?.nextElementSibling)
       .toBe(screen.getByTestId('last-closure-card-carried-0').parentElement);
     expect(section.textContent).toBe(['Card payments decided after their session closed',
-      ...(blind ? [] : [`Confirmed · session #6, ${date}€24.00`, 'Added€24.00', 'Net change€24.00', 'Sales+1', 'Tax 20% on €20.00€4.00',
+      ...(blind ? [] : [`Confirmed · session #6, ${date}€24.00`, 'Counts this sale and its tax in the totals of this list.', 'Added€24.00', 'Net change€24.00', 'Sales+1', 'Tax 20% on €20.00€4.00',
         `Not taken · session #5, ${date}€9.00`, lateCardUnknownNote(5)]), LATE_CARD_PAYMENTS_NOTE].join(''));
     expect(within(section).getByTestId('last-closure-late-card-note').textContent).toBe(LATE_CARD_PAYMENTS_NOTE);
+  });
+
+  it.each([false, true])('shows a late card that was not taken as a negative Taken off; blind (%s) shows neither figure nor sentence', async (blind) => {
+    const notTaken = { ...card, state: 'failed', hold_released: true, amount_minor: -4400, sale_count: -1 };
+    mount({ blind, lastClosure: { ...closure(), breakdowns: { late_card_payments: { lines: [notTaken], in_minor: 0, out_minor: 4400, net_minor: -4400, sale_count: -1, tax_rates: [] } } } });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    const text = (await screen.findByTestId('last-closure-late-cards')).textContent;
+    const off = closureContext('EUR', { name: 'Test store' }).formatMoney('-44.00');
+    expect(off).toBe('-€44.00');
+    const shown = [`${off}Takes this sale and its tax off the totals of this list.`, `Taken off${off}`, `Net change${off}`];
+    expect(shown.map((part) => text!.includes(part))).toEqual(shown.map(() => !blind));
+    if (blind) expect(text).toBe(`Card payments decided after their session closed${LATE_CARD_PAYMENTS_NOTE}`);
   });
 
   it('shows none of those lines for a closure without them', async () => {

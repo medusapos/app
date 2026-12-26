@@ -20,7 +20,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **The store uses a reader:** Card reads "Needs a connection" until the store is back. Before, a till started offline showed the card method for a separate terminal, where the cashier types a reference.
   - **The store had no reader when the till last asked, up to seven days ago:** the separate-terminal card works as before.
   - **The till has no answer, or a "no reader" answer older than seven days:** the separate-terminal card still works, but the tender says no reader was checked. The payment's reference starts with "No reader checked", and that prints on the receipt.
-- **On a phone, menus and number keypads open from the bottom of the screen.** That covers the product variations and the quantity and price keypads in the cart. The cart's discount entry and the tag, collection and category lists still open where you press. (TallyUI 6.58.0)
+- **On a phone, menus and number keypads open from the bottom of the screen.** That covers the product variations and the quantity and price keypads in the cart. The number keypad for quick discounts in Cart Settings, and the tag, collection and category lists in Products, still open where you press. (TallyUI 6.58.0)
 
 ## Register figures
 
@@ -33,7 +33,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 ## Before you update
 
 - **The first opening may ask about old refunds.** After the update, the first time a register opens, it asks about every older cash refund that is on no closure. Have the person who knows those refunds open the register.
-- **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. An earlier version doesn't show orders or refunds made after the update, and it can't open the printers, so they would have to be set up again. Before you update, send all waiting sales and refunds to the store.
+- **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. If an earlier version opens again on that device, its Orders screen shows none of the orders kept on the device, not even those from before the update, it doesn't show refunds, and its printers list is empty. A sale still waiting to be sent can't be sent from there. Nothing is lost: they are all back once the new version opens again. Before you update, send all waiting sales and refunds to the store.
 
 ## Known limits
 

@@ -6,7 +6,7 @@ import {
   type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
 import {
-  closureReportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
+  closureReportHtml as reportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
   handoverSlipHtml, printHandoverSlip, HANDOVER_PRINT_FAILED,
 } from './closure-print';
@@ -42,6 +42,7 @@ const context: ClosureContext = {
   formatMoney: (v) => `€${v}`,
 };
 const makeDocument = (overrides: Partial<Closure> = {}, ctx = context) => buildClosureDocument(row(overrides), ctx);
+const closureReportHtml = (doc: Parameters<typeof reportHtml>[0], extras?: { netSalesDisplay?: string }, ctx = context) => reportHtml(doc, ctx, extras);
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const breakdowns = row().breakdowns;
 
@@ -291,7 +292,7 @@ describe('closureReportHtml', () => {
     const common = { ...breakdowns, late_refunds: [{ amount_minor: 650 }], terminal_refunds_owed: { count: 1, amount_minor: 760 } };
     const cards_to_check = { count: 2, amount_minor: 3450 };
     const carried = [card, { ...card, payment_id: 'p3', closure_number: undefined, amount_minor: 1050 }];
-    const html = (extra: Record<string, unknown>, ctx: ClosureContext = lateContext) => closureReportHtml(makeDocument({ breakdowns: { ...common, ...extra } }, ctx));
+    const html = (extra: Record<string, unknown>, ctx: ClosureContext = lateContext) => closureReportHtml(makeDocument({ breakdowns: { ...common, ...extra } }, ctx), undefined, ctx);
     const cells = (scope: Element) => Array.from(scope.querySelectorAll<HTMLTableRowElement>('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent));
 
     it('prints the late cards after the late refunds, the unknown ones each with its note', () => {
@@ -301,11 +302,23 @@ describe('closureReportHtml', () => {
       expect(section.querySelector('h3')?.textContent).toBe('Card payments decided after their session closed');
       expect(Array.from(section.children, (child) => child.tagName)).toEqual(['H3', 'TABLE', 'TABLE', 'P', 'P']);
       const [, known, undecided, unknownNote, note] = Array.from(section.children);
-      expect(cells(known)).toEqual([[`Confirmed · session #12, ${date}`, '€24.00'], ['Added', '€24.00'], ['Net change', '€24.00'],
+      expect(cells(known)).toEqual([[`Confirmed · session #12, ${date}`, '€24.00'], ['Counts this sale and its tax in the totals of this list.'], ['Added', '€24.00'], ['Net change', '€24.00'],
         ['Sales', '+1'], ['Tax 20% on €20.00', '€4.00']]);
       expect(cells(undecided)).toEqual([[`Not taken · session #11, ${date}`, '€9.00']]);
       expect(unknownNote.textContent).toBe(lateCardUnknownNote(11));
       expect(note.textContent).toBe(LATE_CARD_PAYMENTS_NOTE);
+    });
+
+    it('prints what came off as a negative, and under each line which way it moves the sale and its tax', () => {
+      const section = parse(html({ late_card_payments: { lines: [
+        { ...card, state: 'failed', hold_released: true, amount_minor: -4400, sale_count: -1 },
+        { ...card, payment_id: 'p4', state: 'captured', amount_minor: 0, sale_count: 1 },
+        { ...card, payment_id: 'p5', state: 'captured' },
+      ], in_minor: 2400, out_minor: 4400, net_minor: -2000, sale_count: 0, tax_rates: [] } })).querySelector('section.late-cards')!;
+      expect(cells(section)).toEqual([[`Not taken · session #12, ${date}`, '€-44.00'], ['Takes this sale and its tax off the totals of this list.'],
+        [`Confirmed · session #12, ${date}`, '€0.00'], ['Counts this sale and its tax in the totals of this list.'],
+        [`Confirmed · session #12, ${date}`, '€24.00'],
+        ['Added', '€24.00'], ['Taken off', '€-44.00'], ['Net change', '€-20.00'], ['Sales', '0']]);
     });
 
     it('prints only the unknown rows and the notes when no payment changed the figures', () => {
