@@ -6,18 +6,18 @@ import type TallyRegisterModuleService from '../../modules/tally-register/servic
 import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
-export type FigureOrder = { session?: string | null; payments: Payment[] }
-type FiguresInput = NonNullable<Awaited<ReturnType<TallyRegisterModuleService['figuresInput']>>>
+export type FigureOrder = { listed?: boolean; claimedSale?: boolean; session?: string | null; payments: Payment[] }
+type ClosureLists = Pick<RegisterClosureSubmitV7Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds'>
+type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
 
-// Closed candidates have already been selected by orderIds. A payment with no session then follows the order.
 export function selectSessionPayments(orders: FigureOrder[], selection: PaymentSelection) {
   const { sessionIds, closed, claimed } = selection
   const held = (selection.held ?? []).filter(payment => !claimed.has(payment.clientPaymentId))
   const named = new Set(held.map(payment => payment.clientPaymentId))
   let count = 0
   const selected = orders.map(order => {
-    const sale = closed || (order.session != null && sessionIds.includes(order.session))
+    const sale = !order.claimedSale && ((order.listed ?? closed) || (order.session != null && sessionIds.includes(order.session)))
     if (sale) count++
     const payments = Array.isArray(order.payments) ? order.payments.filter(payment => {
       if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId)))) return false
@@ -85,15 +85,34 @@ export function deriveVariance(counted: Record<string, number>, expected: Record
   return Object.fromEntries(Object.entries(counted).map(([key, value]) => [key, value - (expected[key] ?? 0)]))
 }
 
+const listedOrder = "(metadata->>'tally_client_id' = any(?)) is true"
+const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is true)`
+
 function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
-  query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"))
+  const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
+  if (input.closure) query.select(query.client.raw("metadata->>'tally_client_id' as client"))
+  query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
-  return input.closure ? query.whereRaw("metadata->>'tally_client_id' = any(?)", [input.closure.orderIds])
-    : query.where(group => group.whereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
-      .orWhereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [input.sessionIds.map(sessionId => JSON.stringify([{ sessionId }]))]))
+  // The reopened till only lists the rows it still knows about.
+  if (input.closure) query.whereRaw(includedAtClose, [input.closure.orderIds, input.lastResume])
+  return query.where(group => group.where(listed).orWhereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
+    .orWhereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [input.sessionIds.map(sessionId => JSON.stringify([{ sessionId }]))]))
 }
 
-async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[], held?: HeldPayment[]): Promise<PaymentSelection> {
+function includesMovement(closure: ClosureLists, row: { id: string; beforeResume: boolean }) {
+  return row.beforeResume || closure.movementIds.includes(row.id)
+}
+
+async function paymentSelection(knex: Knex, input: FiguresInput, orders: (FigureOrder & { client?: string | null })[], held?: HeldPayment[]): Promise<PaymentSelection> {
+  const candidates = input.closure ? orders.filter((order): order is FigureOrder & { client: string } => order.client != null && Array.isArray(order.payments)
+    && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))) : []
+  if (candidates.length) {
+    const claimedSales = new Set(await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements_text(order_ids) sale_id'))
+      .whereRaw('sale_id = any(?)', [candidates.map(order => order.client)])
+      .whereRaw("created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')", [input.sessionIds[0]])
+      .pluck('sale_id'))
+    for (const order of candidates) order.claimedSale = claimedSales.has(order.client)
+  }
   const ids = new Set(held?.map(payment => payment.clientPaymentId))
   for (const order of orders) if (Array.isArray(order.payments)) for (const payment of order.payments) {
     if (typeof payment?.clientPaymentId === 'string') ids.add(payment.clientPaymentId)
@@ -104,29 +123,55 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureO
   return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held }
 }
 
-export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: Pick<RegisterClosureSubmitV7Payload, 'heldPayments' | 'refundIds'>) {
+export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
   if (!input) return null
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const orders = await sessionOrders(countedRow(knex('order')), input).orderBy('created_at', 'asc')
-  const movements = input.closure
-    ? input.movements.filter(row => row.type === 'void' || input.closure!.movementIds.includes(row.id))
-    : input.movements
   const closure = input.closure ?? submitted
+  const selection = { ...input, closure }
+  const orders = await sessionOrders(countedRow(knex('order')), selection).orderBy('created_at', 'asc')
+  const movements = closure
+    ? input.movements.filter(row => row.type === 'void' || includesMovement(closure, row))
+    : input.movements
   const ids = closure?.refundIds
   // Only applied till methods count. Period totals always follow the refund's own session.
   const refunds = await knex('tally_refund as r').select('by_method as byMethod',
     knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]),
-    knex.raw(`(? or r.client_refund_id = any(?)) and (? or not exists (select from tally_register_closure c
-      where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id))) as "inExpected"`,
-    [ids === undefined, ids ?? [], !closure, input.sessionIds[0]]))
+    knex.raw(`(? or r.client_refund_id = any(?) or (r.session_id = any(?) and r.created_at < ?::timestamptz) is true)
+      and (? or not exists (select from tally_register_closure c where c.session_id <> ?
+        and c.refund_ids @> jsonb_build_array(r.client_refund_id))) as "inExpected"`,
+    [ids === undefined, ids ?? [], input.sessionIds, input.lastResume, !closure, input.sessionIds[0]]))
     .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
       .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, input, orders, closure?.heldPayments),
+    selection: await paymentSelection(knex, selection, orders, closure?.heldPayments),
     ...(refunds.length ? { refunds } : {}) })
   return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
+}
+
+export async function warnUnlisted(container: MedusaContainer, sessionId: string) {
+  const input = await container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE).figuresInput(sessionId)
+  if (!input?.closure) return
+  const { closure, sessionIds } = input
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const prefix = `Closure for session ${sessionId} omitted`
+  const omitted = countedRow(knex('order')).select('id', knex.raw('count(*) over () as total'))
+    .whereRaw("metadata->'tally_payments' is not null").whereNot(knex.raw(includedAtClose, [closure.orderIds, input.lastResume]))
+    .orderBy('id').limit(20)
+  const own = knex.raw("(metadata->>'tally_session_id' = any(?)) is true", [sessionIds])
+  const rows = await omitted.clone().where(own)
+  if (rows.length) logger.warn(`${prefix} ${rows[0].total} session order(s): ${rows.map(row => row.id).join(', ')}`)
+  const voided = new Set(input.movements.filter(row => row.type === 'void').map(row => row.voids))
+  const ids = input.movements.filter(row => (row.type === 'paid_in' || row.type === 'paid_out')
+    && !includesMovement(closure, row) && !voided.has(row.id)).map(row => row.id).sort()
+  if (ids.length) logger.warn(`${prefix} ${ids.length} cash movement(s): ${ids.slice(0, 20).join(', ')}`)
+  const other = await omitted.whereNot(own).whereRaw(`exists (select from jsonb_array_elements(case
+    when jsonb_typeof(metadata->'tally_payments') = 'array' then metadata->'tally_payments' else '[]'::jsonb end) p
+    where p->>'sessionId' = any(?) and (p->>'clientPaymentId' = any(?)) is not true)`,
+  [sessionIds, (closure.heldPayments ?? []).map(payment => payment.clientPaymentId)])
+  if (other.length) logger.warn(`${prefix} payments on ${other[0].total} other order(s): ${other.map(row => row.id).join(', ')}`)
 }
 
 /** Whether the server's figures have accounted for every client id: a counted order or a refused one. An in-flight or stuck draft is not held, so the till's figures decide. */

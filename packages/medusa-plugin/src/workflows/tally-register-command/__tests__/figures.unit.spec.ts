@@ -1,4 +1,4 @@
-import { deriveRejected, deriveSessionFigures, deriveVariance } from '../figures'
+import { deriveRejected, deriveSessionFigures, deriveVariance, selectSessionPayments } from '../figures'
 
 const workedExample: Parameters<typeof deriveSessionFigures>[0] = {
   countedFloatMinor: 10000,
@@ -116,6 +116,13 @@ describe('payment sessions', () => {
     expect(deriveSessionFigures({ ...input, orders })).toEqual({ expected: { cash: 1700, external: 100 }, salesCount: 1 })
     expect(deriveSessionFigures({ ...input, orders, selection: { ...input.selection, closed: true } }))
       .toEqual({ expected: { cash: 2100, external: 100 }, salesCount: 2 })
+  })
+
+  it('selects only this drawer’s payments on an unlisted foreign sale at close', () => {
+    const paidHere = { method: 'cash', amountMinor: 600, sessionId: 'alias' }
+    const untagged = { method: 'cash', amountMinor: 400 }
+    expect(selectSessionPayments([{ listed: false, session: 'two', payments: [paidHere, untagged] }],
+      { ...input.selection, closed: true })).toEqual({ count: 0, orders: [{ payments: [paidHere] }, { payments: [] }] })
   })
 
   it('uses the named amount and method once and skips earlier claims even on an untagged order payment', () => {
