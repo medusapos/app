@@ -1191,6 +1191,7 @@ medusaIntegrationTestRunner({
         expect(await loadSessionFigures(container, session.sessionId)).toEqual({ expected: { cash: 2100 }, salesCount: 1, variance: { cash: 0 } })
       })
 
+      // Statuses written by hand, here and in Q3: through the code such a refund finishes on another session only (Q9).
       it('P3: a refund unfinished at the reopened session’s close comes off its later reading', async () => {
         const session = await openDrawer()
         const { variantA } = await seed(container)
@@ -1273,6 +1274,33 @@ medusaIntegrationTestRunner({
         await reads([other], 1100, 0)
       })
 
+      it('Q9: a refund the reopened session’s close left unfinished can only finish on an open session, which then counts it', async () => {
+        const session = await openDrawer(), other = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const workflow = require('../../.medusa/server/src/workflows/tally-order-refund/workflow') as typeof import('../../src/workflows/tally-order-refund/workflow')
+        const { default: script } = require('../../.medusa/server/src/scripts/tally-ledger-resolve') as typeof import('../../src/scripts/tally-ledger-resolve')
+        jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
+        await expect(cashRefund(session, placed.serverRefs.orderId as string)).rejects.toThrow()
+        const row = () => pg()('tally_refund').where({ order_id: placed.serverRefs.orderId }).first()
+        const { command_id: id, client_refund_id: refundId } = await row()
+        expect(await row()).toMatchObject({ status: 'needs_admin', session_id: session.sessionId, money_started_at: null })
+        const alias = await resume(session)
+        await settle(alias, { cash: 2100 }, { refundIds: [] })
+
+        await script({ container, args: [id, 'resume'] } as never).catch(() => undefined)
+        expect(await row()).toMatchObject({ status: 'needs_admin', session_id: session.sessionId, money_started_at: null })
+        expect((await ledger.retrieveTallyCommand(id)).needs_admin_reason).toMatchObject({ reason: 'session_closed' })
+        await reads([session, alias], 2100, 1)
+
+        await script({ container, args: [id, 'move', other.sessionId] } as never)
+        expect(await row()).toMatchObject({ status: 'applied', session_id: other.sessionId })
+        await refused(other, 1100, 1000, { refundIds: [refundId] })
+        await settle(other, { cash: 100 }, { refundIds: [refundId] })
+        await reads([session, alias], 2100, 1)
+        await reads([other], 100, 0)
+      })
+
       it.each(['sale after', 'sale exactly at', 'refund exactly at'])('Q4: a %s the reopening goes to the closure that has it', async kind => {
         const session = await openDrawer(), other = await openDrawer()
         const { variantA } = await seed(container)
@@ -1332,12 +1360,14 @@ medusaIntegrationTestRunner({
       })
 
       it.each(['first', 'newer'])('Q7: backfill takes a refused sale under the session’s %s id off the reopened closure only', async id => {
-        const session = await openDrawer(), other = await openDrawer()
+        const session = await openDrawer(), other = await openDrawer(), stranger = await openDrawer()
         const { variantB } = await seed(container)
         const between = await resume(session)
         const order = sale(variantB, (id === 'first' ? session : between).sessionId)
         const [placed] = await applied([order])
         const orderId = placed.serverRefs.orderId
+        // Reopened after the sale and closed first, but the sale is not its own: it takes nothing from the session that has it.
+        await settle(await resume(stranger), { cash: 1100 })
         const alias = await resume(session)
         await settle(alias, { cash: 2100 })
         await settle(other, { cash: 1100 }, { orderIds: [order.payload.clientOrderId] })
