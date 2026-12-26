@@ -1278,7 +1278,7 @@ medusaIntegrationTestRunner({
       expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([1.17, 1.18, 1.18])
     })
 
-    it.each([0.02, 0.03])('K5: a two-line refund allows three cents of drift (net charge: %s)', async charge => {
+    it.each([0.02, 0.03])('K5: a two-line refund may be three cents short of its goods, not more (net charge: %s)', async charge => {
       const sale = await twoLines(), item = refund(sale, 2, 2000)
       const lines = [sale.lineId, sale.secondLine!].map(orderLineId => ({ orderLineId, quantity: 1, restock: true }))
       item.payload.lines = lines
@@ -1291,6 +1291,22 @@ medusaIntegrationTestRunner({
         await resolve(item.id, 'resume')
         await expectBalancePark(sale, item, before, '19.96', '20.00')
       }
+    })
+
+    it('K1: the first attempt is not compared with the balance', async () => {
+      const sale = await cashSale(), item = unit(sale)
+      const variant = await db()('product_variant').where({ sku: 'B' }).first('id')
+      await editOrder(sale, 'items', { items: [{ variant_id: variant.id, quantity: 2 }] })
+      expect(await send(item)).toMatchObject({ id: item.id, status: 'applied' })
+      expect((await effects(sale)).money).toEqual([[expect.any(String), 10]])
+    })
+
+    it('K5: a deleted order summary is not read', async () => {
+      const sale = await cashSale(), item = await stop(sale), summaries = db()('order_summary')
+      const latest = await summaries.clone().where({ order_id: sale.orderId }).orderBy('version', 'desc').first()
+      await summaries.clone().insert({ ...latest, id: `${latest.id}_deleted`, version: latest.version + 100, deleted_at: new Date(),
+        totals: { ...latest.totals, pending_difference: 100, raw_pending_difference: { value: '100', precision: 20 } } })
+      await applied(sale, item)
     })
 
     it.each([false, true])('K6: two recorded units share the current order balance (unpaid unit: %s)', async unpaid => {
