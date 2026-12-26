@@ -752,14 +752,136 @@ medusaIntegrationTestRunner({
         const closing = closure(session)
         return { ...closing, version: 7, payload: { ...closing.payload, openedAt: session.openedAt, counted, tillExpected: counted, ...fields } }
       }
-      async function settle(session: RegisterSessionOpenPayload, counted: Record<string, number>, fields: Partial<RegisterClosureSubmitV7Payload> = {}) {
-        const closing = submit(session, counted, fields)
+      async function settle(session: RegisterSessionOpenPayload, counted: Record<string, number>, fields: Partial<RegisterClosureSubmitV7Payload> = {}, version = 7) {
+        const closing = { ...submit(session, counted, fields), version }
         const [, result] = await applied([close(session.sessionId), closing])
         const row = await pg()('tally_register_closure').where({ id: closing.payload.closureId }).first()
         expect(result.register.closure).toMatchObject({ expected: row.expected, variance: row.variance })
         expect((await loadSessionFigures(container, session.sessionId))?.expected).toEqual(row.expected)
         return row
       }
+
+      it.each([[3, 1000], [3, 400], [7, 1000], [7, 400]])('L1: contract %i excludes a late sale with %i in cash', async (version, cash) => {
+        const session = await openDrawer()
+        const { variantB } = await seed(container)
+        const payments = cash === 1000 ? [payment(cash)] : [payment(cash), payment(600, 'external')]
+        await applied([splitSale(variantB, session.sessionId, payments)])
+        const row = await settle(session, { cash: 1100 }, {}, version)
+        expect(row.expected).toEqual({ cash: 1100 })
+        expect(row.variance).toEqual({ cash: 0 })
+        expect(row.approval_id).toBeNull()
+      })
+
+      it.each([[2100, 0], [2500, 1]])('L2: counted %i with unsyncedCount %i uses only the listed sale, including on replay', async (cash, unsyncedCount) => {
+        const session = await openDrawer()
+        const { variantB } = await seed(container)
+        const listed = sale(variantB, session.sessionId)
+        const late = splitSale(variantB, session.sessionId, [payment(400)])
+        const p = late.payload
+        Object.assign(p, { subtotalMinor: 336, taxMinor: 64, totalMinor: 400 })
+        p.lines[0].unitPriceMinor = 400
+        Object.assign(p.display, { subtotalMinor: 400, taxMinor: 64, totalMinor: 400 })
+        p.display.lines[0].amountMinor = 400
+        Object.assign(p.taxByRate[0], { netMinor: 336, taxMinor: 64, grossMinor: 400 })
+        await applied([listed, late])
+        const fields = { closureId: randomUUID(), orderIds: [listed.payload.clientOrderId], unsyncedCount, unsyncedTotalMinor: unsyncedCount * 400 }
+        const row = await settle(session, { cash }, fields)
+        expect(row.expected).toEqual({ cash: 2100 })
+        expect(row.variance).toEqual({ cash: cash - 2100 })
+        const storedRow = () => pg()('tally_register_closure as c').where({ id: row.id }).first(pg().raw('c::text as contents'))
+        const before = await storedRow()
+        await applied([sale(variantB, session.sessionId)])
+        const [repeat] = await applied([submit(session, { cash }, fields)])
+        expect(repeat.register.closure).toMatchObject({ expected: row.expected, variance: row.variance })
+        expect(await storedRow()).toEqual(before)
+        expect((await loadSessionFigures(container, session.sessionId, { orderIds: [], movementIds: [] }))?.expected).toEqual(row.expected)
+      })
+
+      it('L3: a listed cash sale needs approval for its shortfall, with missing and refused ids contributing nothing', async () => {
+        const session = await openDrawer()
+        const { variantB } = await seed(container)
+        const listed = sale(variantB, session.sessionId), refused = sale(variantB, session.sessionId)
+        const [, placed] = await applied([listed, refused])
+        await pg()('order').where({ id: placed.serverRefs.orderId }).update({ status: 'canceled',
+          metadata: pg().raw("metadata || '{\"tally_rejected\":true}'::jsonb") })
+        const fields = { closureId: randomUUID(), orderIds: [listed.payload.clientOrderId, refused.payload.clientOrderId, randomUUID()] }
+        const counted = { cash: 1100 }, variance = { cash: -1000 }
+        const response = await post([close(session.sessionId), submit(session, counted, fields)])
+        expect(response.data.results[1]).toMatchObject({ status: 'rejected', error: { code: 'register_approval_required', data: { variance } } })
+        const auth = await api.post('/tally/v1/register-approvals', { sessionId: session.sessionId, variance,
+          email: 'register-admin@example.com', password: 'integration-test-password' }, { headers })
+        const row = await settle(session, counted, { ...fields, approval: auth.data.approval })
+        expect(row).toMatchObject({ expected: { cash: 2100 }, variance, approval_id: expect.any(String) })
+      })
+
+      it('L4: an unlisted paid-in and a listed paid-out with an unlisted void contribute nothing', async () => {
+        const session = await openDrawer()
+        const { sessionId } = session
+        const payout = movement(sessionId, 'paid_out', 200)
+        await applied([movement(sessionId, 'paid_in', 300), payout, command('register.movement.void', {
+          movementId: randomUUID(), sessionId, voids: payout.payload.movementId, createdAt: openedAt })])
+        expect(await settle(session, { cash: 1100 }, { movementIds: [payout.payload.movementId] }))
+          .toMatchObject({ expected: { cash: 1100 }, variance: { cash: 0 } })
+      })
+
+      it('L5: sessionless payments follow listed orders, including legacy sales and sales in another session', async () => {
+        const session = await openDrawer(), other = await openDrawer()
+        const { variantB } = await seed(container)
+        const legacy = sale(variantB)
+        const { display, taxByRate, ...payload } = legacy.payload
+        const external = sale(variantB, other.sessionId, 'external')
+        await applied([{ ...legacy, version: 1, payload }, external])
+        const counted = { cash: 2100, external: 1000 }
+        expect(await settle(session, counted, { orderIds: [legacy.payload.clientOrderId, external.payload.clientOrderId] }))
+          .toMatchObject({ expected: counted, variance: { cash: 0, external: 0 } })
+      })
+
+      it.each([true, false])('L6: a payment on the next session’s sale counts only when held (held=%s)', async held => {
+        const first = await openDrawer()
+        await applied([close(first.sessionId)])
+        const next = await openDrawer(first.registerId)
+        const { variantB } = await seed(container)
+        const paid = payment(600)
+        await applied([splitSale(variantB, next.sessionId, [{ ...paid, sessionId: first.sessionId }, { ...payment(400), sessionId: next.sessionId }])])
+        const counted = { cash: held ? 1700 : 1100 }
+        expect(await settle(first, counted, { heldPayments: held ? [paid] : [] })).toMatchObject({ expected: counted, variance: { cash: 0 } })
+      })
+
+      it('L7: a listed refund reduces expected cash even when its late sale is unlisted', async () => {
+        const session = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const orderId = placed.serverRefs.orderId as string
+        const { data: [stored] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['items.id'], filters: { id: orderId } })
+        const clientRefundId = randomUUID()
+        await applied([command('order.refund', { clientRefundId, orderId, registerId: session.registerId, sessionId: session.sessionId,
+          lines: [{ orderLineId: stored.items![0]!.id, quantity: 1, restock: false }], shippingMinor: 0, adjustmentMinor: 0,
+          totalMinor: 1000, destination: 'original_method', reason: 'Returned sale', createdAt: openedAt })])
+        expect(await settle(session, { cash: 100 }, { refundIds: [clientRefundId], periodRefundsTotalMinor: 1000 }))
+          .toMatchObject({ expected: { cash: 100 }, variance: { cash: 0 } })
+      })
+
+      it('warns once for an unlisted order on a session alias, and stays silent when all sales are listed', async () => {
+        const session = await openDrawer()
+        const alias = { ...open(session.registerId), version: 2 }
+        await applied([alias])
+        const { variantB } = await seed(container)
+        const [placed] = await applied([sale(variantB, alias.payload.sessionId)])
+        const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+        const fields = { closureId: randomUUID() }, counted = { cash: 1100 }
+        await settle(session, counted, fields)
+        expect(warn.mock.calls).toEqual([[`Closure for session ${session.sessionId} omitted 1 session order(s): ${placed.serverRefs.orderId}`]])
+        warn.mockClear()
+        await applied([submit(session, counted, fields)])
+        expect(warn).not.toHaveBeenCalled()
+        const next = await openDrawer(session.registerId)
+        const listed = sale(variantB, next.sessionId)
+        await applied([listed])
+        warn.mockClear()
+        await settle(next, { cash: 2100 }, { number: 2, orderIds: [listed.payload.clientOrderId] })
+        expect(warn).not.toHaveBeenCalled()
+      })
 
       it('T1: both payments on the completed sale count at the same close', async () => {
         const session = await openDrawer()

@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Register closures from contract 3 now check approval and store expected figures using the sales and movements the closure lists. An unlisted late sale can no longer trigger approval or inflate expected cash. Closures stored earlier keep their figures.
 - A cashier who resends a refund that has begun now gets its recorded outcome or “still in progress.” After a lost connection, the refund keeps its command and can be resumed immediately. An older copy that lost its claim can no longer start a refund.
 - When the till receives a refund confirmation late, the refund comes off the drawer that pays it out. A refund no till reports at closing stays in the store’s refund list and comes off no drawer. During the update, a refund can come off two closes if an older till already counted it and an updated till reports it again.
 - When a customer pays part now and the rest after the drawer closes, each payment counts in the drawer that took it. This includes money the till reports on a parked, discarded or refused sale. Older tills still count payments with the finished sale. A card payment whose capture failed and a sale cancelled in Medusa still count in the store’s figure. If the store refuses a sale only after the drawer closes, that close stays short.

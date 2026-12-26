@@ -201,3 +201,11 @@ An open session counts payments from any counted order when the payment names th
 The approval gate and the stored `expected` still take every order of the session. A late sale that reaches the store before its closure is therefore counted there, although `orderIds` leaves it out: a known limit, older than this amendment.
 
 In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply. Once a closure has claimed a held payment, another closure can count it from neither source.
+
+## Amendment to closure figures (2026-12-26)
+
+This replaces “Leaving ids out of `orderIds` hides nothing” (2026-11-23) and the known limit about a late sale (2026-12-25). When the store's figures decide, the gate and stored `expected` use the same lists as a later reading: `orderIds` for sales and `movementIds` for movements, with every void applied. The held-payment and refund rules also apply at the close.
+
+A till that leaves a sale out of `orderIds` no longer sees that omission as a variance. On the first successful close using store figures, a warning names the session, the number of omitted sales and up to 20 Medusa order ids.
+
+A sale finished as its register closed is in no closure: not in the one that closed, and not in the next session's. Its cash is not in any expected figure. If it was in the drawer when the drawer was counted, it shows as a surplus there; if it stays in the drawer, it is part of the float counted at the next opening. The till's Orders list marks the sale.

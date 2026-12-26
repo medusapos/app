@@ -7,7 +7,8 @@ import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
 export type FigureOrder = { session?: string | null; payments: Payment[] }
-type FiguresInput = NonNullable<Awaited<ReturnType<TallyRegisterModuleService['figuresInput']>>>
+type ClosureLists = Pick<RegisterClosureSubmitV7Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds'>
+type FiguresInput = { sessionIds: string[]; closure?: ClosureLists | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
 
 // Closed candidates have already been selected by orderIds. A payment with no session then follows the order.
@@ -104,16 +105,17 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureO
   return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held }
 }
 
-export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: Pick<RegisterClosureSubmitV7Payload, 'heldPayments' | 'refundIds'>) {
+export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
   if (!input) return null
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const orders = await sessionOrders(countedRow(knex('order')), input).orderBy('created_at', 'asc')
-  const movements = input.closure
-    ? input.movements.filter(row => row.type === 'void' || input.closure!.movementIds.includes(row.id))
-    : input.movements
   const closure = input.closure ?? submitted
+  const selection = { sessionIds: input.sessionIds, closure }
+  const orders = await sessionOrders(countedRow(knex('order')), selection).orderBy('created_at', 'asc')
+  const movements = closure
+    ? input.movements.filter(row => row.type === 'void' || closure.movementIds.includes(row.id))
+    : input.movements
   const ids = closure?.refundIds
   // Only applied till methods count. Period totals always follow the refund's own session.
   const refunds = await knex('tally_refund as r').select('by_method as byMethod',
@@ -124,9 +126,20 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
     .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
       .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, input, orders, closure?.heldPayments),
+    selection: await paymentSelection(knex, selection, orders, closure?.heldPayments),
     ...(refunds.length ? { refunds } : {}) })
   return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
+}
+
+export async function warnUnlistedOrders(container: MedusaContainer, sessionId: string, orderIds: string[]) {
+  const input = await container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE).figuresInput(sessionId)
+  if (!input) return
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const rows = await countedRow(knex('order')).select('id', knex.raw('count(*) over () as total'))
+    .whereRaw("metadata->'tally_payments' is not null").whereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
+    .whereRaw("(metadata->>'tally_client_id' = any(?)) is not true", [orderIds]).orderBy('id').limit(20)
+  if (rows.length) container.resolve(ContainerRegistrationKeys.LOGGER).warn(
+    `Closure for session ${sessionId} omitted ${rows[0].total} session order(s): ${rows.map(row => row.id).join(', ')}`)
 }
 
 /** Whether the server's figures have accounted for every client id: a counted order or a refused one. An in-flight or stuck draft is not held, so the till's figures decide. */

@@ -16,7 +16,7 @@ import { commandFingerprint } from '../tally-order-create/fingerprint'
 import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 import { clientTimeStageErrors } from '../client-time'
 import { registerPayloadErrors } from './payload-shape'
-import { holdsEveryOrder, loadSessionFigures } from './figures'
+import { holdsEveryOrder, loadSessionFigures, warnUnlistedOrders } from './figures'
 
 type RegisterResult = CommandResult
 const conflictMessages = {
@@ -108,7 +108,10 @@ export async function executeRegisterCommand(container: MedusaContainer, command
           }
           outcome = await service.submitClosure({ ...closing, contract: command.version, commandId: command.id,
             thresholdMinor: approvalThresholdMinor(options), serverExpected, serverRefundsTotalMinor } satisfies RegisterClosureSubmitInput)
-          const refunds = outcome.kind === 'ok' ? outcome.register.closure?.refunds : undefined
+          // A stored closure is returned without requesting figures. Diagnostics only follow a newly applied server decision.
+          if (outcome.kind !== 'ok' || !await loaded) break
+          await warnUnlistedOrders(container, closing.sessionId, closing.orderIds).catch(() => { /* advisory only */ })
+          const refunds = outcome.register.closure?.refunds
           if (refunds) container.resolve(ContainerRegistrationKeys.LOGGER).warn(`Closure for session ${closing.sessionId}: the till's `
             + `period refunds ${refunds.tillMinor} differ from the server's ${refunds.serverMinor}; the server's figure is stored.`)
           break
