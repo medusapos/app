@@ -255,3 +255,11 @@ Before each payment of a continued refund, compare the amount Medusa owes on the
 The message names the payment to refund on, because `apply` records a refund only on the payment of the part it settles.
 The first attempt skips this comparison. A second unpaid return or a failed card refund on the same order can cover a shortfall and allow payment. Money or goods missing from Medusa and changes between the read and payment are invisible. An earlier unpaid amount or an open exchange can stop a valid refund for review.
 A refund that Medusa recorded without lowering the order balance is a limit too. After `apply` the balance stays too high by its amount: with an unpaid charge of 3.57 on the order, a later refund was paid 10.00 with 6.43 owed, and the cash part of a split refund 5.00 with 1.43 owed. It needs a failed write between two Medusa steps and a second change on the order (#1994).
+
+## Amendment — 2026-12-26 — "may not refund" is final
+
+A login that may not refund could resend a manager's refund before the manager's copy had claimed its command. It was told `forbidden` and nothing was stored, so the copy could still pay after the till had ended the refund on that answer, and the refund made again paid a second time (#1992).
+Now the store claims the command, looks once more for a refund row by command id or refund id, stores the refusal with `released: true` and only then answers. The manager's late copy gets the stored refusal. If the store can't write the refusal, it gives the claim back and answers `transient`.
+The stored message is read by the cashier and by a manager, so it says what happened and not who is reading: "The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again."
+A refused command id stays refused, also for a manager. The refund id stays free, so a manager's new command for it runs normally.
+The command table holds no refund id. The same refund under a new command, while the first one runs without a row, is therefore refused although the first still pays. A till makes a new command for a refund only after the first was refused, and after this change such a command can't pay. When the process dies between the claim and the stored refusal, the command stays `in_progress` until the claim runs out after two minutes.
