@@ -1,0 +1,501 @@
+import path from 'node:path'
+import { FeatureFlag } from '@medusajs/framework/utils'
+import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harness'
+
+jest.setTimeout(240000)
+FeatureFlag.setFlag('rbac', true)
+
+// `tally-ledger-resolve <commandId> receive` (#1972). The sale is 3 x 4.00, paid 4.00 cash and 8.00 by card; the refund gives
+// one unit back in cash. `refuseCard` turns the card into a payment the plugin doesn't refund, so `resume` can't run.
+medusaIntegrationTestRunner({
+  cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
+  testSuite: ({ api, getContainer }) => {
+    const { db, command, send, result, row, ledger, resolve, baseline, open, sell, refund, medusa, stripe, snapshot, adminRefund } =
+      moneyNotSentHarness({ api, getContainer })
+    type Sale = Awaited<ReturnType<typeof sell>>
+    type Item = ReturnType<typeof refund>
+    const built = '../../.medusa/server/src'
+    const steps = () => require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+    const receiving = () => require(`${built}/workflows/tally-order-refund/receive`) as typeof import('../../src/workflows/tally-order-refund/receive')
+    const execute = () => require(`${built}/workflows/tally-order-refund/execute`) as typeof import('../../src/workflows/tally-order-refund/execute')
+    let headers: Record<string, string>, location: string
+    beforeEach(async () => {
+      const { email } = await db()('user').whereLike('email', 'refund-%@example.com').first('email')
+      const login = await api.post('/auth/user/emailpass', { email, password: 'integration-test-password' })
+      headers = { Authorization: `Bearer ${login.data.token}` }
+      location = (await db()('stock_location').where({ name: 'Berlin' }).first('id')).id
+    })
+    async function post(url: string, body: Record<string, unknown> = {}) {
+      const response = await api.post(url, body, { headers })
+      expect(response.status).toBe(200)
+      return response.data
+    }
+    const items = (id: string, quantity: number) => ({ items: [{ id, quantity }] })
+    async function adminReceive(id: string, lineId: string, quantity: number) {
+      await post(`/admin/returns/${id}/receive`)
+      await post(`/admin/returns/${id}/receive-items`, items(lineId, quantity))
+      await post(`/admin/returns/${id}/receive/confirm`)
+    }
+    async function adminRequest(sale: Sale, quantity: number) {
+      const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
+      await post(`/admin/returns/${id}/request-items`, items(sale.lineId, quantity))
+      await post(`/admin/returns/${id}/request`)
+      return id as string
+    }
+    async function adminReturn(sale: Sale, quantity = 1) {
+      const id = await adminRequest(sale, quantity)
+      await adminReceive(id, sale.lineId, quantity)
+      return id
+    }
+    const edit = (sale: Sale) => post('/admin/order-edits', { order_id: sale.orderId })
+    const endEdit = async (sale: Sale) =>
+      expect((await api.delete(`/admin/order-edits/${sale.orderId}`, { headers })).status).toBe(200)
+
+    const mixedSale = () => sell(3, 400, 800), cashSale = () => sell(3, 400, 0)
+    const unit = (sale: Sale) => refund(sale, 1, 400, 'cash')
+    async function refuseCard(sale: Sale) {
+      expect(await db()('tally_terminal_payment').where({ payment_intent_id: sale.cards[0].pi, state: 'recorded' })
+        .update({ state: 'authorized' })).toBe(1)
+    }
+    async function stop(sale: Sale, item = unit(sale), step: 'findOwnOpenReturn' | 'requestReturn' | 'receiveStep' = 'findOwnOpenReturn') {
+      const fail = jest.spyOn(steps(), step).mockRejectedValueOnce(new Error('interrupted'))
+      expect(await send(item)).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'admin_check' })
+      expect(fail).toHaveBeenCalledTimes(1)
+      fail.mockRestore()
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', received_at: null, money_started_at: null,
+        return_id: step === 'findOwnOpenReturn' ? null : expect.any(String) })
+      return item
+    }
+    async function stock() {
+      const levels = await db()('inventory_level').where({ location_id: location }).select('stocked_quantity')
+      return levels.reduce((total, level) => total + Number(level.stocked_quantity), 0)
+    }
+    async function effects(sale: Sale) {
+      const returns = await db()('return').where({ order_id: sale.orderId }).whereNull('deleted_at')
+      return { stock: await stock(), returns: returns.map(part => [part.id, part.status]).sort(),
+        money: (await medusa(sale)).map(part => [part.id, Number(part.amount)]), stripe: stripe(sale) }
+    }
+    const reasonOf = async (item: Item) => (await ledger(item.id)).needs_admin_reason
+
+    /** `receive` records the goods from one return, moves no money and leaves the refund parked under the same code. */
+    async function received(sale: Sale, item: Item, stockDelta = 1, returnDelta = 1) {
+      const before = await effects(sale), prior = await row(item.id), command = await ledger(item.id)
+      const money = jest.spyOn(steps(), 'moneyStep')
+      await resolve(item.id, 'receive')
+      expect(money).not.toHaveBeenCalled()
+      money.mockRestore()
+      const after = await effects(sale), current = await row(item.id)
+      expect(after).toMatchObject({ stock: before.stock + stockDelta, money: before.money, stripe: before.stripe })
+      expect(after.returns).toHaveLength(before.returns.length + returnDelta)
+      expect(after.returns).toContainEqual([current.return_id, 'received'])
+      expect(current).toEqual({ ...prior, return_id: current.return_id, received_at: expect.any(Date), updated_at: expect.any(Date) })
+      if (prior.return_id) expect(current.return_id).toBe(prior.return_id)
+      const entry = await ledger(item.id)
+      expect(entry).toEqual({ ...command, updated_at: expect.any(Date), needs_admin_reason: { ...command.needs_admin_reason, step: 'refund',
+        message: `Goods recorded from return ${current.return_id} for refund ${prior.id}. This command moved no money. Run tally-ledger-resolve ${item.id} resume, or tally-ledger-resolve ${item.id} apply <medusaRefundId> if Medusa already shows this refund's money.` } })
+      expectNoAmountToPay(entry.needs_admin_reason.message)
+      return current.return_id as string
+    }
+    /** The run throws and changes neither Medusa nor the refund's row and command. */
+    async function refused(sale: Sale, run: () => Promise<unknown>, reason: string | RegExp) {
+      const before = await snapshot(sale), medusaBefore = await effects(sale)
+      // A Medusa workflow can throw a plain object, which rejects.toThrow doesn't take for an error.
+      const failure = await run().then(() => undefined, error => error)
+      expect(failure?.message).toMatch(reason)
+      expect(await snapshot(sale)).toEqual(before)
+      expect(await effects(sale)).toEqual(medusaBefore)
+    }
+    /** Exactly one 4.00 in all, on the refund's own row, and a resend answers with the stored result. */
+    async function settled(sale: Sale, item: Item, id?: string) {
+      const refunds = await medusa(sale)
+      expect(refunds.map(part => Number(part.amount))).toEqual([4])
+      if (id) expect(refunds[0].id).toBe(id)
+      expect(stripe(sale)).toEqual([])
+      expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refund_id: refunds[0].id, medusa_refunds: [{ refundId: refunds[0].id }] })
+      expect(await ledger(item.id)).toMatchObject({ status: 'applied', needs_admin_reason: null })
+      const before = await effects(sale)
+      expect(await result(item)).toMatchObject({ id: item.id, status: 'duplicate' })
+      expect(await effects(sale)).toEqual(before)
+    }
+    /** The run parks the refund again and moves nothing. */
+    async function parks(sale: Sale, item: Item, action: 'receive' | 'resume', reason: Record<string, unknown>) {
+      const before = await effects(sale), prior = await row(item.id)
+      if (reason.reason === 'goods_returned' || !reason.reason) await resolve(item.id, action)
+      else await expect(resolve(item.id, action)).rejects.toThrow(`stays parked (${reason.reason})`)
+      expect(await effects(sale)).toEqual(before)
+      expect(await row(item.id)).toEqual({ ...prior, updated_at: expect.any(Date) })
+      const entry = await ledger(item.id)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { refundId: prior.id, ...reason } })
+      return entry.needs_admin_reason.message as string
+    }
+    async function closeSession(sale: Sale) {
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed',
+        at: '2026-01-01T10:00:00.000Z', counted: { cash: 500, external: 800 } }))).toMatchObject({ status: 'applied' })
+    }
+
+    it('R1: records the goods of a refund that resume cannot pay, then an Admin refund is applied', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale)
+      await refuseCard(sale)
+      const told = await parks(sale, item, 'resume', { reason: 'payment_provider', step: 'payment' })
+      expect(told).toContain(`The returned goods are not recorded yet: run tally-ledger-resolve ${item.id} receive first. `)
+      expectNoAmountToPay(told)
+      const before = await effects(sale), answer = await send(item)
+      expect(answer).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'payment_provider' })
+      expect(await effects(sale)).toEqual(before)
+      const id = await received(sale, item)
+      const after = { stock: start + 1, returns: [[id, 'received']], money: [], stripe: [] }
+      expect(await effects(sale)).toEqual(after)
+      expect(await send(item)).toEqual(answer)
+      expect(await effects(sale)).toEqual(after)
+      // The same refusal as before, without the sentence about the goods.
+      expect(await parks(sale, item, 'resume', { reason: 'payment_provider', step: 'payment' }))
+        .toBe(told.replace(`The returned goods are not recorded yet: run tally-ledger-resolve ${item.id} receive first. `, ''))
+      const paid = await adminRefund(sale, 4, sale.system)
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await effects(sale)).toEqual({ ...after, money: [[paid, 4]] })
+    })
+
+    it('R2: records the goods of a refund that was already paid in Admin, then applies it', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale)
+      await refuseCard(sale)
+      const paid = await adminRefund(sale, 4, sale.system)
+      const told = await parks(sale, item, 'resume', { reason: 'refund_unrecorded', step: 'payment' })
+      expect(told).toContain(`run tally-ledger-resolve ${item.id} receive first`)
+      await refused(sale, () => resolve(item.id, 'apply', paid), `has not been received; run tally-ledger-resolve ${item.id} receive first, or return <returnId> same`)
+      const id = await received(sale, item)
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [[paid, 4]], stripe: [] })
+    })
+
+    it('R3: a baselined Admin refund is recorded after receive, unbaseline and apply', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale)
+      await refuseCard(sale)
+      const paid = await adminRefund(sale, 4, sale.system)
+      await baseline(sale.orderId, paid, 'hand-made')
+      await parks(sale, item, 'resume', { reason: 'payment_provider', step: 'payment' })
+      const { unbaselineOrderRefund } = require(`${built}/workflows/tally-order-refund/unbaseline`) as typeof import('../../src/workflows/tally-order-refund/unbaseline')
+      const unbaseline = () => unbaselineOrderRefund(getContainer(), { commandId: item.id, medusaRefundId: paid, who: 'Pat Lee', reason: 'wrong baseline', now: new Date() })
+      await refused(sale, unbaseline, `run tally-ledger-resolve ${item.id} receive first`)
+      const id = await received(sale, item)
+      await unbaseline()
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [[paid, 4]], stripe: [] })
+    })
+
+    it('R4: receives the return the refund already requested', async () => {
+      const sale = await mixedSale(), item = await stop(sale, unit(sale), 'receiveStep')
+      await refuseCard(sale)
+      const { return_id: own } = await row(item.id)
+      expect((await effects(sale)).returns).toEqual([[own, 'requested']])
+      // Another failure leaves the refund parked with the same open return.
+      jest.spyOn(steps(), 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
+      await refused(sale, () => resolve(item.id, 'receive'), /Medusa did not record its goods: receive probe\. This command moved no money; the refund stays parked/)
+      expect(await received(sale, item, 1, 0)).toBe(own)
+    })
+
+    it.each(['the till', 'Medusa Admin'])('R5: writes down a return that %s already received', async by => {
+      const sale = await mixedSale(), start = await stock(), item = unit(sale)
+      if (by === 'Medusa Admin') {
+        await stop(sale, item, 'receiveStep')
+        await adminReceive((await row(item.id)).return_id, sale.lineId, 1)
+      } else {
+        const real = steps().receiveStep
+        jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+          await real(...args)
+          throw new Error('interrupted after Medusa received')
+        })
+        expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+      }
+      await refuseCard(sale)
+      expect(await row(item.id)).toMatchObject({ received_at: null })
+      expect(await stock()).toBe(start + 1)
+      await received(sale, item, 0, 0)
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it('R6: refuses goods already recorded and a refund without goods', async () => {
+      const sale = await mixedSale(), item = await stop(sale)
+      await refuseCard(sale)
+      await received(sale, item)
+      await refused(sale, () => resolve(item.id, 'receive'), `Refund ${(await row(item.id)).id}'s goods are already recorded; nothing written`)
+      const other = await cashSale(), goodwill = refund(other, 0, 400, 'cash', 400)
+      jest.spyOn(steps(), 'moneyStep').mockRejectedValueOnce(new Error('interrupted'))
+      expect(await send(goodwill)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      await refused(other, () => resolve(goodwill.id, 'receive'), `Refund ${(await row(goodwill.id)).id} has no goods; nothing written`)
+      await refused(other, () => resolve(goodwill.id, 'receive', 'now'), /^Usage: .*\|receive\|/)
+    })
+
+    it('R7: keeps the refund parked when an order edit is open', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale)
+      await refuseCard(sale)
+      await parks(sale, item, 'resume', { reason: 'payment_provider', step: 'payment' })
+      const prior = await row(item.id), command = await ledger(item.id)
+      await edit(sale)
+      const failure = await resolve(item.id, 'receive').then(() => undefined, error => error)
+      expect(failure?.message).toContain(`Refund ${prior.id}: Medusa did not record its goods: `)
+      expect(failure.message).toContain('This command moved no money; the refund stays parked.')
+      expect(failure.message).toContain(`run tally-ledger-resolve ${item.id} receive again`)
+      expectNoAmountToPay(failure.message)
+      expect(await row(item.id)).toEqual({ ...prior, updated_at: expect.any(Date) })
+      expect(prior).toMatchObject({ status: 'needs_admin', return_id: null, received_at: null })
+      expect(await ledger(item.id)).toEqual(command)
+      const after = await effects(sale)
+      expect(after).toMatchObject({ stock: start, money: [], stripe: [] })
+      expect(after.returns.filter(([, status]) => status !== 'canceled')).toEqual([])
+      await endEdit(sale)
+      await received(sale, item)
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it('R7: cancels its own return when Medusa refuses it because Admin took all units meanwhile', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale), real = steps().beginReturn
+      await refuseCard(sale)
+      const prior = await row(item.id), command = await ledger(item.id)
+      let outside = ''
+      jest.spyOn(steps(), 'beginReturn').mockImplementationOnce(async (...args) => {
+        outside = await adminRequest(sale, 3)
+        return real(...args)
+      })
+      const failure = await resolve(item.id, 'receive').then(() => undefined, error => error)
+      expect(failure?.message).toContain(`Refund ${prior.id}: Medusa did not record its goods: `)
+      expect(await row(item.id)).toEqual({ ...prior, updated_at: expect.any(Date) })
+      expect(prior).toMatchObject({ status: 'needs_admin', return_id: null, received_at: null })
+      expect(await ledger(item.id)).toEqual(command)
+      const after = await effects(sale)
+      expect(after).toMatchObject({ stock: start, money: [], stripe: [] })
+      expect(after.returns.filter(([, status]) => status !== 'canceled')).toEqual([[outside, 'requested']])
+      // The goods check sees that return now.
+      expect(await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'return' })).toContain(`Return ${outside} is requested.`)
+    })
+
+    // Medusa takes a request for more units than were sold once the others are received, so the plugin's own check stops it.
+    it('R7: receives nothing when all units were received in Admin after the first check', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale), real = steps().beginReturn
+      await refuseCard(sale)
+      let outside = ''
+      jest.spyOn(steps(), 'beginReturn').mockImplementationOnce(async (...args) => {
+        outside = await adminReturn(sale, 3)
+        return real(...args)
+      })
+      await resolve(item.id, 'receive')
+      const own = (await row(item.id)).return_id
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', return_id: expect.any(String), received_at: null })
+      expect(await reasonOf(item)).toMatchObject({ reason: 'goods_returned', step: 'receive', message: expect.stringContaining(`Return ${outside} is received.`) })
+      expect((await reasonOf(item)).message).toContain(`Leave this refund's return ${own} open and do not receive it.`)
+      expect(await effects(sale)).toEqual({ stock: start + 3, returns: [[outside, 'received'], [own, 'requested']].sort(), money: [], stripe: [] })
+      // The manager can still record Admin's return, which cancels the refund's own one.
+      await resolve(item.id, 'return', outside, 'same')
+      expect(await row(item.id)).toMatchObject({ return_id: outside, received_at: expect.any(Date) })
+      expect((await effects(sale)).returns).toEqual([[outside, 'received'], [own, 'canceled']].sort())
+    })
+
+    it('R8: only one of two receives runs, and a second one after it finds the goods recorded', async () => {
+      const sale = await mixedSale(), item = await stop(sale), real = steps().requestReturn
+      await refuseCard(sale)
+      let second: Error | undefined
+      jest.spyOn(steps(), 'requestReturn').mockImplementationOnce(async (...args) => {
+        second = await resolve(item.id, 'receive').then(() => undefined, (error: Error) => error)
+        return real(...args)
+      })
+      await received(sale, item)
+      expect(second?.message).toBe(`A refund of order ${sale.orderId} is in progress; try again`)
+    })
+
+    it('R8: reads the refund again once it holds the lock', async () => {
+      const sale = await mixedSale(), item = await stop(sale), real = execute().takeOrderLock
+      await refuseCard(sale)
+      // Another receive finishes between the first look at the refund and the lock.
+      const lock = jest.spyOn(execute(), 'takeOrderLock').mockImplementationOnce(async (...args) => {
+        await received(sale, item)
+        return real(...args)
+      })
+      await expect(resolve(item.id, 'receive')).rejects.toThrow('goods are already recorded; nothing written')
+      expect(lock.mock.calls.length).toBeGreaterThan(1)
+      expect((await effects(sale)).returns).toEqual([[(await row(item.id)).return_id, 'received']])
+    })
+
+    it('R8: receive and resume of the same order do not run together', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), other = await stop(sale)
+      const real = steps().receiveStep, refusals: string[] = []
+      const note = (error: Error) => { refusals.push(error.message) }
+      jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+        await resolve(item.id, 'receive').catch(note)
+        await receiving().receiveRefundGoods(getContainer(), item.id).catch(note)
+        await resolve(other.id, 'receive').catch(note)
+        return real(...args)
+      })
+      await resolve(item.id, 'resume')
+      expect(refusals).toEqual([
+        `Command ${item.id}'s run was interrupted or is still running; run tally-ledger-resolve ${item.id} resume first; nothing written`,
+        `A refund of order ${sale.orderId} is in progress; try again`, `A refund of order ${sale.orderId} is in progress; try again`])
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[(await row(item.id)).return_id, 'received']] })
+      expect(await row(other.id)).toMatchObject({ status: 'needs_admin', return_id: null, received_at: null })
+    })
+
+    it('R8: stops before the next write when it no longer holds the lock', async () => {
+      const sale = await mixedSale(), start = await stock(), item = await stop(sale), real = steps().requestReturn
+      await refuseCard(sale)
+      jest.spyOn(steps(), 'requestReturn').mockImplementationOnce(async (...args) => {
+        await real(...args)
+        const { rows } = await db().raw("select pid from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid() and ((classid::bigint << 32) | objid::bigint) = ((hashtext('tally_refund')::bigint & 4294967295) << 32 | (hashtext(?)::bigint & 4294967295))", [sale.orderId])
+        expect(rows).toHaveLength(1)
+        await db().raw('select pg_terminate_backend(?)', [rows[0].pid])
+      })
+      await expect(resolve(item.id, 'receive')).rejects.toThrow()
+      const own = (await row(item.id)).return_id
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', return_id: expect.any(String), received_at: null })
+      expect((await ledger(item.id)).status).toBe('needs_admin')
+      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, 'requested']], money: [], stripe: [] })
+      expect(await received(sale, item, 1, 0)).toBe(own)
+    })
+
+    it.each(['refundable', 'refused'])('R9: records goods after the register session closed (card %s)', async card => {
+      const sale = await mixedSale(), item = await stop(sale)
+      if (card === 'refused') await refuseCard(sale)
+      await closeSession(sale)
+      const closed = async () => card === 'refused' ? parks(sale, item, 'resume', { reason: 'session_closed', step: 'session' })
+        : (await resolve(item.id, 'resume'), (await reasonOf(item)).message as string)
+      const told = await closed()
+      expect(await reasonOf(item)).toMatchObject({ reason: 'session_closed' })
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'session_closed' })
+      await edit(sale)
+      const prior = await row(item.id), entry = await ledger(item.id), before = await effects(sale)
+      const failure = await resolve(item.id, 'receive').then(() => undefined, error => error)
+      expect(failure?.message).toContain(`Refund ${prior.id}: Medusa did not record its goods: `)
+      expect(await row(item.id)).toEqual({ ...prior, updated_at: expect.any(Date) })
+      expect(await ledger(item.id)).toEqual(entry)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'session_closed' } })
+      expect(await effects(sale)).toEqual(before)
+      await endEdit(sale)
+      await received(sale, item)
+      expect(await reasonOf(item)).toMatchObject({ reason: 'session_closed', step: 'refund' })
+      const after = await effects(sale)
+      expect(await closed()).toBe(told)
+      expect(await effects(sale)).toEqual(after)
+      const next = await open()
+      if (card === 'refundable') {
+        await resolve(item.id, 'move', next.sessionId)
+        await settled(sale, item)
+      } else await expect(resolve(item.id, 'move', next.sessionId)).rejects.toThrow('stays parked (payment_provider)')
+      expect((await row(item.id)).session_id).toBe(next.sessionId)
+      expect(await effects(sale)).toMatchObject({ stock: after.stock, returns: after.returns })
+    })
+
+    it('R10: applies an Admin refund of an ordinary sale after receive', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), paid = await adminRefund(sale, 4, sale.system)
+      const id = await received(sale, item)
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[id, 'received']] })
+    })
+
+    it('R10: resume pays an ordinary sale once after receive', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await received(sale, item)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[id, 'received']] })
+    })
+
+    it('R10: resume still looks for unrecorded money before it receives', async () => {
+      const sale = await cashSale(), item = await stop(sale, unit(sale), 'receiveStep')
+      await adminRefund(sale, 4, sale.system)
+      await resolve(item.id, 'resume')
+      expect(await reasonOf(item)).toMatchObject({ reason: 'refund_unrecorded', step: 'receive' })
+      expect((await effects(sale)).returns).toEqual([[(await row(item.id)).return_id, 'requested']])
+      expect((await row(item.id)).received_at).toBeNull()
+    })
+
+    it('R11: does not restock a line the till marked as not restocked', async () => {
+      const sale = await mixedSale(), start = await stock(), item = unit(sale)
+      item.payload.lines = [{ orderLineId: sale.lineId, quantity: 1, restock: false }]
+      await stop(sale, item)
+      await refuseCard(sale)
+      await received(sale, item, 0)
+      expect(await stock()).toBe(start)
+    })
+
+    it('R12: refuses an interrupted refund and an order.create', async () => {
+      const sale = await mixedSale(), item = await stop(sale)
+      await refuseCard(sale)
+      await db()('tally_refund').where({ command_id: item.id }).update({ status: 'in_progress' })
+      await db()('tally_command').where({ id: item.id }).update({ status: 'in_progress', needs_admin_reason: null })
+      await refused(sale, () => resolve(item.id, 'receive'), `run tally-ledger-resolve ${item.id} resume first; nothing written`)
+      await refused(sale, () => receiving().receiveRefundGoods(getContainer(), item.id), 'is not an order.refund parked needs_admin; nothing written')
+      const { id } = await db()('tally_command').where({ type: 'order.create' }).first('id')
+      expect(await db()('tally_command').where({ id }).update({ status: 'needs_admin' })).toBe(1)
+      const entry = await ledger(id)
+      await refused(sale, () => resolve(id, 'receive'), `Command ${id} is an order.create; receive is for an order.refund; nothing written`)
+      expect(await ledger(id)).toEqual(entry)
+    })
+
+    it.each([false, true])('R13: apply explains a refund without parts on a sale without a manual payment (goods received: %s)', async done => {
+      const sale = await mixedSale(), item = await stop(sale)
+      if (done) await received(sale, item)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })).toBe(1)
+      expect(await db()('payment').where({ id: sale.system! }).update({ provider_id: 'pp_stripe_stripe' })).toBe(1)
+      const paid = await adminRefund(sale, 4)
+      await refused(sale, () => resolve(item.id, 'apply', paid), /began before the plugin recorded which payment it is for, and the sale has no manual payment .*; nothing written$/)
+    })
+
+    it('R14: parks on a unit returned in Admin, and records those goods by `same`', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await adminReturn(sale)
+      const message = await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'return' })
+      expect(message).toContain(`Return ${id} is received.`)
+      expect(message).toContain('This run moved no money and no stock.')
+      expect(await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'return' })).toBe(message)
+      await resolve(item.id, 'return', id, 'same')
+      await refused(sale, () => resolve(item.id, 'receive'), 'goods are already recorded; nothing written')
+      const paid = await adminRefund(sale, 4, sale.system)
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [[paid, 4]], stripe: [] })
+    })
+
+    it('R14: receives its own unit after the Admin return was marked `other`', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await adminReturn(sale)
+      await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'return' })
+      await resolve(item.id, 'return', id, 'other')
+      const own = await received(sale, item)
+      expect(own).not.toBe(id)
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[id, 'received'], [own, 'received']].sort(), money: [], stripe: [] })
+    })
+
+    it('R14: sees a unit returned in Admin after its own return was requested', async () => {
+      const sale = await mixedSale(), item = await stop(sale, unit(sale), 'receiveStep')
+      await refuseCard(sale)
+      const id = await adminReturn(sale), own = (await row(item.id)).return_id
+      const message = await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'receive' })
+      expect(message).toContain(`Return ${id} is received.`)
+      expect(message).toContain(`Leave this refund's return ${own} open and do not receive it.`)
+    })
+
+    it('R15: parks on its own return partly received in Medusa', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'), 'receiveStep')
+      const id = (await row(item.id)).return_id
+      await adminReceive(id, sale.lineId, 1)
+      const message = await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'receive' })
+      expect(message).toContain(`Return ${id} of this refund is partly received in Medusa.`)
+      expect(await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'receive' })).toBe(message)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'partially_received']], money: [], stripe: [] })
+    })
+
+    it('R16: records the goods after an Admin credit, and resume does not pay', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      // Medusa takes a credit only while it owes something, so another unit went back in Admin first.
+      const other = await adminReturn(sale)
+      await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'return' })
+      await resolve(item.id, 'return', other, 'other')
+      await post(`/admin/orders/${sale.orderId}/credit-lines`, { amount: -4, reference: 'refund', reference_id: sale.orderId })
+      const { id: credit } = await db()('order_credit_line').where({ order_id: sale.orderId, reference: 'refund' }).first('id')
+      await received(sale, item)
+      const message = await parks(sale, item, 'resume', { step: 'refund' })
+      expect(message).toContain(`Credit line ${credit} was added to this order after the refund began`)
+      expect(await medusa(sale)).toEqual([])
+    })
+  },
+})
