@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`POST /tally/v1/payment-outcomes`** tells the till what happened to its reader payments (plugin contract 38).
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
 - **`POST /tally/v1/release-approvals`** checks the manager who releases a parked refund or a reader payment the till can't check or cancel (plugin contract 37).

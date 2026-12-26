@@ -31,6 +31,8 @@ Restart the backend. Optional `options` (`salesChannelId`, `locationId`, `shippi
 
 In Medusa Admin, open the Store settings page to choose the default card reader, tick the readers tills may use (none ticked allows every reader at the location), or lock checkout to the default reader. Saving replaces the reader settings from `medusa-config` for this store; choose **Use the plugin options** to restore them.
 
+`POST /tally/v1/payment-outcomes` tells the till whether a reader payment was captured, failed, or is still unknown. For a failed payment it also says whether the hold was released. The answer can be up to 15 minutes behind Stripe. The plugin follows an open hold for 30 days. If Stripe took the payment after all, the plugin records the capture in Medusa.
+
 ## Develop
 
 Run from this directory:

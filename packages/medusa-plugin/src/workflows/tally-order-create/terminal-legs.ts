@@ -182,8 +182,8 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
   const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
   const warnings: Warning[] = []
   for (const row of rows) {
-    const set = (capture_state: 'captured' | 'failed' | 'uncertain') =>
-      records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state } })
+    const set = (capture_state: 'captured' | 'failed' | 'uncertain', hold_released?: boolean) =>
+      records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
     try {
@@ -206,7 +206,7 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
         .warn(`tally order.create: cancel of ${row.payment_intent_id} after a failed capture failed: ${error.message}`))
     }
     const holdReleased = decision === 'released' || (await reread(stripe, row.payment_intent_id!))?.status === 'canceled'
-    await set('failed')
+    await set('failed', holdReleased)
     warnings.push({ code: 'payment_capture_failed', ...ids, holdReleased })
   }
   return warnings
