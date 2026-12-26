@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- A cashier who resends a refund the store has begun now gets its recorded outcome, “needs a manager” or “still in progress” instead of “only a manager may refund”. A resend that overtakes the manager's first copy still gets that refusal, so on a till older than TallyUI 6.57.0 look at the order's refunds in Medusa before you make such a refund again. When a refund sent by the till loses its connection, it keeps its command and can be resumed immediately. An older copy that lost its claim can no longer start a refund, and one command can't get a second refund record.
 - When the till receives a refund confirmation late, the refund comes off the drawer that pays it out. A refund no till reports at closing stays in the store’s refund list and comes off no drawer. During the update, a refund can come off two closes if an older till already counted it and an updated till reports it again.
 - When a customer pays part now and the rest after the drawer closes, each payment counts in the drawer that took it. This includes money the till reports on a parked, discarded or refused sale. Older tills still count payments with the finished sale. A card payment whose capture failed and a sale cancelled in Medusa still count in the store’s figure. If the store refuses a sale only after the drawer closes, that close stays short.
 - The till can safely start a new refund when the store confirms it has permanently refused the previous one (#1982).

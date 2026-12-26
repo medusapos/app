@@ -4,7 +4,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MathBN, MedusaError, generateEntityId } from '@medusajs/framework/utils'
 import type { CommandEnvelope } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
-import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
+import { CLAIM_LEASE_SECONDS, type default as TallyLedgerModuleService } from '../../modules/tally-ledger/service'
 import { parseCommandResult, type CommandResult } from '../../modules/tally-ledger/command-result'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
 import { mayApproveVariance } from '../../policies/manager'
@@ -37,7 +37,7 @@ export type RefundRow = { id: string; client_refund_id: string; command_id: stri
   cash_rounding_minor: string | number; medusa_refunds: MoneyEntry[]
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
-type Run = { outcome: ExecuteOutcome; keepClaim: boolean }
+type Run = { outcome: ExecuteOutcome; keepClaim: boolean; insertRefused?: boolean }
 // A first attempt rolled back before its return leaves no row to count.
 const COUNTED_REFUND_STATUSES = ['in_progress', 'applied', 'needs_admin'] as const
 // Admin refunds before the first till refund of a non-till order cannot be till money: no till refund of it exists yet.
@@ -306,7 +306,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
  * #543 window 2: a started run's command row survives a lease takeover (a till retry that finds the order locked and the
  * command's refund row begun keeps it); only the lock holder writes the outcome, by command id, so its result still lands.
  */
-async function runLocked(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string
+async function runLocked(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; recordOnly?: boolean
   order: RefundOrder | null; refusal?: RefundRefusalOutcome | null; payload?: RefundPayloadWithRounding; row?: RefundRow; moneyNotSent?: boolean }, existing?: Knex.Transaction): Promise<Run> {
   const { id, claimToken, order, payload } = ctx
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
@@ -315,7 +315,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
   const run = async (trx: Knex.Transaction): Promise<Run> => {
     if (!await takeOrderLock(trx, order?.id ?? payload!.orderId)) {
       // Read without the lock: the row is inserted outside the transaction, so a started run's row is visible.
-      const started = payload && await trx('tally_refund').where({ command_id: id }).first('id')
+      const started = ctx.recordOnly || payload && await trx('tally_refund').where({ command_id: id }).first('id')
       return started ? { ...busy, keepClaim: true } : busy
     }
     try {
@@ -332,6 +332,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       return { outcome, keepClaim: false }
     }
     let row: RefundRow | undefined = await trx('tally_refund').where(payload ? { client_refund_id: payload.clientRefundId } : { command_id: id }).first()
+    if (ctx.recordOnly && (row?.command_id !== id || row.status !== 'applied')) return { ...busy, keepClaim: true }
     const sessionId = row ? row.session_id : payload!.sessionId
     const { rows: [session] } = await trx.raw(`select id, register_id, status from tally_register_session where id = coalesce(
       (select id from tally_register_session where id = ?), (select session_id from tally_register_session_alias where id = ?)) for update`,
@@ -341,8 +342,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       if (row.status !== 'applied') return busy
       return { outcome: alreadyRefunded(id, payload.clientRefundId, row.id), keepClaim: false }
     }
-    // A parked row whose command park never landed (a takeover before the row insert, or a crash between the two parks) is
-    // parked again by command id. No money step runs here: it returns before sessionTakesMoney, pricing, the insert and runSteps.
+    // A crash between parks can leave the command running after the refund was parked.
     if (row?.status === 'needs_admin' && row.command_id === id) {
       return parkRefund(container, { id, row, trx }, 'park', "This refund was parked, but the park did not reach the ledger. Check the order's Medusa refunds, then use tally-ledger-resolve resume or apply.", 'park_unrecorded')
     }
@@ -363,8 +363,14 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         shipping_minor: payload.shippingMinor, adjustment_minor: payload.adjustmentMinor, total_minor: priced.totalMinor,
         cash_rounding_minor: priced.roundingMinor, reason: payload.reason, by_method: priced.byMethod, refunds: priced.refunds, medusa_refunds: priced.medusaRefunds }
       // Outside the transaction: the row must outlive a rollback once Medusa has been written to.
-      await knex('tally_refund').insert({ ...fields, lines: JSON.stringify(fields.lines), by_method: JSON.stringify(fields.by_method),
-        refunds: JSON.stringify(fields.refunds), medusa_refunds: JSON.stringify(priced.medusaRefunds) })
+      const record = { ...fields, lines: JSON.stringify(fields.lines), by_method: JSON.stringify(fields.by_method),
+        refunds: JSON.stringify(fields.refunds), medusa_refunds: JSON.stringify(priced.medusaRefunds) }
+      const values = Object.values(record)
+      const inserted = await knex.raw(`insert into tally_refund (??) select ${values.map(() => '?').join(', ')}
+        from tally_command where id = ? and status = 'in_progress' and claim_token = ?
+        and not exists (select 1 from tally_refund where command_id = tally_command.id) for update`,
+      [Object.keys(record), ...values, id, claimToken])
+      if (!inserted.rowCount) return { ...busy, insertRefused: true }
       row = { ...fields, return_id: null, received_at: null, medusa_refund_id: null, money_started_at: null }
     }
     if (!row) throw new Error(`No refund row for command ${id}`)
@@ -666,6 +672,21 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   return { outcome: { kind: 'result', result }, keepClaim: true }
 }
 
+async function releaseRefundClaim(container: MedusaContainer, id: string, token: string) {
+  try {
+    await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction(async trx => {
+      const claim = trx('tally_command').where({ id, claim_token: token, status: 'in_progress' })
+      if (!await claim.clone().forUpdate().first('id')) return
+      // An insert holding the command lock may have committed while we waited. Read it in a fresh statement.
+      const row = await trx('tally_refund').where({ command_id: id }).first('id')
+      if (row) await claim.update({ updated_at: trx.raw('now() - make_interval(secs => ?)', [CLAIM_LEASE_SECONDS + 1]) })
+      else await claim.del()
+    })
+  } catch (error) {
+    container.resolve(ContainerRegistrationKeys.LOGGER).error(`Could not release command ${id}.`, error)
+  }
+}
+
 /** order.refund v1 (ADR-080, ADR 0026): shape, manager, order checks, claim, then the locked run. */
 export async function executeOrderRefund(container: MedusaContainer, command: CommandEnvelope<unknown>, upperBound: number,
   actorId?: string): Promise<ExecuteOutcome> {
@@ -676,14 +697,21 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
   const timeErrors = clientTimeStageErrors(command, upperBound)
   if (timeErrors.length) return rejected(id, 'invalid_payload', timeErrors.join('; '))
   try {
-    if (!await mayApproveVariance(container, actorId)) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
-    const order = await loadRefundOrder(container, payload.orderId)
-    const refusal = order && orderRefundRefusal(order, payload)
+    const recordOnly = !await mayApproveVariance(container, actorId)
     const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-    // These checks are for starting a refund. An existing row means it has already begun.
-    const row = (!order || refusal) && await knex('tally_refund').where({ command_id: id }).orWhere({ client_refund_id: payload.clientRefundId })
+    const lookup = knex('tally_refund').where({ command_id: id }).orWhere({ client_refund_id: payload.clientRefundId })
       .first('id', 'command_id', 'status')
-    if (row) {
+    let prior = recordOnly ? await lookup : undefined
+    if (recordOnly && !prior) {
+      const owner = await knex('tally_command').where({ id }).first('status', 'type')
+      if (owner?.status === 'in_progress' && owner.type === command.type) return { kind: 'in_progress', id }
+      if (owner && owner.status !== 'in_progress') prior = await lookup
+      if (!prior) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
+    }
+    const order = !recordOnly || prior.status === 'applied' ? await loadRefundOrder(container, payload.orderId) : null
+    const refusal = order && orderRefundRefusal(order, payload)
+    const row = prior ?? ((!order || refusal) && await lookup)
+    if (row && (!order || refusal || row.command_id !== id || row.status !== 'applied')) {
       if (row.command_id !== id) {
         return order && row.status === 'applied' ? alreadyRefunded(id, payload.clientRefundId, row.id) : { kind: 'in_progress', id }
       }
@@ -713,9 +741,11 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
       return { kind: 'result', result: claim.command.status === 'applied' ? { ...result, status: 'duplicate' } : result }
     }
     let keepClaim = false
+    let insertRefused = false
     try {
       const run = await knex.transaction(async (trx): Promise<Run> => {
-        const run = await runLocked(container, { id, claimToken: claim.claimToken, actorId, order, payload, refusal }, trx)
+        const run = await runLocked(container, { id, claimToken: claim.claimToken, actorId, order, payload, refusal, recordOnly }, trx)
+        insertRefused = !!run.insertRefused
         const { outcome } = run
         if (run.keepClaim || outcome.kind !== 'result' || outcome.result.status !== 'rejected') return run
         // A reused clientRefundId belongs to the other command, even when its refund has finished.
@@ -734,11 +764,12 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
       })
       keepClaim = run.keepClaim
       return run.outcome
+    } catch (error) {
+      // The independent insert saw the claim was lost even if the order connection died before commit.
+      if (insertRefused) return { kind: 'in_progress', id }
+      throw error
     } finally {
-      if (!keepClaim) {
-        await ledger.release(id, claim.claimToken).catch((error: Error) =>
-          container.resolve(ContainerRegistrationKeys.LOGGER).error(`Could not release command ${id}.`, error))
-      }
+      if (!keepClaim) await releaseRefundClaim(container, id, claim.claimToken)
     }
   } catch (error) {
     return { kind: 'transient', id, message: error.message }
@@ -749,7 +780,7 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const initial = await knex('tally_refund').where({ command_id: commandId }).first('order_id')
-  if (!initial) throw new Error(`Command ${commandId} has no refund row: it never began, so the till's next retry starts it; nothing written`)
+  if (!initial) throw new Error(`Command ${commandId} has no refund row: it never began. The till's next retry starts it once a login that may refund is signed in; nothing written`)
   return knex.transaction(async trx => {
     if (!await takeOrderLock(trx, initial.order_id)) throw new Error(`A refund of order ${initial.order_id} is in progress; try again`)
     const claimToken = await ledger.takeOverStaleClaim(commandId)
@@ -769,7 +800,7 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
     await checkResumeRefunds(container, row.id, resumePayments(row, order))
     const { outcome, keepClaim } = await runLocked(container, { id: commandId, claimToken, order, row }, trx)
     if (!keepClaim) {
-      await ledger.release(commandId, claimToken)
+      await releaseRefundClaim(container, commandId, claimToken)
       const message = outcome.kind === 'result' ? outcome.result.error?.message ?? outcome.result.status
         : outcome.kind === 'transient' ? outcome.message : outcome.kind
       throw new Error(`Refund ${row.id}: ${message}; nothing moved`)
