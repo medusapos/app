@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { fakeStripe } from '../fake-stripe'
 import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
@@ -10,7 +11,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, sell, refund, open, row, ledger, send, result, resolve, medusa, stripe, snapshot, sendInterrupted } = moneyNotSentHarness({ api, getContainer })
+    const { db, command, sell, refund, open, row, ledger, send, result, resolve, medusa, stripe, snapshot, sendInterrupted, first, undoFailed } = moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
     const steps = () => require('../../.medusa/server/src/workflows/tally-order-refund/workflow') as typeof import('../../src/workflows/tally-order-refund/workflow')
@@ -1081,11 +1082,12 @@ medusaIntegrationTestRunner({
     })
 
     async function expectBalancePark(sale: Sale, item: Item, before: Awaited<ReturnType<typeof effects>>,
-      owed: string, need = '10.00', part = need, paid?: string) {
+      owed: string, need = '10.00', part = need, paid?: string, unbooked?: { sum: string; left: string }) {
       const shown = owed.startsWith('-') ? `that the customer owes ${owed.slice(1)}` : `${owed} owed to the customer`
       const paymentMessage = paid ? `${paid} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
       const payment = await unpaidPayment(item)
-      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${part}, refund it on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
+      const missing = unbooked ? `. Refunds of ${unbooked.sum} already made on this order's payments are missing from that amount. With them it would show ${unbooked.left}` : ''
+      const message = `Medusa shows ${shown} on this order${missing}, but this refund still has ${need} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If ${unbooked ? 'that' : "Medusa's"} amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${part}, refund it on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
       const entry = await ledger(item.id), current = await row(item.id)
       expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message } })
       expect(entry.needs_admin_reason).not.toHaveProperty('reason')
@@ -1342,6 +1344,187 @@ medusaIntegrationTestRunner({
         await applied(sale, second, 0, 0)
         await pending(sale, 0)
       }
+    })
+
+    // Medusa records a refund and then books it on the order. Its second step fails here, and a manager records the refund.
+    async function unbooked(sale: Sale, item: Item, amount: number) {
+      const known = (await medusa(sale)).map(part => part.id)
+      const book = jest.spyOn(getContainer().resolve('order'), 'addOrderTransactions').mockRejectedValueOnce(new Error('not booked'))
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      expect(book).toHaveBeenCalledTimes(1)
+      book.mockRestore()
+      const { medusa_refunds: refunds } = await row(item.id), made = (await medusa(sale)).filter(part => !known.includes(part.id))
+      expect(made.map(part => Number(part.amount))).toEqual([amount])
+      expect(await db()('order_transaction').where({ reference_id: made[0].id })).toEqual([])
+      const applying = resolve(item.id, 'apply', made[0].id)
+      if (refunds.length > 1) await expect(applying).rejects.toThrow('run tally-ledger-resolve resume to finish the rest')
+      else await applying
+      return made[0].id as string
+    }
+    const booked = async (sale: Sale) => (await db()('order_transaction').where({ order_id: sale.orderId, reference: 'refund' }).whereNull('deleted_at'))
+      .map(part => [part.reference_id, Number(part.amount)]).sort()
+    async function goodsBack(sale: Sale, item = unit(sale)) {
+      await stop(sale, item, 'receive')
+      await receive((await row(item.id)).return_id, sale.lineId, 1)
+      return item
+    }
+    const charge = async (sale: Sale) => editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+    async function continued(item: Item, way = 'resume') {
+      if (way === 'resume') return resolve(item.id, 'resume')
+      await db()('tally_refund').where({ command_id: item.id }).update({ status: 'in_progress' })
+      await db()('tally_command').where({ id: item.id }).update({ status: 'in_progress', needs_admin_reason: null,
+        updated_at: db().raw("now() - interval '1 hour'") })
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+    }
+
+    const reads = () => jest.spyOn(require('../../.medusa/server/src/workflows/tally-order-refund/credit-line-trace') as typeof import('../../src/workflows/tally-order-refund/credit-line-trace'), 'unbookedRefunds')
+
+    it('M1: a refund Medusa never booked does not stop the next ones', async () => {
+      const sale = await cashSale(), first = await unbooked(sale, unit(sale), 10), all = [[first, -10]], read = reads()
+      expect(await booked(sale)).toEqual([])
+      for (const owed of [-20, -10]) {
+        const item = await goodsBack(sale)
+        await pending(sale, owed)
+        await applied(sale, item, 0, 0)
+        // Paying the second also books the first.
+        all.push([(await row(item.id)).medusa_refund_id!, -10])
+        expect(await booked(sale)).toEqual([...all].sort())
+        await pending(sale, 0)
+      }
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it.each(['resume', 'till retry'])('M2: an unbooked refund does not hide an unpaid charge (%s)', async way => {
+      const sale = await cashSale()
+      await unbooked(sale, unit(sale), 10)
+      const item = await goodsBack(sale)
+      await charge(sale)
+      await pending(sale, -16.43)
+      const before = await effects(sale)
+      await continued(item, way)
+      await expectBalancePark(sale, item, before, '16.43', '10.00', '10.00', undefined, { sum: '10.00', left: '6.43 owed to the customer' })
+      expect(await booked(sale)).toEqual([])
+      await pending(sale, -16.43)
+    })
+
+    it.each([false, true])('M3: the card part of a split refund is not booked (unpaid charge: %s)', async unpaid => {
+      const sale = await sell(3, 1000, 1500), item = refund(sale, 2, 2000), card = await unbooked(sale, item, 15)
+      expect((await row(item.id)).medusa_refunds).toMatchObject([{ paymentId: sale.cards[0].id, refundId: card }, { paymentId: sale.system, refundId: null }])
+      await pending(sale, -20)
+      if (unpaid) await charge(sale)
+      const before = await effects(sale)
+      await continued(item)
+      if (unpaid) {
+        await expectBalancePark(sale, item, before, '16.43', '5.00', '5.00', '15.00', { sum: '15.00', left: '1.43 owed to the customer' })
+        expect(await booked(sale)).toEqual([])
+        return pending(sale, -16.43)
+      }
+      const { status, medusa_refund_id: cash } = await row(item.id)
+      expect(status).toBe('applied')
+      expect(await effects(sale)).toEqual({ ...before, money: [[card, 15], [cash, 5]] })
+      expect(await booked(sale)).toEqual([[cash, -5]])
+      await pending(sale, -15)
+    })
+
+    // Medusa books the missing refund with the next refund's amount.
+    async function wronglyBooked(first: number, second: number) {
+      const sale = await sell(4, 1000, 0), next = refund(sale, second, second * 1000)
+      const missed = await unbooked(sale, refund(sale, first, first * 1000), first * 10)
+      expect(await result(next)).toMatchObject({ status: 'applied' })
+      const all = [[missed, -second * 10], [(await row(next.id)).medusa_refund_id!, -second * 10]]
+      expect(await booked(sale)).toEqual([...all].sort())
+      return { sale, all }
+    }
+
+    it.each(['paid', 'resume', 'till retry'])('M4: 10.00 of a refund of 20.00 is still not booked (%s)', async way => {
+      const { sale, all } = await wronglyBooked(2, 1), item = await goodsBack(sale)
+      await pending(sale, -20)
+      if (way === 'paid') {
+        await applied(sale, item, 0, 0)
+        expect(await booked(sale)).toEqual([...all, [(await row(item.id)).medusa_refund_id!, -10]].sort())
+        return pending(sale, -10)
+      }
+      await charge(sale)
+      const before = await effects(sale)
+      await continued(item, way)
+      await expectBalancePark(sale, item, before, '16.43', '10.00', '10.00', undefined, { sum: '10.00', left: '6.43 owed to the customer' })
+      expect(await booked(sale)).toEqual([...all].sort())
+      await pending(sale, -16.43)
+    })
+
+    it.each([false, true])('M5: a refund booked too high adds nothing to what is owed (another is not booked: %s)', async another => {
+      const { sale, all } = await wronglyBooked(1, 2)
+      if (another) {
+        const { id } = await db()('order_transaction').where({ reference_id: all.pop()![0] }).first('id')
+        await getContainer().resolve('order').softDeleteOrderTransactions([id])
+      }
+      const item = await goodsBack(sale), before = await effects(sale), owed = another ? 20 : 0
+      await pending(sale, 0 - owed)
+      await continued(item)
+      await expectBalancePark(sale, item, before, `${owed}.00`, '10.00', '10.00', undefined,
+        another ? { sum: '20.00', left: '0.00 owed to the customer' } : undefined)
+      expect(await booked(sale)).toEqual([...all].sort())
+      await pending(sale, 0 - owed)
+    })
+
+    it('M6: a refund deleted with its transaction is not missing', async () => {
+      const original = await sell(), { a, re } = await first(original)
+      fakeStripe.setRefundStatus(re, 'failed')
+      const sale = await undoFailed(original, a.id), item = await goodsBack(sale, refund(sale))
+      expect(await medusa(sale)).toEqual([])
+      expect(await booked(sale)).toEqual([])
+      await charge(sale)
+      await pending(sale, -4.43)
+      await applied(sale, item, 0, 0)
+      await pending(sale, -0.43)
+    })
+
+    it('M6: a refund not booked on another order does not count', async () => {
+      const other = await cashSale(), sale = await cashSale()
+      await unbooked(other, unit(other), 10)
+      const item = await goodsBack(sale)
+      await pending(sale, -10)
+      await applied(sale, item, 0, 0)
+      await pending(sale, 0)
+      await pending(other, -10)
+    })
+
+    it.each(['deleted', 'on another order'])('M6: a transaction that is %s books nothing', async where => {
+      const sale = await cashSale(), orders = getContainer().resolve('order')
+      if (where === 'deleted') {
+        expect(await result(unit(sale))).toMatchObject({ status: 'applied' })
+        const { id } = await db()('order_transaction').where({ order_id: sale.orderId, reference: 'refund' }).first('id')
+        await orders.softDeleteOrderTransactions([id])
+      } else {
+        const reference_id = await unbooked(sale, unit(sale), 10), order_id = (await cashSale()).orderId
+        await orders.addOrderTransactions({ order_id, amount: -10, currency_code: 'eur', reference: 'refund', reference_id })
+      }
+      const item = await goodsBack(sale)
+      await charge(sale)
+      const before = await effects(sale)
+      await continued(item)
+      await expectBalancePark(sale, item, before, '16.43', '10.00', '10.00', undefined, { sum: '10.00', left: '6.43 owed to the customer' })
+      await pending(sale, -16.43)
+    })
+
+    it('M7: a first attempt and goodwill alone do not look for unbooked refunds', async () => {
+      const sale = await cashSale(), read = reads()
+      await unbooked(sale, unit(sale), 10)
+      const goodwill = refund(sale, 0, 300, 'original_method', 300)
+      expect(await sendInterrupted(goodwill, false)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      await resolve(goodwill.id, 'resume', 'money-not-sent')
+      expect((await row(goodwill.id)).status).toBe('applied')
+      const { receiveStep } = steps()
+      jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args: Parameters<typeof receiveStep>) => {
+        const received = await receiveStep(...args)
+        await charge(sale)
+        // With 7.00 not booked that leaves 3.43, which would stop a continued refund of 10.00.
+        await pending(sale, -10.43)
+        return received
+      })
+      expect(await result(unit(sale))).toMatchObject({ status: 'applied' })
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([10, 3, 10])
+      expect(read).not.toHaveBeenCalled()
     })
   },
 })

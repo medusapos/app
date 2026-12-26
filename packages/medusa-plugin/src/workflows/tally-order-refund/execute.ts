@@ -23,7 +23,7 @@ import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn } from './workflow'
 import { goodsReturned } from './goods-returned'
-import { orderPendingDifference } from './credit-line-trace'
+import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
@@ -700,13 +700,15 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
         const need = Math.max(0, Math.min(left, goods - paid))
         const pendingDifference = need > 0 ? await orderPendingDifference(knex, order.id) : null
         if (pendingDifference != null) {
-          const owed = MathBN.sub(0, pendingDifference)
+          const shown = MathBN.sub(0, pendingDifference), missing = await unbookedRefunds(knex, order.id)
+          const owed = MathBN.sub(shown, missing), unbooked = MathBN.gt(missing, 0)
           const needMajor = minorToMajor(need, order.decimals)
           const tolerance = minorToMajor(row.lines.length + 1, order.decimals)
           if (MathBN.gt(MathBN.sub(needMajor, owed), tolerance)) {
-            const balance = MathBN.lt(owed, 0) ? `that the customer owes ${MathBN.abs(owed).toFixed(order.decimals)}`
-              : `${owed.toFixed(order.decimals)} owed to the customer`
-            return await park(step, `Medusa shows ${balance} on this order, but this refund still has ${needMajor} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${minorToMajor(entry.totalMinor, order.decimals)}, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${id} resume.`)
+            const balance = (amount: typeof owed) => MathBN.lt(amount, 0) ? `that the customer owes ${MathBN.abs(amount).toFixed(order.decimals)}`
+              : `${amount.toFixed(order.decimals)} owed to the customer`
+            const missed = unbooked ? `. Refunds of ${MathBN.convert(missing).toFixed(order.decimals)} already made on this order's payments are missing from that amount. With them it would show ${balance(owed)}` : ''
+            return await park(step, `Medusa shows ${balance(shown)} on this order${missed}, but this refund still has ${needMajor} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If ${unbooked ? 'that' : "Medusa's"} amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${minorToMajor(entry.totalMinor, order.decimals)}, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${id} resume.`)
           }
         }
       }
