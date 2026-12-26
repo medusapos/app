@@ -79,6 +79,17 @@ export async function cancelOrphanReturn(container: MedusaContainer, input: { re
   await cancelReturnWorkflow(container).run({ input: { return_id: input.returnId, canceled_by: input.actorId } })
 }
 
+/** Release this refund's own return before recording goods from an Admin return. */
+export async function cancelUnreceivedReturn(container: MedusaContainer, returnId: string) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data: changes } = await query.graph({ entity: 'order_change', fields: ['change_type'],
+    filters: { return_id: returnId, status: ['pending', 'requested'] } })
+  if (changes.some(change => change.change_type === 'return_receive'))
+    await cancelReturnReceiveWorkflow(container).run({ input: { return_id: returnId } })
+  if (changes.some(change => change.change_type === 'return_request')) await cancelReturn(container, returnId)
+  else await cancelOrphanReturn(container, { returnId })
+}
+
 /**
  * Step 1b: request the lines on the recorded return and confirm the request. It reuses the return: one already confirmed
  * is left as it is, and lines an earlier attempt requested are not requested again.

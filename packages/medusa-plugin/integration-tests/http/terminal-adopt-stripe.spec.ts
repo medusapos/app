@@ -391,7 +391,7 @@ medusaIntegrationTestRunner({
         await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has no started, unrecorded till card entry`)
       } else {
         expect(await db()('tally_refund').where({ id: row.id }).update({ received_at: null })).toBe(1)
-        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has not been received; use resume`)
+        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
       }
     })
     it('R15 directs a web Stripe refund to medusapos/app#1491', async () => {

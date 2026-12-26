@@ -182,7 +182,7 @@ medusaIntegrationTestRunner({
       expect(message).toContain('Medusa would not start the return')
       expect(message).toContain(`Order (${sale.orderId}) already has an existing active order change`)
       expect(message).toContain('This run moved no money and no stock. Confirm or cancel an open order edit.')
-      expect(message).toContain(`Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${item.id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
+      expect(message).toContain(`Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${item.id} resume. If the same goods were already returned in Medusa, resume stops and names that return; it does not return or refund them again.`)
       expectNoAmountToPay(message)
       expect(await paidOut(sale)).toBe(paid)
     }
@@ -635,7 +635,7 @@ medusaIntegrationTestRunner({
       const message = await resumeRefusal(sale, item, state, 'refund_unrecorded')
       expect(message).toBe(outsideMessage(sale.cards[0].id) + providerMessage(sale.system!))
       const parked = await row(item.id), commandBefore = await ledger(item.id)
-      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(`Refund ${parked.id} has not been received; use resume`))
+      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(`Refund ${parked.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`))
       expect(await row(item.id)).toEqual(parked)
       expect(await ledger(item.id)).toEqual(commandBefore)
     })

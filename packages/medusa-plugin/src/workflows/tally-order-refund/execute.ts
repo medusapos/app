@@ -22,6 +22,7 @@ import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type Pri
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn } from './workflow'
+import { goodsReturned } from './goods-returned'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
@@ -373,7 +374,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
 }
 
 async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: string; row: RefundRow; trx: Knex.Transaction },
-  step: string, message: string, reason?: 'refund_unrecorded' | 'session_closed' | 'park_unrecorded' | 'money_unconfirmed'): Promise<Run> {
+  step: string, message: string, reason?: 'refund_unrecorded' | 'session_closed' | 'park_unrecorded' | 'money_unconfirmed' | 'goods_returned'): Promise<Run> {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -479,14 +480,65 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const write = (fields: Record<string, unknown>) => knex('tally_refund').where({ id: row.id }).update({ ...fields, updated_at: knex.fn.now() })
-  const park = (step: string, message: string, reason?: 'refund_unrecorded' | 'money_unconfirmed') => parkRefund(container, ctx, step, message, reason)
+  const park = (step: string, message: string, reason?: 'refund_unrecorded' | 'money_unconfirmed' | 'goods_returned') => parkRefund(container, ctx, step, message, reason)
   const lines = row.lines.map(({ orderLineId, quantity, restock }) => ({ orderLineId, quantity, restock }))
+  const checkGoods = async (step: 'return' | 'receive') => {
+    if (!ctx.continuing || row.received_at) return
+    await probe(ctx.trx, order.id)
+    const ownStatus = row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status
+    if (ownStatus === 'received') {
+      const received = await knex('return_item').where({ return_id: row.return_id }).whereNull('deleted_at')
+        .select('item_id').sum<{ item_id: string; units: string }[]>({ units: 'received_quantity' }).groupBy('item_id')
+      if (lines.every(line => Number(received.find(item => item.item_id === line.orderLineId)?.units ?? 0) >= line.quantity)) return
+      return park('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    }
+    if (ownStatus === 'partially_received') return park('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    const fresh = await loadRefundOrder(container, order.id)
+    if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
+    const { outside, noRoom } = await goodsReturned(container, fresh, row)
+    if (!outside.length && !noRoom.length) return
+    const messages = outside.map(r => {
+      if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
+      if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
+      const status = r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
+      const kind = r.exchange_id ? 'Exchange return' : r.claim_id ? 'Claim return' : 'Return'
+      return `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
+    })
+    for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
+    messages.push('This run moved no money and no stock.')
+    if (row.return_id && ownStatus !== 'canceled') messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
+    if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
+      let offeredSame = false
+      for (const r of outside) {
+        if (r.owner) messages.push("If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked.")
+        else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
+          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
+          messages.push(`If return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
+          offeredSame = true
+        }
+      }
+      messages.push(offeredSame ? 'If not, this refund stays parked. Settle the rest in Medusa Admin.' : 'This refund stays parked. Settle the rest in Medusa Admin.')
+    } else {
+      for (const r of outside) {
+        const command = `tally-ledger-resolve ${id} return ${r.id}`
+        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, leave this refund parked and settle the rest in Medusa Admin. If not, use ${command} other.`)
+        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked. If this refund is for different units, use ${command} other.`)
+        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command: leave this refund parked and settle the rest in Medusa Admin.`)
+        else {
+          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
+          messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
+        }
+      }
+      messages.push(`After all listed returns are marked other or cancelled, run tally-ledger-resolve ${id} resume.`)
+    }
+    return park(step, messages.join(' '), 'goods_returned')
+  }
   // Only a first attempt can give up its row and claim after a refused or cancelled return.
   const undo = async (error: Error): Promise<Run> => {
     await probe(ctx.trx, order.id)
     if (ctx.continuing) {
       if (row.return_id) await write({ return_id: null })
-      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, do not run resume or move: either would return and refund them again. Leave this refund parked.`)
+      return park('return', `Medusa would not start the return: ${error.message}. This run moved no money and no stock. Confirm or cancel an open order edit. Cancel an open return, claim or exchange of the same goods, do not receive it; finish or cancel one of other goods. Then run tally-ledger-resolve ${id} resume. If the same goods were already returned in Medusa, resume stops and names that return; it does not return or refund them again.`)
     }
     await knex('tally_refund').where({ id: row.id }).delete()
     return { outcome: failedOutcome(container, id, error), keepClaim: false }
@@ -503,6 +555,8 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   try {
     let begun = false
     if (lines.length && !row.return_id) {
+      const parked = await checkGoods('return')
+      if (parked) return parked
       if (!order.locationId) throw new MedusaError(MedusaError.Types.INVALID_DATA, `Order ${order.id} has no stock location`)
       // A run that died between the begin and the record left its tagged return open: record that one, never a second.
       await probe(ctx.trx, order.id)
@@ -535,6 +589,10 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       begun = true
     }
     if (lines.length && !row.received_at) {
+      if (!begun) {
+        const parked = await checkGoods('receive')
+        if (parked) return parked
+      }
       await probe(ctx.trx, order.id)
       try {
         await requestReturn(container, { returnId: row.return_id!, lines, actorId })
@@ -552,6 +610,8 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     }
     step = 'receive'
     if (lines.length && !row.received_at) {
+      const parked = await checkGoods('receive')
+      if (parked) return parked
       for (const entry of plan) {
         const message = await unrecorded(entry.paymentId)
         if (message) return await park(step, message, 'refund_unrecorded')
@@ -576,6 +636,14 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       if (message) return await park(step, message, 'refund_unrecorded')
       if (entry.startedAt) return await park(step, unconfirmed(entry), 'money_unconfirmed')
       await probe(ctx.trx, order.id)
+      if (ctx.continuing) {
+        const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
+          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0)
+          // Later order versions copy the line with a new id and created_at, preserving its original version.
+          .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
+          .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
+        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
+      }
       entry.startedAt = new Date().toISOString()
       await write({ medusa_refunds: JSON.stringify(plan), money_started_at: row.money_started_at ??= new Date(entry.startedAt) })
       // Check the lock before paying, then record the refund id before probing for the next entry or applied.
@@ -726,7 +794,7 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   const order = await loadRefundOrder(container, row.order_id)
   if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
   if (action === 'apply') {
-    if (row.lines.length && row.received_at === null) throw new Error(`Refund ${row.id} has not been received; use resume`)
+    if (row.lines.length && row.received_at === null) throw new Error(`Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
     if (!medusaRefundId || !order.payments.length) throw new Error('Usage: apply <medusaRefundId> (a refund on the order\'s payment)')
     if (row.medusa_refund_id && row.medusa_refund_id !== medusaRefundId) {
       throw new Error(`Refund ${row.id} already records Medusa refund ${row.medusa_refund_id}; use resume; nothing written`)
