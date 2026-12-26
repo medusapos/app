@@ -319,7 +319,7 @@ jobs:
     # Took 15.7–24.1 minutes across 27 runs on 2026-12-07 (main 20.1–23.2), so 25 cancelled a green run on a slow
     # runner (run 47921419472, #1034), and the limit went to 40. By 2026-12-20 main took 37 minutes, and 40 cancelled
     # a run that had no failed test (run 50627083652, #1504).
-    timeout-minutes: 60
+    timeout-minutes: 90
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17
