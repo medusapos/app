@@ -4,7 +4,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MathBN, MedusaError, generateEntityId } from '@medusajs/framework/utils'
 import type { CommandEnvelope } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
-import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
+import { CLAIM_LEASE_SECONDS, type default as TallyLedgerModuleService } from '../../modules/tally-ledger/service'
 import { parseCommandResult, type CommandResult } from '../../modules/tally-ledger/command-result'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
 import { mayApproveVariance } from '../../policies/manager'
@@ -367,7 +367,8 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         refunds: JSON.stringify(fields.refunds), medusa_refunds: JSON.stringify(priced.medusaRefunds) }
       const values = Object.values(record)
       const inserted = await knex.raw(`insert into tally_refund (??) select ${values.map(() => '?').join(', ')}
-        from tally_command where id = ? and status = 'in_progress' and claim_token = ? for update`,
+        from tally_command where id = ? and status = 'in_progress' and claim_token = ?
+        and not exists (select 1 from tally_refund where command_id = tally_command.id) for update`,
       [Object.keys(record), ...values, id, claimToken])
       if (!inserted.rowCount) return { ...busy, insertRefused: true }
       row = { ...fields, return_id: null, received_at: null, medusa_refund_id: null, money_started_at: null }
@@ -672,11 +673,15 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
 }
 
 async function releaseRefundClaim(container: MedusaContainer, id: string, token: string) {
-  const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   try {
-    const row = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund').where({ command_id: id }).first('id')
-    if (row) await ledger.expireClaim(id, token)
-    else await ledger.release(id, token)
+    await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction(async trx => {
+      const claim = trx('tally_command').where({ id, claim_token: token, status: 'in_progress' })
+      if (!await claim.clone().forUpdate().first('id')) return
+      // An insert holding the command lock may have committed while we waited. Read it in a fresh statement.
+      const row = await trx('tally_refund').where({ command_id: id }).first('id')
+      if (row) await claim.update({ updated_at: trx.raw('now() - make_interval(secs => ?)', [CLAIM_LEASE_SECONDS + 1]) })
+      else await claim.del()
+    })
   } catch (error) {
     container.resolve(ContainerRegistrationKeys.LOGGER).error(`Could not release command ${id}.`, error)
   }
@@ -696,10 +701,12 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
     const lookup = knex('tally_refund').where({ command_id: id }).orWhere({ client_refund_id: payload.clientRefundId })
       .first('id', 'command_id', 'status')
-    const prior = recordOnly ? await lookup : undefined
+    let prior = recordOnly ? await lookup : undefined
     if (recordOnly && !prior) {
-      if (await knex('tally_command').where({ id, status: 'in_progress' }).first('id')) return { kind: 'in_progress', id }
-      return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
+      const owner = await knex('tally_command').where({ id }).first('status', 'type')
+      if (owner?.status === 'in_progress' && owner.type === command.type) return { kind: 'in_progress', id }
+      if (owner && owner.status !== 'in_progress') prior = await lookup
+      if (!prior) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
     }
     const order = !recordOnly || prior.status === 'applied' ? await loadRefundOrder(container, payload.orderId) : null
     const refusal = order && orderRefundRefusal(order, payload)
@@ -773,7 +780,7 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const initial = await knex('tally_refund').where({ command_id: commandId }).first('order_id')
-  if (!initial) throw new Error(`Command ${commandId} has no refund row: it never began, so the till's next retry starts it; nothing written`)
+  if (!initial) throw new Error(`Command ${commandId} has no refund row: it never began. The till's next retry starts it once a login that may refund is signed in; nothing written`)
   return knex.transaction(async trx => {
     if (!await takeOrderLock(trx, initial.order_id)) throw new Error(`A refund of order ${initial.order_id} is in progress; try again`)
     const claimToken = await ledger.takeOverStaleClaim(commandId)

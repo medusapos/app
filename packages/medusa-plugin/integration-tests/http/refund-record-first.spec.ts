@@ -441,5 +441,171 @@ medusaIntegrationTestRunner({
       await applied([order])
       await settled(till.orderId, stock)
     })
+
+    // Let PostgreSQL answer the cashier's first read, then hold that answer until the other writer finishes.
+    function afterFirstRefundRead(order: Refund, betweenLooks: () => Promise<void>) {
+      const client = knexOf().client, query = client.query.bind(client)
+      const spy = jest.spyOn(client, 'query').mockImplementation(async (connection, input: Row) => {
+        const answer = await query(connection, input)
+        if (input.sql?.startsWith('select') && input.sql.includes('from "tally_refund"') &&
+          input.bindings.includes(order.payload.clientRefundId)) {
+          spy.mockRestore()
+          await betweenLooks()
+        }
+        return answer
+      })
+    }
+
+    it.each([['F10', 'applied'], ['F11', 'needs_admin']])('%s the manager finishes as %s between the cashier’s reads', async (_, status) => {
+      const till = await twoOfA(2), order = refund(till), stock = await stockA(), cashier = await cashierLogin()
+      if (status === 'needs_admin') {
+        const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as Workflow
+        jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('Receipt interrupted'))
+      }
+      const hold = await knexOf().transaction()
+      await hold('tally_register_session').where({ id: till.sessionId }).forUpdate().first()
+      const first = post([order])
+      let saved: Awaited<ReturnType<typeof bytes>> | undefined
+      try {
+        await untilHeld(till.orderId, true)
+        afterFirstRefundRead(order, async () => {
+          await hold.rollback()
+          await first
+          saved = await bytes(order.id)
+        })
+        const cashierReply = await post([order], cashier)
+        expect(saved).toBeDefined()
+        const managerReply = await first
+        expect(await bytes(order.id)).toEqual(saved)
+        const again = await post([order], cashier)
+        expect([cashierReply.status, cashierReply.data]).toEqual([again.status, again.data])
+        if (status === 'applied') {
+          expect(managerReply.data.results[0].status).toBe('applied')
+          expect([cashierReply.status, cashierReply.data.results]).toEqual([200, [{ ...managerReply.data.results[0], status: 'duplicate' }]])
+          expect((await post([order])).data).toEqual(cashierReply.data)
+          await settled(till.orderId, stock)
+        } else {
+          expect([managerReply.status, managerReply.data.code]).toEqual([409, 'needs_admin'])
+          expect([cashierReply.status, cashierReply.data]).toEqual([409, managerReply.data])
+          expect(await medusaRefunds(till.orderId)).toEqual([])
+          expect(await stockA()).toBe(stock)
+        }
+        expect(await record(order.id)).toEqual([expect.objectContaining({ status })])
+        expect(await bytes(order.id)).toEqual(saved)
+      } finally {
+        if (!hold.isCompleted()) await hold.rollback()
+        await first
+      }
+    })
+
+    it.each(['stored refusal', 'other running command'])('F12 a cashier finds a %s without a refund record', async state => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      let saved: Awaited<ReturnType<typeof bytes>> | undefined
+      afterFirstRefundRead(order, async () => {
+        const refused = state === 'stored refusal'
+        await knexOf()('tally_command').insert({ id: order.id, type: refused ? 'order.refund' : 'order.create',
+          fingerprint: 'a'.repeat(64), claim_token: randomUUID(), status: refused ? 'rejected' : 'in_progress',
+          result: refused ? { id: order.id, status: 'rejected', error: { code: 'quantity_exceeds', message: 'No units remain.' } } : null })
+        saved = await bytes(order.id)
+      })
+      const reply = await post([order], cashier)
+      expect([reply.status, reply.data.results]).toEqual([200, [expect.objectContaining({ id: order.id, status: 'rejected',
+        error: expect.objectContaining({ code: 'forbidden' }) })]])
+      expect(await bytes(order.id)).toEqual(saved)
+      await expectNoRefund(till.orderId, stock)
+    })
+
+    it('F13 another refund id cannot displace an interrupted record', async () => {
+      const till = await twoOfA(3), order = refund(till), stock = await stockA()
+      await interrupt(order)
+      const [original] = await bytes(order.id), pending = await effects(till.orderId)
+      await cmd(order.id).del()
+      await busy({ ...order, payload: { ...order.payload, clientRefundId: randomUUID() } })
+      expect(await record(order.id).select('client_refund_id')).toEqual([{ client_refund_id: order.payload.clientRefundId }])
+      expect((await bytes(order.id))[0]).toBe(original)
+      expect(await effects(till.orderId)).toEqual(pending)
+      await ageClaim(order.id)
+      await resolve(order.id, 'resume')
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+      expect(await record(order.id)).toEqual([expect.objectContaining({ client_refund_id: order.payload.clientRefundId, status: 'applied' })])
+      await settled(till.orderId, stock)
+    })
+
+    it('F14 release waits for the insert after the client loses its connection', async () => {
+      const till = await twoOfA(3), order = refund(till), stock = await stockA()
+      const hold = await knexOf().transaction()
+      await hold('tally_refund').insert({ id: 'tref_blocker', client_refund_id: order.payload.clientRefundId, command_id: 'blocker',
+        order_id: 'order_blocker', session_id: till.sessionId, status: 'in_progress', lines: '[]', shipping_minor: 0, adjustment_minor: 0,
+        total_minor: 0, cash_rounding_minor: 0, reason: 'block the unique index', by_method: '{}', refunds: '[]', medusa_refunds: '[]' })
+      const { rows: [{ pid }] } = await hold.raw('select pg_backend_pid() as pid')
+      const waiter = async (blocker: number) => {
+        for (let n = 0; n < 150; n++) {
+          const { rows } = await knexOf().raw(`select pid, query from pg_stat_activity where datname = current_database()
+            and ? = any(pg_blocking_pids(pid))`, [blocker])
+          if (rows.length) return rows[0]
+          await new Promise(done => setTimeout(done, 100))
+        }
+        throw new Error(`No backend waited for ${blocker}`)
+      }
+      const client = knexOf().client, query = client.query.bind(client)
+      let lose!: () => void
+      const lost = new Promise<void>(done => { lose = done })
+      const spy = jest.spyOn(client, 'query').mockImplementation((connection: Row, input: Row) => {
+        const answer = query(connection, input)
+        if (!input.sql?.startsWith('insert into tally_refund')) return answer
+        return Promise.race([answer, lost.then(() => {
+          const error = new Error('Connection terminated unexpectedly')
+          connection.__knex__disposed = error
+          connection.connection.stream.destroy()
+          throw error
+        })])
+      })
+      const first = post([order])
+      try {
+        const insert = await waiter(pid)
+        expect(insert.query).toMatch(/^insert into tally_refund/i)
+        lose()
+        expect((await waiter(insert.pid)).query).toMatch(/tally_command/i)
+      } finally {
+        await hold.rollback()
+        await first
+        spy.mockRestore()
+      }
+      const reply = await first
+      expect([reply.status, reply.data.code]).toEqual([503, 'transient'])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress' })
+      expect(await record(order.id)).toEqual([expect.objectContaining({ status: 'in_progress' })])
+      expect(await effects(till.orderId)).toEqual([[], [], stock])
+      await ageClaim(order.id)
+      await resolve(order.id, 'resume')
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+      await settled(till.orderId, stock)
+    })
+
+    it('F15 a failed record lookup during release leaves the claim intact', async () => {
+      const till = await twoOfA(3), order = refund(till), stock = await stockA()
+      const pause = paused('receiveStep', true), first = post([order])
+      let saved: Awaited<ReturnType<typeof bytes>>
+      const failure = new Error('Connection terminated unexpectedly')
+      const log = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'error')
+      try {
+        await pause.reached
+        await terminateHolder(till.orderId)
+        saved = await bytes(order.id)
+        // Knex transaction clients inherit the query method from the dialect prototype.
+        const dialect = Object.getPrototypeOf(knexOf().client), query = dialect.query
+        jest.spyOn(dialect, 'query').mockImplementation(function (this: unknown, connection, input: Row) {
+          if (input.sql?.startsWith('select "id" from "tally_refund"') && input.bindings.includes(order.id)) throw failure
+          return query.call(this, connection, input)
+        })
+      } finally { pause.release() }
+      const reply = await first
+      expect([reply.status, reply.data.code]).toEqual([503, 'transient'])
+      expect(log).toHaveBeenCalledWith(`Could not release command ${order.id}.`, failure)
+      expect(await bytes(order.id)).toEqual(saved)
+      expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress' })
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      expect(await stockA()).toBe(stock)
+    })
   },
 })
