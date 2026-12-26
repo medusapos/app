@@ -7,7 +7,8 @@ import { type FigureOrder, deriveRejected, loadSessionFigures, selectSessionPaym
 // before that script marked the order itself. No other order is touched (see the plugin README).
 // A manual script: no migration, job, subscriber or loader runs it. Without an argument it is a dry run that writes nothing;
 // apply also writes tally_rejected_by: 'backfill', the undo record, and undo removes both keys. Each run logs the sessions' figures.
-type Order = FigureOrder & { id: string; session: string | null; client: string | null; command?: string; sessions: string[] }
+type ReceivedOrder = FigureOrder & { client: string | null; beforeResume: string[] }
+type Order = ReceivedOrder & { id: string; session: string | null; command?: string; sessions: string[] }
 type Figures = Awaited<ReturnType<typeof loadSessionFigures>>
 const PREFIX = 'tally_ledger_backfill_rejected'
 
@@ -18,18 +19,21 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const service = container.resolve(Modules.ORDER)
   const columns = ['id', knex.raw("metadata->>'tally_session_id' as session"), knex.raw("metadata->'tally_payments' as payments"),
-    knex.raw("metadata->>'tally_client_id' as client")]
+    knex.raw("metadata->>'tally_client_id' as client"),
+    knex.raw('array(select distinct session_id from tally_register_session_alias a where "order".created_at < a.created_at) as "beforeResume"')]
   const closures = await knex('tally_register_closure').select('session_id', 'order_ids', 'held_payments')
   const aliases = await knex('tally_register_session_alias').select('id', 'session_id')
   const claimed = new Set<string>(closures.flatMap(row => (row.held_payments ?? []).map(payment => payment.clientPaymentId)))
-  const contribution = (order: FigureOrder & { client: string | null }, id: string) => {
+  const contribution = (order: ReceivedOrder, id: string) => {
     const closure = closures.find(row => row.session_id === id)
     const sessionIds = [id, ...aliases.filter(row => row.session_id === id).map(row => row.id)]
     // Marking an order never removes money the drawer named, including this closure's own held payments.
-    const selected = selectSessionPayments(closure && !closure.order_ids.includes(order.client) ? [] : [order], { sessionIds, closed: !!closure, claimed })
+    const listed = !!closure?.order_ids.includes(order.client)
+    const candidates = !closure || listed || order.beforeResume.includes(id) ? [order] : []
+    const selected = selectSessionPayments(candidates, { sessionIds, closed: listed, claimed })
     return { count: selected.count, byMethod: deriveRejected(selected.orders).byMethod }
   }
-  const sessionsOf = (order: FigureOrder & { client: string | null }) => {
+  const sessionsOf = (order: ReceivedOrder) => {
     const payments = Array.isArray(order.payments) ? order.payments : []
     const ids = [order.session, ...payments.map(payment => payment?.sessionId)].filter((id): id is string => typeof id === 'string' && !!id)
     const candidates = new Set<string>([...ids.map(id => aliases.find(row => row.id === id)?.session_id ?? id),
@@ -73,7 +77,7 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     }
     // The same test register figures use to skip a marked order.
     if (order.rejected === 'true' || marks.has(orderId)) { already++; continue }
-    marks.set(orderId, { id: orderId, session: order.session, client: order.client, payments: order.payments, command: id, sessions: sessionsOf(order) })
+    marks.set(orderId, { ...order, id: orderId, command: id, sessions: sessionsOf(order) })
   }
   const orders = [...marks.values()]
   const before = await figuresOf(container, orders)

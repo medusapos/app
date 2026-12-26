@@ -53,15 +53,17 @@ moduleIntegrationTestRunner<TallyRegisterModuleService>({
 
       it('figuresInput for an alias answers for the aliased session, and sessionIds lists the real id then its aliases', async () => {
         await service.openSession(owner)
+        expect((await service.figuresInput(first.sessionId))?.lastResume).toBeNull()
         const aliases = [randomUUID(), randomUUID()]
         for (const sessionId of aliases) await service.openSession({ ...owner, sessionId })
         await service.recordMovement(movement)
+        const [latest] = await sql('select created_at::text as at from tally_register_session_alias where id = ?', [aliases[1]])
         const input = await service.figuresInput(first.sessionId)
         expect(input?.sessionIds[0]).toBe(first.sessionId)
         expect(input?.sessionIds).toHaveLength(3)
-        expect(input).toEqual({ sessionIds: expect.arrayContaining([first.sessionId, ...aliases]),
+        expect(input).toEqual({ lastResume: latest.at, sessionIds: expect.arrayContaining([first.sessionId, ...aliases]),
           countedFloatMinor: first.countedFloatMinor, closure: null, movements: [{ id: movement.movementId,
-            type: movement.type, amountMinor: movement.amountMinor, voids: null }] })
+            type: movement.type, amountMinor: movement.amountMinor, voids: null, beforeResume: false }] })
         for (const sessionId of aliases) expect(await service.figuresInput(sessionId)).toEqual(input)
         await service.transition({ sessionId: first.sessionId, status: 'closed', at })
         const closing = closure()

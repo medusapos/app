@@ -385,18 +385,21 @@ export default class TallyRegisterModuleService extends MedusaService({
   @InjectManager()
   async figuresInput(sessionId: string, @MedusaContext() sharedContext: Context = {}): Promise<{
     sessionIds: string[]
+    lastResume: string | null
     countedFloatMinor: number
-    movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null }[]
+    movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null; beforeResume: boolean }[]
     closure: { heldPayments?: HeldPayment[]; refundIds?: string[]; orderIds: string[]; movementIds: string[]; counted: Record<string, number> } | null
   } | null> {
     return (sharedContext.manager as EntityManager).transactional(async (em) => {
       const [session] = await em.execute(`select id, json_build_object('countedFloatMinor', counted_float_minor,
+        'lastResume', (select max(created_at)::text from tally_register_session_alias where session_id = s.id),
         'sessionIds', array_prepend(id, array(select id from tally_register_session_alias where session_id = s.id))) as input
         from tally_register_session s where id = coalesce((select id from tally_register_session where id = ?),
           (select session_id from tally_register_session_alias where id = ?))`, [sessionId, sessionId])
       if (!session) return null
       const movements = await em.execute(`select json_build_object('id', id, 'type', type,
-        'amountMinor', amount_minor, 'voids', voids) as movement from tally_register_movement where session_id = ?`, [session.id])
+        'amountMinor', amount_minor, 'voids', voids, 'beforeResume', (created_at < ?::timestamptz) is true) as movement
+        from tally_register_movement where session_id = ?`, [session.input.lastResume, session.id])
       const [closure] = await em.execute(`select json_strip_nulls(json_build_object('orderIds', order_ids, 'movementIds', movement_ids,
         'heldPayments', held_payments, 'refundIds', refund_ids, 'counted', counted)) as closure from tally_register_closure where session_id = ?`, [session.id])
       return { ...session.input, movements: movements.map(row => row.movement), closure: closure?.closure ?? null }
