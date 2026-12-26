@@ -765,5 +765,27 @@ medusaIntegrationTestRunner({
       await applied([order])
       await settled(till.orderId, stock)
     })
+
+    it('L10 a cashier waits when the other copy gives its claim back during the claim, and nothing is stored', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+      let released = false
+      before('claim', async () => {
+        const held = await ledger.claim({ id: order.id, type: order.type,
+          fingerprint: commandFingerprint(order as unknown as Parameters<typeof commandFingerprint>[0]) })
+        if (!held.claimed) throw new Error('The other copy did not get the claim')
+        const retrieve = ledger.retrieveTallyCommand.bind(ledger)
+        jest.spyOn(ledger, 'retrieveTallyCommand').mockImplementationOnce((async (...args: Parameters<typeof retrieve>) => {
+          await ledger.release(order.id, held.claimToken)
+          released = true
+          return retrieve(...args)
+        }) as never)
+      })
+      await busy(order, cashier)
+      expect(released).toBe(true)
+      expect(await commandRow(order.id)).toBeUndefined()
+      await applied([order])
+      await settled(till.orderId, stock)
+    })
   },
 })
