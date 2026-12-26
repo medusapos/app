@@ -1079,9 +1079,10 @@ medusaIntegrationTestRunner({
     })
 
     async function expectBalancePark(sale: Sale, item: Item, before: Awaited<ReturnType<typeof effects>>,
-      owed: string, need = '10.00', part = need) {
+      owed: string, need = '10.00', part = need, paid?: string) {
       const shown = owed.startsWith('-') ? `that the customer owes ${owed.slice(1)}` : `${owed} owed to the customer`
-      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. This run moved no money. Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked. If the customer should still get the full ${part}, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
+      const paymentMessage = paid ? `${paid} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
+      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked. If the customer should still get the full ${part}, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
       const entry = await ledger(item.id), current = await row(item.id)
       expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message } })
       expect(entry.needs_admin_reason).not.toHaveProperty('reason')
@@ -1177,7 +1178,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-    it('K3: a charge after the first split payment stops the second in the same resume', async () => {
+    it.each(['charge', 'store credit'])('K3: a %s after the first split payment stops the second in the same resume', async change => {
       const sale = await sell(3, 1000, 1500), item = await stop(sale, refund(sale, 2, 2000), 'receive')
       await receive((await row(item.id)).return_id, sale.lineId, 2)
       const money = steps().moneyStep
@@ -1185,8 +1186,12 @@ medusaIntegrationTestRunner({
       const firstPart = jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(async (...args) => {
         const id = await money(...args)
         await pending(sale, -5)
-        await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
-        await pending(sale, -1.43)
+        if (change === 'charge') {
+          await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+          await pending(sale, -1.43)
+        } else {
+          await post(`/admin/orders/${sale.orderId}/credit-lines`, { amount: -1, reference: 'refund', reference_id: sale.orderId })
+        }
         before = await effects(sale)
         return id
       })
@@ -1195,7 +1200,15 @@ medusaIntegrationTestRunner({
       expect(before!.money).toEqual([[expect.any(String), 15]])
       expect(before!.stripe).toMatchObject([{ amount: 1500 }])
       expect((await row(item.id)).medusa_refunds[0].refundId).toBe(before!.money[0][0])
-      await expectBalancePark(sale, item, before!, '1.43', '5.00')
+      if (change === 'charge') {
+        await expectBalancePark(sale, item, before!, '1.43', '5.00', '5.00', '15.00')
+      } else {
+        const credit = await db()('order_credit_line').where({ order_id: sale.orderId, amount: -1 }).first('id')
+        expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund',
+          message: `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. 15.00 of this refund is already paid. This payment was not made. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>.` } })
+        expect((await row(item.id)).medusa_refunds[1]).toMatchObject({ startedAt: null, refundId: null })
+        expect(await effects(sale)).toEqual(before!)
+      }
     })
 
     it.each([
