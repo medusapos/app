@@ -23,6 +23,7 @@ import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn } from './workflow'
 import { goodsReturned } from './goods-returned'
+import { orderPendingDifference } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
@@ -264,8 +265,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   }
   const extraMinor = price.totalMinor - price.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
   if (extraMinor > 0 && !current.tillId) {
-    const { totals } = await trx('order_summary').where({ order_id: current.id }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
-    const pendingDifference = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
+    const pendingDifference = await orderPendingDifference(trx, current.id) ?? 0
     const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment?.id ? entry.totalMinor : 0), 0)
     const owed = MathBN.max(0, MathBN.sub(MathBN.sub(0, pendingDifference), minorToMajor(heldMinor, current.decimals)))
     const credit = MathBN.sub(minorToMajor(extraMinor, current.decimals), owed)
@@ -648,7 +648,23 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
           // Later order versions copy the line with a new id and created_at, preserving its original version.
           .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
           .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
-        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
+        const goods = row.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
+        const paid = plan.reduce((sum, part) => sum + (part.refundId ? part.totalMinor : 0), 0)
+        const paymentMessage = paid > 0 ? `${minorToMajor(paid, order.decimals)} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
+        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. ${paymentMessage} If they do, leave this refund parked. If they don't, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
+        const left = plan.reduce((sum, part) => sum + (part.refundId ? 0 : part.totalMinor), 0)
+        const need = Math.max(0, Math.min(left, goods - paid))
+        const pendingDifference = need > 0 ? await orderPendingDifference(knex, order.id) : null
+        if (pendingDifference != null) {
+          const owed = MathBN.sub(0, pendingDifference)
+          const needMajor = minorToMajor(need, order.decimals)
+          const tolerance = minorToMajor(row.lines.length + 1, order.decimals)
+          if (MathBN.gt(MathBN.sub(needMajor, owed), tolerance)) {
+            const balance = MathBN.lt(owed, 0) ? `that the customer owes ${MathBN.abs(owed).toFixed(order.decimals)}`
+              : `${owed.toFixed(order.decimals)} owed to the customer`
+            return await park(step, `Medusa shows ${balance} on this order, but this refund still has ${needMajor} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${minorToMajor(entry.totalMinor, order.decimals)}, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${id} resume.`)
+          }
+        }
       }
       entry.startedAt = new Date().toISOString()
       await write({ medusa_refunds: JSON.stringify(plan), money_started_at: row.money_started_at ??= new Date(entry.startedAt) })
