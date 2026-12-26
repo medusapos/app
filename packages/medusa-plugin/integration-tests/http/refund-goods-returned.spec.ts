@@ -52,6 +52,8 @@ medusaIntegrationTestRunner({
         received_at: null, money_started_at: null })
       return item
     }
+    // The payment a park message names: the first part of the plan that is not paid yet.
+    const unpaidPayment = async (item: Item) => (await row(item.id)).medusa_refunds.find(p => !p.refundId)!.paymentId
     async function stock() {
       const levels = await db()('inventory_level').where({ location_id: location }).select('stocked_quantity')
       return levels.reduce((total, level) => total + Number(level.stocked_quantity), 0)
@@ -890,9 +892,9 @@ medusaIntegrationTestRunner({
         await resolve(item.id, 'move', next.sessionId)
         expect((await row(item.id)).session_id).toBe(next.sessionId)
       } else await resolve(item.id, 'resume', ...(way === 'money-not-sent' ? [way] : []))
-      const entry = await ledger(item.id)
+      const entry = await ledger(item.id), payment = await unpaidPayment(item)
       expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund',
-        message: `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>.` } })
+        message: `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. This run moved no money. If they do, leave this refund parked. If they don't, refund it on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>.` } })
       expect(entry.needs_admin_reason).not.toHaveProperty('reason')
       expect(await send(item)).toEqual({ id: item.id, code: 'needs_admin', reason: 'admin_check', message: 'A manager must check this refund in the store admin.' })
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [], stripe: [] })
@@ -1082,7 +1084,8 @@ medusaIntegrationTestRunner({
       owed: string, need = '10.00', part = need, paid?: string) {
       const shown = owed.startsWith('-') ? `that the customer owes ${owed.slice(1)}` : `${owed} owed to the customer`
       const paymentMessage = paid ? `${paid} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
-      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked. If the customer should still get the full ${part}, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
+      const payment = await unpaidPayment(item)
+      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${part}, refund it on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
       const entry = await ledger(item.id), current = await row(item.id)
       expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message } })
       expect(entry.needs_admin_reason).not.toHaveProperty('reason')
@@ -1199,13 +1202,15 @@ medusaIntegrationTestRunner({
       expect(firstPart).toHaveBeenCalledTimes(1)
       expect(before!.money).toEqual([[expect.any(String), 15]])
       expect(before!.stripe).toMatchObject([{ amount: 1500 }])
-      expect((await row(item.id)).medusa_refunds[0].refundId).toBe(before!.money[0][0])
+      const [paidPart] = (await row(item.id)).medusa_refunds, payment = await unpaidPayment(item)
+      expect(paidPart.refundId).toBe(before!.money[0][0])
+      expect(payment).not.toBe(paidPart.paymentId)
       if (change === 'charge') {
         await expectBalancePark(sale, item, before!, '1.43', '5.00', '5.00', '15.00')
       } else {
         const credit = await db()('order_credit_line').where({ order_id: sale.orderId, amount: -1 }).first('id')
         expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund',
-          message: `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. 15.00 of this refund is already paid. This payment was not made. If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>.` } })
+          message: `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. 15.00 of this refund is already paid. This payment was not made. If they do, leave this refund parked. If they don't, refund it on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>.` } })
         expect((await row(item.id)).medusa_refunds[1]).toMatchObject({ startedAt: null, refundId: null })
         expect(await effects(sale)).toEqual(before!)
       }

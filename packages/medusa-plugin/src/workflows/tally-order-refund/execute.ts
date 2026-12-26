@@ -651,7 +651,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
         const goods = row.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
         const paid = plan.reduce((sum, part) => sum + (part.refundId ? part.totalMinor : 0), 0)
         const paymentMessage = paid > 0 ? `${minorToMajor(paid, order.decimals)} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
-        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. ${paymentMessage} If they do, leave this refund parked. If they don't, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
+        if (credit) return await park(step, `Credit line ${credit.id} was added to this order after the refund began, so the customer may already have this money. ${paymentMessage} If they do, leave this refund parked. If they don't, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>.`)
         const left = plan.reduce((sum, part) => sum + (part.refundId ? 0 : part.totalMinor), 0)
         const need = Math.max(0, Math.min(left, goods - paid))
         const pendingDifference = need > 0 ? await orderPendingDifference(knex, order.id) : null
@@ -662,7 +662,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
           if (MathBN.gt(MathBN.sub(needMajor, owed), tolerance)) {
             const balance = MathBN.lt(owed, 0) ? `that the customer owes ${MathBN.abs(owed).toFixed(order.decimals)}`
               : `${owed.toFixed(order.decimals)} owed to the customer`
-            return await park(step, `Medusa shows ${balance} on this order, but this refund still has ${needMajor} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked. If the customer should still get the full ${minorToMajor(entry.totalMinor, order.decimals)}, refund it in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${id} resume.`)
+            return await park(step, `Medusa shows ${balance} on this order, but this refund still has ${needMajor} to pay for returned goods. ${paymentMessage} Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If the customer should still get the full ${minorToMajor(entry.totalMinor, order.decimals)}, refund it on payment ${entry.paymentId} in Medusa Admin and use tally-ledger-resolve ${id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${id} resume.`)
           }
         }
       }
