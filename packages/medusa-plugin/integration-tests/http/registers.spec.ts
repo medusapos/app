@@ -1112,6 +1112,112 @@ medusaIntegrationTestRunner({
         expect(await loadSessionFigures(container, second.sessionId)).toEqual({ expected, salesCount: sessionless ? 0 : 1, variance: { cash: 0 } })
       })
 
+      async function cashRefund(session: RegisterSessionOpenPayload, orderId: string) {
+        const { data: [stored] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['items.id'], filters: { id: orderId } })
+        const clientRefundId = randomUUID()
+        await applied([command('order.refund', { clientRefundId, orderId, registerId: session.registerId, sessionId: session.sessionId,
+          lines: [{ orderLineId: stored.items![0]!.id, quantity: 1, restock: false }], shippingMinor: 0, adjustmentMinor: 0,
+          totalMinor: 1000, destination: 'original_method', reason: 'Returned sale', createdAt: openedAt })])
+        return clientRefundId
+      }
+
+      async function refusedAtTen(session: RegisterSessionOpenPayload, fields: Partial<RegisterClosureSubmitV7Payload>) {
+        const closing = submit(session, { cash: 2100 }, fields)
+        const response = await post([close(session.sessionId), closing])
+        expect(response.data.results[1]).toMatchObject({ status: 'rejected',
+          error: { code: 'register_approval_required', data: { variance: { cash: 1000 } } } })
+        return closing
+      }
+
+      // P1 to P3 pin limits the README names; they show what the store does, not what would be right.
+      it.each(['the reopened session', 'the other session'])('P1: a sale from before the reopening that another closure lists, %s closed first', async first => {
+        const session = await openDrawer(), other = await openDrawer()
+        const { variantB } = await seed(container)
+        const order = sale(variantB, session.sessionId), counted = { cash: 2100 }
+        await applied([order])
+        const alias = await resume(session), fields = { orderIds: [order.payload.clientOrderId] }
+        if (first === 'the other session') {
+          await settle(other, counted, fields)
+          await refusedAtTen(alias, {})
+          return
+        }
+        await settle(alias, counted)
+        await settle(other, counted, fields)
+        for (const { sessionId } of [session, other]) {
+          expect(await loadSessionFigures(container, sessionId)).toEqual({ expected: counted, salesCount: 1, variance: { cash: 0 } })
+        }
+      })
+
+      it('P2: a refund from before the reopening that a later closure names comes off both, and the first reads differently afterwards', async () => {
+        const session = await openDrawer(), other = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const clientRefundId = await cashRefund(session, placed.serverRefs.orderId as string)
+        const alias = await resume(session)
+        const row = await settle(alias, { cash: 1100 }, { refundIds: [] })
+        expect(row).toMatchObject({ expected: { cash: 1100 }, variance: { cash: 0 } })
+        expect(await settle(other, { cash: 100 }, { refundIds: [clientRefundId] })).toMatchObject({ expected: { cash: 100 }, variance: { cash: 0 } })
+        expect(await loadSessionFigures(container, session.sessionId)).toMatchObject({ expected: { cash: 2100 }, variance: { cash: -1000 } })
+        expect(await pg()('tally_register_closure').where({ id: row.id }).first()).toMatchObject({ expected: { cash: 1100 }, variance: { cash: 0 } })
+      })
+
+      it('P3: a sale unfinished at the reopened session’s close stops it at +10.00 without a warning and counts later', async () => {
+        const session = await openDrawer()
+        const { variantB } = await seed(container)
+        const [placed] = await applied([sale(variantB, session.sessionId)])
+        const order = () => pg()('order').where({ id: placed.serverRefs.orderId })
+        await order().update({ status: 'draft', is_draft_order: true })
+        const alias = await resume(session)
+        const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+        const closing = await refusedAtTen(alias, {}), variance = { cash: 1000 }
+        const auth = await api.post('/tally/v1/register-approvals', { sessionId: alias.sessionId, variance,
+          email: 'register-admin@example.com', password: 'integration-test-password' }, { headers })
+        const [stored] = await applied([{ ...closing, id: randomUUID(), payload: { ...closing.payload, approval: auth.data.approval } }])
+        expect(stored.register.closure).toMatchObject({ expected: { cash: 1100 }, variance })
+        expect(warn).not.toHaveBeenCalled()
+        await order().update({ status: 'completed', is_draft_order: false })
+        expect(await loadSessionFigures(container, session.sessionId)).toEqual({ expected: { cash: 2100 }, salesCount: 1, variance: { cash: 0 } })
+      })
+
+      it('P3: a refund unfinished at the reopened session’s close comes off its later reading', async () => {
+        const session = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const refund = () => pg()('tally_refund').where({ client_refund_id: clientRefundId })
+        const clientRefundId = await cashRefund(session, placed.serverRefs.orderId as string)
+        await refund().update({ status: 'needs_admin' })
+        const alias = await resume(session)
+        expect(await settle(alias, { cash: 2100 }, { refundIds: [] })).toMatchObject({ expected: { cash: 2100 }, variance: { cash: 0 } })
+        await refund().update({ status: 'applied' })
+        expect(await loadSessionFigures(container, session.sessionId)).toMatchObject({ expected: { cash: 1100 }, variance: { cash: 1000 } })
+      })
+
+      it('P4: a sale listed by an earlier contract 1 closure does not count again', async () => {
+        const first = await openDrawer(), second = await openDrawer()
+        const { variantB } = await seed(container)
+        const order = sale(variantB, second.sessionId), orderIds = [order.payload.clientOrderId]
+        await applied([order])
+        const old = closure(first)
+        await applied([close(first.sessionId), { ...old, version: 1, payload: { ...old.payload, openedAt: first.openedAt, orderIds } }])
+        expect((await pg()('tally_register_closure').where({ session_id: first.sessionId }).first()).expected).toBeNull()
+        await refusedAtTen(second, { orderIds })
+      })
+
+      it.each(['refund', 'movement'])('P5: a %s received exactly at the reopening does not count unlisted', async kind => {
+        const session = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const entry = movement(session.sessionId, 'paid_in', 300)
+        const id = kind === 'refund' ? await cashRefund(session, placed.serverRefs.orderId as string) : entry.payload.movementId
+        if (kind === 'movement') await applied([entry])
+        const alias = await resume(session)
+        const { rowCount } = await pg().raw(`update ${kind === 'refund' ? 'tally_refund' : 'tally_register_movement'} r set created_at = a.created_at
+          from tally_register_session_alias a where a.id = ? and r.${kind === 'refund' ? 'client_refund_id' : 'id'} = ?`, [alias.sessionId, id])
+        expect(rowCount).toBe(1)
+        expect(await settle(alias, { cash: 2100 }, { refundIds: [] })).toMatchObject({ expected: { cash: 2100 }, variance: { cash: 0 } })
+      })
+
       it('backfill reports only the earlier payment on another drawer’s sale in a resumed closure', async () => {
         const session = await openDrawer(), other = await openDrawer()
         const { variantB } = await seed(container)
