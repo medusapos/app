@@ -391,7 +391,7 @@ medusaIntegrationTestRunner({
         await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has no started, unrecorded till card entry`)
       } else {
         expect(await db()('tally_refund').where({ id: row.id }).update({ received_at: null })).toBe(1)
-        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has not been received; run tally-ledger-resolve ${id} receive first, or return <returnId> same if its goods were returned in Medusa Admin`)
+        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has not been received, so the store never sent a refund to Stripe for it and there is nothing to adopt. A refund made only in Stripe can't be recorded yet; see payment_provider in the plugin's README`)
       }
     })
     it('R15 directs a web Stripe refund to medusapos/app#1491', async () => {

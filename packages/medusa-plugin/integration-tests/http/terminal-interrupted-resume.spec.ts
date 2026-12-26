@@ -921,6 +921,14 @@ medusaIntegrationTestRunner({
       expect(await resumeRefusal(sale, item, state, 'refund_unrecorded')).toBe(outsideMessage(sale.cards[0].id) + message)
     })
 
+    it.each([true, false])('P39 sends an older refund to receive only when the sale has a manual payment (%s)', async manual => {
+      const sale = manual ? await sell(3, 400, 400, 400) : await sell(3, 400, 800), item = await failedReceive(sale)
+      await (manual ? unlinkSecondCard(sale) : refuseCash(sale))
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })).toBe(1)
+      expect(await resumeRefusal(sale, item, 'parked', 'payment_provider'))
+        .toBe(manual ? refusedCardMessage(sale, receiveFirst(item)) : providerMessage(sale.system!))
+    })
+
     it.each(['parked', 'interrupted'])('P37 checks a baselined refund when the old payment is unknown (%s)', async state => {
       const sale = await sell(3, 400, 800), item = await receivedWithoutStart(sale)
       await refuseCash(sale)

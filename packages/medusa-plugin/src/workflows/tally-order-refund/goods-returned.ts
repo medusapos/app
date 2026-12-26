@@ -86,7 +86,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     if (!r || (goods === 'same' && r.tillMade) || (returnId === row.return_id && !(goods === 'same' && r.tag === row.id)))
       throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
     const resume = `tally-ledger-resolve ${commandId} resume`
-    let next = `Run ${resume}.`
+    let next = `Run ${resume}, or tally-ledger-resolve ${commandId} receive if the customer was already paid: it records the goods and pays nothing.`
     let warning: string
     if (goods === 'same') {
       if (r.status === 'edit') throw new Error(`Order edit ${returnId} cannot be recorded as this refund's goods; nothing written`)

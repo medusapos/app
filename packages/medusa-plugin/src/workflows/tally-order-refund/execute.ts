@@ -437,7 +437,7 @@ async function paymentRefusalMessageForResume(db: Knex, row: RefundRow, order: R
     "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
     (recorded.length ? `Already recorded for this refund: ${recorded.map(entry => `Medusa refund ${entry.refundId} on payment ${entry.paymentId}`).join(', ')}. ` : '') +
     (closed && !outside.length ? 'The register session has closed, so no command can record the rest. See medusapos/app#1494. ' : '') +
-    (row.lines.length && !row.received_at && !legacy ? `The returned goods are not recorded yet: run tally-ledger-resolve ${row.command_id} receive first. ` : '') +
+    (row.lines.length && !row.received_at && !unknownPayment ? `The returned goods are not recorded yet: run tally-ledger-resolve ${row.command_id} receive first. ` : '') +
     "What can be recorded, and how: see payment_provider in the plugin's README."
   if (outside.length) return { step: 'payment', reason: 'refund_unrecorded' as const, message }
   return closed ? { step: 'session', reason: 'session_closed' as const, message } : { step: 'payment', reason: 'payment_provider' as const, message }
@@ -531,7 +531,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
           messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
         }
       }
-      messages.push(`After all listed returns are marked other or cancelled, run tally-ledger-resolve ${id} resume.`)
+      messages.push(`After all listed returns are marked other or cancelled, run tally-ledger-resolve ${id} resume, or tally-ledger-resolve ${id} receive if the customer was already paid: it records the goods and pays nothing.`)
     }
     return stop(step, messages.join(' '), 'goods_returned')
   }

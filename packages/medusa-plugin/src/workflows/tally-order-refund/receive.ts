@@ -25,6 +25,15 @@ export async function receiveRefundGoods(container: MedusaContainer, commandId: 
     // Outside the transaction, like the goods steps' own writes: Medusa has changed by then, whatever happens to this connection.
     const explain = (fields: { step: string; message: string; reason?: string }) => db('tally_command').where({ id: commandId, status: 'needs_admin' })
       .update({ needs_admin_reason: { ...command.needs_admin_reason, ...fields }, updated_at: db.fn.now() })
+    if (row.return_id) {
+      const own = await db('return').where({ id: row.return_id }).first('status', 'canceled_at', 'deleted_at')
+      // Medusa cancels no return with received units, so one that is gone brought no goods back and a new one can begin.
+      if (!own || own.deleted_at || own.canceled_at || own.status === 'canceled') {
+        await probe(trx, orderId)
+        await db('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: db.fn.now() })
+        row.return_id = null
+      }
+    }
     const stopped = await returnGoods(container, { id: commandId, order, row, trx, continuing: true })
     if (stopped?.reason) {
       await explain({ step: stopped.step, message: stopped.message, reason: stopped.reason })
@@ -38,7 +47,7 @@ export async function receiveRefundGoods(container: MedusaContainer, commandId: 
       throw new Error(`Refund ${row.id}: Medusa did not record its goods: ${stopped.message}. This command moved no money; the refund stays parked. ${stopped.refused ? 'Confirm or cancel an open order edit; cancel an open return, claim or exchange of the same goods, do not receive it. ' : ''}Then run tally-ledger-resolve ${commandId} receive again`)
     }
     const message = `Goods recorded from return ${row.return_id} for refund ${row.id}. This command moved no money. Run tally-ledger-resolve ${commandId} resume, or tally-ledger-resolve ${commandId} apply <medusaRefundId> if Medusa already shows this refund's money.`
-    await explain({ step: 'refund', message })
+    await explain({ step: 'refund', message, ...(command.needs_admin_reason?.reason === 'goods_returned' && { reason: undefined }) })
     return message
   })
 }
