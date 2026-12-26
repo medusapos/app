@@ -1011,6 +1011,18 @@ medusaIntegrationTestRunner({
       expect(await stock()).toBe(start + 2)
     })
 
+    it('G11: same sends an own return finished in Admin with fewer units to resume', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 2000)), own = await beginOwn(sale, item)
+      await db()('tally_refund').where({ command_id: item.id }).update({ return_id: own })
+      await post(`/admin/returns/${own}/request-items`, items(sale.lineId, 1))
+      await post(`/admin/returns/${own}/request`)
+      await receive(own, sale.lineId, 1)
+      expect(await returns(sale).where({ id: own }).first('status')).toEqual({ status: 'received' })
+      const id = await adminReturn(sale)
+      await refused(sale, item.id, new RegExp(`^This refund's own return ${own} is already received; run tally-ledger-resolve ${item.id} resume\\. Nothing written\\.$`), id, 'same')
+      expect(await stock()).toBe(start + 2)
+    })
+
     it('J21: same prints the order balance after the return fee alongside the till payout', async () => {
       const sale = await cashSale(), item = await stop(sale)
       const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
@@ -1093,6 +1105,10 @@ medusaIntegrationTestRunner({
         const message = `Return ${id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`
         expect(await parked(sale, item)).toBe(message)
         expect(await parked(sale, item)).toBe(message)
+        const before = await row(item.id), start = await stock()
+        await expect(resolve(item.id, 'receive')).rejects.toThrow(message)
+        expect(await row(item.id)).toEqual(before)
+        expect(await stock()).toBe(start)
         expect(await medusa(sale)).toEqual([])
       } else await applied(sale, item, 0, 0)
     })

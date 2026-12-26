@@ -96,7 +96,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         const { back, total } = await unitsBack(trx, prior.id, row.lines)
         if (prior.deleted_at && back && back < total) throw new Error(`This refund's own return ${prior.id} was deleted in Medusa after some of its units came back; leave this refund parked and settle the rest in Medusa Admin. Nothing written.`)
         if (back || (!prior.deleted_at && ['received', 'partially_received'].includes(prior.status)))
-          throw new Error(`This refund's own return ${prior.id} is ${back === total || (!back && prior.status === 'received') ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
+          throw new Error(`This refund's own return ${prior.id} is ${back === total || prior.status === 'received' ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
       }
       if (r.exchange_id || r.claim_id) throw new Error(`Return ${returnId} belongs to an exchange or claim; nothing written`)
       if (r.status !== 'received') throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
