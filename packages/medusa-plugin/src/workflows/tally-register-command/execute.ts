@@ -108,10 +108,11 @@ export async function executeRegisterCommand(container: MedusaContainer, command
           }
           outcome = await service.submitClosure({ ...closing, contract: command.version, commandId: command.id,
             thresholdMinor: approvalThresholdMinor(options), serverExpected, serverRefundsTotalMinor } satisfies RegisterClosureSubmitInput)
-          // A stored closure is returned without requesting figures. Diagnostics only follow a newly applied server decision.
-          if (outcome.kind !== 'ok' || !await loaded) break
-          await warnUnlistedOrders(container, closing.sessionId, closing.orderIds).catch(() => { /* advisory only */ })
-          const refunds = outcome.register.closure?.refunds
+          // A stored closure is returned without requesting figures. Check for unlisted orders only after a new server decision.
+          if (outcome.kind === 'ok' && await loaded) {
+            await warnUnlistedOrders(container, closing.sessionId, closing.orderIds).catch(() => { /* advisory only */ })
+          }
+          const refunds = outcome.kind === 'ok' ? outcome.register.closure?.refunds : undefined
           if (refunds) container.resolve(ContainerRegistrationKeys.LOGGER).warn(`Closure for session ${closing.sessionId}: the till's `
             + `period refunds ${refunds.tillMinor} differ from the server's ${refunds.serverMinor}; the server's figure is stored.`)
           break
