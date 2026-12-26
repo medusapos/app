@@ -10,7 +10,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, sell, refund, open, row, ledger, send, result, resolve, medusa, stripe, snapshot } = moneyNotSentHarness({ api, getContainer })
+    const { db, command, sell, refund, open, row, ledger, send, result, resolve, medusa, stripe, snapshot, sendInterrupted } = moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
     const steps = () => require('../../.medusa/server/src/workflows/tally-order-refund/workflow') as typeof import('../../src/workflows/tally-order-refund/workflow')
@@ -232,7 +232,9 @@ medusaIntegrationTestRunner({
         expect(message).not.toContain('other')
         expect(message).not.toContain(`return ${id} same`)
         await mark(sale, item, ordinary, 'same')
-        await applied(sale, item, 0, 0)
+        const before = await effects(sale)
+        await resolve(item.id, 'resume')
+        await expectBalancePark(sale, item, before, '4.05')
         return
       }
       expect(message).toContain('This refund stays parked. Settle the rest in Medusa Admin.')
@@ -797,7 +799,7 @@ medusaIntegrationTestRunner({
       await pending(sale, 0)
     })
 
-    it.each(['J12 decrease', 'J13 increase', 'J13 other line'])('%s: only an edit taking the refund line asks', async kind => {
+    it.each(['J12 decrease', 'J13 increase', 'J13 other line'])('%s: check the edit before receiving and the balance before paying', async kind => {
       const other = kind.endsWith('other line'), increase = kind.endsWith('increase')
       const sale: Sale & { secondLine?: string } = other ? await twoLines() : await cashSale()
       const item = await stop(sale)
@@ -818,8 +820,19 @@ medusaIntegrationTestRunner({
         await refused(sale, item.id, /order edit .* cannot be recorded as this refund's goods/i, id, 'same')
         await mark(sale, item, id, 'other')
       }
-      await applied(sale, item)
-      await pending(sale, increase ? 0 : -10)
+      if (increase) {
+        const before = await effects(sale)
+        await resolve(item.id, 'resume')
+        const own = (await row(item.id)).return_id
+        await expectBalancePark(sale, item, { ...before, stock: before.stock + 1, returns: [[own, 'received']] }, '0.00')
+        const received = await effects(sale)
+        await resolve(item.id, 'resume')
+        await expectBalancePark(sale, item, received, '0.00')
+        await pending(sale, 0)
+      } else {
+        await applied(sale, item)
+        await pending(sale, -10)
+      }
     })
 
     it.each(['one line', 'one line and other return', 'two lines'])('J14: partly received own return (%s)', async kind => {
@@ -992,10 +1005,12 @@ medusaIntegrationTestRunner({
       const owed = -Number(order.summary.pending_difference)
       expect(owed).toBeGreaterThan(0)
       expect(owed).toBeLessThan(10)
-      expect(await mark(sale, item, id, 'same')).toContain(`Medusa shows ${owed.toFixed(2)} owed on this order. Resume pays 10.00.`)
+      expect(await mark(sale, item, id, 'same')).toContain(`Medusa shows ${owed.toFixed(2)} owed on this order. Resume pays 10.00. Resume stops before paying if Medusa owes less than the returned goods are worth.`)
       expectNoAmountToPay((await ledger(item.id)).needs_admin_reason.message)
-      await applied(sale, item, 0, 0)
-      await pending(sale, 0)
+      const before = await effects(sale)
+      await resolve(item.id, 'resume')
+      await expectBalancePark(sale, item, before, '6.43')
+      await pending(sale, -6.43)
     })
 
     it('J22: an unconfirmed Admin draft stays open until cancelled, then resume finishes', async () => {
@@ -1061,6 +1076,227 @@ medusaIntegrationTestRunner({
         expect(await parked(sale, item)).toBe(message)
         expect(await medusa(sale)).toEqual([])
       } else await applied(sale, item, 0, 0)
+    })
+
+    async function expectBalancePark(sale: Sale, item: Item, before: Awaited<ReturnType<typeof effects>>,
+      owed: string, need = '10.00', part = need) {
+      const shown = owed.startsWith('-') ? `that the customer owes ${owed.slice(1)}` : `${owed} owed to the customer`
+      const message = `Medusa shows ${shown} on this order, but this refund still has ${need} to pay for returned goods. This run moved no money. Look in Medusa Admin at what else changed on the order. If Medusa's amount is right, settle it there and leave this refund parked. If the customer should still get the full ${part}, refund it in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If you corrected the order, run tally-ledger-resolve ${item.id} resume.`
+      const entry = await ledger(item.id), current = await row(item.id)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message } })
+      expect(entry.needs_admin_reason).not.toHaveProperty('reason')
+      expect(current).toMatchObject({ status: 'needs_admin', received_at: expect.any(Date), medusa_refund_id: null })
+      expect(current.medusa_refunds.find(p => !p.refundId)).toMatchObject({ startedAt: null })
+      expect(await effects(sale)).toEqual(before)
+      expect(await send(item)).toEqual({ id: item.id, code: 'needs_admin', reason: 'admin_check', message: 'A manager must check this refund in the store admin.' })
+      expect(await effects(sale)).toEqual(before)
+    }
+
+    async function editOrder(sale: Sale, route: string, body: Record<string, unknown>) {
+      await post('/admin/order-edits', { order_id: sale.orderId })
+      await post(`/admin/order-edits/${sale.orderId}/${route}`, body)
+      await post(`/admin/order-edits/${sale.orderId}/confirm`)
+    }
+    const shippingOption = () => db()('shipping_option as o').join('service_zone as z', 'z.id', 'o.service_zone_id')
+      .where('z.name', 'Berlin Germany').first('o.id')
+
+    it.each(['added goods', 'own line', 'exchange', 'return fee'].flatMap(change =>
+      ['resume', 'interrupted', 'till retry', 'move', 'money-not-sent'].map(way => [change, way])))(
+      'K1/K2: %s reduces the balance before %s', async (change, way) => {
+        const sale = await cashSale(), item = unit(sale)
+        const variant = await db()('product_variant').where({ sku: 'B' }).first('id')
+        if (change === 'return fee') {
+          // Finish the till's own return in Admin while it is still a draft, before the till can request it.
+          const begin = steps().beginReturn
+          jest.spyOn(steps(), 'beginReturn').mockImplementationOnce(async (...args) => {
+            const id = await begin(...args)
+            await post(`/admin/returns/${id}/request-items`, items(sale.lineId, 1))
+            await post(`/admin/returns/${id}/shipping-method`, { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+            await post(`/admin/returns/${id}/request`)
+            await receive(id, sale.lineId, 1)
+            return id
+          })
+        }
+        if (way === 'money-not-sent') {
+          expect(await sendInterrupted(item, false)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+        } else {
+          await stop(sale, item, 'receive')
+          if (change !== 'return fee') await receive((await row(item.id)).return_id, sale.lineId, 1)
+        }
+        let owed = '6.43'
+        if (change === 'added goods') {
+          await editOrder(sale, 'items', { items: [{ variant_id: variant.id, quantity: 2 }] })
+          owed = '-1.90'
+        } else if (change === 'own line') {
+          await editOrder(sale, `items/item/${sale.lineId}`, { quantity: 4 })
+          owed = '0.00'
+        } else if (change === 'exchange') {
+          const { exchange } = await post('/admin/exchanges', { order_id: sale.orderId })
+          const base = `/admin/exchanges/${exchange.id}`
+          await post(`${base}/inbound/items`, { ...items(sale.lineId, 1), location_id: location })
+          await post(`${base}/outbound/items`, { items: [{ variant_id: variant.id, quantity: 1, unit_price: 20 }] })
+          await post(`${base}/request`)
+          await receive((await returns(sale).where({ exchange_id: exchange.id }).first('id')).id, sale.lineId, 1)
+          owed = '-3.80'
+        }
+        if (way === 'interrupted' || way === 'till retry') {
+          await db()('tally_refund').where({ command_id: item.id }).update({ status: 'in_progress' })
+          await db()('tally_command').where({ id: item.id }).update({ status: 'in_progress', needs_admin_reason: null,
+            updated_at: db().raw("now() - interval '1 hour'") })
+        }
+        const before = await effects(sale)
+        expect(before.money).toEqual([])
+        if (way === 'till retry') expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+        else if (way === 'move') {
+          expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed',
+            at: '2026-01-01T10:00:00.000Z', counted: { cash: 3100 } }))).toMatchObject({ status: 'applied' })
+          const next = await open()
+          await resolve(item.id, 'move', next.sessionId)
+          expect((await row(item.id)).session_id).toBe(next.sessionId)
+        } else await resolve(item.id, 'resume', ...(way === 'money-not-sent' ? [way] : []))
+        await expectBalancePark(sale, item, before, owed)
+
+        if (way === 'resume' && change === 'added goods') { // K7: remove the unpaid goods.
+          const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+            fields: ['items.id', 'items.variant_id'], filters: { id: sale.orderId } })
+          const added = order.items!.find(line => line!.variant_id === variant.id)!
+          await editOrder(sale, `items/item/${added.id}`, { quantity: 0 })
+          await pending(sale, -10)
+          await applied(sale, item, 0, 0)
+          await pending(sale, 0)
+        }
+        if (way === 'resume' && change === 'return fee') { // K8: record the manager's full payment.
+          await post(`/admin/payments/${sale.system}/refund`, { amount: 10 })
+          const paid = await effects(sale)
+          expect(paid.money).toEqual([[expect.any(String), 10]])
+          await resolve(item.id, 'apply', paid.money[0][0])
+          expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refund_id: paid.money[0][0] })
+          expect((await ledger(item.id)).status).toBe('applied')
+          expect(await effects(sale)).toEqual(paid)
+          await resend(sale, item, true)
+        }
+      })
+
+    it('K3: a charge after the first split payment stops the second in the same resume', async () => {
+      const sale = await sell(3, 1000, 1500), item = await stop(sale, refund(sale, 2, 2000), 'receive')
+      await receive((await row(item.id)).return_id, sale.lineId, 2)
+      const money = steps().moneyStep
+      let before: Awaited<ReturnType<typeof effects>>
+      const firstPart = jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(async (...args) => {
+        const id = await money(...args)
+        await pending(sale, -5)
+        await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+        await pending(sale, -1.43)
+        before = await effects(sale)
+        return id
+      })
+      await resolve(item.id, 'resume')
+      expect(firstPart).toHaveBeenCalledTimes(1)
+      expect(before!.money).toEqual([[expect.any(String), 15]])
+      expect(before!.stripe).toMatchObject([{ amount: 1500 }])
+      expect((await row(item.id)).medusa_refunds[0].refundId).toBe(before!.money[0][0])
+      await expectBalancePark(sale, item, before!, '1.43', '5.00')
+    })
+
+    it.each([
+      ['goods and goodwill', 1, 0, [13]], ['split goods and goodwill', 1, 800, [8, 5]],
+      ['goodwill alone', 0, 0, [3]], ['goodwill with an unpaid charge', 0, 0, [3]],
+    ] as const)('K4: %s pays every part', async (kind, quantity, card, amounts) => {
+      const sale = await sell(3, 1000, card), item = refund(sale, quantity, quantity * 1000 + 300, 'original_method', 300)
+      if (quantity) await stop(sale, item)
+      else {
+        expect(await sendInterrupted(item, false)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+        if (kind === 'goodwill with an unpaid charge') {
+          await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+        }
+      }
+      await resolve(item.id, 'resume', ...(quantity ? [] : ['money-not-sent']))
+      expect((await row(item.id)).status).toBe('applied')
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual(amounts)
+      await resend(sale, item, true)
+    })
+
+    it.each([-357, 300])('K4: a charge leaves 6.43 for goods (adjustment in cents: %i)', async adjustment => {
+      const sale = await cashSale(), item = await stop(sale, refund(sale, 1, 1000 + adjustment, 'original_method', adjustment), 'receive')
+      await receive((await row(item.id)).return_id, sale.lineId, 1)
+      await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: 3 })
+      await pending(sale, -6.43)
+      if (adjustment < 0) await applied(sale, item, 0, 0)
+      else {
+        const before = await effects(sale)
+        await resolve(item.id, 'resume')
+        await expectBalancePark(sale, item, before, '6.43', '10.00', '13.00')
+      }
+    })
+
+    async function saleAtNinetyNine(withShipping = false) {
+      const session = await open(), clientLineId = randomUUID()
+      const variant = await db()('product_variant').where({ sku: 'A' }).first('id')
+      const clientShippingId = randomUUID(), netMinor = withShipping ? 597 : 297
+      const taxMinor = withShipping ? 113 : 56, totalMinor = netMinor + taxMinor
+      const created = await result(command('order.create', { clientOrderId: randomUUID(), sessionId: session.sessionId,
+        createdAt: '2026-01-01T08:00:00.000Z', currency: 'EUR', pricesIncludeTax: false,
+        lines: [{ clientLineId, variantId: variant.id, quantity: 3, unitPriceMinor: 99 }],
+        ...(withShipping && { shipping: [{ clientShippingId, name: 'Delivery', amountMinor: 300, taxStatus: 'taxable', taxMinor: 57 }] }),
+        subtotalMinor: 297, taxMinor, totalMinor,
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: 297, discountMinor: 0, taxMinor,
+          totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 297, discounts: [] }],
+          ...(withShipping && { shipping: [{ clientShippingId, amountMinor: 300, discounts: [] }] }) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, withShipping ? 5 : 3))
+      expect(created.status).toBe('applied')
+      return saleDetails(created.serverRefs.orderId, session)
+    }
+
+    it('K4: a continued shipping-only refund pays the full shipping', async () => {
+      const sale = await saleAtNinetyNine(true), item = refund(sale, 0, 357)
+      item.payload.shippingMinor = 357
+      expect(await sendInterrupted(item, false)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      const before = await effects(sale)
+      await resolve(item.id, 'resume', 'money-not-sent')
+      expect((await row(item.id)).status).toBe('applied')
+      expect(await effects(sale)).toEqual({ ...before, money: [[expect.any(String), 3.57]] })
+      await resend(sale, item, true)
+    })
+
+    it('K5: three separate continuations return 3 × 0.99 net at 19% for 3.53', async () => {
+      const sale = await saleAtNinetyNine()
+      for (const minor of [117, 118, 118]) await applied(sale, await stop(sale, refund(sale, 1, minor)))
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([1.17, 1.18, 1.18])
+    })
+
+    it.each([0.02, 0.03])('K5: a two-line refund allows three cents of drift (net charge: %s)', async charge => {
+      const sale = await twoLines(), item = refund(sale, 2, 2000)
+      const lines = [sale.lineId, sale.secondLine!].map(orderLineId => ({ orderLineId, quantity: 1, restock: true }))
+      item.payload.lines = lines
+      await stop(sale, item, 'receive')
+      await steps().receiveStep(getContainer(), { returnId: (await row(item.id)).return_id, lines })
+      await editOrder(sale, 'shipping-method', { shipping_option_id: (await shippingOption()).id, custom_amount: charge })
+      if (charge === 0.02) await applied(sale, item, 0, 0)
+      else {
+        const before = await effects(sale)
+        await resolve(item.id, 'resume')
+        await expectBalancePark(sale, item, before, '19.96', '20.00')
+      }
+    })
+
+    it.each([false, true])('K6: two recorded units share the current order balance (unpaid unit: %s)', async unpaid => {
+      const sale = await cashSale(), first = await stop(sale), second = await stop(sale)
+      const id = await adminReturn(sale, 2)
+      await mark(sale, first, id, 'same')
+      await mark(sale, second, id, 'same')
+      if (unpaid) await editOrder(sale, `items/item/${sale.lineId}`, { quantity: 4 })
+      await pending(sale, unpaid ? -10 : -20)
+      await applied(sale, first, 0, 0)
+      await pending(sale, unpaid ? 0 : -10)
+      if (unpaid) {
+        const before = await effects(sale)
+        await resolve(second.id, 'resume')
+        await expectBalancePark(sale, second, before, '0.00')
+      } else {
+        await applied(sale, second, 0, 0)
+        await pending(sale, 0)
+      }
     })
   },
 })

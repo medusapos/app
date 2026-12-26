@@ -2,6 +2,7 @@ import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
+import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
 import { cancelUnreceivedReturn, requestedReturnUnits } from './workflow'
 
@@ -100,11 +101,10 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       for (const prior of own) await cancelUnreceivedReturn(container, prior.id)
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })
       next = `Run ${resume}, or tally-ledger-resolve ${commandId} apply <medusaRefundId> if Medusa already shows this refund's money.`
-      const { totals, currency_code } = await trx('order_summary as s').join('order as o', 'o.id', 's.order_id')
-        .where('o.id', orderId).whereNull('s.deleted_at').orderBy('s.version', 'desc').first('s.totals', 'o.currency_code')
+      const { currency_code } = await trx('order').where({ id: orderId }).first('currency_code')
       const decimals = currencyDecimals(currency_code)
-      const owed = Math.max(0, -Number(totals.raw_pending_difference?.value ?? totals.pending_difference))
-      warning = `Before you resume, check that the customer was not already paid another way. Medusa shows ${owed.toFixed(decimals)} owed on this order. Resume pays ${minorToMajor(Number(row.total_minor), decimals)}.`
+      const owed = Math.max(0, -Number(await orderPendingDifference(trx, orderId)))
+      warning = `Before you resume, check that the customer was not already paid another way. Medusa shows ${owed.toFixed(decimals)} owed on this order. Resume pays ${minorToMajor(Number(row.total_minor), decimals)}. Resume stops before paying if Medusa owes less than the returned goods are worth.`
     } else {
       const order = await loadRefundOrder(container, orderId)
       if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
