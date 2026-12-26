@@ -66,8 +66,8 @@ describe('lateCardSection', () => {
     expect(notes).toEqual([ADDS_SALE, ADDS_SALE, REMOVES_SALE, undefined, undefined, undefined]);
     // The document drops any other count; one that reached the section would still say nothing.
     const { late_card_payments } = documentOf({ late_card_payments: { lines: [card({ sale_count: 1 })] } });
-    const odd = { ...late_card_payments!, lines: late_card_payments!.lines.map((line) => ({ ...line, sale_count: 2 })) };
-    expect(lateCardSection({ late_card_payments: odd }, context)!.lines[0].note).toBeUndefined();
+    const odd = { ...late_card_payments!, lines: [2, 0].flatMap((sale_count) => late_card_payments!.lines.map((line) => ({ ...line, sale_count }))) };
+    expect(lateCardSection({ late_card_payments: odd }, context)!.lines.map((line) => line.note)).toEqual([undefined, undefined]);
   });
 
   it('has no Taken off row when nothing came off or the closure does not say', () => {
