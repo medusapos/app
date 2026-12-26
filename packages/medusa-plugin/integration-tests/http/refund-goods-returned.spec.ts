@@ -1106,7 +1106,7 @@ medusaIntegrationTestRunner({
         expect(await parked(sale, item)).toBe(message)
         expect(await parked(sale, item)).toBe(message)
         const before = await row(item.id), start = await stock()
-        await expect(resolve(item.id, 'receive')).rejects.toThrow(message)
+        expect(await parked(sale, item, () => resolve(item.id, 'receive'))).toBe(message)
         expect(await row(item.id)).toEqual(before)
         expect(await stock()).toBe(start)
         expect(await medusa(sale)).toEqual([])
