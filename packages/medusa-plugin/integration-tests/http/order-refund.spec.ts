@@ -2698,9 +2698,10 @@ medusaIntegrationTestRunner({
         const cashier = await login(cashierRole.id)
         const till = await tillSale()
         const order = refund(till), stock = await stockA()
-        expect((await post([order], cashier)).data.results).toEqual([{ id: order.id, status: 'rejected',
-          error: { code: 'forbidden', message: expect.any(String) } }])
-        expect(await commandRow(order.id)).toBeUndefined()
+        const refusal = { id: order.id, status: 'rejected', released: true, error: { code: 'forbidden',
+          message: 'The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again.' } }
+        expect((await post([order], cashier)).data.results).toEqual([refusal])
+        expect(await commandRow(order.id)).toMatchObject({ status: 'rejected', result: refusal })
         await expectNoRefund(till.orderId, stock)
       })
 

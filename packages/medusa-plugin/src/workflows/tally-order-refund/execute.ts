@@ -56,6 +56,8 @@ const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's 
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
+// The till shows this to whoever sends the command, also to a manager.
+const FORBIDDEN_FINAL_MESSAGE = 'The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again.'
 const sessionClosedMessage = (id: string) =>
   `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.`
 
@@ -722,11 +724,13 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
       const owner = await knex('tally_command').where({ id }).first('status', 'type')
       if (owner?.status === 'in_progress' && owner.type === command.type) return { kind: 'in_progress', id }
       if (owner && owner.status !== 'in_progress') prior = await lookup
-      if (!prior) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
+      if (owner && !prior) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
     }
-    const order = !recordOnly || prior.status === 'applied' ? await loadRefundOrder(container, payload.orderId) : null
+    // #1992: nobody began this refund, so the refusal closes the command. An earlier copy that arrives later then pays nothing.
+    const closing = recordOnly && !prior
+    const order = !recordOnly || prior?.status === 'applied' ? await loadRefundOrder(container, payload.orderId) : null
     const refusal = order && orderRefundRefusal(order, payload)
-    const row = prior ?? ((!order || refusal) && await lookup)
+    const row = prior ?? (!closing && (!order || refusal) && await lookup)
     if (row && (!order || refusal || row.command_id !== id || row.status !== 'applied')) {
       if (row.command_id !== id) {
         return order && row.status === 'applied' ? alreadyRefunded(id, payload.clientRefundId, row.id) : { kind: 'in_progress', id }
@@ -759,8 +763,11 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     let keepClaim = false
     let insertRefused = false
     try {
+      // Another command may have recorded this refund before the claim. Holding the claim, no other copy of this one can.
+      if (closing && await lookup) return { kind: 'in_progress', id }
       const run = await knex.transaction(async (trx): Promise<Run> => {
-        const run = await runLocked(container, { id, claimToken: claim.claimToken, actorId, order, payload, refusal, recordOnly }, trx)
+        const run: Run = closing ? { outcome: rejected(id, 'forbidden', FORBIDDEN_FINAL_MESSAGE), keepClaim: false }
+          : await runLocked(container, { id, claimToken: claim.claimToken, actorId, order, payload, refusal, recordOnly }, trx)
         insertRefused = !!run.insertRefused
         const { outcome } = run
         if (run.keepClaim || outcome.kind !== 'result' || outcome.result.status !== 'rejected') return run
@@ -775,6 +782,8 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
           return { outcome: { kind: 'result', result }, keepClaim: true }
         } catch (error) {
           container.resolve(ContainerRegistrationKeys.LOGGER).error(`Could not store refund refusal for command ${id}.`, error)
+          // An older till ends the refund on any refusal, so one that could not be stored is never given.
+          if (closing) throw error
           return run
         }
       })
