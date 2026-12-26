@@ -109,7 +109,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       const order = await loadRefundOrder(container, orderId)
       if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
       const { noRoom } = await goodsReturned(container, order, row)
-      if (noRoom.length) throw new Error(`Order line ${noRoom[0].orderLineId} has ${noRoom[0].left} units left; this refund's units do not fit; nothing written`)
+      if (noRoom.length) throw new Error(`Order line ${noRoom[0].orderLineId} has ${noRoom[0].left} ${noRoom[0].left === 1 ? 'unit' : 'units'} left; this refund's units do not fit; nothing written`)
       if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
         await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)

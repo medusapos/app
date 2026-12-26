@@ -486,7 +486,12 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     if (!ctx.continuing || row.received_at) return
     await probe(ctx.trx, order.id)
     const ownStatus = row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status
-    if (ownStatus === 'received') return
+    if (ownStatus === 'received') {
+      const received = await knex('return_item').where({ return_id: row.return_id }).whereNull('deleted_at')
+        .select('item_id').sum<{ item_id: string; units: string }[]>({ units: 'received_quantity' }).groupBy('item_id')
+      if (lines.every(line => Number(received.find(item => item.item_id === line.orderLineId)?.units ?? 0) >= line.quantity)) return
+      return park('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    }
     if (ownStatus === 'partially_received') return park('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
@@ -502,8 +507,17 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
     if (row.return_id && ownStatus !== 'canceled') messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
-    if (!outside.length || outside.some(r => r.exchange_id || r.claim_id)) {
-      messages.push('This refund stays parked. Settle the rest in Medusa Admin.')
+    if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
+      let offeredSame = false
+      for (const r of outside) {
+        if (r.owner) messages.push("If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked.")
+        else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
+          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
+          messages.push(`If return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
+          offeredSame = true
+        }
+      }
+      messages.push(offeredSame ? 'If not, this refund stays parked. Settle the rest in Medusa Admin.' : 'This refund stays parked. Settle the rest in Medusa Admin.')
     } else {
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
@@ -624,7 +638,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       await probe(ctx.trx, order.id)
       if (ctx.continuing) {
         const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
-          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0).whereRaw("c.reference is distinct from 'refund'")
+          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0)
           // Later order versions copy the line with a new id and created_at, preserving its original version.
           .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
           .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')

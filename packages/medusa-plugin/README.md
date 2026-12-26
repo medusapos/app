@@ -263,31 +263,36 @@ and the message names what it found ([Paying a parked refund again](#paying-a-pa
 
 **An interrupted `order.refund`** (#1518) is a command still `in_progress` more than two minutes after its last write: the run stopped (a restart, a crash, a lost connection) and the till has not retried it. `tally-refunds.js list` shows each one under "interrupted refunds" with its command. `tally-ledger-resolve.js <commandId> resume` takes the run over and finishes it on the same refund row, after the same repayment check as a parked refund. If Medusa won't start the return, for example because an order edit or another return, claim or exchange is still open on the order, the refund stays parked with Medusa's reason, and that run moved no money and no stock. Confirm or cancel the edit; cancel an open return, claim or exchange of the same goods, without receiving it (one of other goods may also be finished); then run `resume` again. If Medusa is already receiving that return, cancel the receiving first, then the return: a return that is only left open can still be received later, and Medusa would then owe the customer the same money again.
 
-<a id="goods-returned-meanwhile"></a>**Goods returned meanwhile.** Before a continued refund starts or receives its return, it looks for anything that took units of its order lines since it began: a return confirmed or received in Medusa Admin (also one the till started and somebody finished there), another till refund, or an order edit. It also checks that its own units still fit on the order. If it finds something, the refund parks as `goods_returned` and names it. A first attempt isn't checked, because it is priced against the order as it is. To avoid the question, look at `tally-refunds.js list` before you return goods in Medusa Admin.
+<a id="goods-returned-meanwhile"></a>**Goods returned meanwhile.** Before a continued refund starts or receives its return, it looks for what took units of its order lines since it began: a return confirmed or received in Medusa Admin (also one the till started and somebody finished there), another till refund, or an order edit. It also checks that its own units still fit on the order. If it finds something, the refund parks as `goods_returned` and names it. A first attempt isn't checked, because it is priced against the order as it is. To avoid the question, look at `tally-refunds.js list` before you return goods in Medusa Admin.
 
 A person decides which units the customer brought back. The message says what fits:
 
 | Named in the message | What to do |
 |---|---|
-| a return that holds this refund's goods | receive the whole return in Medusa, then `return <returnId> same` |
+| a return that holds this refund's goods | receive the whole return in Medusa, all units of a line in one go, then `return <returnId> same` |
 | a return of different units | `return <returnId> other`, then `resume` |
 | a return that holds only part of this refund's units | `return <returnId> other` only if none of them are this refund's goods. If some are, use neither command: leave the refund parked and settle the rest in Medusa Admin |
 | a return that belongs to another till refund | if that refund already covers these goods, never run `resume` for this one (see below). If this refund is for different units, `return <returnId> other`, then `resume` |
 | an order edit that took units off a line | if those are the goods the customer brought back, leave the refund parked and settle the rest in Medusa Admin. If not, `return <orderEditId> other`, then `resume` |
 | the refund's own return, partly received | receive the units that are still missing in Medusa, then `resume`. If all of them are already in stock, receive nothing more: leave the refund parked and settle the rest in Medusa Admin |
+| the refund's own return, finished with fewer units than the refund | leave the refund parked and settle the rest in Medusa Admin |
 
 After `same`, the plugin cancels the refund's own unfinished return and records the goods from Admin's return. Before you resume, check that the customer was not already paid another way. The command prints what Medusa shows as owed next to what `resume` pays; they differ when, for example, Admin charged a return fee. Use `apply <medusaRefundId>` if Medusa already shows this refund's money. Otherwise, once you know the customer is still owed the refund, run `resume`.
 
 After `other`, resume will return one more unit and pay for it. Use other only when the customer brought back a second unit. For a refund of several units, all of them must fit. A new return, refund or edit can park the refund again.
 
-If somebody settled the order's balance in Medusa Admin with a credit line after the refund began, `resume` parks at step `refund` and pays nothing, because the customer may already have the money.
+If somebody gave the customer a store credit on the order in Medusa Admin after the refund began, `resume` parks at step `refund` and pays nothing, because the customer may already have the money. The plugin can't tell what a credit was for, so one given for another reason asks too. If the customer is still owed the refund, refund it in Medusa Admin and use `apply <medusaRefundId>`.
 
 **A refund that must never be resumed** (its goods were refunded another way) can be ended by a manager on the till that made it, with a reason. That sends nothing to the store: today the store keeps the refund parked, `tally-refunds.js list` keeps showing it, and its units keep counting as refunded for the till. Refund those units only in Medusa Admin. A store command that ends such a refund is planned (#1985).
 
 What the check can't settle or see:
 
-- `same` can't record goods held by an exchange or claim, or a return with only part of the refund's units. Too few units left on the order can't be settled with a command either. The refund stays parked and listed; settle the rest in Medusa Admin.
-- A return that was only requested before the refund began, and is still only requested, isn't asked about: the refund was priced without its units.
+- `same` can't record goods held by an exchange or claim, a return with only part of the refund's units, or a return Medusa keeps calling partly received because units of one line came in two goes. It also can't record another return once the refund's own return was received, even with different goods. Too few units left on the order can't be settled with `other`. The refund stays parked and listed; settle the rest in Medusa Admin.
+- If somebody cancelled the refund's own return in Medusa Admin and nothing else took its units, every `resume` parks with "Return … is canceled". Settle that refund in Medusa Admin too.
+- A return that was only requested before the refund began isn't asked about while it is only requested: the refund was priced without its units. Once it is received, wholly or partly, the refund asks.
+- `other` covers the whole return, also units received on it later. Say `other` only when none of its units, now or later, are this refund's goods.
+- Once the refund's own goods are recorded as received, a second till refund of the same goods isn't asked about, and `resume` pays the first one as well.
+- A cancelled fulfilment isn't seen. If somebody cancels the fulfilment while the refund is stopped and then fulfils fewer units, `resume` puts the refund's units into stock again; it still pays once (#1987).
 - A return confirmed between the check and the receive isn't seen. The goods are then returned twice and the refund is paid. Check the order before confirming a return while a till refund is running.
 - Medusa can't show money paid outside its records. Check the provider and whether the customer was paid another way before anyone pays.
 
