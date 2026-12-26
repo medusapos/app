@@ -1255,9 +1255,9 @@ medusaIntegrationTestRunner({
         payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }],
         display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: 297, discountMinor: 0, taxMinor,
           totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 297, discounts: [] }],
-          ...(withShipping && { shipping: [{ clientShippingId, amountMinor: 300, discounts: [] }] }) },
+          ...(withShipping && { shipping: [{ clientShippingId, amountMinor: 300 }] }) },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, withShipping ? 5 : 3))
-      expect(created.status).toBe('applied')
+      expect(created).toMatchObject({ status: 'applied' })
       return saleDetails(created.serverRefs.orderId, session)
     }
 
