@@ -90,8 +90,9 @@ const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is tru
 
 // The last reopening of the session a sale or refund carries, once that session's closure is stored before the bound one (every stored
 // closure is before one that isn't). What was received before it belongs to that closure, listed or not.
-// No look at when a refund was finished: resume, apply and adopt-stripe refuse once its session has a closure, and move first gives it to
-// an open session. A closure's created_at is taken before it waits for the session lock, so comparing the two could count a refund twice.
+// No look at when a refund was finished: resume, apply and adopt-stripe refuse once its session has a closure, and move gives it to an
+// open session unless Medusa's refund is already recorded (#1494). A closure's created_at is taken before it waits for the session lock,
+// so comparing the two could count a refund twice.
 const heldUntil = (session: string) => `(select max(a.created_at) from tally_register_closure c join tally_register_session_alias a on a.session_id = c.session_id
   where c.session_id = coalesce((select session_id from tally_register_session_alias where id = ${session}), ${session})
     and c.created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity'))`

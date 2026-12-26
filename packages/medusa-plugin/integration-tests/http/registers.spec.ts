@@ -1136,6 +1136,14 @@ medusaIntegrationTestRunner({
           error: { code: 'register_approval_required', data: { variance: { cash: difference } } } })
       }
 
+      async function approved(session: RegisterSessionOpenPayload, cash: number, difference: number, fields: Partial<RegisterClosureSubmitV7Payload>) {
+        const closing = submit(session, { cash }, fields), variance = { cash: difference }
+        const auth = await api.post('/tally/v1/register-approvals', { sessionId: session.sessionId, variance,
+          email: 'register-admin@example.com', password: 'integration-test-password' }, { headers })
+        const [stored] = await applied([{ ...closing, payload: { ...closing.payload, approval: auth.data.approval } }])
+        expect(stored.register.closure).toMatchObject({ expected: { cash: cash - difference }, variance })
+      }
+
       // Both closures read after the fact: the reopened session under each of its ids.
       async function reads(ids: RegisterSessionOpenPayload[], cash: number, salesCount: number, counted = cash) {
         for (const { sessionId } of ids) {
@@ -1191,7 +1199,7 @@ medusaIntegrationTestRunner({
         expect(await loadSessionFigures(container, session.sessionId)).toEqual({ expected: { cash: 2100 }, salesCount: 1, variance: { cash: 0 } })
       })
 
-      // Statuses written by hand, here and in Q3: through the code such a refund finishes on another session only (Q9).
+      // The status is written by hand, as in Q3.
       it('P3: a refund unfinished at the reopened session’s close comes off its later reading', async () => {
         const session = await openDrawer()
         const { variantA } = await seed(container)
@@ -1258,6 +1266,8 @@ medusaIntegrationTestRunner({
         await reads([other], 1100, 0)
       })
 
+      // The status is written by hand. No command finishes a refund on a session with a closure (Q9); only the order lock lost at the
+      // very end of a run, after its last check, leaves this state.
       it('Q3: a refund unfinished at the reopened session’s close comes off there later, not off the closure that names it', async () => {
         const session = await openDrawer(), other = await openDrawer()
         const { variantA } = await seed(container)
@@ -1299,6 +1309,23 @@ medusaIntegrationTestRunner({
         await settle(other, { cash: 100 }, { refundIds: [refundId] })
         await reads([session, alias], 2100, 1)
         await reads([other], 100, 0)
+      })
+
+      // A limit by decision (README, "Known limit for a refund that was finished before the register was opened again"): the store can't tell this
+      // honest late payout from the same refund paid twice, so the next close stops too. Changing these figures is a decision, not a fix.
+      it('Q10: a refund finished before the reopening but paid out after its close stops both closes, at +10.00 and at -10.00', async () => {
+        const session = await openDrawer(), other = await openDrawer()
+        const { variantA } = await seed(container)
+        const [placed] = await applied([sale(variantA, session.sessionId)])
+        const refundIds = [await cashRefund(session, placed.serverRefs.orderId as string)]
+        const alias = await resume(session)
+        await refused(alias, 2100, 1000, { refundIds: [] })
+        await approved(alias, 2100, 1000, { refundIds: [] })
+        await reads([session, alias], 1100, 1, 2100)
+        await refused(other, 100, -1000, { refundIds })
+        await approved(other, 100, -1000, { refundIds })
+        await reads([other], 1100, 0, 100)
+        await reads([session, alias], 1100, 1, 2100)
       })
 
       it.each(['sale after', 'sale exactly at', 'refund exactly at'])('Q4: a %s the reopening goes to the closure that has it', async kind => {
