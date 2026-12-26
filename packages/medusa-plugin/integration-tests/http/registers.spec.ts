@@ -1051,6 +1051,67 @@ medusaIntegrationTestRunner({
         expect(failed).toBe(true)
       })
 
+      it('N1/N4: only the first closure counts a listed sale, including when backfill marks it refused', async () => {
+        const first = await openDrawer(), second = await openDrawer()
+        const { variantB } = await seed(container)
+        const order = sale(variantB, second.sessionId)
+        const [placed] = await applied([order])
+        const orderId = placed.serverRefs.orderId
+        const fields = { orderIds: [order.payload.clientOrderId] }, counted = { cash: 2100 }, variance = { cash: 1000 }
+        const firstRow = await settle(first, counted, fields)
+        expect(await loadSessionFigures(container, second.sessionId)).toEqual({ expected: counted, salesCount: 1 })
+        const closing = submit(second, counted, fields)
+        const response = await post([close(second.sessionId), closing])
+        expect(response.data.results[1]).toMatchObject({ status: 'rejected', error: { code: 'register_approval_required', data: { variance } } })
+        const auth = await api.post('/tally/v1/register-approvals', { sessionId: second.sessionId, variance,
+          email: 'register-admin@example.com', password: 'integration-test-password' }, { headers })
+        const approved = { ...closing, id: randomUUID(), payload: { ...closing.payload, approval: auth.data.approval } }
+        const [stored] = await applied([approved])
+        expect(stored.register.closure).toMatchObject({ expected: { cash: 1100 }, variance, approvalVerified: true })
+        expect(await loadSessionFigures(container, first.sessionId)).toEqual({ expected: counted, salesCount: 1, variance: { cash: 0 } })
+        expect(await loadSessionFigures(container, second.sessionId)).toEqual({ expected: { cash: 1100 }, salesCount: 0, variance })
+
+        await pg()('order').where({ id: orderId }).update({ status: 'canceled' })
+        await pg()('tally_command').where({ id: order.id }).update({ status: 'rejected', result: { error: {
+          code: 'platform_error', data: { platformCode: 'TALLY_ADMIN_REJECTED', orderId } } } })
+        const info = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
+        const script = require('../../.medusa/server/src/scripts/tally-ledger-backfill-rejected') as typeof import('../../src/scripts/tally-ledger-backfill-rejected')
+        for (const args of [[], ['apply']]) {
+          info.mockClear()
+          await script.default({ container, args })
+          expect(info).toHaveBeenCalledWith(`tally_ledger_backfill_rejected: session ${first.sessionId} (closed): expected cash 2100 -> 1100; salesCount 1 -> 0; variance cash 0 -> 1000; orders ${orderId}`)
+          expect(info).toHaveBeenCalledWith(`tally_ledger_backfill_rejected: session ${second.sessionId} (closed): expected cash 1100 -> 1100; salesCount 0 -> 0; variance cash 1000 -> 1000; orders ${orderId}`)
+        }
+        expect(await loadSessionRejected(container, first.sessionId)).toEqual({ count: 1, byMethod: { cash: 1000 } })
+        expect(await loadSessionRejected(container, second.sessionId)).toEqual({ count: 0, byMethod: {} })
+        const [resent] = await applied([submit(first, counted, { ...fields, closureId: firstRow.id })])
+        expect(resent.register.closure).toMatchObject({ expected: counted, variance: { cash: 0 } })
+      })
+
+      it('N2: a closure filed under an alias counts its own listed sale under both session ids', async () => {
+        const session = await openDrawer(), alias = await resume(session)
+        const { variantB } = await seed(container)
+        const order = sale(variantB, alias.sessionId)
+        await applied([order])
+        await settle(alias, { cash: 2100 }, { orderIds: [order.payload.clientOrderId] })
+        for (const { sessionId } of [session, alias]) {
+          expect(await loadSessionFigures(container, sessionId)).toEqual({ expected: { cash: 2100 }, salesCount: 1, variance: { cash: 0 } })
+        }
+      })
+
+      it.each([0, 400])('N3: the named payment follows its session when %i is sessionless', async sessionless => {
+        const first = await openDrawer(), second = await openDrawer()
+        const { variantB } = await seed(container)
+        const named = { ...payment(1000 - sessionless), sessionId: second.sessionId }
+        const order = splitSale(variantB, second.sessionId, sessionless ? [named, payment(sessionless)] : [named])
+        await applied([order])
+        const fields = { orderIds: [order.payload.clientOrderId] }
+        expect((await settle(first, { cash: 1100 + sessionless }, fields)).expected).toEqual({ cash: 1100 + sessionless })
+        const expected = { cash: 2100 - sessionless }
+        await settle(second, expected, fields)
+        expect(await loadSessionFigures(container, second.sessionId)).toEqual({ expected, salesCount: sessionless ? 0 : 1, variance: { cash: 0 } })
+      })
+
       it('backfill reports only the earlier payment on another drawer’s sale in a resumed closure', async () => {
         const session = await openDrawer(), other = await openDrawer()
         const { variantB } = await seed(container)

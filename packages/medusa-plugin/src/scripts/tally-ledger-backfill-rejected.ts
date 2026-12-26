@@ -22,6 +22,7 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     knex.raw("metadata->>'tally_client_id' as client"),
     knex.raw('array(select distinct session_id from tally_register_session_alias a where "order".created_at < a.created_at) as "beforeResume"')]
   const closures = await knex('tally_register_closure').select('session_id', 'order_ids', 'held_payments')
+    .select(knex.raw('(dense_rank() over (order by created_at))::int as chronology'))
   const aliases = await knex('tally_register_session_alias').select('id', 'session_id')
   const claimed = new Set<string>(closures.flatMap(row => (row.held_payments ?? []).map(payment => payment.clientPaymentId)))
   const contribution = (order: ReceivedOrder, id: string) => {
@@ -29,7 +30,9 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     const sessionIds = [id, ...aliases.filter(row => row.session_id === id).map(row => row.id)]
     // Marking an order never removes money the drawer named, including this closure's own held payments.
     const listed = !!closure?.order_ids.includes(order.client)
-    const candidates = !closure || listed || order.beforeResume.includes(id) ? [order] : []
+    const claimedSale = closure && Array.isArray(order.payments) && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))
+      && closures.some(row => row.chronology < closure.chronology && row.order_ids.includes(order.client))
+    const candidates = !closure || listed || order.beforeResume.includes(id) ? [{ ...order, claimedSale }] : []
     const selected = selectSessionPayments(candidates, { sessionIds, closed: listed, claimed })
     return { count: selected.count, byMethod: deriveRejected(selected.orders).byMethod }
   }
@@ -39,6 +42,7 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     const candidates = new Set<string>([...ids.map(id => aliases.find(row => row.id === id)?.session_id ?? id),
       ...closures.filter(row => row.order_ids.includes(order.client)).map(row => row.session_id)])
     return [...candidates].filter(id => {
+      if (closures.some(row => row.session_id === id && row.order_ids.includes(order.client))) return true
       const { count, byMethod } = contribution(order, id)
       return count > 0 || Object.keys(byMethod).length > 0
     })

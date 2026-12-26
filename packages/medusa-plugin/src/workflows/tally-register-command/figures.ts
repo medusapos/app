@@ -6,7 +6,7 @@ import type TallyRegisterModuleService from '../../modules/tally-register/servic
 import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
-export type FigureOrder = { listed?: boolean; session?: string | null; payments: Payment[] }
+export type FigureOrder = { listed?: boolean; claimedSale?: boolean; session?: string | null; payments: Payment[] }
 type ClosureLists = Pick<RegisterClosureSubmitV7Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds'>
 type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
@@ -17,7 +17,7 @@ export function selectSessionPayments(orders: FigureOrder[], selection: PaymentS
   const named = new Set(held.map(payment => payment.clientPaymentId))
   let count = 0
   const selected = orders.map(order => {
-    const sale = (order.listed ?? closed) || (order.session != null && sessionIds.includes(order.session))
+    const sale = !order.claimedSale && ((order.listed ?? closed) || (order.session != null && sessionIds.includes(order.session)))
     if (sale) count++
     const payments = Array.isArray(order.payments) ? order.payments.filter(payment => {
       if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId)))) return false
@@ -90,6 +90,10 @@ const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is tru
 
 function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
   const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
+  if (input.closure) query.select(query.client.raw(`case when exists (select from jsonb_array_elements(case when jsonb_typeof(metadata->'tally_payments') = 'array'
+    then metadata->'tally_payments' end) p where jsonb_typeof(p) = 'object' and (jsonb_typeof(p->'sessionId') = 'string' and p->>'sessionId' <> '') is not true)
+    then exists (select from tally_register_closure c where c.order_ids @> jsonb_build_array(metadata->>'tally_client_id')
+      and c.created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')) end as "claimedSale"`, [input.sessionIds[0]]))
   query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
   // The reopened till only lists the rows it still knows about.
