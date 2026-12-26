@@ -564,7 +564,7 @@ describe('order detail Receipt (row 10.3)', () => {
     let db: RxDatabase;
     beforeEach(async () => {
       addRxPlugin(RxDBDevModePlugin);
-      db = await createRxDatabase({ name: `reprint${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+      db = await createRxDatabase({ name: `reprint${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
       const printers = await addPrinterProfileCollection(db);
       await printers.insert(BUILT_IN_PRINTER);
       await printers.insert({ id: 'counter', name: 'Counter', connectionType: 'network', vendor: 'epson',

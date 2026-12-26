@@ -449,6 +449,16 @@ describe('session storage', () => {
     storage.setItem('medusapos.session', JSON.stringify({ ...session, capabilities: { orderCreate: 3, register } }));
     expect(loadSession(storage)?.capabilities).toEqual({ orderCreate: 3 });
   });
+  it('a saved session keeps paymentOutcomes across a reload, and drops a malformed one', () => {
+    const storage = memoryStorage();
+    const saved = { ...session, capabilities: { orderCreate: 3, paymentOutcomes: 1 } };
+    saveSession(storage, saved);
+    expect(loadSession(storage)).toEqual(saved);
+    for (const paymentOutcomes of [0, '1', 1.5]) {
+      storage.setItem('medusapos.session', JSON.stringify({ ...session, capabilities: { orderCreate: 3, paymentOutcomes } }));
+      expect(loadSession(storage)?.capabilities).toEqual({ orderCreate: 3 });
+    }
+  });
   it('a saved session keeps registerApproval across a reload', () => {
     const storage = memoryStorage();
     for (const thresholdMinor of [0, 500]) {

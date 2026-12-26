@@ -114,7 +114,8 @@ function PickerChip({ tags, chosen, onPress, onClear, copy, compact, multiple }:
           </Text>
         </Pressable>
       </PopoverTrigger>
-      <PopoverContent testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }} {...webKeys}>
+      {/* No bottom sheet on a phone: it would take the focus from the search field. */}
+      <PopoverContent sheet={false} testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }} {...webKeys}>
         {plain ? null : <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />}
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">

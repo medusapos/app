@@ -184,7 +184,7 @@ beforeEach(() => {
   vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
   vi.mocked(useOutstandingSales).mockReturnValue([]);
   // Not null by default: the order store is open unless a test says otherwise (#86 review, item 5).
-  vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false) });
 });
 
 describe('Sale sync line (syncStatusQuiet)', () => {
@@ -1906,6 +1906,17 @@ describe('ProductsScreen cart settings', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it('on a phone the quick discount keypad is no bottom sheet and leaves the focus in the field', async () => {
+    setWindowWidth(390, 844);
+    await mount();
+    fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Quick discount 1'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-7'));
+    expect((screen.getByLabelText('Quick discount 1') as HTMLInputElement).value).toBe('7');
+  });
+
   it('a typed 0 empties a quick discount key', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -3151,7 +3162,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       const [savesInFlight, setSavesInFlight] = useState(0);
       // Not null: these tests are about the hung-save mechanics, not the order-store-open gate (#86 review, item 5).
       return { orders: { eventBulks$: NEVER } as never, state: { pending: 0, sending: false }, recent: [], savesInFlight, stuckCommandIds: [], isStored,
-        flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(),
+        flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined),
         async record(order: PosOrder) {
           setSavesInFlight((count) => count + 1);
           try { await record(order); } finally { setSavesInFlight((count) => count - 1); }

@@ -94,7 +94,7 @@ function addSaleLines() { act(() => { sale.add(entries[0], traits); sale.add(ent
 
 beforeEach(() => {
   setWindowWidth(1280, 0);
-  vi.mocked(useOutboxContext).mockReturnValue({ orders: null, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: null, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false) });
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -437,7 +437,7 @@ describe('store settings on the POS screen', () => {
 describe('the cash drawer on Continue', () => {
   const EPOS_URL = 'http://10.0.0.5:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
   it('a cash sale whose save threw opens the drawer once when the outbox confirms it stored, and Continue opens no more', async () => {
-    const db = await createRxDatabase({ name: `continue${randomToken(8)}`, storage: getRxStorageMemory() });
+    const db = await createRxDatabase({ name: `continue${randomToken(8)}`, multiInstance: false, storage: getRxStorageMemory() });
     try {
       await (await addPrinterProfileCollection(db)).insert({ id: 'counter', name: 'Counter', connectionType: 'network',
         vendor: 'epson', address: '10.0.0.5', port: 9100, language: 'esc-pos', autoOpenDrawer: true });
@@ -473,7 +473,7 @@ describe('the paid screen network receipt', () => {
   const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
   const eposCalls = () => requests.mock.calls.filter(([url]) => String(url).includes('/epos/'));
   beforeEach(async () => {
-    db = await createRxDatabase({ name: `paid${randomToken(8)}`, storage: getRxStorageMemory() });
+    db = await createRxDatabase({ name: `paid${randomToken(8)}`, multiInstance: false, storage: getRxStorageMemory() });
     await (await addPrinterProfileCollection(db)).insert({ id: 'counter', name: 'Counter', connectionType: 'network',
       vendor: 'epson', address: '10.0.0.5', port: 9100, language: 'esc-pos', autoOpenDrawer: true });
     vi.stubGlobal('fetch', requests);
