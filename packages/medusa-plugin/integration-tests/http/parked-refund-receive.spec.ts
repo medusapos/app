@@ -102,7 +102,7 @@ medusaIntegrationTestRunner({
       else expect(before.returns.map(([id]) => id)).not.toContain(current.return_id)
       const entry = await ledger(item.id), { reason, ...rest } = command.needs_admin_reason
       expect(entry).toEqual({ ...command, updated_at: expect.any(Date), needs_admin_reason: { ...rest, ...(reason && reason !== 'goods_returned' && { reason }), step: 'refund',
-        message: `Goods recorded from return ${current.return_id} for refund ${prior.id}. This command moved no money. Run tally-ledger-resolve ${item.id} resume, or tally-ledger-resolve ${item.id} apply <medusaRefundId> if Medusa already shows this refund's money.` } })
+        message: `Goods recorded from return ${current.return_id} for refund ${prior.id}. This command moved no money. If the customer is still owed this refund, run tally-ledger-resolve ${item.id} resume: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${item.id} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.` } })
       expectNoAmountToPay(entry.needs_admin_reason.message)
       return current.return_id as string
     }
@@ -511,7 +511,8 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), start = await stock(), item = await stop(sale, unit(sale), 'receiveStep')
       const { return_id: own } = await row(item.id)
       await post(`/admin/returns/${own}/cancel`)
-      expect(await parks(sale, item, 'resume', { step: 'return' })).toContain(`Return ${own} is canceled`)
+      expect(await parks(sale, item, 'resume', { step: 'return' })).toBe(`Return ${own} is canceled. This run moved no money and no stock. Run tally-ledger-resolve ${item.id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${item.id} resume after it.`)
+      expect((await reasonOf(item)).reason).toBeUndefined()
       expect((await row(item.id)).return_id).toBe(own)
       const id = await received(sale, item), returns = [[own, 'canceled'], [id, 'received']].sort()
       expect(id).not.toBe(own)
@@ -606,6 +607,88 @@ medusaIntegrationTestRunner({
       expect(await row(item.id)).toEqual(prior)
       expect(await received(sale, item, 1, 0)).toBe(prior.return_id)
       expect(await stock()).toBe(start + 1)
+    })
+
+    it.each([
+      ['R22', 'Medusa Admin', 1], ['R22', 'the till', 1], ['R23', 'Medusa Admin', 2],
+    ] as const)('%s: keeps the refund parked after %s receives one unit of %i and deletes the return', async (_, by, quantity) => {
+      const sale = await cashSale(), start = await stock(), item = refund(sale, quantity, 400 * quantity, 'cash')
+      if (by === 'the till') {
+        const real = steps().receiveStep
+        jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+          await real(...args)
+          throw new Error('interrupted after Medusa received')
+        })
+        expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+      } else {
+        await stop(sale, item, 'receiveStep')
+        await adminReceive((await row(item.id)).return_id, sale.lineId, 1)
+      }
+      const { return_id: own, received_at } = await row(item.id)
+      expect(received_at).toBeNull()
+      await post(`/admin/returns/${own}/receive`)
+      expect((await api.delete(`/admin/returns/${own}/request`, { headers })).status).toBe(200)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [], money: [], stripe: [] })
+      for (const action of ['resume', 'receive', 'resume'] as const) {
+        expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' }))
+          .toBe(`Return ${own} of this refund was received in Medusa and then deleted there. Its units are already back. This run moved no money and no stock. Receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`)
+        expect(await db()('return').where({ order_id: sale.orderId }).select('id', 'status', 'deleted_at'))
+          .toEqual([{ id: own, status: quantity === 1 ? 'received' : 'partially_received', deleted_at: expect.any(Date) }])
+      }
+    })
+
+    it('R24: replaces a deleted requested return once the other Admin return is canceled', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, unit(sale), 'receiveStep')
+      const { return_id: own } = await row(item.id)
+      await post(`/admin/returns/${own}/receive`)
+      expect((await api.delete(`/admin/returns/${own}/request`, { headers })).status).toBe(200)
+      const outside = await adminRequest(sale, 1)
+      const message = await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'receive' })
+      expect(message).toContain(`Return ${outside} is requested.`)
+      expect(message).not.toContain(own)
+      await post(`/admin/returns/${outside}/cancel`)
+      expect(await parks(sale, item, 'resume', { step: 'return' })).toBe(`Return ${own} is missing. This run moved no money and no stock. Run tally-ledger-resolve ${item.id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${item.id} resume after it.`)
+      expect((await reasonOf(item)).reason).toBeUndefined()
+      const id = await received(sale, item)
+      expect(id).not.toBe(own)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[outside, 'canceled'], [id, 'received']].sort() })
+    })
+
+    it('R25: records the goods once when the refund names a nonexistent return', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ return_id: 'ret_missing' })).toBe(1)
+      expect(await received(sale, item)).not.toBe('ret_missing')
+    })
+
+    it('R26: names the order edit opened just before the receive step', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), real = steps().receiveStep
+      jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+        await edit(sale)
+        return real(...args)
+      })
+      const failure = await resolve(item.id, 'receive').then(() => undefined, error => error)
+      expect(failure?.message).toContain(`the refund stays parked. If an order edit is open, confirm or cancel it. Then run tally-ledger-resolve ${item.id} receive again`)
+      expect(failure.message).not.toContain('Cancel an open return, claim or exchange')
+      const { return_id: own } = await row(item.id)
+      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, 'requested']], money: [], stripe: [] })
+      await endEdit(sale)
+      expect(await received(sale, item, 1, 0)).toBe(own)
+    })
+
+    it('R27: keeps the canceled return when the lock is lost before clearing its id', async () => {
+      const sale = await cashSale(), item = await stop(sale, unit(sale), 'receiveStep'), prior = await row(item.id)
+      await post(`/admin/returns/${prior.return_id}/cancel`)
+      const before = await effects(sale), real = execute().loadRefundOrder
+      jest.spyOn(execute(), 'loadRefundOrder').mockImplementationOnce(async (...args) => {
+        const order = await real(...args)
+        await loseLock(sale)
+        return order
+      })
+      await expect(resolve(item.id, 'receive')).rejects.toThrow()
+      expect(await row(item.id)).toEqual(prior)
+      expect(await effects(sale)).toEqual(before)
     })
   },
 })

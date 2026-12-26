@@ -487,7 +487,10 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
   const checkGoods = async (step: 'return' | 'receive') => {
     if (!ctx.continuing || row.received_at) return
     await probe(ctx.trx, order.id)
-    const ownStatus = row.return_id && (await knex('return').where({ id: row.return_id }).first('status'))?.status
+    const own = row.return_id && await knex('return').where({ id: row.return_id }).first('status', 'deleted_at', 'canceled_at')
+    const ownStatus = own?.status
+    if (own?.deleted_at && (ownStatus === 'received' || ownStatus === 'partially_received'))
+      return stop('receive', `Return ${row.return_id} of this refund was received in Medusa and then deleted there. Its units are already back. This run moved no money and no stock. Receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
     if (ownStatus === 'received') {
       const received = await knex('return_item').where({ return_id: row.return_id }).whereNull('deleted_at')
         .select('item_id').sum<{ item_id: string; units: string }[]>({ units: 'received_quantity' }).groupBy('item_id')
@@ -498,7 +501,12 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
-    if (!outside.length && !noRoom.length) return
+    const canceled = own?.canceled_at || ownStatus === 'canceled'
+    if (!outside.length && !noRoom.length) {
+      if (row.return_id && (!own || own.deleted_at || canceled))
+        return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
+      return
+    }
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
@@ -508,7 +516,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
-    if (row.return_id && ownStatus !== 'canceled') messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
+    if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
       let offeredSame = false
       for (const r of outside) {
