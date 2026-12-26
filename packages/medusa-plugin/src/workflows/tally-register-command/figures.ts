@@ -90,7 +90,10 @@ const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is tru
 
 function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
   const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
-  if (input.closure) query.select(query.client.raw("metadata->>'tally_client_id' as client"))
+  if (input.closure) query.select(query.client.raw(`case when exists (select from jsonb_array_elements(case when jsonb_typeof(metadata->'tally_payments') = 'array'
+    then metadata->'tally_payments' end) p where jsonb_typeof(p) = 'object' and (jsonb_typeof(p->'sessionId') = 'string' and p->>'sessionId' <> '') is not true)
+    then exists (select from tally_register_closure c where c.order_ids @> jsonb_build_array(metadata->>'tally_client_id')
+      and c.created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')) end as "claimedSale"`, [input.sessionIds[0]]))
   query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
   // The reopened till only lists the rows it still knows about.
@@ -103,16 +106,7 @@ function includesMovement(closure: ClosureLists, row: { id: string; beforeResume
   return row.beforeResume || closure.movementIds.includes(row.id)
 }
 
-async function paymentSelection(knex: Knex, input: FiguresInput, orders: (FigureOrder & { client?: string | null })[], held?: HeldPayment[]): Promise<PaymentSelection> {
-  const candidates = input.closure ? orders.filter((order): order is FigureOrder & { client: string } => order.client != null && Array.isArray(order.payments)
-    && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))) : []
-  if (candidates.length) {
-    const claimedSales = new Set(await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements_text(order_ids) sale_id'))
-      .whereRaw('sale_id = any(?)', [candidates.map(order => order.client)])
-      .whereRaw("created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')", [input.sessionIds[0]])
-      .pluck('sale_id'))
-    for (const order of candidates) order.claimedSale = claimedSales.has(order.client)
-  }
+async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[], held?: HeldPayment[]): Promise<PaymentSelection> {
   const ids = new Set(held?.map(payment => payment.clientPaymentId))
   for (const order of orders) if (Array.isArray(order.payments)) for (const payment of order.payments) {
     if (typeof payment?.clientPaymentId === 'string') ids.add(payment.clientPaymentId)
