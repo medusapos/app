@@ -272,8 +272,7 @@ describe('discard a parked sale that no longer opens', () => {
     expect(screen.getByTestId(`open-sale-tab-${id}`)).toBeTruthy();
   });
 
-  // TallyUI only refuses a sale that holds money, so a sale without any opens; the one it lets go without a manager is
-  // cash taken outside a register session.
+  // A sale whose only money is cash taken outside a register session: TallyUI lets it go without a manager.
   it.each(['synced', 'offline'] as const)('rows 8 and 13: a sale TallyUI lets go is discarded without a manager or a cash question (%s)', async (state) => {
     products(state);
     await openTestRegister(store.orders, baseUrl);
