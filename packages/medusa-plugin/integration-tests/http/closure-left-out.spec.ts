@@ -199,10 +199,12 @@ medusaIntegrationTestRunner({
       expect(row).toMatchObject({ expected: { cash: 2100 }, variance: { cash: -1000 }, approval_id: expect.any(String) })
     })
 
-    it.each(['an external payment the reader never took', 'an unknown id'])('OB5 ignores %s', async kind => {
+    it.each(['an external payment the reader never took', 'an external payment whose reader row was deleted', 'an unknown id'])('OB5 ignores %s', async kind => {
       const unknown = kind === 'an unknown id'
       const session = await openDrawer()
       const sale = await sell(session, unknown ? cash : [{ method: 'cash', amountMinor: 600 }, { method: 'external', amountMinor: 400 }])
+      if (kind.endsWith('deleted')) await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: sale.paymentIds[1],
+        amount_minor: 400, currency_code: 'eur', reader_id: 'tmr_A', state: 'cancelled', deleted_at: new Date() })
       const { row } = await settleApproved(session, 1100, leaving(sale, unknown ? [randomUUID()] : sale.paymentIds), unknown ? -1000 : -600)
       expect(row.expected).toEqual(unknown ? { cash: 2100 } : { cash: 1700, external: 400 })
     })
