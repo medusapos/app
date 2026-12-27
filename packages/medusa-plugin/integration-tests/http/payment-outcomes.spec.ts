@@ -6,7 +6,9 @@ import { capturePaymentWorkflow, refundPaymentWorkflow } from '@medusajs/medusa/
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import type { CommandEnvelope, OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { sweepTerminalLegs } from '../../src/modules/tally-terminal/sweep'
+import { TALLY_LEDGER_MODULE } from '../../src/modules/tally-ledger'
 import { TALLY_TERMINAL_MODULE } from '../../src/modules/tally-terminal'
+import { withTerminalLegLocks } from '../../src/modules/tally-terminal/leg-lock'
 import type TallyTerminalModuleService from '../../src/modules/tally-terminal/service'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
@@ -65,13 +67,17 @@ medusaIntegrationTestRunner({
       expect(await ask(entry)).toEqual({ payments: [answer(entry, state, holdReleased)] })
 
     type Mode = 'captured' | 'open' | 'released' | 'none' | 'uncertain' | 'cash' | 'external'
-    async function sell(mode: Mode = 'captured') {
-      const clientPaymentId = randomUUID(), clientOrderId = randomUUID(), createdAt = new Date().toISOString()
-      let pi = ''
-      if (mode !== 'cash' && mode !== 'external') {
-        const collect = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor: 1000, currency: 'eur', readerId: 'tmr_A' }, { headers })
+    const send = (command: CommandEnvelope<OrderCreatePayload>) =>
+      api.post('/tally/v1/commands', { commands: [command] }, { headers, validateStatus: () => true })
+    /** A €10 sale with one payment per amount; `pi` and `entry` are the first one's. */
+    async function sell(mode: Mode = 'captured', amounts = [1000]) {
+      const clientOrderId = randomUUID(), createdAt = new Date().toISOString()
+      const legs = amounts.map(amountMinor => ({ clientPaymentId: randomUUID(), amountMinor, pi: '' }))
+      for (const leg of mode === 'cash' || mode === 'external' ? [] : legs) {
+        const { clientPaymentId, amountMinor } = leg
+        const collect = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
         expect(collect.data).toMatchObject({ ok: true, state: 'pending' })
-        pi = collect.data.paymentIntentId
+        const pi = leg.pi = collect.data.paymentIntentId
         fakeStripe.present('tmr_A', '4242424242424242')
         const query = new URLSearchParams({ clientPaymentId, paymentIntentId: pi })
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ state: 'authorized' })
@@ -91,14 +97,14 @@ medusaIntegrationTestRunner({
         payload: { clientOrderId, createdAt, currency: 'EUR', pricesIncludeTax: true,
           lines: [{ clientLineId: randomUUID(), variantId: data.variantA, quantity: 1, unitPriceMinor: 1000 }],
           subtotalMinor: 840, taxMinor: 160, totalMinor: 1000,
-          payments: [{ clientPaymentId, method: mode === 'cash' ? 'cash' : 'external', amountMinor: 1000,
-            ...(mode === 'cash' ? {} : { reference: pi || 'outside-reader' }) }] },
+          payments: legs.map(({ clientPaymentId, amountMinor, pi }) => ({ clientPaymentId, method: mode === 'cash' ? 'cash' : 'external', amountMinor,
+            ...(mode === 'cash' ? {} : { reference: pi || 'outside-reader' }) })) },
       }
-      const response = await api.post('/tally/v1/commands', { commands: [command] }, { headers, validateStatus: () => true })
+      const response = await send(command)
       let orderId: string
       if (mode === 'none') {
         expect(response.status).toBe(503)
-        const record = await row(clientPaymentId)
+        const record = await row(legs[0].clientPaymentId)
         expect(record).toMatchObject({ state: 'recorded', capture_state: 'none' })
         orderId = record.order_id
       } else {
@@ -106,7 +112,8 @@ medusaIntegrationTestRunner({
         expect(response.data.results[0].status).toBe('applied')
         orderId = response.data.results[0].serverRefs.orderId
       }
-      return { pi, entry: { orderId, clientOrderId, clientPaymentId } }
+      const entries = legs.map(({ clientPaymentId }) => ({ orderId, clientOrderId, clientPaymentId }))
+      return { pi: legs[0].pi, entry: entries[0], pis: legs.map(leg => leg.pi), entries, command }
     }
 
     it('OA1 returns captured without changing records or calling Stripe', async () => {
@@ -300,6 +307,168 @@ medusaIntegrationTestRunner({
       await refundPaymentWorkflow(container).run({ input: { payment_id: payment.id, amount: 10 } })
       expect(fakeStripe.counters.refunds).toBe(1)
       await check(entry, 'captured')
+    })
+
+    const captureState = async (entry: Entry) => (await leg(entry).first()).capture_state
+    /** Finds the warnings about a payment that hold `words`, from here on. */
+    const warnings = () => {
+      const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+      return (entry: Entry, words: string) =>
+        warn.mock.calls.map(([message]) => String(message)).filter(message => message.includes(entry.clientPaymentId) && message.includes(words))
+    }
+    const ARRIVED = 'has now arrived'
+    /** The requests the plugin's own Stripe client sends while `fn` runs. */
+    async function stripeRequests(fn: () => Promise<unknown>) {
+      const fetch = jest.spyOn(globalThis, 'fetch')
+      await fn()
+      const calls = fetch.mock.calls.filter(([url]) => String(url).startsWith('https://api.stripe.com/'))
+        .map(([url, init]) => `${init?.method ?? 'GET'} ${new URL(String(url)).pathname}`)
+      fetch.mockRestore()
+      return calls
+    }
+
+    it('OC1 a retry records a payment Stripe already took in full, without a new capture', async () => {
+      const logged = warnings()
+      for (const mode of ['none', 'uncertain'] as const) {
+        const { entry, pi } = await sell(mode)
+        fakeStripe.setIntentStatus(pi, 'succeeded')
+        const before = fakeStripe.counters.captures
+        expect(await stripeRequests(sweep)).toEqual([`GET /v1/payment_intents/${pi}`])
+        await sweep()
+        await check(entry, 'captured')
+        expect(await capturesOf(entry.clientPaymentId)).toHaveLength(1)
+        expect(fakeStripe.counters.captures).toBe(before)
+        expect(logged(entry, ARRIVED)).toEqual([])
+      }
+    })
+
+    it('OC2 a retry records nothing when Stripe took another amount', async () => {
+      const logged = warnings()
+      for (const mode of ['none', 'uncertain'] as const) for (const expected of [1000, 600]) {
+        const { entry, pi } = await sell(mode)
+        fakeStripe.setIntentStatus(pi, 'succeeded')
+        fakeStripe.setAmountReceived(pi, 600)
+        await leg(entry).update({ amount_minor: expected })
+        for (const pass of [1, 2]) {
+          await sweep()
+          await check(entry, 'unknown')
+          expect(await captureState(entry)).toBe('uncertain')
+          expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
+          expect(logged(entry, `(${pi}): received 600, expected ${expected} on the leg and 1000 in Medusa. A person must check this payment.`)).toHaveLength(pass)
+        }
+      }
+    })
+
+    it('OC3 a retry captures nothing while Stripe does not answer the read', async () => {
+      const logged = warnings()
+      for (const mode of ['none', 'uncertain'] as const) {
+        const { entry, pi } = await sell(mode)
+        const capture = jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment')
+        fakeStripe.failNext('/v1/payment_intents/' + pi, 'network')
+        await sweep()
+        expect(capture).not.toHaveBeenCalled()
+        expect(fakeStripe.intent(pi)).toMatchObject({ status: 'requires_capture', amount_received: 0 })
+        expect(await captureState(entry)).toBe('uncertain')
+        expect(logged(entry, 'payment_capture_uncertain')).toHaveLength(1)
+        await check(entry, 'unknown')
+        await sweep()
+        await check(entry, 'captured')
+        expect(fakeStripe.intent(pi)).toMatchObject({ status: 'succeeded', amount_received: 1000 })
+        capture.mockRestore()
+      }
+    })
+
+    it('OC4 a resend of order.create checks an uncertain payment, each card part alone', async () => {
+      const { entries: [short, full], pis, command } = await sell('none', [600, 400])
+      // The store stops again after two captures without an answer: both rows are uncertain, the command is unfinished.
+      for (const _ of pis) fakeStripe.failNextCapture({ kind: 'network' })
+      jest.spyOn(container.resolve<any>(TALLY_LEDGER_MODULE), 'complete').mockRejectedValueOnce(new Error('crash after capture'))
+      expect((await send(command)).status).toBe(503)
+      for (const entry of [short, full]) expect(await captureState(entry)).toBe('uncertain')
+      for (const pi of pis) fakeStripe.setIntentStatus(pi, 'succeeded')
+      fakeStripe.setAmountReceived(pis[0], 500)
+      const { data: { results: [result] } } = await send(command)
+      expect(result).toMatchObject({ status: 'applied',
+        warnings: [{ code: 'payment_capture_uncertain', clientPaymentId: short.clientPaymentId, paymentIntentId: pis[0] }] })
+      expect(result.warnings).toHaveLength(1)
+      expect(await ask(short, full)).toEqual({ payments: [answer(short, 'unknown'), answer(full, 'captured')] })
+      expect(await captureState(short)).toBe('uncertain')
+      expect(await capturesOf(short.clientPaymentId)).toHaveLength(0)
+      expect(await capturesOf(full.clientPaymentId)).toHaveLength(1)
+      expect(fakeStripe.counters.captures).toBe(0)
+    })
+
+    it('OC5 the first capture of a sale asks Stripe nothing more', async () => {
+      let sale!: Awaited<ReturnType<typeof sell>>
+      const requests = await stripeRequests(async () => { sale = await sell() })
+      const read = `GET /v1/payment_intents/${sale.pi}`
+      // One read by the till's status poll, one by order.create's plan check.
+      expect(requests.filter(request => request.includes('/payment_intents/'))).toEqual([read, read])
+      const crashed = await sell('none')
+      expect(await stripeRequests(() => send(crashed.command))).toEqual([])
+      await check(crashed.entry, 'captured')
+    })
+
+    it('OC6 a payment reported as not taken that arrives after all is logged once', async () => {
+      const logged = warnings()
+      for (const inMedusa of [false, true]) {
+        const { entry, pi } = await sell('open')
+        fakeStripe.setIntentStatus(pi, 'succeeded')
+        if (inMedusa) {
+          const [payment] = await paymentsOf((await leg(entry).first()).payment_session_id)
+          await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
+        }
+        // A sweep that cannot write the row says nothing yet.
+        jest.spyOn(container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE), 'updateTallyTerminalPayments')
+          .mockRejectedValueOnce(new Error('no write'))
+        await sweep()
+        await check(entry, 'failed', false)
+        expect(logged(entry, ARRIVED)).toEqual([])
+        for (let pass = 0; pass < 2; pass++) await sweep()
+        await check(entry, 'captured')
+        expect(await capturesOf(entry.clientPaymentId)).toHaveLength(1)
+        const lines = logged(entry, ARRIVED)
+        expect(lines).toHaveLength(1)
+        for (const part of [entry.orderId, pi, 'reported as not taken', 'also paid another way']) expect(lines[0]).toContain(part)
+      }
+    })
+
+    it('OC7 leaves a failed payment alone while another request holds its lock', async () => {
+      const { entry, pi } = await sell('open')
+      fakeStripe.setIntentStatus(pi, 'succeeded')
+      expect(await stripeRequests(() => withTerminalLegLocks(container, [entry.clientPaymentId], sweep))).toEqual([])
+      await check(entry, 'failed', false)
+      expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
+    })
+
+    it('OC8 returns unknown for a deleted payment row', async () => {
+      const { entry } = await sell()
+      await leg(entry).update({ deleted_at: new Date() })
+      await check(entry, 'unknown')
+    })
+
+    it('OC9 answers the rest of a batch that holds an id with a NUL character', async () => {
+      const { entry } = await sell()
+      const broken = { ...entry, clientPaymentId: 'a\0b' }
+      expect(await ask(broken, entry)).toEqual({ payments: [answer(broken, 'unknown'), answer(entry, 'captured')] })
+    })
+
+    it('OC10 a retry treats an open, processing, cancelled or recorded payment as before', async () => {
+      for (const mode of ['none', 'uncertain'] as const) {
+        const { entry: recorded } = await sell(mode)
+        const [payment] = await paymentsOf((await leg(recorded).first()).payment_session_id)
+        await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
+        expect((await stripeRequests(sweep)).filter(request => request.endsWith('/' + payment.data.id))).toEqual([])
+        await check(recorded, 'captured')
+        for (const [status, state, released] of [['requires_capture', 'captured'], ['processing', 'unknown'], ['canceled', 'failed', true]] as const) {
+          const { entry, pi } = await sell(mode)
+          fakeStripe.setIntentStatus(pi, status)
+          await sweep()
+          await check(entry, state, released)
+          expect(await captureState(entry)).toBe(state === 'unknown' ? 'uncertain' : state)
+          expect(await capturesOf(entry.clientPaymentId)).toHaveLength(state === 'captured' ? 1 : 0)
+        }
+      }
     })
   },
 })

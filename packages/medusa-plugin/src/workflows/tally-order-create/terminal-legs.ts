@@ -9,7 +9,9 @@ import { paymentModuleConfig, stripeRegistration, terminalConfig } from '../../m
 import type TallyTerminalModuleService from '../../modules/tally-terminal/service'
 import type { TallyTerminalPaymentRecord } from '../../modules/tally-terminal/service'
 import { stripeTerminal, type StripePaymentIntent, type StripeTerminal } from '../../modules/tally-terminal/stripe-terminal'
+import { medusaSumMinor } from '../tally-order-refund/price'
 import { exactTotalMinor } from './cash-rounding'
+import { currencyDecimals } from './money'
 
 // order.create's card legs on a Stripe smart reader (ADR 0027 section 4). A payment is a terminal leg when its
 // clientPaymentId has a tally_terminal_payment row; every other payment is untouched.
@@ -170,12 +172,23 @@ export async function unrecordTerminalLegs(container: MedusaContainer, rowIds: s
   if (rowIds.length) await records(container).updateTallyTerminalPayments({ selector: { id: rowIds }, data: { state: 'authorized', order_id: null } })
 }
 
+/** Whether Stripe received exactly what the leg and Medusa's payment expect; warns when not, for a person to look. */
+export function receivedAsExpected(container: MedusaContainer, row: Pick<Row, 'client_payment_id' | 'amount_minor'>,
+  payment: { raw_amount?: unknown; currency_code: string }, pi: StripePaymentIntent): boolean {
+  const medusaMinor = medusaSumMinor(currencyDecimals(payment.currency_code), [(payment.raw_amount as { value: string }).value])
+  if (pi.amount_received === Number(row.amount_minor) && pi.amount_received === medusaMinor) return true
+  container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal sweep: ${row.client_payment_id} (${pi.id}): received ${pi.amount_received}, expected ${row.amount_minor} on the leg and ${medusaMinor} in Medusa. A person must check this payment.`)
+  return false
+}
+
 /**
  * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
  * `rowIds` are the legs' tally_terminal_payment ids; each row is re-read, so the caller holds the legs' locks.
+ * A retry (`retry`, or an uncertain row) reads the PaymentIntent first: Medusa's provider answers a payment Stripe
+ * already took as captured in full, whatever was received. A first capture sends no such read.
  */
-export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[]): Promise<Warning[]> {
+export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[], retry = false): Promise<Warning[]> {
   if (!rowIds.length) return []
   const rows = (await records(container).listTallyTerminalPayments({ id: rowIds })).filter(row =>
     row.state === 'recorded' && row.order_id === orderId && (row.capture_state === 'none' || row.capture_state === 'uncertain'))
@@ -186,6 +199,20 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
+    const ids = { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id! }
+    if (!found.captured_at && (retry || row.capture_state === 'uncertain')) {
+      let pi: StripePaymentIntent | null = null
+      try {
+        pi = await stripeFor(container).retrievePaymentIntent(row.payment_intent_id!)
+      } catch (error) {
+        container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally order.create: capture of ${row.payment_intent_id} not retried, Stripe could not be asked: ${(error as Error).message}`)
+      }
+      if (!pi || (pi.status === 'succeeded' && !receivedAsExpected(container, row, found, pi))) {
+        await set('uncertain')
+        warnings.push({ code: 'payment_capture_uncertain', ...ids })
+        continue
+      }
+    }
     try {
       if (!found.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: found.id } })
       await set('captured')
@@ -193,7 +220,6 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
     } catch (error) {
       container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally order.create: capture of ${row.payment_intent_id} failed: ${(error as Error).message}`)
     }
-    const ids = { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id! }
     const stripe = stripeFor(container)
     const decision = captureFailureDecision((await reread(stripe, row.payment_intent_id!))?.status ?? null)
     if (decision === 'uncertain') {
