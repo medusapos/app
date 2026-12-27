@@ -1121,7 +1121,9 @@ medusaIntegrationTestRunner({
 
     /** Holds each addOrderTransactions call until `n` of them arrived (bounded). */
     const meet = (n: number) => {
-      const proto = Object.getPrototypeOf(container.resolve(Modules.ORDER)), add = proto.addOrderTransactions
+      const proto = Object.getPrototypeOf(container.resolve(Modules.ORDER))
+      if (jest.isMockFunction(proto.addOrderTransactions)) (proto.addOrderTransactions as any).mockRestore()
+      const add = proto.addOrderTransactions
       let count = 0, open!: () => void
       const all = new Promise<void>(resolve => { open = resolve })
       const spy = jest.spyOn(proto, 'addOrderTransactions').mockImplementation(async function (this: any, ...args: any[]) {
@@ -1142,7 +1144,9 @@ medusaIntegrationTestRunner({
     })
     it('R2012-P3b the check runs while an Admin capture is about to add its transaction', async () => {
       const { entry, pi } = await sell('uncertain')
-      const proto = Object.getPrototypeOf(container.resolve(Modules.ORDER)), add = proto.addOrderTransactions
+      const proto = Object.getPrototypeOf(container.resolve(Modules.ORDER))
+      if (jest.isMockFunction(proto.addOrderTransactions)) (proto.addOrderTransactions as any).mockRestore()
+      const add = proto.addOrderTransactions
       let reach!: () => void, free!: () => void, n = 0
       const reached = new Promise<void>(r => { reach = r }), freed = new Promise<void>(r => { free = r })
       const spy = jest.spyOn(proto, 'addOrderTransactions').mockImplementation(async function (this: any, ...args: any[]) {
