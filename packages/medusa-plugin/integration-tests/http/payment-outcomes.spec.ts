@@ -408,8 +408,9 @@ medusaIntegrationTestRunner({
       const read = `GET /v1/payment_intents/${sale.pi}`
       // One read by the till's status poll, one by order.create's plan check.
       expect(requests).toEqual([read, read])
+      // The order exists by now, so sending the sale again is a second look: one read.
       const crashed = await sell('none')
-      expect(await stripeRequests(() => send(crashed.command))).toEqual([])
+      expect(await stripeRequests(() => send(crashed.command))).toEqual([`GET /v1/payment_intents/${crashed.pi}`])
       await check(crashed.entry, 'captured')
     })
 
@@ -462,7 +463,7 @@ medusaIntegrationTestRunner({
         const { entry: recorded } = await sell(mode)
         const [payment] = await paymentsOf((await leg(recorded).first()).payment_session_id)
         await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
-        expect((await stripeRequests(sweep)).filter(request => request.endsWith('/' + payment.data.id))).toEqual([])
+        expect((await stripeRequests(sweep)).filter(request => request.endsWith('/' + payment.data.id))).toHaveLength(1)
         await check(recorded, 'captured')
         for (const [status, state, released] of [['requires_capture', 'captured'], ['processing', 'unknown'], ['canceled', 'failed', true]] as const) {
           const { entry, pi } = await sell(mode)
@@ -473,6 +474,121 @@ medusaIntegrationTestRunner({
           expect(await capturesOf(entry.clientPaymentId)).toHaveLength(state === 'captured' ? 1 : 0)
         }
       }
+    })
+
+    const resend = async (command: CommandEnvelope<OrderCreatePayload>) => {
+      const response = await send(command)
+      expect(response.status).toBe(200)
+      expect(response.data.results[0].status).toBe('applied')
+      return response.data.results[0]
+    }
+    const unconfirmed = ({ clientPaymentId }: Entry, paymentIntentId: string) => ({ code: 'payment_capture_uncertain', clientPaymentId, paymentIntentId })
+    /** Presses Capture in Medusa Admin; answers how to read what Medusa then holds. */
+    const adminCapture = async (entry: Entry) => {
+      const [{ id }] = await paymentsOf((await leg(entry).first()).payment_session_id)
+      expect((await api.post(`/admin/payments/${id}/capture`, {}, { headers })).status).toBe(200)
+      return async () => [await pg()('payment').where({ id }).first(), await pg()('capture').where({ payment_id: id })]
+    }
+
+    it('OC11 a sale sent again before its capture compares what Stripe received', async () => {
+      const logged = warnings()
+      for (const received of [600, 1000]) {
+        const { entry, pi, command } = await sell('none')
+        fakeStripe.setIntentStatus(pi, 'succeeded')
+        fakeStripe.setAmountReceived(pi, received)
+        const result = await resend(command), full = received === 1000
+        expect(result.warnings).toEqual(full ? undefined : [unconfirmed(entry, pi)])
+        for (const looks of [1, 2]) {
+          expect(await captureState(entry)).toBe(full ? 'captured' : 'uncertain')
+          await check(entry, full ? 'captured' : 'unknown')
+          expect(await capturesOf(entry.clientPaymentId)).toHaveLength(full ? 1 : 0)
+          expect(logged(entry, `(${pi}): received 600, expected 1000 on the leg and 1000 in Medusa.`)).toHaveLength(full ? 0 : looks)
+          await sweep()
+        }
+      }
+      const { entries: [short, full], pis, command } = await sell('none', [600, 400])
+      for (const pi of pis) fakeStripe.setIntentStatus(pi, 'succeeded')
+      fakeStripe.setAmountReceived(pis[0], 500)
+      expect((await resend(command)).warnings).toEqual([unconfirmed(short, pis[0])])
+      expect(await ask(short, full)).toEqual({ payments: [answer(short, 'unknown'), answer(full, 'captured')] })
+      expect(await capturesOf(short.clientPaymentId)).toHaveLength(0)
+      expect(await capturesOf(full.clientPaymentId)).toHaveLength(1)
+      expect(fakeStripe.counters.captures).toBe(0)
+    })
+
+    it('OC12 a sale sent again captures an open hold once, and nothing while Stripe does not answer', async () => {
+      const open = await sell('none')
+      expect((await resend(open.command)).warnings).toBeUndefined()
+      await sweep()
+      await check(open.entry, 'captured')
+      expect(await capturesOf(open.entry.clientPaymentId)).toHaveLength(1)
+      expect(fakeStripe.counters.captures).toBe(1)
+
+      const { entry, pi, command } = await sell('none')
+      const capture = jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment')
+      fakeStripe.failNext('/v1/payment_intents/' + pi, 'network')
+      expect((await resend(command)).warnings).toEqual([unconfirmed(entry, pi)])
+      expect(capture).not.toHaveBeenCalled()
+      expect(fakeStripe.intent(pi)).toMatchObject({ status: 'requires_capture', amount_received: 0 })
+      expect(await captureState(entry)).toBe('uncertain')
+      await check(entry, 'unknown')
+      await sweep()
+      await check(entry, 'captured')
+      expect(fakeStripe.counters.captures).toBe(2)
+    })
+
+    it('OC13 a capture made in Medusa Admin is compared before an unconfirmed payment counts as captured', async () => {
+      const logged = warnings()
+      for (const mode of ['uncertain', 'none'] as const) for (const received of [600, 0, 1000, 'no answer'] as const) {
+        const { entry, pi, command } = await sell(mode)
+        fakeStripe.setIntentStatus(pi, 'succeeded')
+        const inMedusa = await adminCapture(entry), before = await inMedusa()
+        expect(before[1]).toHaveLength(1)
+        if (received === 0) fakeStripe.setIntentStatus(pi, 'requires_capture')
+        if (received === 'no answer') fakeStripe.failNext('/v1/payment_intents/' + pi, 'network')
+        else fakeStripe.setAmountReceived(pi, received)
+        // The first look is a sweep for the uncertain row and the sale sent again for the other; the second is a sweep.
+        if (mode === 'uncertain') await sweep()
+        else expect((await resend(command)).warnings).toEqual(received === 1000 ? undefined : [unconfirmed(entry, pi)])
+        for (const looks of [1, 2]) {
+          const captured = received === 1000 || (received === 'no answer' && looks === 2)
+          await check(entry, captured ? 'captured' : 'unknown')
+          expect(await captureState(entry)).toBe(captured ? 'captured' : 'uncertain')
+          expect(logged(entry, `(${pi}): received ${received}, expected 1000`)).toHaveLength(typeof received === 'number' && received < 1000 ? looks : 0)
+          expect(await inMedusa()).toEqual(before)
+          await sweep()
+        }
+      }
+      expect(fakeStripe.counters).toMatchObject({ captures: 0, refunds: 0, intentCancels: 0 })
+    })
+
+    it('OC14 a capture made in Medusa Admin leaves a failed payment failed when Stripe received less', async () => {
+      const logged = warnings()
+      const { entry, pi } = await sell('open')
+      fakeStripe.setIntentStatus(pi, 'succeeded')
+      fakeStripe.setAmountReceived(pi, 600)
+      const inMedusa = await adminCapture(entry), before = await inMedusa()
+      for (const looks of [1, 2]) {
+        await sweep()
+        await check(entry, 'failed', false)
+        expect(logged(entry, `(${pi}): received 600, expected 1000`)).toHaveLength(looks)
+        expect(await inMedusa()).toEqual(before)
+      }
+      expect(logged(entry, ARRIVED)).toEqual([])
+    })
+
+    it('OC15 a refused second look logs the code from Stripe, never its message', async () => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      const logs = (['warn', 'error', 'info'] as const).map(level => jest.spyOn(logger, level))
+      const { pi, command } = await sell('none')
+      for (const look of [() => resend(command), sweep]) {
+        // The fake's message for this is "Injected api_key_expired".
+        fakeStripe.failNext('/v1/payment_intents/' + pi, 'api_key_expired')
+        await look()
+      }
+      const lines = logs.flatMap(log => log.mock.calls.map(([message]) => String(message)))
+      expect(lines.filter(line => line.includes(pi) && line.includes('Stripe refused (api_key_expired)'))).toHaveLength(2)
+      expect(lines.filter(line => line.includes('Injected') || line.includes('could not be asked'))).toEqual([])
     })
   },
 })

@@ -1,5 +1,6 @@
 import type { OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
-import { captureFailureDecision, checkTerminalLegs, pairTerminalLegs, receivedAsExpected, type TerminalLeg } from '../terminal-legs'
+import { StripeTerminalError, StripeUnavailableError } from '../../../modules/tally-terminal/stripe-terminal'
+import { captureFailureDecision, checkTerminalLegs, pairTerminalLegs, receivedAsExpected, stripeFailureReason, type TerminalLeg } from '../terminal-legs'
 
 const payload = (payments: OrderCreatePayload['payments'], extra: Partial<OrderCreatePayload> = {}) =>
   ({ currency: 'EUR', totalMinor: 1000, payments, ...extra }) as OrderCreatePayload
@@ -74,6 +75,16 @@ describe('receivedAsExpected', () => {
       { id: 'pi_a', amount_received }] as unknown as Parameters<typeof receivedAsExpected>
     expect(receivedAsExpected(...args)).toBe(expected)
     expect(warn).toHaveBeenCalledTimes(expected ? 0 : 1)
+  })
+})
+
+describe('stripeFailureReason', () => {
+  it.each([
+    [new StripeTerminalError('api_key_expired', 401, 'Expired API Key provided: sk_test_***1234'), 'Stripe refused (api_key_expired)'],
+    [new StripeUnavailableError('Stripe GET /v1/x failed: timeout'), 'Stripe did not answer'],
+    [new Error('terminal setup: no key'), 'terminal setup: no key'],
+  ])('%s', (error, reason) => {
+    expect(stripeFailureReason(error)).toBe(reason)
   })
 })
 

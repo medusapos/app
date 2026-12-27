@@ -8,7 +8,7 @@ import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { paymentModuleConfig, stripeRegistration, terminalConfig } from '../../modules/tally-terminal/config'
 import type TallyTerminalModuleService from '../../modules/tally-terminal/service'
 import type { TallyTerminalPaymentRecord } from '../../modules/tally-terminal/service'
-import { stripeTerminal, type StripePaymentIntent, type StripeTerminal } from '../../modules/tally-terminal/stripe-terminal'
+import { StripeTerminalError, StripeUnavailableError, stripeTerminal, type StripePaymentIntent, type StripeTerminal } from '../../modules/tally-terminal/stripe-terminal'
 import { medusaSumMinor } from '../tally-order-refund/price'
 import { exactTotalMinor } from './cash-rounding'
 import { currencyDecimals } from './money'
@@ -181,14 +181,21 @@ export function receivedAsExpected(container: MedusaContainer, row: Pick<Row, 'c
   return false
 }
 
+/** Why a call to Stripe failed, for the log. Stripe's messages name reader paths and keys, so only its code is given. */
+export function stripeFailureReason(error: unknown): string {
+  return error instanceof StripeTerminalError ? `Stripe refused (${error.code})`
+    : error instanceof StripeUnavailableError ? 'Stripe did not answer' : (error as Error).message
+}
+
 /**
  * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
  * `rowIds` are the legs' tally_terminal_payment ids; each row is re-read, so the caller holds the legs' locks.
- * A retry (`retry`, or an uncertain row) reads the PaymentIntent first: Medusa's provider answers a payment Stripe
- * already took as captured in full, whatever was received. A first capture sends no such read.
+ * A second look (`secondLook`, or an uncertain row) always reads the PaymentIntent first, also when Medusa already has the
+ * capture: Medusa's provider answers a payment Stripe already took as captured in full, whatever was received. A first
+ * capture sends no such read.
  */
-export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[], retry = false): Promise<Warning[]> {
+export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[], secondLook = false): Promise<Warning[]> {
   if (!rowIds.length) return []
   const rows = (await records(container).listTallyTerminalPayments({ id: rowIds })).filter(row =>
     row.state === 'recorded' && row.order_id === orderId && (row.capture_state === 'none' || row.capture_state === 'uncertain'))
@@ -200,14 +207,14 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
     const ids = { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id! }
-    if (!found.captured_at && (retry || row.capture_state === 'uncertain')) {
+    if (secondLook || row.capture_state === 'uncertain') {
       let pi: StripePaymentIntent | null = null
       try {
         pi = await stripeFor(container).retrievePaymentIntent(row.payment_intent_id!)
       } catch (error) {
-        container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally order.create: capture of ${row.payment_intent_id} not retried, Stripe could not be asked: ${(error as Error).message}`)
+        container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally order.create: ${row.payment_intent_id} could not be checked, nothing is recorded: ${stripeFailureReason(error)}`)
       }
-      if (!pi || (pi.status === 'succeeded' && !receivedAsExpected(container, row, found, pi))) {
+      if (!pi || ((found.captured_at || pi.status === 'succeeded') && !receivedAsExpected(container, row, found, pi))) {
         await set('uncertain')
         warnings.push({ code: 'payment_capture_uncertain', ...ids })
         continue

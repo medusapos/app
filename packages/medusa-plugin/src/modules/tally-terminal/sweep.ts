@@ -2,7 +2,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { capturePaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { cancelLeg } from '../../api/tally/v1/terminal/terminal-service'
-import { captureTerminalLegs, receivedAsExpected, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import { captureTerminalLegs, receivedAsExpected, stripeFailureReason, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
 import { TALLY_TERMINAL_MODULE } from '.'
 import { TALLY_LEDGER_MODULE } from '../tally-ledger'
 import type TallyLedgerModuleService from '../tally-ledger/service'
@@ -10,7 +10,6 @@ import { TerminalLegBusyError, withTerminalLegLocks } from './leg-lock'
 import { reconcileTerminalRefunds } from './refund-reconcile'
 import type TallyTerminalModuleService from './service'
 import type { TallyTerminalPaymentRecord } from './service'
-import { StripeTerminalError, StripeUnavailableError } from './stripe-terminal'
 
 // The capture sweeper (ADR 0027 section 4, amendments A1 and A4, ruling D2).
 
@@ -88,10 +87,7 @@ export async function sweepTerminalLegs(container: MedusaContainer, now = new Da
       const answer = await cancelLeg(container, { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id })
       if (!answer.ok) logger.info(`tally terminal sweep: cancel of ${row.client_payment_id} skipped: ${answer.code}`)
     } catch (error) {
-      // Stripe's messages name reader paths, so only its code reaches the log.
-      const reason = error instanceof TerminalLegBusyError ? 'the leg is busy'
-        : error instanceof StripeTerminalError ? `Stripe refused (${error.code})`
-          : error instanceof StripeUnavailableError ? 'Stripe did not answer' : (error as Error).message
+      const reason = error instanceof TerminalLegBusyError ? 'the leg is busy' : stripeFailureReason(error)
       logger.warn(`tally terminal sweep: ${action} of ${row.client_payment_id} skipped: ${reason}`)
     }
   }
