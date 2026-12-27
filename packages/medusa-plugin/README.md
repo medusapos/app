@@ -269,7 +269,7 @@ A person decides which units the customer brought back. The message says what fi
 
 | Named in the message | What to do |
 |---|---|
-| a return that holds this refund's goods | receive the whole return in Medusa, all units of a line in one go, then `return <returnId> same` |
+| a return that holds this refund's goods | receive the whole return in Medusa, all units of a line in one go, then `return <returnId> same`. If it was received once already and asked for again, see the limit below |
 | a return of different units | `return <returnId> other`, then `resume` |
 | a return that holds only part of this refund's units | `return <returnId> other` only if none of them are this refund's goods. If some are, use neither command: leave the refund parked and settle the rest in Medusa Admin |
 | a return that belongs to another till refund | if that refund already covers these goods, never run `resume` for this one (see below). If this refund is for different units, `return <returnId> other`, then `resume` |
@@ -290,9 +290,11 @@ If somebody gave the customer a store credit on the order in Medusa Admin after 
 What the check can't settle or see:
 
 - `same` can't record goods held by an exchange or claim, a return with only part of the refund's units, or a return Medusa keeps calling partly received because units of one line came in two goes. It also can't record another return once the refund's own return was received, even with different goods. Too few units left on the order can't be settled with `other`. The refund stays parked and listed; settle the rest in Medusa Admin.
-- If somebody cancelled or deleted the refund's own return in Medusa before anything was received, and its units still fit on the order, every `resume` parks with "Return … is canceled" or "Return … is missing". `receive` begins a new return and records the goods; after that `resume` or `apply` works again.
-- Medusa keeps counting the units of a return that was deleted after it was requested. If too few units are left because of that, `receive` and `resume` park with "… units left" and no command can record the goods. Cancel a return, don't delete it.
-- A received return that somebody asked for again in Medusa stays "requested" there after the refund recorded it. Don't receive it by hand: that adds its units to the stock a second time.
+- If somebody cancelled or deleted the refund's own return in Medusa before anything was received, and its units still fit on the order, every `resume` parks. It says "Return … is canceled" or "Return … is missing", or first names another return in Medusa that may hold the goods. `receive` begins a new return and records the goods; after that `resume` or `apply` works again.
+- Medusa keeps counting the units of a return that was deleted after it was requested. If too few units are left because of that, `receive` and `resume` park with "… units left" and no command can record the goods. Later till refunds of that line are refused for the same reason. Cancel a return, don't delete it.
+- A received return that somebody asked for again in Medusa stays "requested" there after the refund recorded it. Don't receive it by hand: that adds its units to the stock a second time. Medusa counts those units as both requested and received, so a later till refund of the line can be refused with too few units left. Refund those units in Medusa Admin.
+- A return made in Medusa Admin is judged by its status, not by the units that came back on it (#2008). If it was received and then asked for again, receiving it a second time adds its units to the stock again, and so does `other` followed by `receive`. If it was received and then deleted, the refund doesn't see it and begins its own return, which adds the units again. The refund is paid once in both cases. Count the stock of that line afterwards.
+- The message about a deleted return says how many units came back. It can say too few when they came in more than one receipt. Check the stock before you settle the rest.
 - Medusa can keep a return at "partly received" after its last unit came back in a second receipt. `receive` and `resume` then stay parked and move nothing; settle the rest in Medusa Admin.
 - When the refund's own return stops a run, the message names only that return. Another open return of the same goods in Medusa Admin isn't named; look for one before you settle the rest.
 - If the server stops while Medusa is confirming the refund's return, the unit can be counted twice or not at all in the stock (#2000). No money is involved. After such a stop, count the stock of that line.
