@@ -4,7 +4,8 @@
 
 ### Added
 
-- **`POST /tally/v1/payment-outcomes`** tells the till what happened to its reader payments (plugin contract 38).
+- **`POST /tally/v1/payment-outcomes`** tells the till what happened to its reader payments (plugin contract 38). For this the 15-minute check now also follows a failed payment whose hold is still open, for 30 days. If Stripe took that payment in full after all, the capture is recorded in Medusa, so an order that looked unpaid can become paid. Migration: a new nullable column, `hold_released`, on `tally_terminal_payment`.
+- **An unconfirmed card payment is compared with Stripe before it is recorded.** When the check or a sale sent again finds that Stripe received another amount than the sale expects, nothing is recorded in Medusa. The payment stays unconfirmed and the log asks for a person to check it. Before, the full amount was recorded.
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
 - **`POST /tally/v1/release-approvals`** checks the manager who releases a parked refund or a reader payment the till can't check or cancel (plugin contract 37).
