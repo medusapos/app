@@ -9,7 +9,7 @@ import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-gua
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
 import { settleCreditLine } from './apply-stripe'
-import { loadRefundOrder, refundResult, rowPlan, type RefundRow } from './execute'
+import { loadRefundOrder, partialRefundMessage, refundResult, rowPlan, type RefundRow } from './execute'
 import { medusaSumMinor } from './price'
 import { planStripeRefund, writeStripeRefund } from './record-stripe-refund'
 
@@ -17,7 +17,7 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
   commandId: string; stripeRefundId: string; who: string; now?: Date
 }): Promise<{
   orderId: string; paymentId: string; refundId: string; amountMinor: number; currencyCode: string
-  partial: boolean; creditLine?: { id: string; amountMinor: number }
+  partial: boolean; message?: string; creditLine?: { id: string; amountMinor: number }
 }> {
   const { commandId, stripeRefundId, now = new Date() } = input, by = input.who?.trim()
   const refuse = (message: string): never => { throw new Error(`Command ${commandId}, Stripe refund ${stripeRefundId}: ${message}; nothing written`) }
@@ -168,18 +168,20 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
       ...(partial ? {} : { status: 'applied', medusa_refund_id: plan[plan.length - 1].refundId })
     })
     if (rows !== 1) return refuse(`Refund ${row.id} changed while resolving; try again`)
-    if (!partial) {
-      const commands = await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update({
-        status: 'applied', result: JSON.stringify(parseCommandResult(refundResult(commandId, row))), needs_admin_reason: null, updated_at: trx.fn.now()
-      })
-      if (commands !== 1) return refuse('The command changed while resolving; try again')
-    }
-    return { orderId, paymentId, refundId, amountMinor, currencyCode, partial, needsCredit }
+    const message = partial ? partialRefundMessage(commandId, order, plan) : undefined
+    const commands = await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update(message ? {
+      needs_admin_reason: trx.raw("jsonb_set(needs_admin_reason, '{message}', to_jsonb(?::text))", [message]), updated_at: trx.fn.now()
+    } : {
+      status: 'applied', result: JSON.stringify(parseCommandResult(refundResult(commandId, row))), needs_admin_reason: null, updated_at: trx.fn.now()
+    })
+    if (commands !== 1) return refuse('The command changed while resolving; try again')
+    return { orderId, paymentId, refundId, amountMinor, currencyCode, partial, needsCredit, ...(message && { message }) }
   })
   if (!needsCredit) return outcome
   const creditLine = await settleCreditLine(container, orderId, outcome.refundId, currencyCode).catch(error => {
-    const resume = outcome.partial ? `, then run tally-ledger-resolve ${commandId} resume` : ''
-    throw new Error(`Medusa refund ${outcome.refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${stripeRefundId}${resume}: ${error.message}`)
+    const pending = `Medusa refund ${outcome.refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${stripeRefundId}: ${error.message}`
+    if (outcome.partial) throw new Error(`${pending}${pending.endsWith('.') ? '' : '.'} The refund is still parked. Read this before you run resume: ${outcome.message}`)
+    throw new Error(pending)
   })
   return { ...outcome, creditLine }
 }
