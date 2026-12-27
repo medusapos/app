@@ -69,13 +69,15 @@ medusaIntegrationTestRunner({
     type Mode = 'captured' | 'open' | 'released' | 'none' | 'uncertain' | 'cash' | 'external'
     const send = (command: CommandEnvelope<OrderCreatePayload>) =>
       api.post('/tally/v1/commands', { commands: [command] }, { headers, validateStatus: () => true })
-    /** A €10 sale with one payment per amount; `pi` and `entry` are the first one's. */
-    async function sell(mode: Mode = 'captured', amounts = [1000], { loseAnswer = false, cashMinor = 0 } = {}) {
+    type SaleOptions = { loseAnswer?: boolean; cashMinor?: number; lines?: number[]; currency?: string; prepare?: (payload: OrderCreatePayload) => void }
+    /** A sale of all its payments together, one payment per amount; `pi` and `entry` are the first one's. */
+    async function sell(mode: Mode = 'captured', amounts = [1000], { loseAnswer = false, cashMinor = 0, lines, currency = 'EUR', prepare }: SaleOptions = {}) {
+      const totalMinor = amounts.reduce((sum, amount) => sum + amount, cashMinor), subtotalMinor = Math.round(totalMinor / 1.19)
       const clientOrderId = randomUUID(), createdAt = new Date().toISOString()
       const legs = amounts.map(amountMinor => ({ clientPaymentId: randomUUID(), amountMinor, pi: '' }))
       for (const leg of mode === 'cash' || mode === 'external' ? [] : legs) {
         const { clientPaymentId, amountMinor } = leg
-        const collect = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
+        const collect = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: currency.toLowerCase(), readerId: 'tmr_A' }, { headers })
         expect(collect.data).toMatchObject({ ok: true, state: 'pending' })
         const pi = leg.pi = collect.data.paymentIntentId
         fakeStripe.present('tmr_A', '4242424242424242')
@@ -94,13 +96,14 @@ medusaIntegrationTestRunner({
       }
       const command: CommandEnvelope<OrderCreatePayload> = {
         id: randomUUID(), type: 'order.create', version: 1, createdAt, deviceId: 'test-register', attempt: 1,
-        payload: { clientOrderId, createdAt, currency: 'EUR', pricesIncludeTax: true,
-          lines: [{ clientLineId: randomUUID(), variantId: data.variantA, quantity: 1, unitPriceMinor: 1000 }],
-          subtotalMinor: 840, taxMinor: 160, totalMinor: 1000,
+        payload: { clientOrderId, createdAt, currency, pricesIncludeTax: true,
+          lines: (lines ?? [totalMinor]).map((unitPriceMinor, index) => ({ clientLineId: randomUUID(), variantId: index ? data.variantB : data.variantA, quantity: 1, unitPriceMinor })),
+          subtotalMinor, taxMinor: totalMinor - subtotalMinor, totalMinor,
           payments: legs.map(({ clientPaymentId, amountMinor, pi }) => ({ clientPaymentId, method: mode === 'cash' ? 'cash' : 'external', amountMinor,
             ...(mode === 'cash' ? {} : { reference: pi || 'outside-reader' }) })) },
       }
       if (cashMinor) command.payload.payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: cashMinor })
+      prepare?.(command.payload)
       if (loseAnswer) {
         jest.spyOn(container.resolve<any>(TALLY_LEDGER_MODULE), 'complete').mockRejectedValueOnce(new Error('crash after capture'))
       }
@@ -757,17 +760,22 @@ medusaIntegrationTestRunner({
     const adminPost = async (entry: Entry, action: 'capture' | 'refund', body = {}) =>
       (await api.post(`/admin/payments/${(await paymentOf(entry)).id}/${action}`, body, { headers, validateStatus: () => true })).status
     /** Stop A: Stripe takes the money, then neither Medusa's note nor its own clean-up of the capture row happens. */
-    function stopAfterStripe() {
+    function stopAfterStripe(times = 1) {
       const service = Object.getPrototypeOf(container.resolve(Modules.PAYMENT)), base = Object.getPrototypeOf(service)
       const remove = base.deleteCaptures
-      jest.spyOn(service, 'capturePaymentFromProvider_').mockImplementationOnce(async function (this: any, payment: any, capture: any) {
+      if (jest.isMockFunction(service.capturePaymentFromProvider_)) service.capturePaymentFromProvider_.mockRestore()
+      const captureAtProvider = service.capturePaymentFromProvider_
+      let left = times
+      jest.spyOn(service, 'capturePaymentFromProvider_').mockImplementation(async function (this: any, payment: any, capture: any, ...rest: any[]) {
+        if (!left || payment.provider_id === 'pp_system_default') return captureAtProvider.call(this, payment, capture, ...rest)
+        left--
         await this.paymentProviderService_.capturePayment(payment.provider_id, { data: payment.data, context: { idempotency_key: capture.id } })
         throw new Error('the store stopped')
       })
       // Medusa removes its own row by `{ id }`; the plugin's clean-up passes ids and still works.
       const spy = jest.spyOn(base, 'deleteCaptures').mockImplementation(async function (this: any, ids: any, ...rest: any[]) {
         if (Array.isArray(ids)) return remove.call(this, ids, ...rest)
-        spy.mockRestore()
+        if (--times < 1) spy.mockRestore()
         throw new Error('the store stopped')
       })
     }
@@ -1072,5 +1080,277 @@ medusaIntegrationTestRunner({
         expect(cleanUp).toHaveBeenCalledTimes(1)
         await checkRecorded(entry)
       })
+
+    // An order that somebody settled in Medusa Admin before its card payment was recorded (#2012).
+    const admin = async (url: string, body: object = {}) => {
+      const response = await api.post(`/admin/${url}`, body, { headers, validateStatus: () => true })
+      expect([url, response.status, response.data.message]).toEqual([url, 200, undefined])
+      return response.data
+    }
+    /** Marks an amount of the order as paid in Medusa Admin. */
+    const payByHand = async ({ orderId }: Entry, amount: number) => {
+      const { payment_collection: { id } } = await admin('payment-collections', { order_id: orderId, amount })
+      await admin(`payment-collections/${id}/mark-as-paid`, { order_id: orderId })
+    }
+    /**
+     * Refunds in Medusa Admin the order's one payment that is not the card payment. Medusa owes the customer nothing then,
+     * so it also lowers the order's total by a credit line, and shows that amount as owed once the card payment is recorded.
+     */
+    const refundOther = async (entry: Entry, amount: number) => {
+      const others = await pg()('payment').join('order_payment_collection as link', 'link.payment_collection_id', 'payment.payment_collection_id')
+        .where({ 'link.order_id': entry.orderId }).whereNot({ 'payment.id': (await paymentOf(entry)).id }).select('payment.id')
+      expect(others).toHaveLength(1)
+      await admin(`payments/${others[0].id}/refund`, { amount })
+    }
+    /** Returns the order's line of this price in Medusa Admin; no money moves. */
+    const giveBack = async ({ orderId }: Entry, price: number) => {
+      const { data: { order } } = await api.get(`/admin/orders/${orderId}?fields=id,*items`, { headers })
+      const items = { items: [{ id: order.items.find((item: any) => item.unit_price === price).id, quantity: 1 }] }
+      const { return: { id } } = await admin('returns', { order_id: orderId, location_id: data.berlinId })
+      for (const step of ['request-items', 'request', 'receive', 'receive-items', 'receive/confirm']) {
+        await admin(`returns/${id}/${step}`, step.endsWith('items') ? items : {})
+      }
+    }
+    /** Adds the variant of 5.00 to the order in Medusa Admin, which puts the tax on top: 5.95. */
+    const addItem = async ({ orderId }: Entry) => {
+      await admin('order-edits', { order_id: orderId })
+      await admin(`order-edits/${orderId}/items`, { items: [{ variant_id: data.variantB, quantity: 1 }] })
+      await admin(`order-edits/${orderId}/confirm`)
+    }
+    const money = async (entry: Entry) => {
+      const { captures, transactions, paid, pending, row } = await picture(entry)
+      return { captures, transactions, paid, pending, row, needs: (await leg(entry).first()).needs_person }
+    }
+    const capture = (amount: number) => ['capture', amount]
+    const settledLine = ({ orderId, clientPaymentId }: Entry, pi: string, needs: string) => {
+      const command = `tally-terminal-resolve.js ${clientPaymentId}`
+      return `tally terminal: order ${orderId}: ` + (needs === 'received'
+        ? `Stripe has taken the card payment ${clientPaymentId} (${pi}), but the order already has its full amount, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${command} end <your name>\`; if it belongs on the order as well, run \`${command} record <your name>\`.`
+        : `Stripe holds the card payment ${clientPaymentId} (${pi}) but has not taken it, and the order already has its full amount, so nothing is captured. A person must check: if the customer paid another way, run \`${command} end <your name>\`, the hold then runs out by itself; to take this money as well, run \`${command} record <your name>\`, which charges the customer's card.`)
+    }
+    /** Runs `fn` with the test region selling in yen. */
+    const inYen = async (fn: () => Promise<void>) => {
+      const regions = container.resolve(Modules.REGION)
+      await regions.updateRegions(data.regionId, { currency_code: 'jpy' })
+      try { await fn() } finally { await regions.updateRegions(data.regionId, { currency_code: 'eur' }) }
+    }
+
+    it.each([['S1', 'A', 'sweep'], ['S1', 'A', 'resend'], ['S2', 'B', 'sweep'], ['S2', 'B', 'resend'], ['S3', 'held', 'sweep'], ['S3', 'held', 'resend']] as Array<[string, string, Look]>)(
+      '%s leaves a card payment to a person when the order was marked as paid (stop %s, %s)', async (_case, stop, how) => {
+        const lines = linesAbout(), needs = stop === 'held' ? 'held' : 'received'
+        if (stop === 'A') stopAfterStripe()
+        if (stop === 'B') stopBeforeTransaction()
+        const { entry, pi, command } = await sell(stop === 'held' ? 'uncertain' : 'captured', [1000], { loseAnswer: how === 'resend' })
+        expect(fakeStripe.intent(pi).status).toBe(stop === 'held' ? 'requires_capture' : 'succeeded')
+        await payByHand(entry, 10)
+        await age(entry)
+        const before = await picture(entry), ids = await captureIds(entry), counters = { ...fakeStripe.counters }
+        expect(before).toMatchObject({ captures: stop === 'held' ? [] : [10], transactions: [capture(10)], paid: 10, pending: 0, row: 'uncertain' })
+        for (const looks of [1, 2]) {
+          // A sale that was answered is not looked at again when it is sent once more.
+          if (how === 'sweep' || looks === 2) await sweep()
+          else expect((await resend(command)).warnings).toEqual([unconfirmed(entry, pi)])
+          expect(await picture(entry)).toEqual(before)
+          expect(await captureIds(entry)).toEqual(ids)
+          expect((await leg(entry).first()).needs_person).toBe(needs)
+          expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi, needs)))
+          expect(fakeStripe.counters).toEqual(counters)
+        }
+      })
+
+    it('S4 records the card payment once the payment by hand is refunded', async () => {
+      stopAfterStripe()
+      const { entry } = await sell()
+      await payByHand(entry, 10)
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toMatchObject({ row: 'uncertain', needs: 'received' })
+      await refundOther(entry, 10)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [['refund', -10], capture(10), capture(10)], paid: 20, pending: -10, row: 'captured', needs: null })
+    })
+
+    it('S5 records the card part of a split sale', async () => {
+      stopAfterStripe()
+      const { entry } = await sell('captured', [1000], { cashMinor: 500 })
+      expect(await money(entry)).toMatchObject({ paid: 5, pending: 10, row: 'uncertain' })
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [capture(5), capture(10)], paid: 15, pending: 0, row: 'captured', needs: null })
+    })
+
+    it('S6 records both stopped cards of a split sale', async () => {
+      stopAfterStripe(2)
+      const { entries } = await sell('captured', [500, 1000])
+      const states = async () => Promise.all(entries.map(async entry => (await money(entry)).row))
+      expect(await states()).toEqual(['uncertain', 'uncertain'])
+      expect(await transactionsOf(entries[0])).toEqual([])
+      for (const entry of entries) await age(entry)
+      await sweep()
+      expect(await states()).toEqual(['captured', 'captured'])
+      expect(await money(entries[0])).toMatchObject({ transactions: [capture(5), capture(10)], paid: 15, pending: 0, needs: null })
+    })
+
+    it('S7 records the card payment after a return refunded from the cash part', async () => {
+      stopAfterStripe()
+      const { entry } = await sell('captured', [1000], { cashMinor: 400, lines: [1000, 400] })
+      await giveBack(entry, 4)
+      await refundOther(entry, 4)
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [['refund', -4], capture(4), capture(10)], paid: 14, pending: -4, row: 'captured', needs: null })
+    })
+
+    it.each([['one return', [4]], ['two returns', [4, 3]]] as Array<[string, number[]]>)('S8 records the card payment after %s without a refund', async (_kind, prices) => {
+      stopAfterStripe()
+      const { entry } = await sell('captured', [1000], { lines: [300, 300, 400] })
+      for (const price of prices) await giveBack(entry, price)
+      await age(entry)
+      await sweep()
+      const owed = prices.reduce((sum, price) => sum + price, 0)
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [capture(10)], paid: 10, pending: -owed, row: 'captured', needs: null })
+    })
+
+    it.each([[2, 1498], [-2, 1502]])('S9 records the card part of a split sale whose cash part was rounded by %i', async (minor, exact) => {
+      const regions = container.resolve(Modules.REGION)
+      await regions.updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
+      stopAfterStripe()
+      const { entry } = await sell('captured', [1000], { cashMinor: 500, lines: [exact], prepare: payload => {
+        payload.subtotalMinor = Math.round(exact / 1.19)
+        payload.taxMinor = exact - payload.subtotalMinor
+        payload.cashRoundings = [{ paymentId: payload.payments[1].clientPaymentId, minor }]
+      } })
+      await regions.updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '' } })
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toMatchObject({ captures: [10], transactions: [capture((exact - 1000) / 100), capture(10)], paid: exact / 100, pending: 0, row: 'captured', needs: null })
+    })
+
+    it('S10 records the card payment when an item was added and paid by hand', async () => {
+      stopAfterStripe()
+      const { entry } = await sell()
+      await addItem(entry)
+      await payByHand(entry, 5.95)
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [capture(5.95), capture(10)], paid: 15.95, pending: 0, row: 'captured', needs: null })
+    })
+
+    it('S16 records the card payment when an item was added and paid by hand, and another came back', async () => {
+      stopAfterStripe()
+      const { entry } = await sell('captured', [1000], { lines: [600, 400] })
+      await addItem(entry)
+      await payByHand(entry, 5.95)
+      await giveBack(entry, 4)
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [capture(5.95), capture(10)], paid: 15.95, pending: -4, row: 'captured', needs: null })
+    })
+
+    it('S17 records nothing when an item was added and the whole order marked as paid', async () => {
+      stopAfterStripe()
+      const { entry } = await sell()
+      await addItem(entry)
+      await payByHand(entry, 15.95)
+      await age(entry)
+      await sweep()
+      expect(await money(entry)).toEqual({ captures: [10], transactions: [capture(15.95)], paid: 15.95, pending: 0, row: 'uncertain', needs: 'received' })
+    })
+
+    it.each(['uncertain', 'none'] as const)('S11 adds a missing transaction only after ten minutes (row %s)', async state => {
+      if (state === 'uncertain') stopBeforeTransaction()
+      const { entry, pi, command } = await sell(state === 'none' ? 'none' : 'captured')
+      if (state === 'none') {
+        stopBeforeTransaction()
+        expect(await adminPost(entry, 'capture')).toBeGreaterThanOrEqual(400)
+      }
+      for (const minutes of [0, 9]) {
+        await age(entry, minutes)
+        await sweep()
+        expect(await picture(entry)).toEqual(stoppedB)
+        expect((await leg(entry).first()).needs_person).toBeNull()
+      }
+      if (state === 'none') expect((await resend(command)).warnings).toEqual([unconfirmed(entry, pi)])
+      await age(entry)
+      for (const _ of [1, 2]) {
+        await sweep()
+        await checkRecorded(entry)
+      }
+    })
+
+    it('S12 leaves a capture alone that is still running in Medusa Admin', async () => {
+      const { entry } = await sell('uncertain')
+      const orders = Object.getPrototypeOf(container.resolve(Modules.ORDER))
+      if (jest.isMockFunction(orders.addOrderTransactions)) (orders.addOrderTransactions as any).mockRestore()
+      const add = orders.addOrderTransactions
+      let reach!: () => void, free!: () => void
+      const reached = new Promise<void>(resolve => { reach = resolve }), freed = new Promise<void>(resolve => { free = resolve })
+      const adds = jest.spyOn(orders, 'addOrderTransactions').mockImplementation(async function (this: any, ...args: any[]) {
+        if (adds.mock.calls.length === 1) { reach(); await freed }
+        return add.apply(this, args)
+      })
+      const pressed = adminPost(entry, 'capture')
+      await Promise.race([reached, pressed])
+      await sweep()
+      const during = await picture(entry)
+      free()
+      expect(await pressed).toBe(200)
+      expect(during).toEqual(stoppedB)
+      expect(adds).toHaveBeenCalledTimes(1)
+      expect(await picture(entry)).toEqual({ ...recorded, row: 'uncertain', outcome: 'unknown' })
+      await sweep()
+      await checkRecorded(entry)
+    })
+
+    it('S13 records a payment first reported as failed also when the customer paid again', async () => {
+      const logged = warnings()
+      const { entry, pi } = await sell('open')
+      await payByHand(entry, 10)
+      fakeStripe.setIntentStatus(pi, 'succeeded')
+      await sweep()
+      expect(await money(entry)).toMatchObject({ captures: [10], transactions: [capture(10), capture(10)], paid: 20, row: 'captured', needs: null })
+      expect(logged(entry, ARRIVED)).toHaveLength(1)
+      expect(logged(entry, 'already has its full amount')).toEqual([])
+    })
+
+    it.each([['sweep', 0], ['sweep', 10], ['resend', 0], ['resend', 10]] as Array<[Look, number]>)(
+      'S14 books nothing for a capture that Medusa has complete (%s, %i more on the order)', async (how, more) => {
+        const { entry, command } = await sell('none')
+        if (more) await payByHand(entry, more)
+        expect(await adminPost(entry, 'capture')).toBe(200)
+        const before = await money(entry)
+        expect(before).toMatchObject({ captures: [10], paid: 10 + more, row: 'none' })
+        if (how === 'sweep') await sweep()
+        else expect((await resend(command)).warnings).toBeUndefined()
+        expect(await money(entry)).toEqual({ ...before, row: 'captured' })
+      })
+
+    it('S15 compares amounts of a currency without decimals', () => inYen(async () => {
+      stopAfterStripe()
+      const settled = (await sell('captured', [1000], { currency: 'JPY' })).entry
+      await payByHand(settled, 1000)
+      stopAfterStripe()
+      const split = (await sell('captured', [1000], { currency: 'JPY', cashMinor: 500 })).entry
+      for (const entry of [settled, split]) await age(entry)
+      await sweep()
+      expect(await money(settled)).toEqual({ captures: [1000], transactions: [capture(1000)], paid: 1000, pending: 0, row: 'uncertain', needs: 'received' })
+      expect(await money(split)).toEqual({ captures: [1000], transactions: [capture(500), capture(1000)], paid: 1500, pending: 0, row: 'captured', needs: null })
+    }))
+
+    it('S18 replaces two old interrupted captures with one', async () => {
+      const { entry } = await sell('uncertain')
+      for (const amount of [4, 6]) {
+        stopAfterStripe()
+        expect(await adminPost(entry, 'capture', { amount })).toBeGreaterThanOrEqual(400)
+      }
+      const ids = await captureIds(entry)
+      expect(await picture(entry)).toEqual({ ...stoppedA, captures: [4, 6] })
+      await age(entry)
+      for (const _ of [1, 2]) {
+        await sweep()
+        expect(await picture(entry)).toEqual(recorded)
+        expect(ids).not.toContain((await captureIds(entry))[0])
+      }
+    })
   },
 })

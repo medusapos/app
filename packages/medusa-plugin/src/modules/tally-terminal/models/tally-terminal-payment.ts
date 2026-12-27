@@ -17,6 +17,9 @@ export const TallyTerminalPayment = model.define('tally_terminal_payment', {
   order_id: model.text().nullable(),
   capture_state: model.enum(['none', 'captured', 'failed', 'uncertain']).default('none'),
   hold_released: model.boolean().nullable(),
+  // Set on an uncertain payment that would come on top of the order's full amount: `received` when Stripe has taken the
+  // money, `held` when it only holds it. A person decides with the tally-terminal-resolve script.
+  needs_person: model.text().nullable(),
   // Set once process_payment_intent was accepted (or may have reached the reader), so a retry knows whether to resend.
   processed_at: model.dateTime().nullable(),
   // set when find saw no PaymentIntent; the leg is closed for good (#1423)
