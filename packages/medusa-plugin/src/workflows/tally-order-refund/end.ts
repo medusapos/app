@@ -50,26 +50,29 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       if (extraMinor > 0) unrecorded.push(`Medusa shows ${minorToMajor(extraMinor, order.decimals)} refunded on payment ${payment.id} that no till refund or baseline records`)
     }
     if (unrecorded.length && !outside.length) throw refuse(unrecorded.join('; '),
-      `If that is this refund's money, record it: ${row.lines.length ? `run ${run} receive, then ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>. If receive can't record the goods, leave this refund parked.`)
+      `If that is this refund's money, in exactly its amount on that payment, record it: ${row.lines.length ? `run ${run} receive, then ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked.`)
 
     const credits = await refundCreditLines(trx, row.id)
     const others = await trx('tally_refund').where({ order_id: orderId }).whereNot({ id: row.id })
     const { metadata } = await trx('order').where({ id: orderId }).first('metadata')
-    const tillIds = new Set(others.flatMap((other: RefundRow) => [other.medusa_refund_id, ...other.medusa_refunds.map(part => part.refundId)]))
+    const tillRepayments = otherTillRepayments(others, row.created_at.getTime())
+    const refundIds = (other: RefundRow) => [other.medusa_refund_id, ...other.medusa_refunds.map(part => part.refundId)]
+    const coveredIds = new Set([...others.filter(plainReturn), ...tillRepayments].flatMap(refundIds))
     const baselineIds = (metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId)
-    const baselined = await trx('refund').whereIn('id', baselineIds)
+    const refunds = await trx('refund').whereIn('id', [...baselineIds, ...others.flatMap(refundIds)].filter(id => !coveredIds.has(id)))
       .whereNull('deleted_at').where('created_at', '>=', new Date(row.created_at.getTime() - CLOCK_SKEW_MS)).select('id', 'amount')
+      .orderBy('created_at').orderBy('id')
     const recordedMoney = [
       ...credits.map(credit => `Credit line ${credit.id} (${minorToMajor(majorToMinor(credit.amount, order.decimals), order.decimals)}) was added to this order`),
-      ...otherTillRepayments(others, row.created_at.getTime()).map(other =>
+      ...tillRepayments.map(other =>
         `Till refund ${other.id} (${minorToMajor(Number(other.total_minor) + Number(other.cash_rounding_minor ?? 0), order.decimals)}, ${other.status}) is not a plain goods return`),
-      ...baselined.filter(refund => !tillIds.has(refund.id)).map(refund =>
+      ...refunds.map(refund =>
         `Medusa refund ${refund.id} (${minorToMajor(majorToMinor(refund.amount, order.decimals), order.decimals)}) was recorded on this order after this refund began`),
     ]
     const hits = [...recordedMoney, ...unrecorded]
     const plain = plainReturn(row)
     if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain
-      ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund, or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
       : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} end <who> other-money <reason>.`)
 
     const cancelled: string[] = []

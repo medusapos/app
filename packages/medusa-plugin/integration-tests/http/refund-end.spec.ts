@@ -15,7 +15,7 @@ const WHO = 'Sam', WHY = 'covered by another refund'
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, sell, refund, goodwill, open, row, ledger, send, result, resolve, baseline, medusa, stripe, snapshot, adminRefund, never } =
+    const { db, command, sell, refund, goodwill, open, row, ledger, send, result, resolve, baseline, medusa, stripe, snapshot, adminRefund, never, age } =
       moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
@@ -377,7 +377,7 @@ medusaIntegrationTestRunner({
         own = (await row(item.id)).return_id
       }
       const run = `tally-ledger-resolve ${item.id}`
-      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
+      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, in exactly its amount on that payment, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '10.00')], [own!])).not.toContain('Medusa shows')
       expect(await paid(sale)).toBe(10)
@@ -613,7 +613,7 @@ medusaIntegrationTestRunner({
       const run = `tally-ledger-resolve ${item.id} end <who> other-money <reason>.`
       const plain = own.lines.length > 0 && Number(own.shipping_minor) === 0 && Number(own.adjustment_minor) === 0
       expect(why).toContain(plain
-        ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund, or leave this refund parked. Then, or if the money was for something else, run ${run} Nothing written.`
+        ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} Nothing written.`
         : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} Nothing written.`)
       expect(await everything(sale)).toEqual(before)
       const openReturn = before.returns.find(found => found.id === own.return_id && !found.deleted_at)
@@ -669,10 +669,11 @@ medusaIntegrationTestRunner({
       } else {
         const other = goodwill(sale, 300, 'cash')
         expect(await result(other)).toMatchObject({ status: 'applied' })
-        const hit = tillMoney((await row(other.id)).id, '3.00', 'applied')
+        const paid = await row(other.id), hit = tillMoney(paid.id, '3.00', 'applied')
         if (kind === 'old goodwill') {
-          const opened = (await row(item.id)).created_at.getTime()
-          await setRow(other, { created_at: new Date(opened - 61_000) })
+          const opened = (await row(item.id)).created_at
+          await age(sale, 'tally_refund', paid.id, 61, opened)
+          await age(sale, 'refund', paid.medusa_refund_id, 61, opened)
           expect(await ended(sale, item)).not.toContain(hit)
         } else await reviewMoney(sale, item, [hit])
       }
@@ -718,7 +719,7 @@ medusaIntegrationTestRunner({
       const payment = order!.payments[kind === 'web' ? 0 : 1].id
       const money = await adminRefund(sale, 1, payment)
       for (const words of [[WHO, WHY], [WHO, 'other-money', WHY]]) {
-        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
+        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
       }
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '1.00')], [own])).not.toContain(baselineAdvice(sale))
@@ -824,6 +825,51 @@ medusaIntegrationTestRunner({
         await setRow(other, { medusa_refund_id: null })
         expect(await reviewMoney(sale, item, [tillMoney(paid.id, '1.00', 'applied')])).not.toContain(money)
       }
+    })
+
+    async function resumeOlder(sale: Sale, other: Item, ...words: string[]) {
+      const item = await stop(sale), opened = (await row(item.id)).created_at
+      await age(sale, 'tally_refund', (await row(other.id)).id, 61, opened)
+      await resolve(other.id, 'resume', ...words)
+      const paid = await row(other.id)
+      expect(paid).toMatchObject({ status: 'applied', medusa_refund_id: expect.any(String) })
+      return { item, opened, paid }
+    }
+
+    it.each([['E33', 'live'], ['E36', 'deleted']])('%s: older goodwill with a %s Medusa refund paid after A began', async (_case, state) => {
+      const sale = await cashSale(), other = await never(sale, false, goodwill(sale, 200, 'cash'))
+      const { item, paid } = await resumeOlder(sale, other, 'money-not-sent')
+      if (state === 'live') await reviewMoney(sale, item, [baselineMoney(paid.medusa_refund_id, '2.00')])
+      else {
+        expect(await db()('refund').where({ id: paid.medusa_refund_id }).update({ deleted_at: new Date() })).toBe(1)
+        expect(await ended(sale, item)).not.toContain(paid.medusa_refund_id)
+      }
+    })
+
+    it.each(['both parts', 'only the second part'])('E34: older goodwill with %s paid since A began', async state => {
+      const sale = await sell(3, 1000, 600), other = await never(sale, false, goodwill(sale, 900, 'original_method'))
+      const { item, opened, paid } = await resumeOlder(sale, other, 'money-not-sent')
+      expect(paid.medusa_refunds).toHaveLength(2)
+      const [first, second] = paid.medusa_refunds
+      expect(first.paymentId).not.toBe(second.paymentId)
+      const firstHit = baselineMoney(first.refundId, (first.totalMinor / 100).toFixed(2))
+      const secondHit = baselineMoney(second.refundId, (second.totalMinor / 100).toFixed(2))
+      if (state === 'only the second part') {
+        await age(sale, 'refund', first.refundId, 61, opened)
+        expect(await reviewMoney(sale, item, [secondHit])).not.toContain(first.refundId)
+      } else {
+        // Tie the payment times so the audit must put the refund ids in order.
+        expect(await db()('refund').whereIn('id', [first.refundId, second.refundId]).update({ created_at: opened })).toBe(2)
+        const hits = [firstHit, secondHit].sort()
+        await reviewMoney(sale, item, hits)
+        expect((await ledger(item.id)).needs_admin_reason.ended.otherMoney).toEqual(hits)
+      }
+    })
+
+    it('E35: an older plain return of another unit paid after A began is exempt', async () => {
+      const sale = await cashSale(), other = await stop(sale)
+      const { item, paid } = await resumeOlder(sale, other)
+      expect(await ended(sale, item)).not.toContain(paid.medusa_refund_id)
     })
 
     it.each(['till', 'web', 'deleted'])("E28: a credit with only the parked refund's own return (%s)", async state => {
