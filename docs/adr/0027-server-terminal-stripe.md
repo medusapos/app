@@ -472,4 +472,11 @@ A row that an older plugin already marked `captured` is not looked at again.
 
 The first capture of a sale is unchanged and sends no extra read.
 
+**An interrupted capture (#2012).** Medusa saves a capture row before it asks Stripe, then marks the payment captured, then adds the order transaction. A process that stops in between leaves one of two states, and Medusa's own capture gets out of neither:
+
+- A capture row without a captured payment: every later capture fails, because the row already holds the full amount.
+- A captured payment without its order transaction: the plugin skipped a captured payment, so the order stayed unpaid.
+
+When a second look has read `succeeded` with the full amount, the plugin therefore runs Medusa's capture again, also for a captured payment: Medusa then adds the transaction only if it is missing. Before that it removes the payment's capture rows, but only if every one of them is older than 10 minutes, none has an order transaction, and the payment is neither captured nor cancelled. The 10 minutes keep a capture that is still running safe; Stripe's client gives up well before. Two looks can't do this at once: both hold the payment's leg lock. If Medusa still refuses, the row stays `uncertain` and the log asks for a person.
+
 The sweeper also follows a `failed` row whose hold isn't known to be released, for 30 days. It never tries to take that money: it records a capture only after Stripe says `succeeded` with the full amount. `hold_released` keeps what Stripe said about the hold. `POST /tally/v1/payment-outcomes` (plugin contract 38) gives the till the stored state and asks Stripe nothing.
