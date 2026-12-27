@@ -31,7 +31,8 @@ export default async function tallyLedgerBackfillRejected({ container, args }: E
     // Marking an order never removes money the drawer named, including this closure's own held payments.
     const listed = !!closure?.order_ids.includes(order.client)
     const claimedSale = closure && Array.isArray(order.payments) && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))
-      && closures.some(row => row.chronology < closure.chronology && row.order_ids.includes(order.client))
+      && closures.some(row => row.chronology < closure.chronology && (row.order_ids.includes(order.client)
+        || (order.beforeResume.includes(row.session_id) && (order.session === row.session_id || aliases.some(a => a.id === order.session && a.session_id === row.session_id)))))
     const candidates = !closure || listed || order.beforeResume.includes(id) ? [{ ...order, claimedSale }] : []
     const selected = selectSessionPayments(candidates, { sessionIds, closed: listed, claimed })
     return { count: selected.count, byMethod: deriveRejected(selected.orders).byMethod }
