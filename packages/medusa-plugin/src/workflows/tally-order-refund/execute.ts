@@ -498,9 +498,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     if (allBack) return
     if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`, 'goods_returned')
     if (ownStatus === 'received' && !own.deleted_at) {
-      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? 'Leave this refund parked and settle the rest in Medusa Admin.' : `Settle the rest in Medusa Admin, then run tally-ledger-resolve ${id} end <who> <reason>.`}`, 'goods_returned')
+      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? 'Leave this refund parked and settle the rest in Medusa Admin.' : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
-    if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
+      const next = back ? `If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+        : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
+      return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
+    }
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
@@ -621,6 +625,14 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
   }
 }
 
+export function refundCreditLines(db: Knex, refundId: string) {
+  return db('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
+    .where('f.id', refundId).whereNull('c.deleted_at').where('c.amount', '<', 0)
+    // Later order versions copy the line with a new id and created_at, preserving its original version.
+    .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
+    .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').select('c.id', 'c.amount')
+}
+
 async function runSteps(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; order: RefundOrder
   row: RefundRow; trx: Knex.Transaction; continuing: boolean; moneyNotSent?: boolean }): Promise<Run> {
   const { id, claimToken, actorId, order, row } = ctx
@@ -689,11 +701,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       if (entry.startedAt) return await park(step, unconfirmed(entry), 'money_unconfirmed')
       await probe(ctx.trx, order.id)
       if (ctx.continuing) {
-        const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
-          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0)
-          // Later order versions copy the line with a new id and created_at, preserving its original version.
-          .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
-          .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
+        const [credit] = await refundCreditLines(knex, row.id)
         const goods = row.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
         const paid = plan.reduce((sum, part) => sum + (part.refundId ? part.totalMinor : 0), 0)
         const paymentMessage = paid > 0 ? `${minorToMajor(paid, order.decimals)} of this refund is already paid. This payment was not made.` : 'This run moved no money.'

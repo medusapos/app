@@ -16,19 +16,21 @@ import { resolveOrderRefund, resumeInterruptedRefund } from '../workflows/tally-
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> receive   (an order.refund: records its returned goods, moves no money)
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> adopt-stripe <re_id> <who>   (an order.refund, sends no money)
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> return <returnId> same|other   (an order.refund)
-// npx medusa exec <built path>/tally-ledger-resolve.js <commandId> end <who> <reason...>   (an order.refund that moved nothing: it frees its units and money)
+// npx medusa exec <built path>/tally-ledger-resolve.js <commandId> end <who> [other-money] <reason...>   (an order.refund that moved nothing: it frees its units and money)
 // Resolves an order.create or order.refund the ledger parked as needs_admin (see the plugin README).
 export default async function tallyLedgerResolve({ container, args }: ExecArgs) {
   const [id, action, ...words] = args
+  const otherMoney = words[1] === 'other-money'
+  const endReason = words.slice(otherMoney ? 2 : 1).join(' ').trim()
   const message = words.join(' ') || (action === 'reject' ? 'Rejected by an admin.' : 'Fixed by an admin.')
   // medusa exec's strict yargs refuses a dashed word, so the flag is the plain word; any other word after resume is a typo.
   if (!id || (action !== 'apply' && action !== 'reject' && action !== 'resume' && action !== 'move' && action !== 'adopt-stripe' && action !== 'return' && action !== 'receive' && action !== 'end')
     || (action === 'return' && (!words[0] || words.length !== 2 || (words[1] !== 'same' && words[1] !== 'other')))
     || (action === 'receive' && words.length > 0)
-    || (action === 'end' && (!`${words[0] ?? ''}`.trim() || !words.slice(1).join(' ').trim()))
+    || (action === 'end' && (!`${words[0] ?? ''}`.trim() || !endReason))
     || (action === 'adopt-stripe' && (!words[0] || words.length < 2))
     || (action === 'resume' && words.length > 0 && message !== 'money-not-sent')) {
-    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|receive|apply <medusaRefundId>|move [<sessionId>]|adopt-stripe <re_id> <who>|return <returnId> same|other|end <who> <reason> for an order.refund; nothing written')
+    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|receive|apply <medusaRefundId>|move [<sessionId>]|adopt-stripe <re_id> <who>|return <returnId> same|other|end <who> [other-money] <reason> for an order.refund; nothing written')
   }
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -58,7 +60,7 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
       return
     }
     if (action === 'end') {
-      logger.info(await endRefund(container, id, `${words[0]}`.trim(), words.slice(1).join(' ').trim()))
+      logger.info(await endRefund(container, id, `${words[0]}`.trim(), endReason, otherMoney))
       return
     }
     const outcome = interrupted ? await resumeInterruptedRefund(container, id)
