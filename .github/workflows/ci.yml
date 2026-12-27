@@ -57,7 +57,8 @@ jobs:
     name: End-to-end (web)
     runs-on: ubuntu-latest
     # #863: Playwright install steps are bounded: system deps get 3 x 5 min attempts, browsers get 3 x 10 min attempts.
-    timeout-minutes: 45
+    # By 2026-12-26 the job took 31.5–44.0 minutes across 37 green runs, and 45 cancelled a run in its last step (51818011428).
+    timeout-minutes: 60
     # Images come from Google's Docker Hub mirror (mirror.gcr.io): anonymous Docker Hub pulls fail on runners (#1393).
     services:
       postgres:

@@ -1895,8 +1895,9 @@ medusaIntegrationTestRunner({
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
       expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
-    const providerMessage = (payment: string) => `The plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
+    const providerMessage = (payment: string, commandId: string) => `The plugin cannot send this refund, because it cannot refund payment ${payment} (provider pp_stripe_stripe) of this sale. ` +
       "The customer may already have all or part of this money. Compare the payment provider's own records for every payment of this sale with the order's refunds in Medusa, and work out what the customer is still owed before anyone pays them. " +
+      `The returned goods are not recorded yet: run tally-ledger-resolve ${commandId} receive first. ` +
       "What can be recorded, and how: see payment_provider in the plugin's README."
 
     it('G1: a refund of a sale paid through another provider is refused order_state: no row, no return, no refund', async () => {
@@ -1927,7 +1928,7 @@ medusaIntegrationTestRunner({
       const entry = await commandRow(order.id)
       expectNoAmountToPay(entry.needs_admin_reason.message)
       expect(entry).toMatchObject({ status: 'needs_admin', result: null, needs_admin_reason: { step: 'payment',
-        reason: 'payment_provider', message: providerMessage(JSON.parse(row).medusa_refunds[0].paymentId) } })
+        reason: 'payment_provider', message: providerMessage(JSON.parse(row).medusa_refunds[0].paymentId, order.id) } })
       expect((await post([order])).data).toEqual(parkedRefund(order.id, 'payment_provider'))
       expect(await stockA()).toBe(stock)
       expect(await returns(till.orderId)).toEqual(before)
@@ -2246,7 +2247,7 @@ medusaIntegrationTestRunner({
       const figures = await loadSessionFigures(container, till.sessionId)
       await expect(resolve(order.id, 'apply', medusa.id)).rejects.toThrow(received
         ? `Refund ${medusa.id} is 1, refund ${row.id} is 117; nothing written`
-        : `Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
+        : `Refund ${row.id} has not been received; run tally-ledger-resolve ${order.id} receive first, or return <returnId> same if its goods were returned in Medusa Admin`)
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toEqual(parked)
       expect([await stockOf(data.inventoryA), await stockOf(data.inventoryC)]).toEqual(stock)

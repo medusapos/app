@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { buildClosureDocument, LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_STORE_PAID_NOTE, type Closure } from '@tallyui/pos';
+import { buildClosureDocument, formatClosureDate, LATE_CARD_PAYMENTS_NOTE, lateCardUnknownNote, LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_STORE_PAID_NOTE, type Closure } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RegisterGate } from '../components/register';
@@ -174,12 +174,49 @@ describe('the last closure row on the Open register card', () => {
     expect(screen.getByTestId('last-closure-refunds-owed')).toBeTruthy();
   });
 
+  const card = { order_id: 'o1', payment_id: 'p1', session_id: 's6', closure_number: 6, closed_at: '2026-09-10T17:00:00Z', amount_minor: 2400 };
+  const earlierCards = { ...closure(), breakdowns: {
+    cards_to_check: { count: 2, amount_minor: 3450, carried: [card, { ...card, payment_id: 'p3', closure_number: undefined, amount_minor: 1050 }] },
+    late_card_payments: { lines: [{ ...card, state: 'captured', sale_count: 1 }], in_minor: 2400, out_minor: 0, net_minor: 2400, sale_count: 1,
+      unknown: [{ ...card, payment_id: 'p2', closure_number: 5, state: 'failed', hold_released: true, amount_minor: 900 }],
+      tax_rates: [{ rate_ppm: 200000, net_minor: 2000, tax_minor: 400 }] },
+  } };
+  const carriedRows = (date: string) => [0, 1].map((index) => screen.getByTestId(`last-closure-card-carried-${index}`).parentElement?.textContent)
+    .join() === [`Of these, session #6, ${date}€24.00`, 'Of these, from an earlier session€10.50'].join();
+
+  it.each([false, true])('shows the card payments of earlier sessions as the printed Z does; blind (%s) hides the late figures', async (blind) => {
+    mount({ lastClosure: earlierCards, blind });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    const section = await screen.findByTestId('last-closure-late-cards');
+    const date = formatClosureDate(card.closed_at, closureContext('EUR', { name: 'Test store' })).datetime;
+    expect(carriedRows(date)).toBe(true);
+    expect(screen.getByTestId('last-closure-cards-to-check').parentElement?.nextElementSibling)
+      .toBe(screen.getByTestId('last-closure-card-carried-0').parentElement);
+    expect(section.textContent).toBe(['Card payments decided after their session closed',
+      ...(blind ? [] : [`Confirmed · session #6, ${date}€24.00`, 'Counts this sale and its tax in the totals of this list.', 'Added€24.00', 'Net change€24.00', 'Sales+1', 'Tax 20% on €20.00€4.00',
+        `Not taken · session #5, ${date}€9.00`, lateCardUnknownNote(5)]), LATE_CARD_PAYMENTS_NOTE].join(''));
+    expect(within(section).getByTestId('last-closure-late-card-note').textContent).toBe(LATE_CARD_PAYMENTS_NOTE);
+  });
+
+  it.each([false, true])('shows a late card that was not taken as a negative Taken off; blind (%s) shows neither figure nor sentence', async (blind) => {
+    const notTaken = { ...card, state: 'failed', hold_released: true, amount_minor: -4400, sale_count: -1 };
+    mount({ blind, lastClosure: { ...closure(), breakdowns: { late_card_payments: { lines: [notTaken], in_minor: 0, out_minor: 4400, net_minor: -4400, sale_count: -1, tax_rates: [] } } } });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    const text = (await screen.findByTestId('last-closure-late-cards')).textContent;
+    const off = closureContext('EUR', { name: 'Test store' }).formatMoney('-44.00');
+    expect(off).toBe('-€44.00');
+    const shown = [`${off}Takes this sale and its tax off the totals of this list.`, `Taken off${off}`, `Net change${off}`];
+    expect(shown.map((part) => text!.includes(part))).toEqual(shown.map(() => !blind));
+    if (blind) expect(text).toBe(`Card payments decided after their session closed${LATE_CARD_PAYMENTS_NOTE}`);
+  });
+
   it('shows none of those lines for a closure without them', async () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
     expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
     for (const id of ['last-closure-refund-tax-unassigned', 'last-closure-late-refunds', 'last-closure-late-refund-note',
-      'last-closure-tax-store-paid-note', 'last-closure-refund-tax-note', 'last-closure-cards-to-check']) {
+      'last-closure-tax-store-paid-note', 'last-closure-refund-tax-note', 'last-closure-cards-to-check',
+      'last-closure-card-carried-0', 'last-closure-late-cards', 'last-closure-late-card-note']) {
       expect(screen.queryByTestId(id)).toBeNull();
     }
   });

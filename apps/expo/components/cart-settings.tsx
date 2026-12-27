@@ -129,7 +129,8 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
             if (!trigger) return cell;
             return <Popover key={i} open={editing === i} onOpenChange={(next) => next ? edit(i) : commit()}>
               <PopoverTrigger asChild role="presentation" ref={trigger}>{cell}</PopoverTrigger>
-              <PopoverContent focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); }}
+              {/* No bottom sheet on a phone: it takes the focus, and the field's blur commits the edit. */}
+              <PopoverContent sheet={false} focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); }}
                 onPointerDown={(event) => event.preventDefault()} {...{ onMouseDown: (event: React.MouseEvent) => event.preventDefault() }}>
                 <Keypad face="cell" testID="cart-settings-discount-keypad" onPress={pressDigitKey}
                   rows={[...DIGIT_ROWS, [{ name: 'backspace', label: 'Backspace', icon: BackspaceIcon },

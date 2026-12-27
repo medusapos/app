@@ -30,7 +30,7 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
     const row: RefundRow | undefined = await db('tally_refund').where({ command_id: commandId }).first()
     if (command?.type !== 'order.refund' || command.status !== 'needs_admin' || row?.status !== 'needs_admin')
       return refuse('This is not a parked order.refund; check the command with tally-refunds list')
-    if (row.lines.length && !row.received_at) return refuse(`Refund ${row.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`)
+    if (row.lines.length && !row.received_at) return refuse(`Refund ${row.id} has not been received, so the store never sent a refund to Stripe for it and there is nothing to adopt. A refund made only in Stripe can't be recorded yet; see payment_provider in the plugin's README`)
     const order = await loadRefundOrder(container, row.order_id)
     if (!order) return refuse(`Order ${row.order_id} of refund ${row.id} is missing; check Medusa Admin`)
     const plan = rowPlan(row, order), started = plan.filter(part => part.startedAt && !part.refundId)

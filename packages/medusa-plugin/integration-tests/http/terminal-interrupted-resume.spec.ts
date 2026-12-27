@@ -121,7 +121,7 @@ medusaIntegrationTestRunner({
     it('I8 parks and reports a payment provider the till cannot refund', async () => {
       const sale = await sell(3, 400, 0), item = await interrupt(await failedReceive(sale))
       expect(await db()('payment').whereIn('id', sale.ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(sale.ids.length)
-      const message = providerMessage(sale.system!)
+      const message = providerMessage(sale.system!, 'pp_stripe_stripe', receiveFirst(item))
       const current = await row(item.id)
       await expect(resolve(item.id, 'resume')).rejects.toThrow(new Error(`Refund ${current.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`))
       const park = (await ledger(item.id)).needs_admin_reason
@@ -628,14 +628,16 @@ medusaIntegrationTestRunner({
         details + "What can be recorded, and how: see payment_provider in the plugin's README."
     }
 
+    const receiveFirst = (item: Item) => `The returned goods are not recorded yet: run tally-ledger-resolve ${item.id} receive first. `
+
     it.each(['parked', 'interrupted'])('P17 refuses another payment before the goods were received (%s)', async state => {
       const sale = await sell(3, 400, 800), item = await failedReceive(sale)
       await refuseCash(sale)
       const id = await adminRefund(sale, 4)
       const message = await resumeRefusal(sale, item, state, 'refund_unrecorded')
-      expect(message).toBe(outsideMessage(sale.cards[0].id) + providerMessage(sale.system!))
+      expect(message).toBe(outsideMessage(sale.cards[0].id) + providerMessage(sale.system!, 'pp_stripe_stripe', receiveFirst(item)))
       const parked = await row(item.id), commandBefore = await ledger(item.id)
-      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(`Refund ${parked.id} has not been received; use resume, or return <returnId> same if its goods were returned in Medusa Admin`))
+      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(`Refund ${parked.id} has not been received; run tally-ledger-resolve ${item.id} receive first, or return <returnId> same if its goods were returned in Medusa Admin`))
       expect(await row(item.id)).toEqual(parked)
       expect(await ledger(item.id)).toEqual(commandBefore)
     })
@@ -727,7 +729,7 @@ medusaIntegrationTestRunner({
         .update({ state: 'authorized' })).toBe(1)
     }
 
-    const refusedCardMessage = (sale: Sale) => providerMessage(sale.cards[1].id, 'pp_stripe_terminal')
+    const refusedCardMessage = (sale: Sale, details = '') => providerMessage(sale.cards[1].id, 'pp_stripe_terminal', details)
 
     it.each(['parked', 'interrupted'])('P26 identifies the refused provider and recognizes a refund on the wrong card (%s)', async state => {
       const sale = await sell(3, 400, 400, 400), item = await receivedWithoutStart(sale)
@@ -758,9 +760,9 @@ medusaIntegrationTestRunner({
       const sale = await sell(3, 400, 400, 400), item = await failedReceive(sale)
       await unlinkSecondCard(sale)
       const message = await resumeRefusal(sale, item, state, 'payment_provider')
-      expect(message).toBe(refusedCardMessage(sale))
+      expect(message).toBe(refusedCardMessage(sale, receiveFirst(item)))
       await adminRefund(sale, 4)
-      expect(await resumeRefusal(sale, item, state, 'refund_unrecorded')).toBe(outsideMessage(sale.cards[0].id) + refusedCardMessage(sale))
+      expect(await resumeRefusal(sale, item, state, 'refund_unrecorded')).toBe(outsideMessage(sale.cards[0].id) + message)
     })
 
     it.each(['parked', 'interrupted'])('P27 moves a closed refund before recording the Admin payment (%s)', async state => {
@@ -855,7 +857,7 @@ medusaIntegrationTestRunner({
         const card = sale.cards[0].id, first = await adminRefund(sale, 4)
         await baseline(sale.orderId, first, 'hand-made')
         const message = await resumeRefusal(sale, item, state, 'payment_provider')
-        expect(message).toBe(providerMessage(sale.system!))
+        expect(message).toBe(providerMessage(sale.system!, 'pp_stripe_stripe', received ? '' : receiveFirst(item)))
         const second = await adminRefund(sale, 4)
         const outside = await resumeRefusal(sale, item, state, 'refund_unrecorded')
         expect(outside).toBe(outsideMessage(card) + message)
@@ -896,7 +898,7 @@ medusaIntegrationTestRunner({
         await refuseCash(sale)
         fakeStripe.addDashboardRefund(sale.cards[0].pi, 400)
         const message = await resumeRefusal(sale, item, state, 'payment_provider')
-        expect(message).toBe(providerMessage(sale.system!))
+        expect(message).toBe(providerMessage(sale.system!, 'pp_stripe_stripe', received ? '' : receiveFirst(item)))
         fakeStripe.failNext('/v1/refunds', 'network', sale.cards[0].pi)
         expect(await resumeRefusal(sale, item, state, 'payment_provider')).toBe(message)
         expect(await medusa(sale)).toEqual([])
@@ -917,6 +919,14 @@ medusaIntegrationTestRunner({
       expect(await resumeRefusal(sale, item, state, 'session_closed')).toContain('Do not pay the customer yet. Use tally-ledger-resolve move first')
       await adminRefund(sale, 4)
       expect(await resumeRefusal(sale, item, state, 'refund_unrecorded')).toBe(outsideMessage(sale.cards[0].id) + message)
+    })
+
+    it.each([true, false])('P39 sends an older refund to receive only when the sale has a manual payment (%s)', async manual => {
+      const sale = manual ? await sell(3, 400, 400, 400) : await sell(3, 400, 800), item = await failedReceive(sale)
+      await (manual ? unlinkSecondCard(sale) : refuseCash(sale))
+      expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })).toBe(1)
+      expect(await resumeRefusal(sale, item, 'parked', 'payment_provider'))
+        .toBe(manual ? refusedCardMessage(sale, receiveFirst(item)) : providerMessage(sale.system!))
     })
 
     it.each(['parked', 'interrupted'])('P37 checks a baselined refund when the old payment is unknown (%s)', async state => {

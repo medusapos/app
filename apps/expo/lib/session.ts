@@ -175,7 +175,7 @@ export function loadSession(storage: SessionStorage | null): Session | null {
     const value: unknown = JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null');
     if (!isRecord(value) || typeof value.baseUrl !== 'string' || typeof value.email !== 'string' || typeof value.token !== 'string') return null;
     const stored = isRecord(value.capabilities) ? value.capabilities : {};
-    const versions = (['register', 'orderRefund', 'orderReopen', 'orderUpdate', 'receiptEmail', 'pluginContract'] as const)
+    const versions = (['register', 'orderRefund', 'orderReopen', 'orderUpdate', 'receiptEmail', 'paymentOutcomes', 'pluginContract'] as const)
       .flatMap((key) => positiveVersion(stored[key]) === undefined ? [] : [[key, stored[key]]]);
     const flags = (['coupons', 'multiplePayments', 'cashRounding'] as const).flatMap((key) => typeof stored[key] === 'boolean' ? [[key, stored[key]]] : []);
     // Use core's wire parser so restore and a fresh read share one validation and return the same shape.
