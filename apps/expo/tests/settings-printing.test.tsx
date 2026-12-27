@@ -506,7 +506,7 @@ describe('Settings › Printing › Printers, network printers', () => {
   let db: RxDatabase;
   let printers: PrinterProfileCollection;
   beforeEach(async () => {
-    db = await createRxDatabase({ name: `settings${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+    db = await createRxDatabase({ name: `settings${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
     printers = await addPrinterProfileCollection(db);
     await printers.insert(BUILT_IN_PRINTER);
     vi.mocked(useOutboxOrders).mockReturnValue({ database: db } as unknown as RxCollection<PosOrder>);

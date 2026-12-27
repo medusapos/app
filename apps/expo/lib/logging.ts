@@ -1,5 +1,6 @@
 import {
   mintUuid, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger, registerSessionsLogger, saleLogger, taxLogger,
+  posRefundsLogger, printerProfilesLogger,
   type LogEntry, type LogSink,
 } from '@tallyui/pos';
 import { defaultStorage } from './session';
@@ -182,5 +183,5 @@ export function installLogSinks(): void {
     },
   });
   for (const logger of [saleLogger, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger,
-    registerSessionsLogger, taxLogger]) logger.addSink(recentLogSink());
+    registerSessionsLogger, taxLogger, printerProfilesLogger, posRefundsLogger]) logger.addSink(recentLogSink());
 }

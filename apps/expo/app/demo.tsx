@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
-import { AppText as Text } from '../components/app-text';
+import { AppText as Text, useHeaderTitleStyle } from '../components/app-text';
 import * as Linking from 'expo-linking';
 import { Redirect, router, Stack } from 'expo-router';
 import { storeConfig } from '../lib/config';
@@ -18,6 +18,7 @@ export default function DemoScreen() {
   const { session, signIn } = useSession();
   const [signingIn, setSigningIn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const headerTitleStyle = useHeaderTitleStyle();
 
   useEffect(() => {
     if (storeConfig.demo && !session) trackDemoEvent('demo_opened');
@@ -42,8 +43,19 @@ export default function DemoScreen() {
   if (session) return <Redirect href="/" />;
 
   return (
-    <View className="flex-1 justify-center bg-background px-6">
-      <Stack.Screen options={{ title: 'MedusaPOS demo – try the point of sale in one click' }} />
+    <View className="flex-1 justify-center bg-background px-6" role="main" aria-label="Medusa POS demo store">
+      <Stack.Screen options={{
+        title: 'MedusaPOS demo – try the point of sale in one click',
+        // The navigator's title bar has no landmark of its own, so on the web its title is drawn here in a banner.
+        ...(Platform.OS === 'web' ? {
+          headerTitle: ({ children, tintColor }: { children: string; tintColor?: string }) => <View role="banner">
+            <Text role="heading" aria-level={1} numberOfLines={1} style={[{
+              fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol"',
+              fontSize: 18, color: tintColor,
+            }, headerTitleStyle]}>{children}</Text>
+          </View>,
+        } : {}),
+      }} />
       <View className="w-full max-w-md self-center gap-4 rounded-md border border-border bg-card p-6">
         <Text accessibilityRole="header" aria-level={1} className="text-xl font-semibold text-foreground">Medusa POS demo store</Text>
         <Text className="text-foreground">This is a public demo store, data resets nightly.</Text>

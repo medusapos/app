@@ -6,13 +6,14 @@ import {
 import { markBusy, reportStorageStartFailure, storageStartFailureOf } from './live-tab';
 import { openOrderStore } from './order-store';
 import { OutstandingSalesProvider } from './outstanding-sales';
-import { authHeaders } from './pos-connector';
+import { authHeaders, createPosConnector } from './pos-connector';
 import { refusedForPosAccess } from './pos-access';
 import { RegisterProvider } from './register-context';
 import { useRequestMetricsPersistence } from './request-metrics';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from './session';
 import { useSession } from './session-context';
 import { clearOrderStoreOpenFailure, reportOrderStoreOpenFailure } from './storage-health';
+import { useNetworkOnline } from './use-network-online';
 
 /** TallyUI's outbox, wired to this app: one order store per backend, the HTTP transport with the session's current token. */
 export function useSessionOutbox(session: Session | null, registerId: string): UseOrderOutboxResult {
@@ -27,6 +28,14 @@ export function useSessionOutbox(session: Session | null, registerId: string): U
     transport: (baseUrl) => createHttpCommandTransport({ baseUrl, getHeaders: () => authHeaders(tokenRef.current ?? '') }),
     deviceId: registerId,
     getMaxOrderCreateVersion: () => sessionRef.current?.capabilities?.orderCreate,
+    // How undecided card payments ended. `undefined`: this store doesn't offer it, so TallyUI never asks.
+    paymentOutcomes: (storeKey) => {
+      const current = sessionRef.current;
+      if (!current?.capabilities?.paymentOutcomes || current.baseUrl !== storeKey) return undefined;
+      const { id: connectorId, paymentOutcomes } = createPosConnector();
+      return paymentOutcomes && ((payments) =>
+        paymentOutcomes({ connectorId, baseUrl: storeKey, headers: authHeaders(tokenRef.current ?? '') }, payments));
+    },
     onBusy: (busy) => markBusy('outbox', busy),
     onOpenError: (error) => {
       const failure = storageStartFailureOf(error);
@@ -50,6 +59,17 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const outbox = useSessionOutbox(session, registerId);
   useRequestMetricsPersistence(session?.baseUrl, outbox.orders);
+  // Back online, ask at once about undecided card payments. The refs keep a new outbox object from asking again.
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  const askRef = useRef(outbox.askPaymentOutcomes);
+  askRef.current = outbox.askPaymentOutcomes;
+  useEffect(() => {
+    // A failed ask is not lost. TallyUI asks again every 15 minutes while a sale under 7 days old is undecided, and
+    // about an older sale at the next start, sign-in or reconnect.
+    if (online && !wasOnline.current) askRef.current().catch(() => {});
+    wasOnline.current = online;
+  }, [online]);
   // The session's saves hold (ADR 0015): a save abandoned by Continue can still hang in its insert, and RxDB's close
   // waits on that write, so every sign-out waits while TallyUI counts a save in flight (#163). Held at the outbox, so a
   // settings screen that unmounts the sale can't release it (#85 re-review). The unmount (a park, the #80 prompt)

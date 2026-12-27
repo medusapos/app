@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { router } from 'expo-router';
+import type { ReactNode } from 'react';
+// @ts-expect-error no @types/react-dom in this Expo/React Native app
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DemoScreen from '../app/demo';
 import { storeConfig } from '../lib/config';
@@ -10,7 +13,9 @@ import { SessionProvider } from '../lib/session-context';
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn() },
-  Stack: { Screen: () => null },
+  // The navigator draws the title bar outside the screen, so the mock does too.
+  Stack: { Screen: ({ options }: { options: { title: string; headerTitle?: (props: { children: string }) => ReactNode } }) =>
+    createPortal(options.headerTitle?.({ children: options.title }), document.body) },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 
@@ -82,5 +87,17 @@ describe('Demo card', () => {
   it('the card makes no claim the demo cannot back: no refunds', () => {
     render(<SessionProvider><DemoScreen /></SessionProvider>);
     expect(document.body.textContent).not.toMatch(/refund/i);
+  });
+
+  it('keeps the title bar in a banner and the page content in one main', () => {
+    render(<SessionProvider><DemoScreen /></SessionProvider>);
+    const main = screen.getByRole('main', { name: 'Medusa POS demo store' });
+    expect(screen.getAllByRole('main')).toEqual([main]);
+    for (const name of ['Enter the demo', 'Enter as manager']) expect(within(main).getByRole('button', { name })).toBeTruthy();
+    expect(within(main).getByRole('heading', { name: 'What to try' })).toBeTruthy();
+    expect(within(main).getByRole('link', { name: 'Sign in with another account' })).toBeTruthy();
+    const banner = screen.getByRole('banner');
+    expect(within(banner).getByRole('heading', { name: 'MedusaPOS demo – try the point of sale in one click', level: 1 })).toBeTruthy();
+    expect(main.contains(banner)).toBe(false);
   });
 });

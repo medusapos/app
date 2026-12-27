@@ -1,4 +1,4 @@
-import { registerFactsLogger, saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
+import { posRefundsLogger, printerProfilesLogger, registerFactsLogger, saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_INFO_LIMIT, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, recentLogSink, subscribeRecentLogs } from './logging';
 import { formatBytes, storageUsageBytes } from './storage-usage';
@@ -61,6 +61,13 @@ describe('the recent log ring buffer', () => {
     expect(recentLogs().map(({ level, message }) => [level, message])).toEqual([
       ['warn', 'save failed'], ['info', 'just info'], ['error', 'tax broke'],
     ]);
+  });
+
+  it('keeps the warnings of the printer and refund collections, away from the console', () => {
+    printerProfilesLogger.warn('printers waiting');
+    posRefundsLogger.warn('refunds waiting');
+    expect(recentLogs().map(({ scope, message }) => [scope, message])).toEqual([['printer-profiles', 'printers waiting'], ['pos-refunds', 'refunds waiting']]);
+    expect(console.warn).not.toHaveBeenCalled();
   });
 
   it('info has its own cap and never pushes a warning out', () => {

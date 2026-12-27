@@ -163,7 +163,7 @@ beforeEach(async () => {
     orders: { database: { collections: { pos_refunds: refunds } } } as unknown as RxCollection<PosOrder>,
     state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [],
     record: vi.fn(), flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(),
-    cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false),
+    cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
   } as unknown as ReturnType<typeof useOutboxContext>);
 });
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); vi.unstubAllGlobals(); });

@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
-import { cancelUnreceivedReturn, requestedReturnUnits } from './workflow'
+import { cancelUnreceivedReturn, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
@@ -86,21 +86,25 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     if (!r || (goods === 'same' && r.tillMade) || (returnId === row.return_id && !(goods === 'same' && r.tag === row.id)))
       throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
     const resume = `tally-ledger-resolve ${commandId} resume`
-    let next = `Run ${resume}.`
+    let next = `Run ${resume}, or tally-ledger-resolve ${commandId} receive if the customer was already paid: it records the goods and pays nothing.`
     let warning: string
     if (goods === 'same') {
       if (r.status === 'edit') throw new Error(`Order edit ${returnId} cannot be recorded as this refund's goods; nothing written`)
-      const own = await trx('return').where({ order_id: orderId }).whereNot('id', returnId).whereNull('deleted_at').whereNull('canceled_at')
+      const own = await trx('return').where({ order_id: orderId }).whereNot('id', returnId).where(prior => prior.whereNull('deleted_at').orWhere({ id: row.return_id })).whereNull('canceled_at')
         .whereIn('status', ['open', 'requested', 'received', 'partially_received']).where(builder => builder.where({ id: row.return_id }).orWhereRaw("metadata->>'tally_refund_id' = ?", [row.id]))
-      const received = own.find(prior => ['received', 'partially_received'].includes(prior.status))
-      if (received) throw new Error(`This refund's own return ${received.id} is ${received.status === 'received' ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
+      for (const prior of own) {
+        const { back, total } = await unitsBack(trx, prior.id, row.lines)
+        if (prior.deleted_at && back && back < total) throw new Error(`This refund's own return ${prior.id} was deleted in Medusa after some of its units came back; leave this refund parked and settle the rest in Medusa Admin. Nothing written.`)
+        if (back || (!prior.deleted_at && ['received', 'partially_received'].includes(prior.status)))
+          throw new Error(`This refund's own return ${prior.id} is ${back === total || prior.status === 'received' ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
+      }
       if (r.exchange_id || r.claim_id) throw new Error(`Return ${returnId} belongs to an exchange or claim; nothing written`)
       if (r.status !== 'received') throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       const short = r.units.find(u => u.received < u.quantity)
       if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.`)
-      for (const prior of own) await cancelUnreceivedReturn(container, prior.id)
+      for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })
-      next = `Run ${resume}, or tally-ledger-resolve ${commandId} apply <medusaRefundId> if Medusa already shows this refund's money.`
+      next = `If the customer is still owed this refund, run ${resume}: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${commandId} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`
       const { currency_code } = await trx('order').where({ id: orderId }).first('currency_code')
       const decimals = currencyDecimals(currency_code)
       const owed = Math.max(0, -Number(await orderPendingDifference(trx, orderId)))

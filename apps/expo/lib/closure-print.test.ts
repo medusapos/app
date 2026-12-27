@@ -2,11 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClosureDocument, buildXReportDocument, formatClosureDate, handoverSlip, ENGLISH_CLOSURE_LABELS,
-  LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE,
+  LATE_CARD_PAYMENTS_NOTE, lateCardUnknownNote, LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE,
   type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
 import {
-  closureReportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
+  closureReportHtml as reportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
   handoverSlipHtml, printHandoverSlip, HANDOVER_PRINT_FAILED,
 } from './closure-print';
@@ -42,6 +42,7 @@ const context: ClosureContext = {
   formatMoney: (v) => `€${v}`,
 };
 const makeDocument = (overrides: Partial<Closure> = {}, ctx = context) => buildClosureDocument(row(overrides), ctx);
+const closureReportHtml = (doc: Parameters<typeof reportHtml>[0], extras?: { netSalesDisplay?: string }, ctx = context) => reportHtml(doc, ctx, extras);
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const breakdowns = row().breakdowns;
 
@@ -279,6 +280,84 @@ describe('closureReportHtml', () => {
     } }, refundContext);
     const late = parse(closureReportHtml(doc)).querySelector('section.late-refunds')!;
     expect(row(late, 'Rounding')).toBeUndefined();
+  });
+
+  describe('card payments from earlier sessions', () => {
+    const lateContext = { ...context, i18n: { ...ENGLISH_CLOSURE_LABELS } };
+    const card = { order_id: 'o1', payment_id: 'p1', session_id: 's12', closure_number: 12, closed_at: '2026-09-10T17:00:00Z', amount_minor: 2400 };
+    const date = formatClosureDate(card.closed_at, context).datetime;
+    const lines = { lines: [{ ...card, state: 'captured', sale_count: 1 }], in_minor: 2400, out_minor: 0, net_minor: 2400, sale_count: 1,
+      tax_rates: [{ rate_ppm: 200000, net_minor: 2000, tax_minor: 400 }] };
+    const unknown = [{ ...card, payment_id: 'p2', closure_number: 11, state: 'failed', hold_released: true, amount_minor: 900 }];
+    const common = { ...breakdowns, late_refunds: [{ amount_minor: 650 }], terminal_refunds_owed: { count: 1, amount_minor: 760 } };
+    const cards_to_check = { count: 2, amount_minor: 3450 };
+    const carried = [card, { ...card, payment_id: 'p3', closure_number: undefined, amount_minor: 1050 }];
+    const html = (extra: Record<string, unknown>, ctx: ClosureContext = lateContext) => closureReportHtml(makeDocument({ breakdowns: { ...common, ...extra } }, ctx), undefined, ctx);
+    const cells = (scope: Element) => Array.from(scope.querySelectorAll<HTMLTableRowElement>('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent));
+
+    it('prints the late cards after the late refunds, the unknown ones each with its note', () => {
+      const section = parse(html({ late_card_payments: { ...lines, unknown } }))
+        .querySelector('section.late-refunds + section.late-cards[data-testid="z-late-cards"]')!;
+      expect(section.nextElementSibling?.className).toBe('perpetual');
+      expect(section.querySelector('h3')?.textContent).toBe('Card payments decided after their session closed');
+      expect(Array.from(section.children, (child) => child.tagName)).toEqual(['H3', 'TABLE', 'TABLE', 'P', 'P']);
+      const [, known, undecided, unknownNote, note] = Array.from(section.children);
+      expect(cells(known)).toEqual([[`Confirmed · session #12, ${date}`, '€24.00'], ['Counts this sale and its tax in the totals of this list.'], ['Added', '€24.00'], ['Net change', '€24.00'],
+        ['Sales', '+1'], ['Tax 20% on €20.00', '€4.00']]);
+      expect(cells(undecided)).toEqual([[`Not taken · session #11, ${date}`, '€9.00']]);
+      expect(unknownNote.textContent).toBe(lateCardUnknownNote(11));
+      expect(note.textContent).toBe(LATE_CARD_PAYMENTS_NOTE);
+    });
+
+    it('prints what came off as a negative, and under each line which way it moves the sale and its tax', () => {
+      const section = parse(html({ late_card_payments: { lines: [
+        { ...card, state: 'failed', hold_released: true, amount_minor: -4400, sale_count: -1 },
+        { ...card, payment_id: 'p4', state: 'captured', amount_minor: 0, sale_count: 1 },
+        { ...card, payment_id: 'p5', state: 'captured' },
+      ], in_minor: 2400, out_minor: 4400, net_minor: -2000, sale_count: 0, tax_rates: [] } })).querySelector('section.late-cards')!;
+      expect(cells(section)).toEqual([[`Not taken · session #12, ${date}`, '€-44.00'], ['Takes this sale and its tax off the totals of this list.'],
+        [`Confirmed · session #12, ${date}`, '€0.00'], ['Counts this sale and its tax in the totals of this list.'],
+        [`Confirmed · session #12, ${date}`, '€24.00'],
+        ['Added', '€24.00'], ['Taken off', '€-44.00'], ['Net change', '€-20.00'], ['Sales', '0']]);
+    });
+
+    it('prints only the unknown rows and the notes when no payment changed the figures', () => {
+      const section = parse(html({ late_card_payments: { ...lines, lines: [], unknown } })).querySelector('section.late-cards')!;
+      expect(cells(section)).toEqual([[`Not taken · session #11, ${date}`, '€9.00']]);
+      expect(section.querySelectorAll('p.note')).toHaveLength(2);
+    });
+
+    it('prints a line for each carried card between the cards to check and the refunds owed', () => {
+      const page = parse(html({ cards_to_check: { ...cards_to_check, carried } }));
+      const first = page.querySelector('[data-testid="z-cards-to-check"]')!.nextElementSibling!;
+      expect(Array.from(page.querySelectorAll('p.warning[data-testid="z-card-carried"]'), (p) => p.textContent))
+        .toEqual([`Of these, session #12, ${date} · €24.00`, 'Of these, from an earlier session · €10.50']);
+      expect(first.getAttribute('data-testid')).toBe('z-card-carried');
+      expect(first.nextElementSibling?.nextElementSibling?.getAttribute('data-testid')).toBe('z-refunds-owed');
+    });
+
+    it('changes nothing else on the page, whitespace included', () => {
+      const plain = html({ cards_to_check });
+      // The exact joins of the page before these parts existed.
+      expect(plain).toContain('</p></section>\n  <section class="perpetual">');
+      expect(plain).toContain('</p>\n  <p class="warning" data-testid="z-refunds-owed">');
+      expect(html({ cards_to_check: { ...cards_to_check, carried }, late_card_payments: { ...lines, unknown } })
+        .replace(/\n {2}<section class="late-cards"[\s\S]*?<\/section>/, '')
+        .replace(/\n {2}<p class="warning" data-testid="z-card-carried">.*<\/p>/g, '')).toBe(plain);
+    });
+
+    it('escapes the labels, the amounts and the tax codes', () => {
+      const bad = '<img src=x onerror=alert(1)>';
+      const rates = [bad, 'b'].map((code) => ({ rate_ppm: 200000, code, net_minor: 100, tax_minor: 20 }));
+      const text = html({ cards_to_check: { ...cards_to_check, carried }, late_card_payments: { ...lines, unknown, tax_rates: rates } },
+        { ...lateContext, formatMoney: (value) => `<b>${value}</b>`,
+          i18n: { ...lateContext.i18n, late_card_payments: bad, late_card_confirmed: bad, late_card_not_taken: bad } });
+      const page = parse(text);
+      expect(page.querySelector('img, b')).toBeNull();
+      expect(page.querySelector('section.late-cards h3')?.textContent).toBe(bad);
+      expect(row(page, `Tax 20% (${bad}) on <b>1.00</b>`)).toBe('<b>0.20</b>');
+      expect(page.querySelector('[data-testid="z-card-carried"]')?.textContent).toContain('<b>24.00</b>');
+    });
   });
 
   it('escapes every value it prints', () => {
