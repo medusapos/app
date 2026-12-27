@@ -667,6 +667,9 @@ describe('discard a parked sale that no longer opens', () => {
       else {
         expect(await panelError()).toContain('The disk is full');
         await press('parked-sales-dismiss');
+        // The refusal keeps its own words and its button, so the cashier can try again.
+        expect(refusal()).toBe(PARKED_SALE_SETTINGS_CHANGED);
+        expect(screen.getByTestId('open-sale-discard')).toBeTruthy();
       }
       expect(screen.queryByTestId('parked-sales')).toBeNull();
       expect(await draftData(id)).toBe(before);
