@@ -232,7 +232,7 @@ From register version 8 a closure can carry two lists, `leftOut` and `latePaymen
 
 An order in `leftOut.orderIds` leaves only the sales count. It stays in the closure's `orderIds`, so its cash still counts, and so does a payment of it that isn't left out.
 
-**Lists that contradict each other.** The store doesn't look at another closure's `leftOut`. When one closure leaves a payment out and another names it in `heldPayments`, the other one counts it. So does a closure that lists the order of a payment without a session of its own, when the closure that left the payment out didn't list that order. Reading the other list would let one till take money out of another till's report.
+**Lists that contradict each other.** The store doesn't look at another closure's `leftOut`. When one closure leaves a payment out and another names it in `heldPayments`, the other one counts it. So does a closure that lists the order of a payment without a session of its own, when the closure that left the payment out didn't list that order. The store can't tell which of two such lists is right, and no till sends them, so it compares nothing.
 
 **What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
 
