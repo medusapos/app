@@ -835,5 +835,178 @@ medusaIntegrationTestRunner({
       expect(await row(item.id)).toEqual(prior)
       expect(await effects(sale)).toEqual(before)
     })
+
+    it.each([
+      ['requested', 'resume'], ['requested', 'receive'], ['deleted', 'resume'], ['deleted', 'receive'],
+    ] as const)('R37: an Admin return requested again, now %s, covers the card refund after %s', async (state, action) => {
+      const sale = await sell(), start = await stock(), item = await stop(sale, refund(sale)), id = await adminReturn(sale)
+      await askAgain(sale, id)
+      if (state === 'deleted') await deleteReturn(id)
+      const message = await parks(sale, item, action, { reason: 'goods_returned', step: 'return' })
+      const status = state === 'deleted' ? 'deleted in Medusa after its units came back' : 'requested'
+      expect(message).toContain(`Return ${id} is ${status}. This refund's units are already back in stock. Do not receive them again.`)
+      expect(message).not.toMatch(/in Medusa first|cancel it|or cancelled/)
+      for (const goods of ['same', 'other']) expect(message).toContain(`tally-ledger-resolve ${item.id} return ${id} ${goods}`)
+      const before = await effects(sale)
+      await resolve(item.id, 'return', id, 'same')
+      expect(await effects(sale)).toEqual(before)
+      const current = await row(item.id)
+      expect(current).toMatchObject({ return_id: id, received_at: expect.any(Date) })
+      const { metadata } = await db()('order').where({ id: sale.orderId }).first('metadata')
+      expect(metadata.tally_refund_returns).toContainEqual(expect.objectContaining({ refundId: current.id, returnId: id, goods: 'same' }))
+      await resolve(item.id, 'resume')
+      expect(await row(item.id)).toMatchObject({ return_id: id, status: 'applied' })
+      expect(await result(item)).toMatchObject({ status: 'duplicate' })
+      expect(await stock()).toBe(start + 1)
+      expect(await db()('return').where({ order_id: sale.orderId }).pluck('id')).toEqual([id])
+      expect(await steps().unitsBack(db(), id, current.lines)).toEqual({ back: 1, total: 1 })
+      expect((await medusa(sale)).map(part => [part.payment_id, Number(part.amount)])).toEqual([[sale.cards[0].id, 4]])
+      expect(stripe(sale)).toEqual([expect.objectContaining({ payment_intent: sale.cards[0].pi, amount: 400 })])
+    })
+
+    it.each(['live', 'deleted before other', 'deleted after other'])('R38: the customer brought a different unit (Admin return %s)', async state => {
+      const sale = await sell(4, 400, 0), start = await stock(), item = await stop(sale), id = await adminReturn(sale)
+      await askAgain(sale, id)
+      if (state === 'deleted before other') await deleteReturn(id)
+      expect(await parks(sale, item, 'resume', { reason: 'goods_returned' })).toContain(`return ${id} other`)
+      await resolve(item.id, 'return', id, 'other')
+      if (state === 'deleted after other') await deleteReturn(id)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      const { return_id: own } = await row(item.id)
+      expect(own).not.toBe(id)
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[own, 'received'], ...(state === 'live' ? [[id, 'requested']] : [])].sort() })
+    })
+
+    it('R39: a deleted request with nothing back leaves the refund free to return its unit', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await adminRequest(sale, 1)
+      await deleteReturn(id)
+      for (const choice of ['same', 'other'])
+        await refused(sale, () => resolve(item.id, 'return', id, choice), `Return ${id} is not a live, confirmed Admin return`)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[(await row(item.id)).return_id, 'received']] })
+    })
+
+    it.each(['live', 'deleted'])('R40: one unit of a two-unit refund is back on a %s Admin return', async state => {
+      const sale = await sell(4, 400, 0), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminReturn(sale)
+      await askAgain(sale, id)
+      if (state === 'deleted') await deleteReturn(id)
+      const message = await parks(sale, item, 'resume', { reason: 'goods_returned' })
+      expect(message).not.toMatch(/in Medusa first|cancel it|or cancelled/)
+      if (state === 'deleted') {
+        expect(message).toContain(`Return ${id} is deleted in Medusa after some of its units came back.`)
+        expect(message).toContain(`return ${id} other`)
+        expect(message).not.toMatch(/Receive only|Receive return|Receive ret_|return \S+ same/i)
+        await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
+        return
+      }
+      const direction = 'Receive only those still missing in Medusa. If all are already back in stock, receive nothing more'
+      expect(message).toContain(direction)
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'), direction)
+      await adminReceive(id, sale.lineId, 1)
+      await resolve(item.id, 'return', id, 'same')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await stock()).toBe(start + 2)
+    })
+
+    it('R41: three units on one line cannot cover two of that line and one of another', async () => {
+      const { variant_id: variantId } = await db()('order_line_item').where({ id: (await cashSale()).lineId }).first('variant_id')
+      const { sessionId, registerId } = await open(), order = command('order.create', {}, 3)
+      const lines = [3, 1].map(quantity => ({ clientLineId: randomUUID(), variantId, quantity, unitPriceMinor: 400 }))
+      Object.assign(order.payload, { clientOrderId: randomUUID(), createdAt: order.createdAt, currency: 'EUR', pricesIncludeTax: true, sessionId, lines,
+        subtotalMinor: 1345, taxMinor: 255, totalMinor: 1600, payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1600 }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 1600, discountMinor: 0, taxMinor: 255, totalMinor: 1600, orderDiscountMinor: 0,
+          lines: lines.map(line => ({ clientLineId: line.clientLineId, amountMinor: line.quantity * 400, discounts: [] })) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 1345, taxMinor: 255, grossMinor: 1600 }] })
+      const { serverRefs: { orderId } } = await result(order)
+      const sold = await db()('order_item').where({ order_id: orderId }).select('item_id', 'quantity')
+      const [three, one] = [3, 1].map(quantity => sold.find(line => Number(line.quantity) === quantity)!.item_id as string)
+      const ids = await db()('payment as p').join('order_payment_collection as o', 'o.payment_collection_id', 'p.payment_collection_id')
+        .where('o.order_id', orderId).pluck('p.id')
+      const sale: Sale = { orderId, sessionId, registerId, lineId: three, cards: [], system: ids[0], ids }
+      const item = refund(sale, 2, 1200, 'cash')
+      item.payload.lines = [{ orderLineId: three, quantity: 2, restock: true }, { orderLineId: one, quantity: 1, restock: true }]
+      await stop(sale, item)
+      const id = await adminReturn(sale, 3)
+      expect(await parks(sale, item, 'receive', { reason: 'goods_returned' })).not.toContain(`return ${id} same`)
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'), `too few received units of ${one}`)
+    })
+
+    it('R42: a deleted Admin return belongs to the refund that took its received unit', async () => {
+      const sale = await cashSale(), first = await stop(sale), second = await stop(sale), id = await adminReturn(sale)
+      await askAgain(sale, id)
+      await resolve(first.id, 'return', id, 'same')
+      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `Receive return ${id} in Medusa first, and receive only those still missing`)
+      await deleteReturn(id)
+      const message = await parks(sale, second, 'receive', { reason: 'goods_returned' })
+      expect(message).toContain(`Return ${id} belongs to till refund ${(await row(first.id)).id} (command ${first.id}).`)
+      expect(message).not.toContain(`return ${id} same`)
+      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `too few received units of ${sale.lineId}`)
+    })
+
+    it.each(['requested', 'deleted'])('R43: the sale has no units left and the Admin return is %s', async state => {
+      const sale = await sell(2, 400, 0), item = await stop(sale), id = await adminReturn(sale)
+      await askAgain(sale, id)
+      if (state === 'deleted') await deleteReturn(id)
+      const message = await parks(sale, item, 'resume', { reason: 'goods_returned' })
+      expect(message).toContain(`Order line ${sale.lineId} has 0 units left.`)
+      expect(message).toContain("This refund's units are already back in stock. Do not receive them again.")
+      expect(message).toContain(`return ${id} same`)
+      expect(message).not.toMatch(/in Medusa first|cancel it|return \S+ other/)
+      await resolve(item.id, 'return', id, 'same')
+    })
+
+    it.each(['requested', 'deleted'])('R44: naming the refund\'s own %s return', async state => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale)
+      await askAgain(sale, own)
+      if (state === 'deleted') await deleteReturn(own)
+      const refusal = `Return ${own} is not a live, confirmed Admin return of order ${sale.orderId}; nothing written`
+      await refused(sale, () => resolve(item.id, 'return', own, 'other'), refusal)
+      if (state === 'deleted') await refused(sale, () => resolve(item.id, 'return', own, 'same'), refusal)
+      else {
+        await resolve(item.id, 'return', own, 'same')
+        await resolve(item.id, 'resume')
+        await settled(sale, item)
+        expect(await stock()).toBe(start + 1)
+      }
+    })
+
+    it.each(['received', 'deleted'])('R45: resume stopped before recording its return, now %s in Admin', async state => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), begin = steps().beginReturn
+      let id: string
+      jest.spyOn(steps(), 'beginReturn').mockImplementationOnce(async (...args) => {
+        id = await begin(...args)
+        throw new Error('interrupted before recording the begun return')
+      })
+      await resolve(item.id, 'resume')
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', return_id: null })
+      await post(`/admin/returns/${id!}/request-items`, items(sale.lineId, 1))
+      await post(`/admin/returns/${id!}/request`)
+      await adminReceive(id!, sale.lineId, 1)
+      if (state === 'deleted') await deleteReturn(id!)
+      for (const action of ['resume', 'receive'] as const) {
+        const message = await parks(sale, item, action, { reason: 'goods_returned', step: 'return' })
+        expect(message).toContain(`return ${id!} same`)
+      }
+      await resolve(item.id, 'return', id!, 'same')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await stock()).toBe(start + 1)
+      expect(await db()('return').where({ order_id: sale.orderId }).pluck('id')).toEqual([id!])
+    })
+
+    it('a line never counts below zero', async () => {
+      const sale = await cashSale(), item = await stop(sale), id = await adminRequest(sale, 1)
+      const live = await db()('return_item').where({ return_id: id }).first()
+      await db()('return_item').insert({ ...live, id: 'retitem_count', received_quantity: -1, raw_received_quantity: { value: '-1', precision: 20 } })
+      const current = await row(item.id)
+      expect(await steps().unitsBack(db(), id, current.lines)).toEqual({ back: 0, total: 1 })
+      const order = await execute().loadRefundOrder(getContainer(), sale.orderId)
+      const { outside } = await goods().goodsReturned(getContainer(), order!, current)
+      expect(outside[0].units).toEqual([expect.objectContaining({ orderLineId: sale.lineId, received: 0 })])
+    })
   },
 })

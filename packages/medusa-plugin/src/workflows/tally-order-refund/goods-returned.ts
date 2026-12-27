@@ -12,9 +12,10 @@ const CLOCK_SKEW_MINUTES = 5
 // A target is resolved even after an "other" note, so the manager can repeat or correct it.
 async function refundGoods(db: Knex, row: RefundRow, target: string | null = null, withOther = false) {
   const { rows: candidates } = await db.raw(`with candidates as (
-    select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag
+    select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag, r.deleted_at is not null as deleted
     from "return" r join tally_refund f on f.id = ?
-    where r.order_id = f.order_id and r.deleted_at is null and r.canceled_at is null and r.status <> 'canceled'
+    where r.order_id = f.order_id and r.canceled_at is null and r.status <> 'canceled'
+      and (r.deleted_at is null or (r.exchange_id is null and r.claim_id is null))
       and exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null
         and c.change_type in ('return_request', 'exchange', 'claim') and c.status = 'confirmed')
       and (?::text = r.id or (r.id is distinct from f.return_id and exists (
@@ -22,7 +23,7 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
           and c.change_type in ('return_request', 'exchange', 'claim', 'return_receive')
           and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute'))))
     union all
-    select c.id, 'edit', null, null, null from order_change c join tally_refund f on f.id = ?
+    select c.id, 'edit', null, null, null, false from order_change c join tally_refund f on f.id = ?
     where c.order_id = f.order_id and c.status = 'confirmed' and c.change_type = 'edit' and c.deleted_at is null
       and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute')
       and exists (select 1 from order_change_action a where a.order_change_id = c.id and a.deleted_at is null
@@ -30,27 +31,31 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
         and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
     select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received])
       from (select i.item_id, sum(i.quantity) held, sum(i.received_quantity) received from return_item i
-        where i.return_id = c.id and i.deleted_at is null group by i.item_id) u) as units
+        where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.item_id) u) as units
     from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
   [row.id, target, CLOCK_SKEW_MINUTES, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
   const others = await db('tally_refund as f').join('tally_refund as own', join => join.onVal('own.id', '=', row.id)).whereNot('f.id', row.id)
     .where(q => q.whereIn('f.id', candidates.map(r => r.tag)).orWhereIn('f.return_id', candidates.map(r => r.id)))
     .select('f.id', 'f.command_id', 'f.lines', 'f.return_id',
       db.raw("f.status = 'applied' and f.updated_at < own.created_at as earlier"))
-  return (candidates as { id: string; status: string; exchange_id: string; claim_id: string; tag: string
+  return (candidates as { id: string; status: string; exchange_id: string; claim_id: string; tag: string; deleted: boolean
     units: Record<string, number[]> | null; notes: { returnId: string; refundId: string; goods: string }[] | null }[]).flatMap(r => {
     const noted = (id: string, goods: string) => r.notes?.some(n => n.returnId === r.id && n.refundId === id && n.goods === goods)
     const tagged = others.find(f => f.id === r.tag), recorded = others.filter(f => f.return_id === r.id)
     const units = row.lines.map(({ orderLineId, quantity }) => {
-      const [held, received] = r.units?.[orderLineId] ?? [0, 0]
+      const [requested, received] = r.units?.[orderLineId] ?? [0, 0]
+      const held = r.deleted ? Math.max(0, received) : requested
       const taken = recorded.reduce((sum, f) => sum + (f.lines.find(l => l.orderLineId === orderLineId)?.quantity ?? 0), 0)
-      return { orderLineId, quantity, held, free: held - taken, received: received - taken }
+      return { orderLineId, quantity, held, free: held - taken, received: Math.max(0, received - taken) }
     })
-    if (!target && ((!withOther && noted(row.id, 'other')) || tagged?.earlier || (r.status !== 'edit' && !units.some(u => u.held > 0)))) return []
+    if ((!target || r.deleted) && r.status !== 'edit' && !units.some(u => u.held > 0)) return []
+    if (!target && ((!withOther && noted(row.id, 'other')) || tagged?.earlier)) return []
     const tillMade = tagged ?? recorded.find(f => !noted(f.id, 'same'))
     const owner = tillMade ?? (!units.some(u => u.free > 0) ? recorded.find(f =>
       units.some(u => u.held > 0 && f.lines.some(l => l.orderLineId === u.orderLineId))) : undefined)
-    return [{ ...r, owner, tillMade, partial: units.some(u => u.free < u.quantity), units }]
+    const short = units.find(u => u.received < u.quantity)
+    const hasReceipts = Object.values(r.units ?? {}).some(([, received]) => received > 0)
+    return [{ ...r, owner, tillMade, partial: !!short && units.some(u => u.free < u.quantity), units, short, hasReceipts }]
   })
 }
 
@@ -84,7 +89,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       throw new Error(`Refund ${row.id}'s money has started or been recorded; nothing written`)
 
     const [r] = await refundGoods(trx, row, returnId)
-    if (!r || (goods === 'same' && r.tillMade) || (returnId === row.return_id && !(goods === 'same' && r.tag === row.id)))
+    if (!r || (goods === 'same' && r.tillMade) || (returnId === row.return_id && !(goods === 'same' && r.tag === row.id && !r.deleted)))
       throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
     const resume = `tally-ledger-resolve ${commandId} resume`
     let next = `Run ${resume}, or tally-ledger-resolve ${commandId} receive if the customer was already paid: it records the goods and pays nothing.`
@@ -100,8 +105,15 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
           throw new Error(`This refund's own return ${prior.id} is ${back === total || prior.status === 'received' ? 'already received;' : 'partly received; receive the rest in Medusa first, then'} run ${resume}. Nothing written.`)
       }
       if (r.exchange_id || r.claim_id) throw new Error(`Return ${returnId} belongs to an exchange or claim; nothing written`)
-      if (r.status !== 'received') throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
-      const short = r.units.find(u => u.received < u.quantity)
+      const short = r.short
+      if (short && !r.deleted && r.status !== 'received') {
+        if (r.hasReceipts) {
+          const direction = r.units.some(u => u.received > 0) ? `Return ${returnId} has too few received units of ${short.orderLineId}. Receive only those still missing in Medusa.`
+            : `Receive return ${returnId} in Medusa first, and receive only those still missing.`
+          throw new Error(`${direction} If all are already back in stock, receive nothing more; nothing written`)
+        }
+        throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
+      }
       if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.`)
       for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })

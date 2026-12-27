@@ -517,9 +517,15 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
-      const status = r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
+      const status = r.deleted ? `deleted in Medusa after ${r.short ? 'some of its' : 'its'} units came back`
+        : r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
       const kind = r.exchange_id ? 'Exchange return' : r.claim_id ? 'Claim return' : 'Return'
-      return `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
+      let message = `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
+      if (kind === 'Return' && (r.deleted || r.status !== 'received') && r.hasReceipts) {
+        if (!r.short) message += " This refund's units are already back in stock. Do not receive them again."
+        else if (!r.deleted && !r.partial) message += ' Receive only those still missing in Medusa. If all are already back in stock, receive nothing more.'
+      }
+      return message
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
@@ -530,7 +536,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       for (const r of outside) {
         if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
         else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
-          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
+          if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
           messages.push(`If return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
           offeredSame = true
         }
@@ -543,11 +549,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: settle the rest in Medusa Admin, then run ${end}.`)
         else {
-          if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
+          if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
           messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
         }
       }
-      messages.push(`After all listed returns are marked other or cancelled, run tally-ledger-resolve ${id} resume, or tally-ledger-resolve ${id} receive if the customer was already paid: it records the goods and pays nothing.`)
+      const after = outside.some(r => r.deleted || (r.hasReceipts && r.status !== 'received'))
+        ? "If all the listed returns hold different goods, follow the directions above for each one, then" : 'After all listed returns are marked other or cancelled,'
+      messages.push(`${after} run tally-ledger-resolve ${id} resume, or tally-ledger-resolve ${id} receive if the customer was already paid: it records the goods and pays nothing.`)
     }
     return stop(step, messages.join(' '), 'goods_returned')
   }

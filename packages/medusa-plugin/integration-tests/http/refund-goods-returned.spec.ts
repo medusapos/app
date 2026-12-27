@@ -597,12 +597,23 @@ medusaIntegrationTestRunner({
       expect(await stock()).toBe(start + 3)
     })
 
-    it.each([0, 1])('H6: a return with %i of two units received can only hold different goods', async received => {
-      const sale = await cashSale(), item = await stop(sale), id = await adminReturn(sale, 2, received)
-      directions(await parked(sale, item), item, id, received ? 'partly received' : 'requested')
+    it('H6: a return with neither unit received can only be marked as different goods', async () => {
+      const sale = await cashSale(), item = await stop(sale), id = await adminReturn(sale, 2, 0)
+      directions(await parked(sale, item), item, id, 'requested')
       await refused(sale, item.id, /receive .* in Medusa first/i, id, 'same')
       await mark(sale, item, id, 'other')
       await applied(sale, item)
+    })
+
+    it.each(['same', 'other'] as const)('H6: one of two requested units is back and can be marked %s', async choice => {
+      const sale = await cashSale(), item = await stop(sale), id = await adminReturn(sale, 2, 1)
+      directions(await parked(sale, item), item, id, 'partly received')
+      await mark(sale, item, id, choice)
+      if (choice === 'other') return applied(sale, item)
+      const before = await effects(sale)
+      await resolve(item.id, 'resume')
+      expect(await effects(sale)).toEqual({ ...before, money: [[(await row(item.id)).medusa_refund_id, 10]] })
+      expect(await row(item.id)).toMatchObject({ status: 'applied', return_id: id })
     })
 
     it.each(['two units', 'two lines'])('H7: one returned unit cannot cover %s', async kind => {

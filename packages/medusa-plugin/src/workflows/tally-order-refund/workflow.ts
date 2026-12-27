@@ -66,7 +66,7 @@ export async function unitsBack(db: Knex, returnId: string, lines: { orderLineId
   const items: { item_id: string; units: string }[] = await db('return_item as i').join('return as r', 'r.id', 'i.return_id').where('r.id', returnId)
     .where(item => item.whereNull('i.deleted_at').orWhereNotNull('r.deleted_at')).groupBy('i.item_id').select('i.item_id', db.raw('sum(i.received_quantity) as units'))
   return { total: lines.reduce((sum, line) => sum + line.quantity, 0),
-    back: lines.reduce((sum, line) => sum + Math.min(line.quantity, Number(items.find(item => item.item_id === line.orderLineId)?.units ?? 0)), 0) }
+    back: lines.reduce((sum, line) => sum + Math.min(line.quantity, Math.max(0, Number(items.find(item => item.item_id === line.orderLineId)?.units ?? 0))), 0) }
 }
 
 /**
