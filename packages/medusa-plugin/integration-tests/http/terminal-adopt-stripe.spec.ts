@@ -5,6 +5,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
+import { expectNoAmountToPay } from './money-not-sent-harness'
 import { seed } from './seed'
 
 jest.setTimeout(240000)
@@ -178,9 +179,23 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.refunds()).toEqual(stripe)
     })
 
+    function cashStillOpen(sale: Sale, id: string, refundId: string) {
+      return `Already recorded for this refund: Medusa refund ${refundId} on payment ${sale.card}. 1 of its 2 payments is not recorded yet: ${sale.cash}. ` +
+        `If Medusa already shows this refund's money on that payment, record it with tally-ledger-resolve ${id} apply <medusaRefundId>. ` +
+        'If the customer got any of the rest outside the till and Medusa, for example by bank transfer, do not run resume; leave this refund parked. ' +
+        `Payment ${sale.cash} is Medusa's manual payment: Medusa only records its refund and sends no money, so run resume also when the till already handed that money over. ` +
+        `Otherwise run tally-ledger-resolve ${id} resume before the register session closes: it pays or records what is still open, or says what to check first.`
+    }
+
     it('C3 records the card part and leaves only the cash for resume', async () => {
       const sale = await sell(200), { id, re } = await lose(sale), stripe = fakeStripe.refunds()
+      const { needs_admin_reason } = await db()('tally_command').where({ id }).first('needs_admin_reason')
       const outcome = await adopt(id, re.id), partial = await snapshot(sale)
+      const message = cashStillOpen(sale, id, outcome.refundId)
+      expect(outcome.message).toBe(message)
+      expectNoAmountToPay(outcome.message)
+      expect(partial.commands[0].needs_admin_reason).toEqual({ ...needs_admin_reason, message })
+      expectNoAmountToPay(partial.commands[0].needs_admin_reason.message)
       expect(outcome).toMatchObject({ partial: true, paymentId: sale.card, amountMinor: 200 })
       expect(partial.refunds).toMatchObject([{ id: outcome.refundId, payment_id: sale.card, amount: '2' }])
       expect(partial.commands).toMatchObject([{ status: 'needs_admin' }])
@@ -196,6 +211,38 @@ medusaIntegrationTestRunner({
       expect(after.commands).toMatchObject([{ status: 'applied', result: { refund: { byMethod: { cash: 200, external: 200 } } } }])
       expect(after.tally).toMatchObject([{ status: 'applied' }])
       expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it('C3 prints the partial refund message after the adoption receipt', async () => {
+      const sale = await sell(200), { id, re } = await lose(sale)
+      const log = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
+      try {
+        await resolve(id, 'adopt-stripe', re.id, 'Alex Smith')
+        const [recorded] = (await snapshot(sale)).refunds
+        const printed = log.mock.calls.at(-1)?.[0]
+        expect(printed).toBe(cashStillOpen(sale, id, recorded.id))
+        expectNoAmountToPay(printed!)
+      } finally { log.mockRestore() }
+    })
+
+    it('C3b rolls back a partial adoption when the command leaves needs_admin', async () => {
+      const sale = await sell(200), { id, re } = await lose(sale), before = await snapshot(sale)
+      let adopting: Promise<Error | null> | undefined
+      try {
+        await db().transaction(async blocker => {
+          expect(await blocker('tally_command').where({ id }).update({ status: 'in_progress' })).toBe(1)
+          const { rows: [{ pid }] } = await blocker.raw('select pg_backend_pid() as pid')
+          adopting = adopt(id, re.id).then(() => null, (err: Error) => err)
+          const deadline = Date.now() + 5000
+          while (!await db()('pg_stat_activity').where({ wait_event_type: 'Lock' }).where('query', 'ilike', 'update "tally_command" %')
+            .whereRaw('? = any(pg_blocking_pids(pid))', [pid]).first('pid')) {
+            if (Date.now() >= deadline) throw new Error(`Timed out waiting for adopt to block on command ${id}`)
+            await new Promise(resolve => setTimeout(resolve, 25))
+          }
+        })
+        expect(await adopting).toEqual(new Error(`Command ${id}, Stripe refund ${re.id}: The command changed while resolving; try again; nothing written`))
+      } finally { await adopting }
+      expect(await snapshot(sale)).toEqual({ ...before, commands: [{ ...before.commands[0], status: 'in_progress' }] })
     })
 
     it('C4 leaves an earlier till card refund and its rows unchanged', async () => {
