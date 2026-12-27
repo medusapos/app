@@ -205,6 +205,11 @@ medusaIntegrationTestRunner({
         else fakeStripe.setIntentStatus(pi, status)
         await unchanged()
         if (status === 'requires_capture') expect(fakeStripe.intent(pi)).toMatchObject({ status, amount_capturable: 1000, amount_received: 0 })
+        if (status === 'unreachable') continue
+        // The status alone decides: a full amount on a payment that hasn't succeeded records nothing either.
+        fakeStripe.setAmountReceived(pi, 1000)
+        await unchanged()
+        fakeStripe.setAmountReceived(pi, 0)
       }
       fakeStripe.setIntentStatus(pi, 'succeeded')
       for (const [received, expected] of [[900, 1000], [1000, 900], [900, 900]]) {
