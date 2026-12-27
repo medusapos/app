@@ -193,7 +193,7 @@ So a refund that leaves every product line fully refunded prices its lines at th
 ### 7. Who may refund: the closure-approval manager check (ruling E)
 Under ADR 0023, a refund needs a user whose roles grant `tally_pos:approve_variance`, read live with `hasPermission`, as for closure approval. With RBAC off, every admin counts.
 
-Anyone else is refused `forbidden`, and the app shows TallyUI's own text for that refusal.
+Anyone else is refused `forbidden`, and the app shows the store's message for that refusal.
 
 ### 8. Contract and capability
 - `/info` advertises `contracts['order.refund'] = [1]`, and `PLUGIN_CONTRACT` goes from 4 to 5.
@@ -233,7 +233,7 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
 
 Under the order lock, the plugin records a refund refusal with `released: true` when it holds the command claim and no refund row for that command exists. This applies to order checks, eligibility and pricing, and a rejected first attempt whose begun row was removed. Every later copy with the same payload gets the stored refusal. If recording fails, the answer omits the mark.
 
-Payload, client time, permission and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
+Payload, client time and version checks, fingerprint mismatches, and reuse of another refund's client id never record or mark a refusal. (A permission refusal is recorded and marked since the amendment "may not refund" is final, below.) Busy and transient outcomes remain retryable. A parked refund may already have moved stock or money. It stays parked for a manager and never carries the mark.
 
 ## Amendment — 2026-12-25 — goods returned in Medusa Admin
 
@@ -263,3 +263,11 @@ It takes the order's refund lock, reads the row again under it and checks the lo
 It never removes the refund's record or releases its command, also when Medusa refuses the return: somebody may already have paid the customer by hand. A return it began and cancelled is taken off the row, and a row that still names a return that is gone (cancelled, deleted or missing) is cleared by the next `receive`, which begins a new one if the units still fit on the order. It does so only when that return brought nothing back. The received units decide, not the return's status: Medusa can delete a return with received units or ask for it again, and its units stay in stock. When all of the refund's units came back on it, `receive` and `resume` record the goods from it and receive nothing again. There is one exception: while the return isn't deleted and Medusa calls it partly received, both leave the refund parked. This holds for the refund's own return only; a return made in Medusa Admin is still judged by its status (#2008). When only some of the units came back on the refund's own return, both park with `goods_returned`; on a deleted return the rest can't be received any more, so no command can record that refund. `resume` clears nothing: it parks and names `receive`. When the goods are recorded, the command stays parked with step `refund` and its reason, except `goods_returned`, which no longer applies.
 Medusa accepts a return request for more units than are left once the others were received. If somebody receives those units in Medusa Admin while `receive` starts its return, the goods check before the receiving stops it. The refund's own return then stays requested, and `return <returnId> same` cancels it.
 Two Medusa refunds for one part and a refund on another payment of the sale still can't be recorded (#2001), nor can a refund that exists only at Stripe (#1975). A server stop inside Medusa's own confirm can count a unit twice or never (#2000).
+
+## Amendment — 2026-12-26 — "may not refund" is final
+
+A login that may not refund could resend a manager's refund before the manager's copy had claimed its command. It was told `forbidden` and nothing was stored, so the copy could still pay after the till had ended the refund on that answer, and the refund made again paid a second time (#1992).
+Now the store claims the command, looks once more for a refund row by command id or refund id, stores the refusal with `released: true` and only then answers. The manager's late copy gets the stored refusal. If the store can't write the refusal, it tries to give the claim back and answers `transient`. When only the connection was lost and the refusal is stored after all, the manager's copy gets that refusal and a new command pays.
+The stored message is read by the cashier and by a manager, so it says what happened and not who is reading: "The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again."
+A refused command id stays refused, also for a manager. The refund id stays free, so a manager's new command for it runs normally.
+The command table holds no refund id. The same refund under a new command, while the first one runs without a row, is therefore refused although the first still pays. A till makes a new command for a refund only after the first was refused, and after this change such a command can't pay. When the process dies between the claim and the stored refusal, or the store can write neither the refusal nor the release of the claim, the command stays `in_progress`. After two minutes a manager's resend of it runs and pays; a login that may not refund keeps getting `in_progress`, and no list shows the command. The fingerprint stored with a refusal is that of the refused copy, so a manager's copy with other contents under the same id gets `idempotency_mismatch`. The till resends a refund unchanged.
