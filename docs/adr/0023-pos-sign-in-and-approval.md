@@ -223,3 +223,15 @@ A second limit: a refund that was finished before the resume, but whose cash was
 Besides these, the stored figure and a later reading can differ when a listed sale arrives after the close, or while the close is being stored, when the store refuses, after the close, a sale the closure counted, and when a later closure claims a held payment that this closure counted through its listed sale.
 
 A sale finished as its register closed is in no closure: not in the one that closed, and not in the next session's. Once the closure is stored, its cash is not in any expected figure. If it was in the drawer when the drawer was counted, it shows as a surplus there; if it stays in the drawer, it is part of the float counted at the next opening. The till's Orders list marks the sale.
+
+## Amendment to closure figures: card payments left out (2026-12-27)
+
+From register version 8 a closure can carry two lists, `leftOut` and `latePayments`. The contract is TallyUI's `payment-outcomes-v1.md`.
+
+**What a closure leaves out.** The till may not know at the close whether a card payment on the store's reader was taken. It names that payment in `leftOut.paymentIds`, and the payment then counts in no expected figure: not at the close, not in a later reading, and not in another session's closure. The store accepts only a payment that isn't cash and that its own reader took. Any other id is ignored and its payment still counts, so the difference shows as a variance. Without that rule a till could name a cash payment and lower the cash it must account for.
+
+An order in `leftOut.orderIds` leaves only the sales count. It stays in the closure's `orderIds`, so no other closure counts it, and its cash still counts.
+
+**What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
+
+**What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.
