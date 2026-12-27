@@ -70,7 +70,7 @@ medusaIntegrationTestRunner({
     const send = (command: CommandEnvelope<OrderCreatePayload>) =>
       api.post('/tally/v1/commands', { commands: [command] }, { headers, validateStatus: () => true })
     /** A €10 sale with one payment per amount; `pi` and `entry` are the first one's. */
-    async function sell(mode: Mode = 'captured', amounts = [1000]) {
+    async function sell(mode: Mode = 'captured', amounts = [1000], { loseAnswer = false, cashMinor = 0 } = {}) {
       const clientOrderId = randomUUID(), createdAt = new Date().toISOString()
       const legs = amounts.map(amountMinor => ({ clientPaymentId: randomUUID(), amountMinor, pi: '' }))
       for (const leg of mode === 'cash' || mode === 'external' ? [] : legs) {
@@ -100,12 +100,16 @@ medusaIntegrationTestRunner({
           payments: legs.map(({ clientPaymentId, amountMinor, pi }) => ({ clientPaymentId, method: mode === 'cash' ? 'cash' : 'external', amountMinor,
             ...(mode === 'cash' ? {} : { reference: pi || 'outside-reader' }) })) },
       }
+      if (cashMinor) command.payload.payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: cashMinor })
+      if (loseAnswer) {
+        jest.spyOn(container.resolve<any>(TALLY_LEDGER_MODULE), 'complete').mockRejectedValueOnce(new Error('crash after capture'))
+      }
       const response = await send(command)
       let orderId: string
-      if (mode === 'none') {
+      if (mode === 'none' || loseAnswer) {
         expect(response.status).toBe(503)
         const record = await row(legs[0].clientPaymentId)
-        expect(record).toMatchObject({ state: 'recorded', capture_state: 'none' })
+        if (mode === 'none') expect(record).toMatchObject({ state: 'recorded', capture_state: 'none' })
         orderId = record.order_id
       } else {
         expect(response.status).toBe(200)
@@ -601,6 +605,136 @@ medusaIntegrationTestRunner({
       const lines = logs.flatMap(log => log.mock.calls.map(([message]) => String(message)))
       expect(lines.filter(line => line.includes(pi) && line.includes('Stripe refused (api_key_expired)'))).toHaveLength(2)
       expect(lines.filter(line => line.includes('Injected') || line.includes('could not be asked'))).toEqual([])
+    })
+
+    const failed = ({ clientPaymentId }: Entry, paymentIntentId: string, holdReleased: boolean) =>
+      ({ code: 'payment_capture_failed', clientPaymentId, paymentIntentId, holdReleased })
+
+    async function checkFailedReplay({ entry, pi, command }: Awaited<ReturnType<typeof sell>>, storedHold: boolean | null) {
+      const before = await leg(entry).first()
+      expect(before).toMatchObject({ state: 'recorded', capture_state: 'failed', hold_released: storedHold })
+      const payments = await paymentsOf(before.payment_session_id)
+      const counters = fakeStripe.counters
+      const list = jest.spyOn(container.resolve(Modules.PAYMENT), 'listPayments')
+      expect(await stripeRequests(async () => {
+        const applied = await resend(command)
+        expect(applied.warnings).toEqual([failed(entry, pi, storedHold === true)])
+        const replay = await send(command)
+        expect(replay.status).toBe(200)
+        expect(replay.data.results).toEqual([{ ...applied, status: 'duplicate' }])
+      })).toEqual([])
+      expect(list).not.toHaveBeenCalled()
+      list.mockRestore()
+      expect(fakeStripe.counters).toEqual(counters)
+      expect(await leg(entry).first()).toEqual(before)
+      expect(await paymentsOf(before.payment_session_id)).toEqual(payments)
+      expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
+      await check(entry, 'failed', storedHold === true)
+    }
+
+    it.each(['released', 'open'] as const)('FC1 repeats a lost failed capture answer with the hold %s', async mode => {
+      await checkFailedReplay(await sell(mode, [1000], { loseAnswer: true }), mode === 'released')
+    })
+
+    it('FC2 reports the failure recorded by the sweep after Stripe cancelled the hold', async () => {
+      const sale = await sell('none')
+      fakeStripe.setIntentStatus(sale.pi, 'canceled')
+      await sweep()
+      await checkFailedReplay(sale, true)
+    })
+
+    it('FC3 a new command carries the released warning from the applied sale', async () => {
+      const { entry, pi, command } = await sell('released')
+      const before = await leg(entry).first()
+      expect(await stripeRequests(async () => {
+        expect((await resend({ ...command, id: randomUUID() })).warnings).toEqual([failed(entry, pi, true)])
+      })).toEqual([])
+      expect(await leg(entry).first()).toEqual(before)
+      expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
+    })
+
+    it('FC3 a new command finds the capture made by the sweep after the answer was lost', async () => {
+      const { entry, pi, command } = await sell('open', [1000], { loseAnswer: true })
+      await check(entry, 'failed', false)
+      fakeStripe.setIntentStatus(pi, 'succeeded')
+      await sweep()
+      await check(entry, 'captured')
+      const before = await leg(entry).first(), captures = await capturesOf(entry.clientPaymentId)
+      expect(captures).toHaveLength(1)
+      expect(await stripeRequests(async () => {
+        expect((await resend({ ...command, id: randomUUID() })).warnings).toBeUndefined()
+      })).toEqual([])
+      expect(await leg(entry).first()).toEqual(before)
+      expect(await capturesOf(entry.clientPaymentId)).toEqual(captures)
+    })
+
+    it('FC4 names only the failed part of a captured and failed split', async () => {
+      const { entries, pis, command } = await sell('released', [600, 400], { loseAnswer: true })
+      const rows = await Promise.all(entries.map(entry => leg(entry).first()))
+      const index = rows.findIndex(row => row.capture_state === 'failed')
+      expect(rows.map(row => row.capture_state).sort()).toEqual(['captured', 'failed'])
+      const counters = fakeStripe.counters
+      expect(await stripeRequests(async () => {
+        expect((await resend(command)).warnings).toEqual([failed(entries[index], pis[index], true)])
+      })).toEqual([])
+      expect(fakeStripe.counters).toEqual(counters)
+      expect(await Promise.all(entries.map(entry => leg(entry).first()))).toEqual(rows)
+      expect(await capturesOf(entries[index].clientPaymentId)).toHaveLength(0)
+      expect(await capturesOf(entries[1 - index].clientPaymentId)).toHaveLength(1)
+    })
+
+    it.each(['none', 'uncertain'] as const)('FC4 handles the %s part of a split alongside the failed part', async state => {
+      const { entries: [first, other], pis, command } = await sell('none', [600, 400])
+      fakeStripe.setIntentStatus(pis[0], 'canceled')
+      await leg(first).update({ capture_state: 'failed', hold_released: true })
+      if (state === 'uncertain') {
+        await leg(other).update({ capture_state: 'uncertain' })
+        fakeStripe.failNext('/v1/payment_intents/' + pis[1], 'network')
+      }
+      const before = await leg(first).first()
+      expect(await stripeRequests(async () => {
+        const { warnings } = await resend(command)
+        expect(warnings).toHaveLength(state === 'none' ? 1 : 2)
+        expect(warnings).toContainEqual(failed(first, pis[0], true))
+        if (state === 'uncertain') expect(warnings).toContainEqual(unconfirmed(other, pis[1]))
+      })).toEqual([`GET /v1/payment_intents/${pis[1]}`])
+      expect(await leg(first).first()).toEqual(before)
+      expect(await capturesOf(first.clientPaymentId)).toHaveLength(0)
+      expect(await capturesOf(other.clientPaymentId)).toHaveLength(state === 'none' ? 1 : 0)
+      expect(fakeStripe.counters.captures).toBe(state === 'none' ? 1 : 0)
+      await check(other, state === 'none' ? 'captured' : 'unknown')
+    })
+
+    it('FC4 names only the failed card on a sale paid by card and cash', async () => {
+      const sale = await sell('released', [600], { cashMinor: 400, loseAnswer: true })
+      await checkFailedReplay(sale, true)
+    })
+
+    it('FC5 reports a legacy null hold as unreleased', async () => {
+      const sale = await sell('open', [1000], { loseAnswer: true })
+      await leg(sale.entry).update({ hold_released: null })
+      await checkFailedReplay(sale, null)
+    })
+
+    it('FC5 reports the stored failure until the sweep records money received later', async () => {
+      const sale = await sell('open', [1000], { loseAnswer: true })
+      fakeStripe.setIntentStatus(sale.pi, 'succeeded')
+      await checkFailedReplay(sale, false)
+      await sweep()
+      await check(sale.entry, 'captured')
+      expect(await capturesOf(sale.entry.clientPaymentId)).toHaveLength(1)
+    })
+
+    it.each(['another order', 'unrecorded'])('FC5 excludes a failed card row that is %s', async kind => {
+      const { entry, command } = await sell('released', [1000], { loseAnswer: true })
+      if (kind === 'another order') await leg(entry).update({ order_id: (await sell('cash')).entry.orderId })
+      else await leg(entry).update({ state: 'authorized' })
+      const before = await leg(entry).first()
+      expect(await stripeRequests(async () => {
+        expect((await resend(command)).warnings).toBeUndefined()
+      })).toEqual([])
+      expect(await leg(entry).first()).toEqual(before)
+      expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
     })
   },
 })

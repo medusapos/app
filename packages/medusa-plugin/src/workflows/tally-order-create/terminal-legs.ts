@@ -190,6 +190,7 @@ export function stripeFailureReason(error: unknown): string {
 /**
  * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
+ * A resend repeats a recorded failure's warning so the till doesn't count that payment as taken.
  * `rowIds` are the legs' tally_terminal_payment ids; each row is re-read, so the caller holds the legs' locks.
  * A second look (`secondLook`, or an uncertain row) always reads the PaymentIntent first, also when Medusa already has the
  * capture: Medusa's provider answers a payment Stripe already took as captured in full, whatever was received. A first
@@ -198,15 +199,20 @@ export function stripeFailureReason(error: unknown): string {
 export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[], secondLook = false): Promise<Warning[]> {
   if (!rowIds.length) return []
   const rows = (await records(container).listTallyTerminalPayments({ id: rowIds })).filter(row =>
-    row.state === 'recorded' && row.order_id === orderId && (row.capture_state === 'none' || row.capture_state === 'uncertain'))
+    row.state === 'recorded' && row.order_id === orderId &&
+    (row.capture_state === 'none' || row.capture_state === 'uncertain' || row.capture_state === 'failed'))
   const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
   const warnings: Warning[] = []
   for (const row of rows) {
+    const ids = { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id! }
+    if (row.capture_state === 'failed') {
+      warnings.push({ code: 'payment_capture_failed', ...ids, holdReleased: row.hold_released === true })
+      continue
+    }
     const set = (capture_state: 'captured' | 'failed' | 'uncertain', hold_released?: boolean) =>
       records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
-    const ids = { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id! }
     if (secondLook || row.capture_state === 'uncertain') {
       let pi: StripePaymentIntent | null = null
       try {
