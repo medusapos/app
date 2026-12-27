@@ -4,8 +4,8 @@ type RepaymentRow = {
 }
 
 // Allow for clock differences between Stripe and the database.
-const CLOCK_SKEW_MS = 60_000
-const plainReturn = (row: RepaymentRow) => row.lines.length > 0 && Number(row.shipping_minor) === 0 && Number(row.adjustment_minor) === 0
+export const CLOCK_SKEW_MS = 60_000
+export const plainReturn = (row: RepaymentRow) => row.lines.length > 0 && Number(row.shipping_minor) === 0 && Number(row.adjustment_minor) === 0
 
 // Cash may already have changed hands even when Medusa has no refund.
 export function otherTillRepayments<T extends RepaymentRow>(others: T[], opened: number): T[] {

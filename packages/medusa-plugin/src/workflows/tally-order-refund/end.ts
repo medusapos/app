@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { parseCommandResult } from '../../modules/tally-ledger/command-result'
 import { majorToMinor, minorToMajor } from '../tally-order-create/money'
 import { loadRefundOrder, probe, recordedRefundsMinor, refundCreditLines, takeOrderLock, type RefundRow } from './execute'
-import { otherTillRepayments } from './money-not-sent'
+import { CLOCK_SKEW_MS, otherTillRepayments, plainReturn } from './money-not-sent'
 import { goodsReturned } from './goods-returned'
 import { cancelUnreceivedReturn, unitsBack } from './workflow'
 
@@ -22,7 +22,7 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     if (!await takeOrderLock(trx, orderId)) throw new Error(`A refund of order ${orderId} is in progress; try again`)
     // A resume claims both rows before it asks for the order lock, so they stay locked until the end is written.
     const command = await trx('tally_command').where({ id: commandId }).forUpdate().first()
-    const row: (RefundRow & { created_at: Date }) | undefined = await trx('tally_refund').where({ order_id: orderId, command_id: commandId }).forUpdate().first()
+    const row: (RefundRow & { created_at: Date; adjustment_minor: string | number }) | undefined = await trx('tally_refund').where({ order_id: orderId, command_id: commandId }).forUpdate().first()
     if (row?.status !== 'needs_admin' || command?.type !== 'order.refund' || command.status !== 'needs_admin')
       throw new Error(`Command ${commandId} changed: it is not an order.refund parked needs_admin; nothing written`)
     const run = `tally-ledger-resolve ${commandId}`
@@ -50,18 +50,27 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       if (extraMinor > 0) unrecorded.push(`Medusa shows ${minorToMajor(extraMinor, order.decimals)} refunded on payment ${payment.id} that no till refund or baseline records`)
     }
     if (unrecorded.length && !outside.length) throw refuse(unrecorded.join('; '),
-      `If that is this refund's money, record it: ${row.lines.length ? `run ${run} receive, then ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end again. If receive can't record the goods, leave this refund parked.`)
+      `If that is this refund's money, record it: ${row.lines.length ? `run ${run} receive, then ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>. If receive can't record the goods, leave this refund parked.`)
 
     const credits = await refundCreditLines(trx, row.id)
     const others = await trx('tally_refund').where({ order_id: orderId }).whereNot({ id: row.id })
-    const creditAndTillMoney = [
+    const { metadata } = await trx('order').where({ id: orderId }).first('metadata')
+    const tillIds = new Set(others.flatMap((other: RefundRow) => [other.medusa_refund_id, ...other.medusa_refunds.map(part => part.refundId)]))
+    const baselineIds = (metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId)
+    const baselined = await trx('refund').whereIn('id', baselineIds)
+      .whereNull('deleted_at').where('created_at', '>=', new Date(row.created_at.getTime() - CLOCK_SKEW_MS)).select('id', 'amount')
+    const recordedMoney = [
       ...credits.map(credit => `Credit line ${credit.id} (${minorToMajor(majorToMinor(credit.amount, order.decimals), order.decimals)}) was added to this order`),
       ...otherTillRepayments(others, row.created_at.getTime()).map(other =>
-        `Till refund ${other.id} (${minorToMajor(Number(other.total_minor) + Number(other.cash_rounding_minor ?? 0), order.decimals)}) is not a plain goods return`),
+        `Till refund ${other.id} (${minorToMajor(Number(other.total_minor) + Number(other.cash_rounding_minor ?? 0), order.decimals)}, ${other.status}) is not a plain goods return`),
+      ...baselined.filter(refund => !tillIds.has(refund.id)).map(refund =>
+        `Medusa refund ${refund.id} (${minorToMajor(majorToMinor(refund.amount, order.decimals), order.decimals)}) was recorded on this order after this refund began`),
     ]
-    const hits = order.tillId ? creditAndTillMoney : [...creditAndTillMoney, ...unrecorded]
-    if (hits.length && !otherMoney) throw refuse(hits.join('; '),
-      `If that money was for this refund and no return in Medusa holds its goods, leave this refund parked: once it is ended, the till could pay it again. Otherwise run ${run} end <who> other-money <reason>.`)
+    const hits = [...recordedMoney, ...unrecorded]
+    const plain = plainReturn(row)
+    if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain
+      ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund, or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} end <who> other-money <reason>.`)
 
     const cancelled: string[] = []
     for (const found of own) if (!found.deleted_at && !found.canceled_at && found.status !== 'canceled') {
@@ -80,10 +89,11 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       result: JSON.stringify(result), needs_admin_reason: JSON.stringify(audit), updated_at: trx.fn.now() })
     if (removed !== 1 || written !== 1) throw new Error(`Command ${commandId} changed while ending refund ${row.id}; the refund was not ended`)
     return [`Refund ${row.id} (command ${commandId}) of order ${orderId} ended by ${who}: ${reason}.`, 'This command moved no money and no stock.',
-      ...cancelled.map(id => `Its own return ${id} was cancelled in Medusa.`), ...unrecorded.map(text => `${text}; this command left it as it is.`),
-      ...creditAndTillMoney.map(text => `${text}.`),
-      ...(unrecorded.length && (order.tillId || others.length) ? [`Until that money is recorded, the till refuses further refunds of this order: run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>.`] : []),
-      row.lines.length ? 'If the customer was paid for it in another way, make a return of these goods with its refund in Medusa Admin before anyone refunds them again. A refund without a return does not stop the till from paying them again.'
-        : 'If the customer was paid for it in another way, record that payment in Medusa Admin as a refund.'].join(' ')
+      ...cancelled.map(id => `Its own return ${id} was cancelled in Medusa.`), ...recordedMoney.map(text => `${text}.`),
+      ...unrecorded.map(text => `${text}; this command left it as it is.`),
+      ...(unrecorded.length ? [`Until that money is recorded, the till may refuse further refunds of this order: run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>.`] : []),
+      ...(row.lines.length ? ['If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
+      ...(plain ? [] : ["If the customer was already paid for its shipping or adjustment, don't refund that again."]),
+      'A refund in Medusa Admin on a card payment sends the money again.'].join(' ')
   })
 }

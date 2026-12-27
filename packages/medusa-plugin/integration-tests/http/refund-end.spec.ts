@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { fakeStripe } from '../fake-stripe'
 import { moneyNotSentHarness } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
@@ -91,7 +92,7 @@ medusaIntegrationTestRunner({
       const order = { order_id: sale.orderId }, table = (name: string) => db()(name).where(order).orderBy('id')
       return { ...await snapshot(sale), effects: await effects(sale), order: await db()('order').where({ id: sale.orderId }).first(),
         returns: await table('return'), items: await db()('return_item').whereIn('return_id', returns(sale).select('id')).orderBy('id'),
-        changes: await table('order_change'), lines: await table('order_item'), summaries: await table('order_summary') }
+        changes: await table('order_change'), lines: await table('order_item'), summaries: await table('order_summary'), credits: await table('order_credit_line') }
     }
     async function printed(run: () => Promise<unknown>) {
       const log = jest.spyOn(getContainer().resolve(ContainerRegistrationKeys.LOGGER), 'info')
@@ -112,10 +113,10 @@ medusaIntegrationTestRunner({
     }
 
     /** Ends the refund and checks all that `end` may and may not change. `released` are its own returns that Medusa must let go. */
-    async function ended(sale: Sale, item: Item, released: string[] = []) {
+    async function ended(sale: Sale, item: Item, released: string[] = [], hits: string[] = []) {
       const before = await everything(sale), prior = await row(item.id), entry = await ledger(item.id)
       const provider = jest.spyOn(globalThis, 'fetch'), money = jest.spyOn(steps(), 'moneyStep'), goods = jest.spyOn(steps(), 'receiveStep')
-      const text = await printed(() => end(item))
+      const text = await printed(() => hits.length ? resolve(item.id, 'end', WHO, 'other-money', ...WHY.split(' ')) : end(item))
       for (const call of [provider, money, goods]) {
         expect(call).not.toHaveBeenCalled()
         call.mockRestore()
@@ -139,11 +140,17 @@ medusaIntegrationTestRunner({
       const stored = { id: item.id, status: 'rejected', released: true, error: { code: 'platform_error', message: TILL_MESSAGE,
         data: { platformCode: 'TALLY_ADMIN_REJECTED', platformMessage: TILL_MESSAGE, orderId: sale.orderId } } }
       expect(await ledger(item.id)).toEqual({ ...entry, status: 'rejected', result: stored, updated_at: expect.any(Date),
-        needs_admin_reason: { ...entry.needs_admin_reason, ended: { who: WHO, reason: WHY, at: expect.any(String), refund: JSON.parse(JSON.stringify(prior)) } } })
-      for (const part of [prior.id, item.id, sale.orderId, `ended by ${WHO}: ${WHY}`, 'This command moved no money and no stock.',
-        prior.lines.length ? 'If the customer was paid for it in another way, make a return of these goods with its refund in Medusa Admin before anyone refunds them again. A refund without a return does not stop the till from paying them again.'
-          : 'If the customer was paid for it in another way, record that payment in Medusa Admin as a refund.'])
+        needs_admin_reason: { ...entry.needs_admin_reason, ended: { who: WHO, reason: WHY, at: expect.any(String), refund: JSON.parse(JSON.stringify(prior)),
+          ...(hits.length ? { otherMoney: expect.arrayContaining(hits) } : {}) } } })
+      for (const part of [prior.id, item.id, sale.orderId, `ended by ${WHO}: ${WHY}`, 'This command moved no money and no stock.'])
         expect(text).toContain(part)
+      const goodsAdvice = 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'
+      const shipping = "If the customer was already paid for its shipping or adjustment, don't refund that again."
+      const card = 'A refund in Medusa Admin on a card payment sends the money again.'
+      const hasGoods = prior.lines.length > 0, hasOther = !hasGoods || Number(prior.shipping_minor) !== 0 || Number(prior.adjustment_minor) !== 0
+      expect(text.includes(goodsAdvice)).toBe(hasGoods)
+      expect(text.includes(shipping)).toBe(hasOther)
+      expect(text.endsWith([...(hasGoods ? [goodsAdvice] : []), ...(hasOther ? [shipping] : []), card].join(' '))).toBe(true)
       expect(await send(item)).toEqual({ results: [stored] })
       expect((await everything(sale)).effects).toEqual(after.effects)
       return text
@@ -264,7 +271,7 @@ medusaIntegrationTestRunner({
       const back = await adminReturn(sale), money = await adminRefund(sale, 10, sale.system)
       await goodsParked(item, `return ${back} same`)
       if (other) await resolve(item.id, 'return', back, 'other')
-      expect(await ended(sale, item)).toContain(`Medusa shows 10.00 refunded on payment ${sale.system} that no till refund or baseline records; this command left it as it is.`)
+      expect(await reviewMoney(sale, item, [unrecordedMoney(sale.system!, '10.00')])).toContain(`Medusa shows 10.00 refunded on payment ${sale.system} that no till refund or baseline records; this command left it as it is.`)
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[back, 'received', false]], money: [[money, 10]], stripe: [] })
       // The next till refund gets the answer of an order that Admin refunded and the till never touched.
       await adminReturn(plain)
@@ -358,7 +365,7 @@ medusaIntegrationTestRunner({
       await refused(sale, item, moneyStarted)
     })
 
-    it.each(['parked by a resume', 'its own requested return', 'its own return, not on the row'])('E6 (rows 13, 14): unrecorded money blocks the end until it is baselined (%s)', async state => {
+    it.each(['parked by a resume', 'its own requested return', 'its own return, not on the row'])('E6 (rows 13, 14): unrecorded money needs a baseline and acknowledgement (%s)', async state => {
       const sale = await cashSale(), { item } = state === 'parked by a resume' ? { item: await stop(sale) } : await requested(sale)
       let own: string | null = (await row(item.id)).return_id
       if (state === 'its own return, not on the row') await setRow(item, { return_id: null })
@@ -370,9 +377,9 @@ medusaIntegrationTestRunner({
         own = (await row(item.id)).return_id
       }
       const run = `tally-ledger-resolve ${item.id}`
-      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end again\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
+      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
       await baseline(sale.orderId, money, 'hand-made')
-      expect(await ended(sale, item, [own!])).not.toContain('Medusa shows')
+      expect(await reviewMoney(sale, item, [baselineMoney(money, '10.00')], [own!])).not.toContain('Medusa shows')
       expect(await paid(sale)).toBe(10)
     })
 
@@ -589,29 +596,35 @@ medusaIntegrationTestRunner({
       expect(await everything(sale)).toEqual(before)
     })
 
-    const baselineAdvice = (sale: Sale) => `Until that money is recorded, the till refuses further refunds of this order: run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>.`
+    const baselineAdvice = (sale: Sale) => `Until that money is recorded, the till may refuse further refunds of this order: run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>.`
     const unrecordedMoney = (payment: string, amount: string) => `Medusa shows ${amount} refunded on payment ${payment} that no till refund or baseline records`
-    const tillMoney = (id: string, amount: string) => `Till refund ${id} (${amount}) is not a plain goods return`
+    const baselineMoney = (id: string, amount: string) => `Medusa refund ${id} (${amount}) was recorded on this order after this refund began`
+    const tillMoney = (id: string, amount: string, status: string) => `Till refund ${id} (${amount}, ${status}) is not a plain goods return`
     async function credit(sale: Sale, amount: number) {
       await post(`/admin/orders/${sale.orderId}/credit-lines`, { amount, reference: 'refund', reference_id: sale.orderId })
       const { id } = await db()('order_credit_line').where({ order_id: sale.orderId, amount, reference: 'refund' }).orderBy('version').first()
       return `Credit line ${id} (${amount.toFixed(2)}) was added to this order`
     }
-    async function reviewMoney(sale: Sale, item: Item, hits: string[]) {
+    async function reviewMoney(sale: Sale, item: Item, hits: string[], released?: string[]) {
       const before = await everything(sale), own = await row(item.id)
       expect(own.status).toBe('needs_admin')
       const why = (await failure(() => end(item)))?.message
       for (const hit of hits) expect(why).toContain(hit)
-      expect(why).toContain(`If that money was for this refund and no return in Medusa holds its goods, leave this refund parked: once it is ended, the till could pay it again. Otherwise run tally-ledger-resolve ${item.id} end <who> other-money <reason>. Nothing written.`)
+      const run = `tally-ledger-resolve ${item.id} end <who> other-money <reason>.`
+      const plain = own.lines.length > 0 && Number(own.shipping_minor) === 0 && Number(own.adjustment_minor) === 0
+      expect(why).toContain(plain
+        ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund, or leave this refund parked. Then, or if the money was for something else, run ${run} Nothing written.`
+        : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} Nothing written.`)
       expect(await everything(sale)).toEqual(before)
-      const text = await printed(() => resolve(item.id, 'end', WHO, 'other-money', ...WHY.split(' ')))
+      const openReturn = before.returns.find(found => found.id === own.return_id && !found.deleted_at)
+      const text = await ended(sale, item, released ?? (openReturn ? [openReturn.id] : []), hits)
       const audit = (await ledger(item.id)).needs_admin_reason.ended
-      expect(audit).toMatchObject({ who: WHO, reason: WHY, refund: { id: own.id } })
       expect([...audit.otherMoney].sort()).toEqual([...hits].sort())
-      for (const hit of hits) expect(text).toContain(hit)
-      expect(await row(item.id)).toBeUndefined()
-      expect(await effects(sale)).toMatchObject({ stock: before.effects.stock, money: before.effects.money, stripe: before.effects.stripe })
-      if (own.return_id) expect(await theReturn(own.return_id)).toMatchObject({ status: 'canceled' })
+      expect(why).toContain(`Refund ${own.id} can't be ended: ${audit.otherMoney.join('; ')}. If that money was for this refund,`)
+      const sentences = audit.otherMoney.map((hit: string) => hit.startsWith('Medusa shows') ? `${hit}; this command left it as it is.` : `${hit}.`)
+      expect(text).toContain(sentences.join(' '))
+      for (const hit of hits) expect(text.split(hit)).toHaveLength(2)
+      if (openReturn) expect(await theReturn(openReturn.id)).toMatchObject({ status: 'canceled' })
       return text
     }
 
@@ -639,7 +652,7 @@ medusaIntegrationTestRunner({
       for (const amount of [100, 200]) {
         const other = goodwill(sale, amount, 'cash')
         expect(await result(other)).toMatchObject({ status: 'applied' })
-        hits.push(tillMoney((await row(other.id)).id, (amount / 100).toFixed(2)))
+        hits.push(tillMoney((await row(other.id)).id, (amount / 100).toFixed(2), 'applied'))
       }
       await adminReturn(sale)
       hits.push(await credit(sale, -2), await credit(sale, -1))
@@ -652,11 +665,11 @@ medusaIntegrationTestRunner({
         const other = await stop(sale, refund(sale, 1, 1100, 'cash', 100))
         // The cash fixture has no shipping charge. Keep the same total and put its extra euro in shipping.
         if (kind === 'shipping') await setRow(other, { adjustment_minor: 0, shipping_minor: 100 })
-        await reviewMoney(sale, item, [tillMoney((await row(other.id)).id, '11.00')])
+        await reviewMoney(sale, item, [tillMoney((await row(other.id)).id, '11.00', 'needs_admin')])
       } else {
         const other = goodwill(sale, 300, 'cash')
         expect(await result(other)).toMatchObject({ status: 'applied' })
-        const hit = tillMoney((await row(other.id)).id, '3.00')
+        const hit = tillMoney((await row(other.id)).id, '3.00', 'applied')
         if (kind === 'old goodwill') {
           const opened = (await row(item.id)).created_at.getTime()
           await setRow(other, { created_at: new Date(opened - 61_000) })
@@ -677,9 +690,8 @@ medusaIntegrationTestRunner({
       await adminReturn(sale)
       const money = await adminRefund(sale, 11.9, sale.system)
       const text = await reviewMoney(sale, item, [unrecordedMoney(sale.system!, '11.90')])
-      if (remains) expect(text).toContain(baselineAdvice(sale))
-      else {
-        expect(text).not.toContain(baselineAdvice(sale))
+      expect(text).toContain(baselineAdvice(sale))
+      if (!remains) {
         await refunds(sale, 2, 1190)
         expect(await result(refund(sale, 1, 1190))).toMatchObject({ status: 'rejected', error: { code: 'quantity_exceeds' } })
         const { metadata } = await db()('order').where({ id: sale.orderId }).first()
@@ -690,7 +702,8 @@ medusaIntegrationTestRunner({
     it('E19: on a till order the printed baseline command enables the next refund', async () => {
       const sale = await cashSale(), item = await stop(sale)
       await adminReturn(sale)
-      const money = await adminRefund(sale, 10, sale.system), text = await ended(sale, item)
+      const money = await adminRefund(sale, 10, sale.system)
+      const text = await reviewMoney(sale, item, [unrecordedMoney(sale.system!, '10.00')])
       expect(text).toContain(unrecordedMoney(sale.system!, '10.00'))
       expect(text).toContain(baselineAdvice(sale))
       expect(await result(unit(sale))).toMatchObject({ status: 'rejected', error: { code: 'order_state', data: { reason: 'refunded_outside_till' } } })
@@ -705,10 +718,10 @@ medusaIntegrationTestRunner({
       const payment = order!.payments[kind === 'web' ? 0 : 1].id
       const money = await adminRefund(sale, 1, payment)
       for (const words of [[WHO, WHY], [WHO, 'other-money', WHY]]) {
-        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end again\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
+        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
       }
       await baseline(sale.orderId, money, 'hand-made')
-      expect(await ended(sale, item, [own])).not.toContain(baselineAdvice(sale))
+      expect(await reviewMoney(sale, item, [baselineMoney(money, '1.00')], [own])).not.toContain(baselineAdvice(sale))
     })
 
     it.each(['other-money', 'other-moneybag'])('E21: parses %s with no money found', async word => {
@@ -734,6 +747,141 @@ medusaIntegrationTestRunner({
         : `If the customer brought its units, receive them in Medusa and run ${run} resume. If not, run ${run} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       const status = state === 'received' ? 'was finished in Medusa with fewer units than this refund has' : 'is partly received in Medusa'
       expect(await goodsParked(item, state === 'one back' ? 'resume' : 'end <who> <reason>')).toBe(`Return ${own} of this refund ${status}. This run moved no money and no stock. ${next}`)
+    })
+
+    it('E23: asks about a differently sized Dashboard refund recorded by the apply-stripe script', async () => {
+      const sale = await sell(3, 1000, 3000), item = await stop(sale)
+      const re = fakeStripe.addDashboardRefund(sale.cards[0].pi, 321)
+      expect(re.status).toBe('succeeded')
+      await require('../../.medusa/server/src/scripts/tally-refunds').default({ container: getContainer(), args: ['apply-stripe', re.id] })
+      const [money] = await medusa(sale)
+      expect(money.metadata.stripe_refund_id).toBe(re.id)
+      expect(await reviewMoney(sale, item, [baselineMoney(money.id, '3.21')])).not.toContain(baselineAdvice(sale))
+    })
+
+    it('E24: dates a baseline by the refund, allowing 60 seconds of clock skew', async () => {
+      const sale = await cashSale(), money = await adminRefund(sale, 2, sale.system)
+      await baseline(sale.orderId, money, 'hand-made')
+      const earlier = { created_at: db().raw("created_at - interval '3 hours'"), updated_at: db().raw("updated_at - interval '3 hours'") }
+      await db()('order').where({ id: sale.orderId }).update(earlier)
+      await db()('payment').whereIn('id', sale.ids).update(earlier)
+      for (const table of ['refund', 'capture']) await db()(table).whereIn('payment_id', sale.ids).update(earlier)
+      for (const table of ['order_summary', 'order_transaction', 'order_change', 'order_credit_line'])
+        await db()(table).where({ order_id: sale.orderId }).update(earlier)
+      const { item, own } = await requested(sale), opened = (await row(item.id)).created_at.getTime()
+      const record = db()('refund').where({ id: money }), { created_at: old } = await record.clone().first()
+      for (const offset of [1000, -60_000]) {
+        await record.clone().update({ created_at: new Date(opened + offset) })
+        await refused(sale, item, new RegExp(`Medusa refund ${money} .*was recorded on this order after this refund began`))
+      }
+      await record.update({ created_at: old })
+      expect(await ended(sale, item, [own])).not.toContain(money)
+    })
+
+    it('E25: a deleted baselined refund is no evidence of money', async () => {
+      const sale = await cashSale(), { item, own } = await requested(sale)
+      const money = await adminRefund(sale, 1, sale.system)
+      await baseline(sale.orderId, money, 'hand-made')
+      await db()('refund').where({ id: money }).update({ deleted_at: new Date() })
+      expect(await ended(sale, item, [own])).not.toContain(money)
+    })
+
+    it('E26: names every credit, till refund, baseline and unrecorded payment in that order', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      const other = goodwill(sale, 100, 'cash')
+      expect(await result(other)).toMatchObject({ status: 'applied' })
+      await adminReturn(sale)
+      const creditHit = await credit(sale, -1), tillHit = tillMoney((await row(other.id)).id, '1.00', 'applied')
+      const baselined: string[] = []
+      for (const amount of [2, 3]) {
+        const money = await adminRefund(sale, amount, sale.system)
+        await baseline(sale.orderId, money, 'hand-made')
+        baselined.push(baselineMoney(money, amount.toFixed(2)))
+      }
+      await adminRefund(sale, 1, sale.system)
+      const extra = unrecordedMoney(sale.system!, '1.00')
+      const text = await reviewMoney(sale, item, [creditHit, tillHit, ...baselined, extra])
+      const { otherMoney } = (await ledger(item.id)).needs_admin_reason.ended
+      expect(otherMoney).toEqual([creditHit, tillHit, expect.any(String), expect.any(String), extra])
+      expect(text).toContain(baselineAdvice(sale))
+    })
+
+    it.each(['medusa_refund_id', 'medusa_refunds'])('E27: a baseline also named by another till row in %s is counted only there', async field => {
+      const sale = await cashSale(), item = await stop(sale)
+      const other = field === 'medusa_refund_id' ? await refunds(sale, 1) : goodwill(sale, 100, 'cash')
+      if (field === 'medusa_refunds') expect(await result(other)).toMatchObject({ status: 'applied' })
+      const paid = await row(other.id), money = paid.medusa_refund_id
+      expect(money).toEqual(expect.any(String))
+      // baseline refuses till-owned money. Seed the overlap and leave only one of the two links on the till row.
+      const order = db()('order').where({ id: sale.orderId }), { metadata } = await order.clone().first('metadata')
+      await order.update({ metadata: { ...metadata, tally_refund_baselines: [{ refundId: money, amountMinor: Number(paid.total_minor),
+        at: new Date().toISOString(), reason: 'by hand' }] } })
+      if (field === 'medusa_refund_id') {
+        await setRow(other, { medusa_refunds: '[]' })
+        expect(await ended(sale, item)).not.toContain(money)
+      } else {
+        expect(paid.medusa_refunds).toContainEqual(expect.objectContaining({ refundId: money }))
+        await setRow(other, { medusa_refund_id: null })
+        expect(await reviewMoney(sale, item, [tillMoney(paid.id, '1.00', 'applied')])).not.toContain(money)
+      }
+    })
+
+    it.each(['till', 'web', 'deleted'])("E28: a credit with only the parked refund's own return (%s)", async state => {
+      const sale = state === 'web' ? await webSale() : await cashSale()
+      const { item, own } = await requested(sale, refund(sale, 1, state === 'web' ? 1190 : 1000))
+      if (state === 'deleted') await deleteReturn(own)
+      expect(await theReturn(own)).toMatchObject(state === 'deleted' ? { deleted_at: expect.any(Date) } : { status: 'requested', deleted_at: null })
+      // Admin requires a negative pending difference for a negative credit. Keep all other goods on the order.
+      const { version } = await db()('order').where({ id: sale.orderId }).first('version'), id = randomUUID()
+      await db()('order_credit_line').insert({ id, order_id: sale.orderId, version, amount: -2, raw_amount: { value: '-2', precision: 20 } })
+      await reviewMoney(sale, item, [`Credit line ${id} (-2.00) was added to this order`])
+    })
+
+    async function shippingSale(): Promise<Sale> {
+      const session = await open(), clientLineId = randomUUID(), clientShippingId = randomUUID()
+      const { id: variantId } = await db()('product_variant').where({ sku: 'A' }).first('id')
+      const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: '2026-01-01T08:00:00.000Z',
+        currency: 'EUR', pricesIncludeTax: false, sessionId: session.sessionId, lines: [{ clientLineId, variantId, quantity: 3, unitPriceMinor: 1000 }],
+        shipping: [{ clientShippingId, name: 'Delivery', amountMinor: 500, taxStatus: 'taxable', taxMinor: 95 }],
+        subtotalMinor: 3000, taxMinor: 665, totalMinor: 4165, payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 4165 }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: 3000, discountMinor: 0, taxMinor: 665, totalMinor: 4165,
+          orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 3000, discounts: [] }], shipping: [{ clientShippingId, amountMinor: 500 }] },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 3500, taxMinor: 665, grossMinor: 4165 }] }, 5)
+      const created = await result(sale)
+      expect(created).toMatchObject({ status: 'applied', serverRefs: { totalMinor: 4165 } })
+      const order = (await execute().loadRefundOrder(getContainer(), created.serverRefs.orderId))!
+      return { ...session, orderId: order.id, lineId: order.lines[0].id, ids: [order.payment!.id], system: order.payment!.id, cards: [] }
+    }
+
+    it.each(['shipping', 'adjustment', 'no lines'])('E29: a credit on a refund with %s has the non-goods advice', async kind => {
+      const sale = kind === 'shipping' ? await shippingSale() : await cashSale()
+      const goods = kind === 'shipping' ? refund(sale, 1, 1785) : refund(sale, 1, 1100, 'cash', 100)
+      if (kind === 'shipping') goods.payload.shippingMinor = 595
+      const item = kind === 'no lines' ? await amountOnly(sale) : await stop(sale, goods)
+      await adminReturn(sale)
+      await reviewMoney(sale, item, [await credit(sale, -1)])
+    })
+
+    it('E30: names an applied cash refund of shipping with its status', async () => {
+      const sale = await shippingSale(), item = await stop(sale, refund(sale, 1, 1190))
+      const other = refund(sale, 1, 1785, 'cash')
+      other.payload.shippingMinor = 595
+      expect(await result(other)).toMatchObject({ status: 'applied', refund: { totalMinor: 1785, byMethod: { cash: 1785 } } })
+      expect(await paid(sale)).toBe(17.85)
+      await reviewMoney(sale, item, [tillMoney((await row(other.id)).id, '17.85', 'applied')])
+    })
+
+    it('E31: names a parked goodwill refund with its status', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      const other = await never(sale, false, goodwill(sale, 200, 'cash'))
+      await reviewMoney(sale, item, [tillMoney((await row(other.id)).id, '2.00', 'needs_admin')])
+    })
+
+    it('E32: ends a refund of goods and shipping with no other money found', async () => {
+      const sale = await shippingSale(), item = refund(sale, 1, 1785)
+      item.payload.shippingMinor = 595
+      await stop(sale, item)
+      expect(await ended(sale, item)).not.toContain(baselineAdvice(sale))
     })
   },
 })
