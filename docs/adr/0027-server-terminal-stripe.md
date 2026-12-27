@@ -458,3 +458,15 @@ Each amendment is a named test before its PR goes READY.
 - Native readers (Tap to Pay, Bluetooth) stay parked with the native build lane (desk 2026-12-09, D-a/b/c).
 - Known gap, R4: an asynchronous refund failure is not seen. It gets a follow-up issue when PR 3 opens.
 - Upstream note, R1: Medusa 2.21's `authorizePaymentSession` cancels the provider payment when it loses a concurrent authorize. This is recorded here and not posted upstream.
+
+## Amendment — 2026-12-27 — a second look compares the amounts, and a failed payment is followed
+
+Section 4 let the sweeper capture a row that is `none` or `uncertain` without looking at the PaymentIntent, because the provider tolerates one that already succeeded. The provider then answers as if the full amount was received, whatever Stripe received. So a second look now reads the PaymentIntent first. A second look is the sweeper, or an `order.create` whose order existed before the command began.
+
+- Stripe received the expected amount: the capture is recorded in Medusa, if it isn't yet.
+- Stripe received another amount, or doesn't answer: nothing is recorded, and the row is `uncertain`. This also holds when Medusa already has the capture.
+- Stripe still holds the money: it is captured, as before.
+
+The first capture of a sale is unchanged and sends no extra read.
+
+The sweeper also follows a `failed` row whose hold isn't known to be released, for 30 days. It never tries to take that money: it records a capture only after Stripe says `succeeded` with the full amount. `hold_released` keeps what Stripe said about the hold. `POST /tally/v1/payment-outcomes` (plugin contract 38) gives the till the stored state and asks Stripe nothing.
