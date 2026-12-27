@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { FeatureFlag } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -716,6 +717,53 @@ medusaIntegrationTestRunner({
       expect(await reasonOf(item)).toMatchObject({ reason: 'refund_unrecorded', step: 'receive' })
       expect(await effects(sale)).toEqual(before)
       expect(await row(item.id)).toEqual({ ...prior, received_at: null, updated_at: expect.any(Date) })
+    })
+
+    it('R34: does not take a second unit of one line for the missing unit of another', async () => {
+      const { variant_id: variantId } = await db()('order_line_item').where({ id: (await cashSale()).lineId }).first('variant_id')
+      const { sessionId, registerId } = await open(), order = command('order.create', {}, 3)
+      const lines = [2, 1].map(quantity => ({ clientLineId: randomUUID(), variantId, quantity, unitPriceMinor: 400 }))
+      Object.assign(order.payload, { clientOrderId: randomUUID(), createdAt: order.createdAt, currency: 'EUR', pricesIncludeTax: true, sessionId, lines,
+        subtotalMinor: 1008, taxMinor: 192, totalMinor: 1200, payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1200 }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 1200, discountMinor: 0, taxMinor: 192, totalMinor: 1200, orderDiscountMinor: 0,
+          lines: lines.map(line => ({ clientLineId: line.clientLineId, amountMinor: line.quantity * 400, discounts: [] })) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 1008, taxMinor: 192, grossMinor: 1200 }] })
+      const { serverRefs: { orderId } } = await result(order)
+      const sold = await db()('order_item').where({ order_id: orderId }).select('item_id', 'quantity')
+      const [two, one] = [2, 1].map(quantity => sold.find(line => Number(line.quantity) === quantity)!.item_id as string)
+      const ids = await db()('payment as p').join('order_payment_collection as o', 'o.payment_collection_id', 'p.payment_collection_id')
+        .where('o.order_id', orderId).pluck('p.id')
+      const sale: Sale = { orderId, sessionId, registerId, lineId: two, cards: [], system: ids[0], ids }, start = await stock()
+      const item = refund(sale, 1, 800, 'cash')
+      item.payload.lines = [two, one].map(orderLineId => ({ orderLineId, quantity: 1, restock: true }))
+      const { own } = await ownReceived(sale, item)
+      await askAgain(sale, own)
+      await adminReceive(own, two, 1)
+      await deleteReturn(own)
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [], money: [], stripe: [] })
+      for (const action of ['receive', 'resume'] as const)
+        expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' })).toContain('after 1 of its 2 units came back')
+    })
+
+    it('R35: takes an Admin return as its own goods after its own requested return was deleted', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, unit(sale), 'receiveStep'), { return_id: own } = await row(item.id)
+      await deleteReturn(own)
+      const outside = await adminReturn(sale)
+      await resolve(item.id, 'return', outside, 'same')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[outside, 'received']] })
+    })
+
+    it('R36: records both units of a return that was deleted while Medusa called it partly received', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale, refund(sale, 2, 800, 'cash'))
+      await askAgain(sale, own)
+      await adminReceive(own, sale.lineId, 1)
+      await deleteReturn(own)
+      expect(await db()('return').where({ id: own }).first('status')).toEqual({ status: 'partially_received' })
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [] })
     })
 
     it('R23: keeps the refund parked when its return was deleted with one of its two units back', async () => {
