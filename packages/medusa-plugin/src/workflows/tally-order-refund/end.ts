@@ -37,7 +37,7 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       const { back, total } = await unitsBack(trx, found.id, row.lines)
       if (back) throw refuse(`its own return ${found.id} brought back ${back} of its ${total} units`, back === total ? `Run ${run} resume: it pays, or ${run} receive: it only records the goods.`
         : found.deleted_at ? 'That return was deleted: leave this refund parked and settle the rest in Medusa Admin.'
-        : `Receive the rest in Medusa Admin, then run ${run} resume. If nothing is missing, leave this refund parked and settle the rest in Medusa Admin.`)
+        : `Receive the rest in Medusa Admin, then run ${run} resume. If the rest does not come back, leave this refund parked and settle the rest in Medusa Admin.`)
     }
 
     const order = await loadRefundOrder(container, orderId)

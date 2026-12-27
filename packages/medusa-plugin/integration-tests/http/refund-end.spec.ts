@@ -325,7 +325,15 @@ medusaIntegrationTestRunner({
       await receive(own, sale.lineId, 1)
       if (state === 'deleted') await deleteReturn(own)
       await refused(sale, item, goodsBack(own, '1 of its 2 units'))
-      await refused(sale, item, state === 'deleted' ? /leave this refund parked and settle the rest in Medusa Admin/ : /Receive the rest in Medusa Admin, then run .* resume/)
+      await refused(sale, item, state === 'deleted' ? /leave this refund parked and settle the rest in Medusa Admin/ : /Receive the rest in Medusa Admin, then run .* resume\. If the rest does not come back, leave this refund parked/)
+    })
+
+    it('Z12: refuses end after both units came back on separate receipts', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale, refund(sale, 2, 2000))
+      await receive(own, sale.lineId, 1)
+      await receive(own, sale.lineId, 1)
+      await refused(sale, item, new RegExp(`its own return ${own} brought back 2 of its 2 units\\. Run tally-ledger-resolve ${item.id} resume: it pays`))
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received', false]], money: [], stripe: [] })
     })
 
     it('E4 (row 10): refuses after the Admin return was recorded with same', async () => {
@@ -744,7 +752,7 @@ medusaIntegrationTestRunner({
       if (state === 'received') await returns(sale).where({ id: own }).update({ status: state })
       const run = `tally-ledger-resolve ${item.id}`
       const next = state === 'received' ? `Run ${run} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`
-        : state === 'one back' ? `If units of it are still missing, receive them in Medusa and run ${run} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+        : state === 'one back' ? `1 of its 2 units are back. If the customer brings the rest, receive it in Medusa and run ${run} resume. If not, leave this refund parked and settle the rest in Medusa Admin.`
         : `If the customer brought its units, receive them in Medusa and run ${run} resume. If not, run ${run} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       const status = state === 'received' ? 'was finished in Medusa with fewer units than this refund has' : 'is partly received in Medusa'
       expect(await goodsParked(item, state === 'one back' ? 'resume' : 'end <who> <reason>')).toBe(`Return ${own} of this refund ${status}. This run moved no money and no stock. ${next}`)

@@ -676,11 +676,9 @@ medusaIntegrationTestRunner({
       await adminReceive(own, sale.lineId, 1)
       // Medusa compares the last receipt with every request of the line, so it still calls the return partly received.
       expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received']], money: [], stripe: [] })
-      expect(await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'receive' })).toContain('If all of its units are already back in stock, receive nothing more')
-      await askAgain(sale, own)
       await resolve(item.id, 'resume')
       await settled(sale, item)
-      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[own, 'requested']] })
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[own, 'partially_received']] })
     })
 
     it.each(['partially_received', 'received'])('R31: replaces its own return when that was confirmed empty (%s) and deleted', async status => {
@@ -843,8 +841,8 @@ medusaIntegrationTestRunner({
       await askAgain(sale, id)
       if (state === 'deleted') await deleteReturn(id)
       const message = await parks(sale, item, action, { reason: 'goods_returned', step: 'return' })
-      const status = state === 'deleted' ? 'deleted in Medusa after its units came back' : 'requested'
-      expect(message).toContain(`Return ${id} is ${status}. This refund's units are already back in stock. Do not receive them again.`)
+      const status = state === 'deleted' ? 'deleted in Medusa after units came back on it' : 'requested'
+      expect(message).toContain(`Return ${id} is ${status}. Enough units for this refund were already received on it. Do not receive them again.`)
       expect(message).not.toMatch(/in Medusa first|cancel it|or cancelled/)
       for (const goods of ['same', 'other']) expect(message).toContain(`tally-ledger-resolve ${item.id} return ${id} ${goods}`)
       const before = await effects(sale)
@@ -882,7 +880,7 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await adminRequest(sale, 1)
       await deleteReturn(id)
       for (const choice of ['same', 'other'])
-        await refused(sale, () => resolve(item.id, 'return', id, choice), `Return ${id} is not a live, confirmed Admin return`)
+        await refused(sale, () => resolve(item.id, 'return', id, choice), `Return ${id} is not a confirmed Admin return of order ${sale.orderId} that this command can record; nothing written`)
       await resolve(item.id, 'resume')
       await settled(sale, item)
       expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[(await row(item.id)).return_id, 'received']] })
@@ -896,15 +894,15 @@ medusaIntegrationTestRunner({
       const message = await parks(sale, item, 'resume', { reason: 'goods_returned' })
       expect(message).not.toMatch(/in Medusa first|cancel it|or cancelled/)
       if (state === 'deleted') {
-        expect(message).toContain(`Return ${id} is deleted in Medusa after some of its units came back.`)
+        expect(message).toContain(`Return ${id} is deleted in Medusa after units came back on it.`)
         expect(message).toContain(`return ${id} other`)
         expect(message).not.toMatch(/Receive only|Receive return|Receive ret_|return \S+ same/i)
         await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
         return
       }
-      const direction = 'Receive only those still missing in Medusa. If all are already back in stock, receive nothing more'
-      expect(message).toContain(direction)
-      await refused(sale, () => resolve(item.id, 'return', id, 'same'), direction)
+      const end = `settle this refund in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
+      expect(message).toContain(`Receive only those still missing in Medusa. If they did not come back, do not use same: ${end}`)
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Receive only those still missing in Medusa. If they did not come back, ${end} Nothing written.`)
       await adminReceive(id, sale.lineId, 1)
       await resolve(item.id, 'return', id, 'same')
       await resolve(item.id, 'resume')
@@ -939,7 +937,7 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), first = await stop(sale), second = await stop(sale), id = await adminReturn(sale)
       await askAgain(sale, id)
       await resolve(first.id, 'return', id, 'same')
-      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `Receive return ${id} in Medusa first, and receive only those still missing`)
+      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `Receive return ${id} in Medusa first, and receive only those still missing. If they did not come back, settle this refund in Medusa Admin, then run tally-ledger-resolve ${second.id} end <who> <reason>. Nothing written.`)
       await deleteReturn(id)
       const message = await parks(sale, second, 'receive', { reason: 'goods_returned' })
       expect(message).toContain(`Return ${id} belongs to till refund ${(await row(first.id)).id} (command ${first.id}).`)
@@ -953,7 +951,7 @@ medusaIntegrationTestRunner({
       if (state === 'deleted') await deleteReturn(id)
       const message = await parks(sale, item, 'resume', { reason: 'goods_returned' })
       expect(message).toContain(`Order line ${sale.lineId} has 0 units left.`)
-      expect(message).toContain("This refund's units are already back in stock. Do not receive them again.")
+      expect(message).toContain('Enough units for this refund were already received on it. Do not receive them again.')
       expect(message).toContain(`return ${id} same`)
       expect(message).not.toMatch(/in Medusa first|cancel it|return \S+ other/)
       await resolve(item.id, 'return', id, 'same')
@@ -963,7 +961,7 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale)
       await askAgain(sale, own)
       if (state === 'deleted') await deleteReturn(own)
-      const refusal = `Return ${own} is not a live, confirmed Admin return of order ${sale.orderId}; nothing written`
+      const refusal = `Return ${own} is not a confirmed Admin return of order ${sale.orderId} that this command can record; nothing written`
       await refused(sale, () => resolve(item.id, 'return', own, 'other'), refusal)
       if (state === 'deleted') await refused(sale, () => resolve(item.id, 'return', own, 'same'), refusal)
       else {
@@ -998,10 +996,135 @@ medusaIntegrationTestRunner({
       expect(await db()('return').where({ order_id: sale.orderId }).pluck('id')).toEqual([id!])
     })
 
+    it.each([['R46', 'live'], ['R47', 'deleted']])('%s: records two separate receipts on a %s Admin return', async (_, state) => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      await adminReceive(id, sale.lineId, 1)
+      if (state === 'deleted') await deleteReturn(id)
+      const message = await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'return' })
+      expect(message).toContain('Enough units for this refund were already received on it. Do not receive them again.')
+      expect(message).not.toContain('Receive only')
+      await resolve(item.id, 'return', id, 'same')
+      expect(await row(item.id)).toMatchObject({ return_id: id, received_at: expect.any(Date) })
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: state === 'deleted' ? [] : [[id, 'partially_received']] })
+    })
+
+    it.each([['R48', 'live'], ['R49', 'deleted']])('%s: two refunds each take one receipt on a %s Admin return', async (_, state) => {
+      const sale = await cashSale(), start = await stock(), first = await stop(sale), second = await stop(sale)
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      await adminReceive(id, sale.lineId, 1)
+      if (state === 'deleted') await deleteReturn(id)
+      await resolve(first.id, 'return', id, 'same')
+      await resolve(first.id, 'resume')
+      await settled(sale, first)
+      const message = await parks(sale, second, 'resume', { reason: 'goods_returned' })
+      expect(message).not.toContain('belongs to till refund')
+      expect(message).toContain(`return ${id} same`)
+      await resolve(second.id, 'return', id, 'same')
+      await resolve(second.id, 'resume')
+      const paid: [string, number][] = []
+      for (const item of [first, second]) {
+        const current = await row(item.id)
+        expect(current).toMatchObject({ status: 'applied', return_id: id, received_at: expect.any(Date), medusa_refund_id: expect.any(String) })
+        paid.push([current.medusa_refund_id, 4])
+        expect(await result(item)).toMatchObject({ status: 'duplicate' })
+      }
+      expect(paid[0][0]).not.toBe(paid[1][0])
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: state === 'deleted' ? [] : [[id, 'partially_received']], money: paid, stripe: [] })
+    })
+
+    it.each([['R50', 'live'], ['R51', 'deleted']])('%s: one receipt on a %s Admin return cannot cover two units', async (_, state) => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      if (state === 'deleted') await deleteReturn(id)
+      await parks(sale, item, 'resume', { reason: 'goods_returned' })
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
+      if (state === 'deleted') {
+        expect(await effects(sale)).toEqual({ stock: start + 1, returns: [], money: [], stripe: [] })
+        return
+      }
+      await adminReceive(id, sale.lineId, 1)
+      await resolve(item.id, 'return', id, 'same')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[id, 'partially_received']] })
+    })
+
+    it.each([['R52', 'resume'], ['R53', 'receive']])('%s: %s records both receipts on the refund\'s own return', async (_, action) => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'), 'receiveStep')
+      const { return_id: own } = await row(item.id)
+      await adminReceive(own, sale.lineId, 1)
+      await adminReceive(own, sale.lineId, 1)
+      await resolve(item.id, action)
+      expect(await row(item.id)).toMatchObject({ return_id: own, received_at: expect.any(Date) })
+      if (action === 'resume') await settled(sale, item)
+      else {
+        expect(await row(item.id)).toMatchObject({ status: 'needs_admin', money_started_at: null })
+        expect((await effects(sale)).money).toEqual([])
+      }
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[own, 'partially_received']], stripe: [] })
+    })
+
+    it('R54: one sellable receipt and one damaged receipt cover both units', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      await post(`/admin/returns/${id}/receive`)
+      await post(`/admin/returns/${id}/dismiss-items`, items(sale.lineId, 1))
+      await post(`/admin/returns/${id}/receive/confirm`)
+      await resolve(item.id, 'return', id, 'same')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: [[id, 'partially_received']] })
+    })
+
+    it('R55: a second receipt counts neither before confirmation nor after cancellation', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      await post(`/admin/returns/${id}/receive`)
+      await post(`/admin/returns/${id}/receive-items`, items(sale.lineId, 1))
+      for (const state of ['pending', 'cancelled']) {
+        if (state === 'cancelled') expect((await api.delete(`/admin/returns/${id}/receive`, { headers })).status).toBe(200)
+        expect(await steps().unitsBack(db(), id, (await row(item.id)).lines)).toEqual({ back: 1, total: 2 })
+        await parks(sale, item, 'resume', { reason: 'goods_returned' })
+        await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
+      }
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'partially_received']], money: [], stripe: [] })
+    })
+
+    it.each(['change', 'action'])('R56: a deleted receipt %s contributes no units', async part => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 800, 'cash'))
+      const id = await adminRequest(sale, 2)
+      await adminReceive(id, sale.lineId, 1)
+      const receipt = await db()('order_change').where({ return_id: id, change_type: 'return_receive', status: 'confirmed' }).first('id')
+      await adminReceive(id, sale.lineId, 1)
+      const deleted = part === 'change' ? db()('order_change').where({ id: receipt.id })
+        : db()('order_change_action').where({ order_change_id: receipt.id, action: 'RECEIVE_RETURN_ITEM' })
+      expect(await deleted.update({ deleted_at: new Date() })).toBe(1)
+      expect(await steps().unitsBack(db(), id, (await row(item.id)).lines)).toEqual({ back: 1, total: 2 })
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[id, 'partially_received']], money: [], stripe: [] })
+    })
+
+    it('R57: resume cannot record the receipts of a canceled own return', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale)
+      // Admin refuses to cancel a return with received items.
+      expect(await db()('return').where({ id: own }).update({ status: 'canceled', canceled_at: new Date() })).toBe(1)
+      expect(await parks(sale, item, 'resume', { step: 'return' })).toContain(`Return ${own} is canceled.`)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[own, 'canceled']], money: [], stripe: [] })
+    })
+
     it('a line never counts below zero', async () => {
       const sale = await cashSale(), item = await stop(sale), id = await adminRequest(sale, 1)
-      const live = await db()('return_item').where({ return_id: id }).first()
-      await db()('return_item').insert({ ...live, id: 'retitem_count', received_quantity: -1, raw_received_quantity: { value: '-1', precision: 20 } })
+      await adminReceive(id, sale.lineId, 1)
+      expect(await db()('order_change_action').where({ return_id: id, action: 'RECEIVE_RETURN_ITEM' })
+        .update({ details: db().raw("jsonb_set(details, '{quantity}', '-1')") })).toBe(1)
       const current = await row(item.id)
       expect(await steps().unitsBack(db(), id, current.lines)).toEqual({ back: 0, total: 1 })
       const order = await execute().loadRefundOrder(getContainer(), sale.orderId)

@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
-import { cancelUnreceivedReturn, requestedReturnUnits, unitsBack } from './workflow'
+import { cancelUnreceivedReturn, receivedUnitsSql, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
@@ -30,8 +30,8 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
         and a.action = 'ITEM_UPDATE' and a.details->>'reference_id' = any(?::text[])
         and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
     select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received])
-      from (select i.item_id, sum(i.quantity) held, sum(i.received_quantity) received from return_item i
-        where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.item_id) u) as units
+      from (select i.item_id, sum(i.quantity) held, ${receivedUnitsSql} received from return_item i
+        where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.return_id, i.item_id) u) as units
     from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
   [row.id, target, CLOCK_SKEW_MINUTES, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
   const others = await db('tally_refund as f').join('tally_refund as own', join => join.onVal('own.id', '=', row.id)).whereNot('f.id', row.id)
@@ -90,7 +90,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
 
     const [r] = await refundGoods(trx, row, returnId)
     if (!r || (goods === 'same' && r.tillMade) || (returnId === row.return_id && !(goods === 'same' && r.tag === row.id && !r.deleted)))
-      throw new Error(`Return ${returnId} is not a live, confirmed Admin return of order ${orderId}; nothing written`)
+      throw new Error(`Return ${returnId} is not a confirmed Admin return of order ${orderId} that this command can record; nothing written`)
     const resume = `tally-ledger-resolve ${commandId} resume`
     let next = `Run ${resume}, or tally-ledger-resolve ${commandId} receive if the customer was already paid: it records the goods and pays nothing.`
     let warning: string
@@ -110,7 +110,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         if (r.hasReceipts) {
           const direction = r.units.some(u => u.received > 0) ? `Return ${returnId} has too few received units of ${short.orderLineId}. Receive only those still missing in Medusa.`
             : `Receive return ${returnId} in Medusa first, and receive only those still missing.`
-          throw new Error(`${direction} If all are already back in stock, receive nothing more; nothing written`)
+          throw new Error(`${direction} If they did not come back, settle this refund in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>. Nothing written.`)
         }
         throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       }

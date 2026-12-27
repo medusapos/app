@@ -493,22 +493,22 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     await probe(ctx.trx, order.id)
     const own = row.return_id && await knex('return').where({ id: row.return_id }).first('status', 'deleted_at', 'canceled_at')
     const ownStatus = own?.status
+    const canceled = own?.canceled_at || ownStatus === 'canceled'
     const { back, total } = own ? await unitsBack(knex, row.return_id!, lines) : { back: 0, total: 0 }
-    allBack = back > 0 && back === total && (own.deleted_at || !['partially_received', 'canceled'].includes(ownStatus))
+    allBack = back > 0 && back === total && !canceled
     if (allBack) return
     if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`, 'goods_returned')
     if (ownStatus === 'received' && !own.deleted_at) {
       return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? 'Leave this refund parked and settle the rest in Medusa Admin.' : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
     if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
-      const next = back ? `If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+      const next = back ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.`
         : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
     }
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
-    const canceled = own?.canceled_at || ownStatus === 'canceled'
     if (!outside.length && !noRoom.length) {
       if (row.return_id && (!own || own.deleted_at || canceled))
         return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
@@ -517,13 +517,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
-      const status = r.deleted ? `deleted in Medusa after ${r.short ? 'some of its' : 'its'} units came back`
+      const status = r.deleted ? 'deleted in Medusa after units came back on it'
         : r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
       const kind = r.exchange_id ? 'Exchange return' : r.claim_id ? 'Claim return' : 'Return'
       let message = `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
       if (kind === 'Return' && (r.deleted || r.status !== 'received') && r.hasReceipts) {
-        if (!r.short) message += " This refund's units are already back in stock. Do not receive them again."
-        else if (!r.deleted && !r.partial) message += ' Receive only those still missing in Medusa. If all are already back in stock, receive nothing more.'
+        if (!r.short) message += ' Enough units for this refund were already received on it. Do not receive them again.'
+        else if (!r.deleted && !r.partial) message += ` Receive only those still missing in Medusa. If they did not come back, do not use same: settle this refund in Medusa Admin, then run tally-ledger-resolve ${id} end <who> <reason>.`
       }
       return message
     })

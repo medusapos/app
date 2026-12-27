@@ -79,7 +79,7 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual(before)
       return message
     }
-    async function applied(sale: Sale, item: Item, stockDelta = 1, returnDelta = 1) {
+    async function applied(sale: Sale, item: Item, stockDelta = 1, returnDelta = 1, returnStatus = 'received') {
       const before = await effects(sale)
       await resolve(item.id, 'resume')
       const after = await effects(sale)
@@ -87,7 +87,7 @@ medusaIntegrationTestRunner({
       expect(after.returns).toHaveLength(before.returns.length + returnDelta)
       const current = await row(item.id)
       expect(current).toMatchObject({ status: 'applied', received_at: expect.any(Date) })
-      expect(after.returns).toContainEqual([current.return_id, 'received'])
+      expect(after.returns).toContainEqual([current.return_id, returnStatus])
       expect(after.money).toEqual([...before.money, [current.medusa_refund_id, Number(item.payload.totalMinor) / 100]])
       expect(await result(item)).toMatchObject({ id: item.id, status: 'duplicate' })
       expect(await effects(sale)).toEqual(after)
@@ -855,22 +855,16 @@ medusaIntegrationTestRunner({
       if (kind === 'two lines') item.payload.lines = [sale.lineId, sale.secondLine!].map(orderLineId => ({ orderLineId, quantity: 1, restock: true }))
       await stop(sale, item, 'receive')
       const id = (await row(item.id)).return_id
-      if (kind.endsWith('other return')) await mark(sale, item, await adminReturn(sale, 1, 0), 'other')
+      const other = kind.endsWith('other return') ? await adminReturn(sale, 1, 0) : null
+      if (other) await mark(sale, item, other, 'other')
       await receive(id, sale.lineId, 1)
-      const message = `Return ${id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${item.id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+      const message = `Return ${id} of this refund is partly received in Medusa. This run moved no money and no stock. 1 of its 2 units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${item.id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.`
       expect(await parked(sale, item)).toBe(message)
       await receive(id, kind === 'two lines' ? sale.secondLine! : sale.lineId, 1)
       expect(await stock()).toBe(start + 2)
-      if (kind === 'two lines') {
-        await applied(sale, item, 0, 0)
-        await pending(sale, 0)
-      } else {
-        // Medusa sets received_quantity to the latest receipt for this item, even after both units arrived.
-        expect(await returns(sale).where({ id }).first('status')).toEqual({ status: 'partially_received' })
-        expect(await parked(sale, item)).toBe(message)
-        expect(await medusa(sale)).toEqual([])
-        await pending(sale, -20)
-      }
+      await applied(sale, item, 0, 0, kind === 'two lines' ? 'received' : 'partially_received')
+      await pending(sale, 0)
+      if (other) expect(await returns(sale).where({ id: other }).first('status')).toEqual({ status: 'requested' })
     })
 
     it.each([
