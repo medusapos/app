@@ -389,7 +389,7 @@ export default class TallyRegisterModuleService extends MedusaService({
     lastResume: string | null
     countedFloatMinor: number
     movements: { id: string; type: 'paid_in' | 'paid_out' | 'no_sale' | 'void'; amountMinor: number; voids: string | null; beforeResume: boolean }[]
-    closure: { heldPayments?: HeldPayment[]; refundIds?: string[]; leftOut?: ClosureLeftOut; orderIds: string[]; movementIds: string[]; counted: Record<string, number> } | null
+    closure: { heldPayments?: HeldPayment[]; refundIds?: string[]; leftOut?: ClosureLeftOut; orderIds: string[]; movementIds: string[]; counted: Record<string, number>; storeFigures?: boolean } | null
   } | null> {
     return (sharedContext.manager as EntityManager).transactional(async (em) => {
       const [session] = await em.execute(`select id, json_build_object('countedFloatMinor', counted_float_minor,
@@ -401,8 +401,10 @@ export default class TallyRegisterModuleService extends MedusaService({
       const movements = await em.execute(`select json_build_object('id', id, 'type', type,
         'amountMinor', amount_minor, 'voids', voids, 'beforeResume', (created_at < ?::timestamptz) is true) as movement
         from tally_register_movement where session_id = ?`, [session.input.lastResume, session.id])
+      // storeFigures is only there when the store's own expected figures were stored, not the till's (submitClosure).
       const [closure] = await em.execute(`select json_strip_nulls(json_build_object('orderIds', order_ids, 'movementIds', movement_ids,
-        'heldPayments', held_payments, 'refundIds', refund_ids, 'leftOut', left_out, 'counted', counted)) as closure from tally_register_closure where session_id = ?`, [session.id])
+        'heldPayments', held_payments, 'refundIds', refund_ids, 'leftOut', left_out, 'counted', counted,
+        'storeFigures', nullif(expected is not null and (unsynced_count = 0 or expected <> till_expected), false))) as closure from tally_register_closure where session_id = ?`, [session.id])
       return { ...session.input, movements: movements.map(row => row.movement), closure: closure?.closure ?? null }
     })
   }

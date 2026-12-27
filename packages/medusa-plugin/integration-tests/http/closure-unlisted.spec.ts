@@ -295,5 +295,96 @@ medusaIntegrationTestRunner({
       expect(unlisted.sales.count).toBe(1)
       expect(rest).toEqual(recount.data.closure)
     })
+
+    /** The sales list with one row, which is in the totals unless another closure's number is on it. */
+    const only = (sale: Sold, state: string, cash = 1000, closureNumber?: number) => ({ ...(closureNumber ? none : { count: 1, byMethod: { cash } }),
+      rows: [sold(sale, state, { cash }, closureNumber ? { closureNumber } : {})] })
+    const stored = async (closureId: string) => (await pg()('tally_register_closure').where({ id: closureId }).first('expected')).expected
+
+    it("UL15 lists no unfinished sale that the till's own stored figures hold (V1, V2, V7)", async () => {
+      const session = await openDrawer(), done = await sell(session), parked = await sell(session)
+      await change(parked, draft)
+      const closureId = await shut(session, { orderIds: [done.id, parked.id], unsyncedCount: 1 }, 3100)
+      expect(await stored(closureId)).toEqual({ cash: 3100 })
+      expect(await list(closureId)).toEqual(nothing)
+      const third = await sell(session)
+      expect(await list(closureId)).toEqual({ ...nothing, sales: only(third, 'not_listed') })
+      await change(third, draft)
+      expect(await list(closureId)).toEqual({ ...nothing, sales: only(third, 'unfinished') })
+      await pg()('order').where({ id: third.orderId }).delete()
+      await change(parked, { status: 'completed', is_draft_order: false })
+      expect(await list(closureId)).toEqual(nothing)
+      expect((await loadSessionFigures(container, session.sessionId))!.expected).toEqual({ cash: 3100 })
+    })
+
+    it.each([true, false])("UL16 lists an unfinished refund beside the till's own stored figures only when the closure doesn't name it (named: %s; V3, V4)", async named => {
+      const session = await openDrawer(), done = await sell(session), unsynced = await sell(session)
+      const parked = await refund(session, done, 'needs_admin')
+      await change(unsynced, draft)
+      const cash = named ? 2100 : 3100
+      const closureId = await shut(session, { orderIds: [done.id, unsynced.id], refundIds: named ? [parked.id] : [], unsyncedCount: 1 }, cash)
+      expect(await stored(closureId)).toEqual({ cash })
+      expect(await list(closureId)).toEqual(named ? nothing : { ...nothing, refunds: { count: 1, byMethod: { cash: 1000 }, rows: [paidBack(parked, 'unfinished')] } })
+    })
+
+    it("UL17 lists what is unfinished when the store's figures were stored, also when the till's are equal (V5, V6)", async () => {
+      const first = await openDrawer(), done = await sell(first), parked = await refund(first, done, 'needs_admin')
+      const differs = await shut(first, { orderIds: [done.id], refundIds: [parked.id], unsyncedCount: 1, tillExpected: { cash: 1100 } }, 2100)
+      expect(await stored(differs)).toEqual({ cash: 2100 })
+      expect(await list(differs)).toEqual({ ...nothing, refunds: { count: 1, byMethod: { cash: 1000 }, rows: [paidBack(parked, 'unfinished')] } })
+      const second = await openDrawer(), unfinished = await sell(second)
+      await change(unfinished, draft)
+      const equal = await shut(second, { orderIds: [unfinished.id] })
+      expect(await stored(equal)).toEqual({ cash: 1100 })
+      expect(await list(equal)).toEqual({ ...nothing, sales: only(unfinished, 'unfinished') })
+      // A closure of an older till has no stored expected figures of the store's.
+      await pg()('tally_register_closure').where({ id: equal }).update({ expected: null })
+      expect(await list(equal)).toEqual(nothing)
+    })
+
+    it('UL18 totals an unfinished sale only in the closure that names it (V8)', async () => {
+      const session = await openDrawer(), other = await secondDrawer(), sale = await sell(session, free)
+      await change(sale, draft)
+      const first = await shut(session)
+      expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'unfinished') })
+      const second = await shut(other, { orderIds: [sale.id] }, 1100, 2)
+      expect(await list(second)).toEqual({ ...nothing, sales: only(sale, 'unfinished') })
+      expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'unfinished', 1000, 2) })
+    })
+
+    it('UL19 totals an unfinished sale that two closures name in the one stored first (V9)', async () => {
+      const session = await openDrawer(), other = await secondDrawer(), sale = await sell(session, free)
+      await change(sale, draft)
+      const first = await shut(session, { orderIds: [sale.id] }), second = await shut(other, { orderIds: [sale.id] }, 1100, 2)
+      expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'unfinished') })
+      expect(await list(second)).toEqual({ ...nothing, sales: only(sale, 'unfinished', 1000, 1) })
+    })
+
+    const mixed: Leg[] = [{ method: 'cash', amountMinor: 600 }, { method: 'cash', amountMinor: 400, sessionId: null }]
+    it('UL20 splits an unfinished sale between the session its payment names and the closure that names it (V10)', async () => {
+      const session = await openDrawer(), other = await secondDrawer(), sale = await sell(session, mixed)
+      await change(sale, draft)
+      const first = await shut(session), second = await shut(other, { orderIds: [sale.id] }, 1100, 2)
+      expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'unfinished', 600) })
+      expect(await list(second)).toEqual({ ...nothing, sales: only(sale, 'unfinished', 400) })
+    })
+
+    it("UL21 shows of a sale another closure counts only the money this closure doesn't count (V11)", async () => {
+      const session = await openDrawer(), other = await secondDrawer(), sale = await sell(session, mixed)
+      const second = await shut(other, { orderIds: [sale.id] }, 1500, 2), first = await shut(session, { orderIds: [sale.id] }, 1700)
+      expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'counted_elsewhere', 400, 2) })
+      expect(await list(second)).toEqual(nothing)
+    })
+
+    it('UL22 lists no sale of which nothing is missing, but one without any payment (V12, V13, V14)', async () => {
+      const session = await openDrawer(), other = await secondDrawer(), held = await sell(session), empty = await sell(session)
+      const left = await sell(session, [{ method: 'external', amountMinor: 1000 }])
+      await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: left.paymentIds[0],
+        amount_minor: 1000, currency_code: 'eur', reader_id: 'tmr_A', state: 'recorded', capture_state: 'uncertain', order_id: left.orderId })
+      await change(empty, { metadata: pg().raw(`metadata || '{"tally_payments":[]}'`) })
+      const closureId = await shut(session, { leftOut: { orderIds: [], paymentIds: left.paymentIds } })
+      await shut(other, { heldPayments: [{ clientPaymentId: held.paymentIds[0], method: 'cash', amountMinor: 1000 }] }, 2100, 2)
+      expect(await list(closureId)).toEqual({ ...nothing, sales: { count: 1, byMethod: {}, rows: [sold(empty, 'not_listed', {})] } })
+    })
   },
 })

@@ -8,7 +8,8 @@ import type { HeldPayment, RegisterClosureSubmitV8Payload } from '../../modules/
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
 export type FigureOrder = { id?: string; client?: string | null; listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
 export type ClosureLists = Pick<RegisterClosureSubmitV8Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds' | 'leftOut'>
-export type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
+/** `storeFigures`: the closure's stored expected figures are the store's, not the till's own. It never changes a figure. */
+export type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists & { storeFigures?: boolean } | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[]
   /** The closure's leftOut: sales not counted (only listed ones), and the payments recorded from the store's own reader, each with its order's id. */
   leftOut?: { orders: Set<string>; payments: Map<string, string | null> } }
