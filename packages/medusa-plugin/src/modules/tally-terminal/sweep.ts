@@ -1,8 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
-import { capturePaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { cancelLeg } from '../../api/tally/v1/terminal/terminal-service'
-import { captureTerminalLegs, receivedAsExpected, stripeFailureReason, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import { captureTerminalLegs, receivedAsExpected, recordReceivedPayment, stripeFailureReason, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
 import { TALLY_TERMINAL_MODULE } from '.'
 import { TALLY_LEDGER_MODULE } from '../tally-ledger'
 import type TallyLedgerModuleService from '../tally-ledger/service'
@@ -47,10 +46,10 @@ async function checkFailedLeg(container: MedusaContainer, id: string, now: Date)
   if (pi.status !== 'succeeded') return
   if (!row.payment_session_id) throw new Error('missing payment session')
   const [payment] = await container.resolve(Modules.PAYMENT).listPayments({ payment_session_id: row.payment_session_id },
-    { select: ['id', 'raw_amount', 'currency_code', 'captured_at'] })
+    { select: ['id', 'raw_amount', 'currency_code'] })
   if (!payment) throw new Error(`no payment for session ${row.payment_session_id}`)
   if (!receivedAsExpected(container, row, payment, pi)) return
-  if (!payment.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
+  await recordReceivedPayment(container, payment.id, pi.id)
   await records.updateTallyTerminalPayments({ id, capture_state: 'captured' })
   // The till heard "not taken", so the customer may have paid again by then.
   container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal sweep: order ${row.order_id}: the card payment ${row.client_payment_id} (${pi.id}) was reported as not taken and has now arrived. A person must check whether the customer also paid another way.`)

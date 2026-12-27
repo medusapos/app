@@ -182,7 +182,7 @@ medusaIntegrationTestRunner({
       fakeStripe.setIntentStatus(pi, 'succeeded')
       const [payment] = await paymentsOf((await row(entry.clientPaymentId)).payment_session_id)
       await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
-      const capture = jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment')
+      const capture = jest.spyOn((container.resolve(Modules.PAYMENT) as any).paymentProviderService_, 'capturePayment')
       await sweep()
       await check(entry, 'captured')
       expect(capture).not.toHaveBeenCalled()
@@ -750,5 +750,327 @@ medusaIntegrationTestRunner({
       expect(await leg(entry).first()).toEqual(before)
       expect(await capturesOf(entry.clientPaymentId)).toHaveLength(0)
     })
+
+    // Interrupted captures (#2012). Medusa makes a capture row, asks Stripe, sets `captured_at`, adds the order's transaction.
+    const RECEIVED = 'Stripe received this payment in full, but Medusa did not record it', AGAIN = 'recorded again', PERSON = 'a person must check this payment'
+    const paymentOf = async (entry: Entry) => (await paymentsOf((await leg(entry).first()).payment_session_id))[0]
+    const adminPost = async (entry: Entry, action: 'capture' | 'refund', body = {}) =>
+      (await api.post(`/admin/payments/${(await paymentOf(entry)).id}/${action}`, body, { headers, validateStatus: () => true })).status
+    /** Stop A: Stripe takes the money, then neither Medusa's note nor its own clean-up of the capture row happens. */
+    function stopAfterStripe() {
+      const service = Object.getPrototypeOf(container.resolve(Modules.PAYMENT)), base = Object.getPrototypeOf(service)
+      const remove = base.deleteCaptures
+      jest.spyOn(service, 'capturePaymentFromProvider_').mockImplementationOnce(async function (this: any, payment: any, capture: any) {
+        await this.paymentProviderService_.capturePayment(payment.provider_id, { data: payment.data, context: { idempotency_key: capture.id } })
+        throw new Error('the store stopped')
+      })
+      // Medusa removes its own row by `{ id }`; the plugin's clean-up passes ids and still works.
+      const spy = jest.spyOn(base, 'deleteCaptures').mockImplementation(async function (this: any, ids: any, ...rest: any[]) {
+        if (Array.isArray(ids)) return remove.call(this, ids, ...rest)
+        spy.mockRestore()
+        throw new Error('the store stopped')
+      })
+    }
+    /** Stop B: the payment is captured in Medusa, the order's transaction is not added. */
+    const stopBeforeTransaction = () => jest.spyOn(Object.getPrototypeOf(container.resolve(Modules.ORDER)), 'addOrderTransactions')
+      .mockImplementationOnce(async () => { throw new Error('the store stopped') })
+    const age = async (entry: Entry, minutes = 11) =>
+      pg()('capture').where({ payment_id: (await paymentOf(entry)).id }).update({ created_at: new Date(Date.now() - minutes * 60000) })
+    const captureIds = async (entry: Entry) => (await capturesOf(entry.clientPaymentId)).map((capture: any) => capture.id).sort()
+    const transactionsOf = async (entry: Entry) => (await pg()('order_transaction').where({ order_id: entry.orderId }).whereNull('deleted_at'))
+      .map((found: any) => ({ amount: Number(found.amount), reference: found.reference, reference_id: found.reference_id })).sort((a: any, b: any) => a.amount - b.amount)
+    /** Everything a look can change about an order with one card payment. */
+    async function picture(entry: Entry) {
+      const { data: { order } } = await api.get(`/admin/orders/${entry.orderId}?fields=id,summary`, { headers })
+      return { captures: (await capturesOf(entry.clientPaymentId)).map((capture: any) => Number(capture.amount)).sort(),
+        transactions: (await transactionsOf(entry)).map(({ amount, reference }: any) => [reference, amount]),
+        paid: order.summary.paid_total, pending: order.summary.pending_difference,
+        capturedAt: !!(await paymentOf(entry)).captured_at, row: await captureState(entry), outcome: (await ask(entry)).payments[0].state }
+    }
+    const stoppedA = { captures: [10], transactions: [], paid: 0, pending: 10, capturedAt: false, row: 'uncertain', outcome: 'unknown' }
+    const stoppedB = { ...stoppedA, capturedAt: true }
+    const recorded = { captures: [10], transactions: [['capture', 10]], paid: 10, pending: 0, capturedAt: true, row: 'captured', outcome: 'captured' }
+    /** The payment is recorded once, its transaction names its capture row, and Stripe captured once. */
+    async function checkRecorded(entry: Entry, capturesAtStripe = 1) {
+      expect(await picture(entry)).toEqual(recorded)
+      expect((await transactionsOf(entry)).map((found: any) => found.reference_id)).toEqual(await captureIds(entry))
+      expect(fakeStripe.counters).toMatchObject({ captures: capturesAtStripe, intentCancels: 0, refunds: 0 })
+    }
+    /** Reads the warnings with `pi` and `words` in them, from here on. */
+    const linesAbout = () => {
+      const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+      return (pi: string, words: string) => warn.mock.calls.map(([message]) => String(message)).filter(message => message.includes(pi) && message.includes(words))
+    }
+    /** The captures Medusa asks its Stripe provider for, from here on. */
+    const providerCaptures = () => jest.spyOn((container.resolve(Modules.PAYMENT) as any).paymentProviderService_, 'capturePayment')
+    type Look = 'sweep' | 'resend'
+
+    it.each(['sweep', 'resend'] as Look[])('IC1 records again a capture that stopped after Stripe took the money (%s)', async how => {
+      const lines = linesAbout()
+      for (const minutes of [9, 11]) {
+        const taken = fakeStripe.counters.captures + 1
+        stopAfterStripe()
+        const { entry, pi, command } = await sell('captured', [1000], { loseAnswer: how === 'resend' })
+        const look = async () => how === 'sweep' ? void await sweep() : (await resend(command)).warnings
+        expect(await picture(entry)).toEqual(stoppedA)
+        await age(entry, minutes)
+        const ids = await captureIds(entry)
+        if (minutes === 9) {
+          expect(await look()).toEqual(how === 'sweep' ? undefined : [unconfirmed(entry, pi)])
+          expect(await picture(entry)).toEqual(stoppedA)
+          expect(await captureIds(entry)).toEqual(ids)
+          expect(lines(pi, AGAIN)).toEqual([])
+          expect(lines(pi, RECEIVED)).toHaveLength(1)
+          for (const part of ['You cannot capture more than', 'tries again', PERSON]) expect(lines(pi, RECEIVED)[0]).toContain(part)
+          await age(entry)
+          await sweep()
+        } else {
+          expect(await look()).toBeUndefined()
+          expect(lines(pi, RECEIVED)).toEqual([])
+        }
+        for (const _ of [1, 2]) {
+          await checkRecorded(entry, taken)
+          expect(await captureIds(entry)).not.toEqual(ids)
+          expect(lines(pi, AGAIN)).toHaveLength(1)
+          await sweep()
+        }
+      }
+    })
+
+    it.each([['sweep', 'uncertain'], ['sweep', 'none'], ['resend', 'uncertain'], ['resend', 'none']] as Array<[Look, 'uncertain' | 'none']>)(
+      'IC2 adds the missing transaction once to a payment Medusa has as captured (%s, row %s)', async (how, state) => {
+        const lines = linesAbout()
+        if (state === 'uncertain') stopBeforeTransaction()
+        const { entry, pi, command } = await sell(state === 'none' ? 'none' : 'captured', [1000], { loseAnswer: state === 'uncertain' && how === 'resend' })
+        if (state === 'none') {
+          stopBeforeTransaction()
+          expect(await adminPost(entry, 'capture')).toBeGreaterThanOrEqual(400)
+        }
+        expect(await picture(entry)).toEqual({ ...stoppedB, row: state })
+        await age(entry)
+        const ids = await captureIds(entry), asked = providerCaptures()
+        expect(await stripeRequests(async () => {
+          if (how === 'sweep') await sweep()
+          else expect((await resend(command)).warnings).toBeUndefined()
+        })).toEqual([`GET /v1/payment_intents/${pi}`])
+        for (const again of [sweep, sweep, async () => expect(await adminPost(entry, 'capture')).toBe(200), sweep]) {
+          await checkRecorded(entry)
+          expect(await captureIds(entry)).toEqual(ids)
+          await again()
+        }
+        await checkRecorded(entry)
+        expect(asked).not.toHaveBeenCalled()
+        expect([...lines(pi, AGAIN), ...lines(pi, RECEIVED)]).toEqual([])
+      })
+
+    it.each(['none', 'uncertain'] as const)('IC2 leaves a capture made in Medusa Admin with its transaction alone (row %s)', async state => {
+      const { entry } = await sell(state)
+      expect(await adminPost(entry, 'capture')).toBe(200)
+      expect(await picture(entry)).toEqual({ ...recorded, row: state, outcome: 'unknown' })
+      await age(entry)
+      const ids = await captureIds(entry), asked = providerCaptures()
+      await sweep()
+      await checkRecorded(entry)
+      expect(await captureIds(entry)).toEqual(ids)
+      expect(asked).not.toHaveBeenCalled()
+    })
+
+    it('IC3 keeps a refund made in Medusa Admin before the capture is recorded again', async () => {
+      stopAfterStripe()
+      const { entry } = await sell()
+      expect(await adminPost(entry, 'refund', { amount: 1 })).toBe(200)
+      await age(entry)
+      await sweep()
+      expect(await picture(entry)).toEqual({ ...recorded, transactions: [['refund', -1], ['capture', 10]] })
+      const refunds = await pg()('refund').where({ payment_id: (await paymentOf(entry)).id }).whereNull('deleted_at')
+      expect(refunds.map((refund: any) => Number(refund.amount))).toEqual([1])
+      expect(fakeStripe.counters).toMatchObject({ captures: 1, refunds: 1, intentCancels: 0 })
+    })
+
+    it('IC4 leaves the capture row alone when Stripe received another amount, nothing, or does not answer', async () => {
+      const logged = warnings(), lines = linesAbout()
+      for (const received of [600, 0, 'open', 'no answer'] as const) {
+        stopAfterStripe()
+        const { entry, pi } = await sell()
+        const ids = await captureIds(entry), counters = fakeStripe.counters
+        await age(entry)
+        if (typeof received === 'number') fakeStripe.setAmountReceived(pi, received)
+        if (received === 'open') {
+          fakeStripe.setIntentStatus(pi, 'requires_capture')
+          fakeStripe.setAmountReceived(pi, 0)
+        }
+        for (const looks of [1, 2]) {
+          if (received === 'no answer') fakeStripe.failNext('/v1/payment_intents/' + pi, 'network')
+          await sweep()
+          expect(await picture(entry)).toEqual(stoppedA)
+          expect(await captureIds(entry)).toEqual(ids)
+          expect(logged(entry, `(${pi}): received ${received}, expected 1000 on the leg and 1000 in Medusa. A person must check this payment.`)).toHaveLength(typeof received === 'number' ? looks : 0)
+          expect(lines(pi, 'could not be checked, nothing is recorded: Stripe did not answer')).toHaveLength(received === 'no answer' ? looks : 0)
+        }
+        expect([...lines(pi, AGAIN), ...lines(pi, RECEIVED)]).toEqual([])
+        expect(fakeStripe.counters).toEqual(counters)
+      }
+    })
+
+    it('IC5 removes no capture row while one of them has its transaction or is young', async () => {
+      const lines = linesAbout()
+      const capture = async (entry: Entry, amount: number) => capturePaymentWorkflow(container).run({ input: { payment_id: (await paymentOf(entry)).id, amount } })
+      const interrupted = async (entry: Entry, amount: number) => {
+        stopAfterStripe()
+        await expect(capture(entry, amount)).rejects.toMatchObject({ message: 'the store stopped' })
+      }
+      for (const kind of ['part captured', 'part captured, rest interrupted', 'both interrupted, one young']) {
+        const { entry, pi } = await sell('uncertain')
+        if (kind === 'both interrupted, one young') await interrupted(entry, 4)
+        else await capture(entry, 4)
+        await age(entry)
+        if (kind !== 'part captured') await interrupted(entry, 6)
+        if (kind === 'part captured, rest interrupted') await age(entry)
+        expect(fakeStripe.intent(pi)).toMatchObject({ status: 'succeeded', amount_received: 1000 })
+        const ids = await captureIds(entry), transactions = await transactionsOf(entry), counters = fakeStripe.counters
+        const booked = kind !== 'both interrupted, one young'
+        const expected = { ...stoppedA, captures: kind === 'part captured' ? [4] : [4, 6], transactions: booked ? [['capture', 4]] : [], paid: booked ? 4 : 0, pending: booked ? 6 : 10 }
+        for (const looks of [1, 2]) {
+          await sweep()
+          expect(await picture(entry)).toEqual(expected)
+          expect(await captureIds(entry)).toEqual(ids)
+          expect(await transactionsOf(entry)).toEqual(transactions)
+          expect(lines(pi, RECEIVED)).toHaveLength(looks)
+        }
+        expect(lines(pi, AGAIN)).toEqual([])
+        expect(fakeStripe.counters).toEqual(counters)
+      }
+    })
+
+    it('IC6 leaves a payment cancelled in Medusa to a person and says Stripe received it', async () => {
+      const lines = linesAbout()
+      stopAfterStripe()
+      const { entry, pi } = await sell()
+      await age(entry)
+      await pg()('payment').where({ id: (await paymentOf(entry)).id }).update({ canceled_at: new Date() })
+      const ids = await captureIds(entry), cancel = jest.spyOn(container.resolve(Modules.PAYMENT), 'cancelPayment')
+      for (const looks of [1, 2]) {
+        await sweep()
+        expect(await picture(entry)).toEqual(stoppedA)
+        expect(await captureIds(entry)).toEqual(ids)
+        expect(lines(pi, RECEIVED)).toHaveLength(looks)
+        for (const part of ['has been canceled', 'tries again', PERSON]) expect(lines(pi, RECEIVED)[0]).toContain(part)
+      }
+      expect(cancel).not.toHaveBeenCalled()
+      expect(lines(pi, AGAIN)).toEqual([])
+      expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0, refunds: 0 })
+    })
+
+    it.each(['after Stripe', 'before the transaction'])('IC7 finishes a payment first reported as failed that stopped %s', async stop => {
+      const logged = warnings(), lines = linesAbout(), afterStripe = stop === 'after Stripe'
+      const { entry, pi } = await sell('open')
+      fakeStripe.setIntentStatus(pi, 'succeeded')
+      if (afterStripe) stopAfterStripe()
+      else stopBeforeTransaction()
+      await sweep()
+      const stopped = { ...(afterStripe ? stoppedA : stoppedB), row: 'failed', outcome: 'failed' }
+      expect(await picture(entry)).toEqual(stopped)
+      expect(logged(entry, RECEIVED)).toHaveLength(1)
+      expect(logged(entry, RECEIVED)[0]).toContain(PERSON)
+      const ids = await captureIds(entry)
+      if (afterStripe) {
+        await sweep()
+        expect(await picture(entry)).toEqual(stopped)
+        expect(await captureIds(entry)).toEqual(ids)
+        expect(logged(entry, RECEIVED)).toHaveLength(2)
+      }
+      expect(logged(entry, ARRIVED)).toEqual([])
+      await age(entry)
+      for (const _ of [1, 2]) {
+        await sweep()
+        await checkRecorded(entry, 0)
+        expect(logged(entry, ARRIVED)).toHaveLength(1)
+        expect(lines(pi, AGAIN)).toHaveLength(afterStripe ? 1 : 0)
+      }
+      if (!afterStripe) expect(await captureIds(entry)).toEqual(ids)
+    })
+
+    it('IC8 touches only the interrupted part of a split', async () => {
+      stopAfterStripe()
+      const { entries } = await sell('captured', [600, 400])
+      const states = await Promise.all(entries.map(captureState)), index = states.indexOf('uncertain')
+      expect([...states].sort()).toEqual(['captured', 'uncertain'])
+      const [stopped, whole] = [entries[index], entries[1 - index]]
+      for (const entry of entries) await age(entry)
+      const untouched = async () => [await leg(whole).first(), await paymentOf(whole), await capturesOf(whole.clientPaymentId)]
+      const before = await untouched(), ids = await captureIds(stopped)
+      await sweep()
+      expect(await untouched()).toEqual(before)
+      expect(await captureIds(stopped)).not.toEqual(ids)
+      const amounts = [4, 6], transactions = amounts.map(amount => ['capture', amount])
+      expect(await picture(stopped)).toEqual({ ...recorded, captures: [index ? 4 : 6], transactions })
+      expect(await picture(whole)).toEqual({ ...recorded, captures: [index ? 6 : 4], transactions })
+      expect((await transactionsOf(stopped)).map((found: any) => found.reference_id).sort()).toEqual([...await captureIds(stopped), ...await captureIds(whole)].sort())
+      expect(fakeStripe.counters).toMatchObject({ captures: 2, intentCancels: 0, refunds: 0 })
+    })
+
+    it('IC9 survives another stop right after the clean-up and inside the new capture', async () => {
+      const lines = linesAbout()
+      for (const again of ['before the new capture', 'inside the new capture']) {
+        const taken = fakeStripe.counters.captures + 1
+        stopAfterStripe()
+        const { entry, pi } = await sell()
+        await age(entry)
+        const ids = await captureIds(entry)
+        if (again === 'inside the new capture') stopAfterStripe()
+        else jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment').mockRejectedValueOnce(new Error('the store stopped'))
+        await sweep()
+        expect(await picture(entry)).toEqual({ ...stoppedA, captures: again === 'inside the new capture' ? [10] : [] })
+        expect(await captureIds(entry)).not.toEqual(ids)
+        await age(entry)
+        await sweep()
+        await checkRecorded(entry, taken)
+        expect(lines(pi, AGAIN)).toHaveLength(again === 'inside the new capture' ? 2 : 1)
+      }
+    })
+
+    /** Resolves true once a look has tried the payment's lock and found it taken. */
+    async function lockFoundTaken({ clientPaymentId }: Entry) {
+      const connection = await pg().client.acquireConnection(), client = Object.getPrototypeOf(connection)
+      await pg().client.releaseConnection(connection)
+      const query = client.query
+      return { taken: new Promise<boolean>(resolve => {
+        jest.spyOn(client, 'query').mockImplementation(function (this: any, ...args: any[]) {
+          const result = query.apply(this, args)
+          if (typeof args[0] === 'string' && args[0].includes("pg_try_advisory_lock(hashtext('tally_terminal')") && args[1][0] === clientPaymentId) {
+            result.then(({ rows }: any) => { if (!rows[0].locked) resolve(true) }, () => undefined)
+          }
+          return result
+        })
+      }) }
+    }
+
+    it.each([['sweep', 'sweep'], ['sweep', 'resend'], ['resend', 'sweep'], ['sweep', 'a sweep that gives up']] as Array<[Look, string]>)(
+      'IC10 records one capture when two looks overlap (%s, then %s)', async (first, second) => {
+        const logged = warnings(), givesUp = second === 'a sweep that gives up'
+        stopAfterStripe()
+        const { entry, command } = await sell('captured', [1000], { loseAnswer: true })
+        await age(entry)
+        const look = async (how: string) => how === 'resend' ? expect((await resend(command)).warnings).toBeUndefined() : sweep()
+        const service = container.resolve(Modules.PAYMENT), remove = service.deleteCaptures.bind(service)
+        let enter!: () => void, release!: () => void
+        const inside = new Promise<void>(resolve => { enter = resolve }), released = new Promise<void>(resolve => { release = resolve })
+        const cleanUp = jest.spyOn(service, 'deleteCaptures').mockImplementation(async ids => { enter(); await released; return remove(ids) })
+        const { taken } = await lockFoundTaken(entry)
+        const one = look(first)
+        await Promise.race([inside, one])
+        const two = look(second)
+        // Bounded, so that a look that never tries the lock fails here instead of hanging.
+        const overlapped = await Promise.race([taken, new Promise<boolean>(resolve => setTimeout(() => resolve(false), 4000))])
+        if (givesUp) await two
+        const during = await capturesOf(entry.clientPaymentId)
+        release()
+        await Promise.all([one, two])
+        expect(overlapped).toBe(true)
+        expect(during).toHaveLength(1)
+        expect(logged(entry, 'the leg is busy')).toHaveLength(givesUp ? 1 : 0)
+        expect(cleanUp).toHaveBeenCalledTimes(1)
+        await checkRecorded(entry)
+      })
   },
 })
