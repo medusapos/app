@@ -1200,7 +1200,8 @@ medusaIntegrationTestRunner({
     async function paidOnce(sale: Sale, item: Item, { units, owed, earlier = [] }: { units: number; owed: number; earlier?: (string | [string, number])[] }) {
       const current = await row(item.id), after = await effects(sale)
       expect(current).toMatchObject({ status: 'applied', received_at: expect.any(Date), medusa_refund_id: expect.any(String) })
-      expect(after).toMatchObject({ stock: units, money: [...earlier, current.medusa_refund_id].map(paid => Array.isArray(paid) ? paid : [paid, 4]), stripe: [] })
+      expect(after).toMatchObject({ stock: units, stripe: [],
+        money: [...earlier, [current.medusa_refund_id, Number(item.payload.totalMinor) / 100]].map(paid => Array.isArray(paid) ? paid : [paid, 4]) })
       const { totals } = await db()('order_summary').where({ order_id: sale.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
       expect(-Number(totals.pending_difference)).toBeCloseTo(owed, 2)
       expect(await result(item)).toMatchObject({ id: item.id, status: 'duplicate' })
@@ -1424,6 +1425,40 @@ medusaIntegrationTestRunner({
       await enough(sale, b, id, 'received')
       await take(b, id)
       await paidOnce(sale, b, { units: start + 2, owed: 0, earlier })
+    })
+
+    /** B's units came in after A was recorded: they are B's, so R is offered to B and pays it once. */
+    async function secondIsPaid(sale: Sale, b: Item, id: string, status: string, paid: { units: number; owed: number; earlier: [string, number][] }) {
+      await enough(sale, b, id, status)
+      expect((await reasonOf(b)).message).not.toMatch(/belongs to till refund|eave this refund parked/)
+      await take(b, id)
+      await paidOnce(sale, b, paid)
+    }
+
+    it.each([
+      ['D14: units to spare', 5, 1, 1],
+      ['D14: units to spare, and one more is still out', 5, 1, 2],
+      ['D14b: no units left', 2, 1, 1],
+      ['D15: two units each', 5, 2, 2],
+    ])('%s: units received two minutes after another refund was recorded are not that refund\'s', async (_, sold, each, asked) => {
+      const sale = await sell(sold as number, 400, 0), start = await stock(), count = each as number, id = await adminReturn(sale, count)
+      await ageReturn(id)
+      const item = () => refund(sale, count, count * 400, 'cash'), a = await stop(sale, item()), b = await stop(sale, item())
+      const earlier: [string, number][] = [[await take(a, id), count * 4]]
+      await ageAll(id, [a, b], 2)
+      await askAgain(sale, id, asked as number)
+      await adminReceive(id, sale.lineId, count)
+      await secondIsPaid(sale, b, id, asked === count ? 'received' : 'partly received', { units: start + 2 * count, owed: 0, earlier })
+    })
+
+    it('D16: a unit received ten seconds after another refund was recorded is not that refund\'s', async () => {
+      const sale = await sell(5, 400, 0), start = await stock(), a = await stop(sale), id = await adminReturn(sale)
+      await ageAll(id, [a])
+      const b = await stop(sale), earlier: [string, number][] = [[await take(a, id), 4]]
+      await ageAll(id, [a, b], 1 / 6)
+      await askAgain(sale, id)
+      await adminReceive(id, sale.lineId, 1)
+      await secondIsPaid(sale, b, id, 'received', { units: start + 2, owed: 0, earlier })
     })
 
     it('D10, D11: a unit asked for before the refund began is still out when a manager names the return', async () => {

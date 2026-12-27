@@ -967,7 +967,7 @@ medusaIntegrationTestRunner({
     })
 
     // `end` refuses a refund with shipping or an adjustment once Medusa Admin paid it, so no message sends one there.
-    it.each(['plain', 'adjustment', 'shipping'])('S1, S2: how to settle the rest (%s)', async kind => {
+    it.each(['plain', 'adjustment', 'shipping'])('S1, S2, S3: how to settle the rest (%s)', async kind => {
       const adjustment = kind === 'adjustment' ? -100 : 0
       async function start(sale: Sale, quantity: number) {
         const item = await stop(sale, refund(sale, quantity, quantity * 1000 + adjustment, 'original_method', adjustment))
@@ -987,6 +987,15 @@ medusaIntegrationTestRunner({
       check(await parked(empty, none.item), `return ${last} same. If not, ${first}${none.rest}`)
       await noteOther(empty, none.item, last)
       check(await parked(empty, none.item), `This run moved no money and no stock. ${first.toUpperCase()}${none.rest}`)
+
+      // The return is another refund's, and a request from before this refund holds the last unit.
+      const shared = await sell(3, 1000, 0), owner = await stop(shared), other = await start(shared, 1), taken = await adminReturn(shared)
+      const open = await adminReturn(shared, 2, 0)
+      expect(await db()('order_change').where({ return_id: open }).update({ confirmed_at: db().raw("confirmed_at - interval '1 hour'") })).toBe(1)
+      await mark(shared, owner, taken, 'same')
+      const named = await parked(shared, other.item)
+      expect(named).toContain(`Return ${taken} belongs to till refund ${(await row(owner.id)).id} (command ${owner.id}). Order line ${shared.lineId} has 0 units left.`)
+      expect(named).toContain(`If that refund already covers this refund's goods, never run resume for this one: run tally-ledger-resolve ${other.item.id} end <who> <reason>. If not, ${first}${other.rest}`)
 
       const edited = await cashSale(), cut = await start(edited, 1)
       const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',

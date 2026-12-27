@@ -22,13 +22,14 @@ const unitsOf = (receipts: Receipt[]) => Math.max(0, receipts.reduce((sum, recei
 /**
  * What is left of a line's receipts (oldest first) once each refund took its units, one refund after the other: first from
  * receipts between its start and its recording, then from any other. A unit given to one refund is not given to the next.
+ * The recording is written after its goods were seen, so only the start needs the clock margin.
  */
 function receiptsLeft(receipts: Receipt[], refunds: { units: number; created_at: Date; received_at: Date | null }[]) {
   // A defensive count.
   const left = receipts.map(receipt => ({ ...receipt, units: Math.max(0, receipt.units) })), skew = CLOCK_SKEW_MINUTES * 60_000
   for (const { units, created_at, received_at } of refunds) {
     const inside = ({ at }: Receipt) => !at || (Date.parse(at) >= created_at.getTime() - skew
-      && (!received_at || Date.parse(at) <= received_at.getTime() + skew))
+      && (!received_at || Date.parse(at) <= received_at.getTime()))
     let missing = units
     for (const receipt of [...left.filter(inside), ...left.filter(other => !inside(other))]) {
       const given = Math.min(missing, receipt.units)

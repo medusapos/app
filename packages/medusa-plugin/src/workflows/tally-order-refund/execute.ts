@@ -534,16 +534,18 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     // `same` takes a return that still misses units only once they are received.
     const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
     if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
-      let offeredSame = false
+      let alternative = false
       for (const r of outside) {
-        if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
-        else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
+        if (r.owner) {
+          messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
+          alternative = true
+        } else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
           messages.push(`${missing(r) ? 'Once the missing units are received and' : 'If'} return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
-          offeredSame = true
+          alternative = true
         }
       }
-      messages.push(offeredSame ? `If not, ${settleRest}` : settleRest[0].toUpperCase() + settleRest.slice(1))
+      messages.push(alternative ? `If not, ${settleRest}` : settleRest[0].toUpperCase() + settleRest.slice(1))
     } else {
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
