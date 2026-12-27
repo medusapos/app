@@ -188,11 +188,12 @@ export function stripeFailureReason(error: unknown): string {
 }
 
 /**
- * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
+ * The capture phase (ADR 0027 section 4): captures each of the order's legs marked none or uncertain, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
- * A resend repeats a recorded failure's warning so the till doesn't count that payment as taken.
+ * A leg already marked failed is not tried again or read at Stripe: only its warning is given, so the till doesn't
+ * count that payment as taken.
  * `rowIds` are the legs' tally_terminal_payment ids; each row is re-read, so the caller holds the legs' locks.
- * A second look (`secondLook`, or an uncertain row) always reads the PaymentIntent first, also when Medusa already has the
+ * A second look (`secondLook`, or an uncertain row) at the other legs reads the PaymentIntent first, also when Medusa already has the
  * capture: Medusa's provider answers a payment Stripe already took as captured in full, whatever was received. A first
  * capture sends no such read.
  */
