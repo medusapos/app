@@ -187,6 +187,39 @@ export function stripeFailureReason(error: unknown): string {
     : error instanceof StripeUnavailableError ? 'Stripe did not answer' : (error as Error).message
 }
 
+// A capture that is still running must not lose its row: Medusa makes the row, then asks Stripe. Stripe's client gives up
+// well before 10 minutes, so an older row without its capture recorded belongs to a capture that was interrupted.
+export const INTERRUPTED_CAPTURE_MS = 10 * 60 * 1000
+
+/** Removes the payment's capture rows when every one was left over by an interrupted capture; otherwise removes none. */
+async function clearInterruptedCaptures(container: MedusaContainer, paymentId: string, paymentIntentId: string) {
+  const service = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
+  const payment = await service.retrievePayment(paymentId, { relations: ['captures'] })
+  const captures = payment.captures ?? []
+  if (!captures.length || payment.captured_at || payment.canceled_at) return
+  if (captures.some(capture => Date.now() - new Date(capture.created_at).getTime() <= INTERRUPTED_CAPTURE_MS)) return
+  const ids = captures.map(capture => capture.id)
+  const booked = await container.resolve(Modules.ORDER).listOrderTransactions({ reference: 'capture', reference_id: ids })
+  if (booked.length) return
+  await service.deleteCaptures(ids)
+  container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal: ${paymentIntentId}: Medusa did not finish recording a capture that Stripe received. The interrupted capture is recorded again.`)
+}
+
+/**
+ * Records in Medusa a payment that Stripe has received in full. The caller has proven that in this look (the PaymentIntent
+ * is `succeeded` and `receivedAsExpected`) and holds the payment's leg lock until this ends; this takes no lock itself.
+ * It runs the workflow also when Medusa has the capture: Medusa then only adds the order transaction if it is missing.
+ */
+export async function recordReceivedPayment(container: MedusaContainer, paymentId: string, paymentIntentId: string): Promise<void> {
+  try {
+    await clearInterruptedCaptures(container, paymentId, paymentIntentId)
+    await capturePaymentWorkflow(container).run({ input: { payment_id: paymentId } })
+  } catch (error) {
+    const reason = String((error as Error)?.message ?? error).replace(/\.$/, '')
+    throw new Error(`Stripe received this payment in full, but Medusa did not record it (${reason}). The store tries again. If this line keeps coming, a person must check this payment.`)
+  }
+}
+
 /**
  * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
@@ -213,6 +246,7 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
+    let received = false
     if (secondLook || row.capture_state === 'uncertain') {
       let pi: StripePaymentIntent | null = null
       try {
@@ -225,9 +259,11 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
         warnings.push({ code: 'payment_capture_uncertain', ...ids })
         continue
       }
+      received = pi.status === 'succeeded'
     }
     try {
-      if (!found.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: found.id } })
+      if (received) await recordReceivedPayment(container, found.id, row.payment_intent_id!)
+      else if (!found.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: found.id } })
       await set('captured')
       continue
     } catch (error) {
