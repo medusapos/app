@@ -106,13 +106,13 @@ medusaIntegrationTestRunner({
     })
     function ownerDirections(message: string, item: Item, owner: { id: string; command_id: string; return_id: string }) {
       expect(message).toContain(`Return ${owner.return_id} belongs to till refund ${owner.id} (command ${owner.command_id}).`)
-      expect(message).toContain(`If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked. If this refund is for different units, use tally-ledger-resolve ${item.id} return ${owner.return_id} other.`)
+      expect(message).toContain(`If that refund already covers this refund's goods, never run resume for this one: run tally-ledger-resolve ${item.id} end <who> <reason>. If this refund is for different units, use tally-ledger-resolve ${item.id} return ${owner.return_id} other.`)
       expect(message).not.toContain(`return ${owner.return_id} same`)
       expect(message).not.toContain(`Receive ${owner.return_id}`)
     }
     function partialDirections(message: string, item: Item, id: string) {
       expect(message).toContain(`Return ${id} is received. It holds only part of this refund's units.`)
-      expect(message).toContain(`If none of them are this refund's goods, use tally-ledger-resolve ${item.id} return ${id} other. If some are, use neither command: leave this refund parked and settle the rest in Medusa Admin.`)
+      expect(message).toContain(`If none of them are this refund's goods, use tally-ledger-resolve ${item.id} return ${id} other. If some are, use neither command and never run resume: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
       expect(message).not.toContain(`return ${id} same`)
     }
 
@@ -151,7 +151,7 @@ medusaIntegrationTestRunner({
       const message = await parked(sale, item, run)
       if (test === 'J3') {
         expect(message).toContain(`Return ${id} is received.`)
-        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, this refund stays parked. Settle the rest in Medusa Admin.`)
+        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
         expect(message).not.toContain('other')
       } else directions(message, item, id, 'received')
       if (test !== 'G1') {
@@ -167,7 +167,7 @@ medusaIntegrationTestRunner({
       expect(await stock()).toBe(start + 3)
       const first = await parked(sale, item)
       expect(first).toContain(`Return ${id} is received.`)
-      expect(first).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, this refund stays parked. Settle the rest in Medusa Admin.`)
+      expect(first).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
       expect(first).not.toContain('other')
       await noteOther(sale, item, id)
       const message = await parked(sale, item)
@@ -231,7 +231,7 @@ medusaIntegrationTestRunner({
       expect(message).toContain(`${kind === 'exchange' ? 'Exchange' : 'Claim'} return ${id} is requested.`)
       if (ordinary) {
         expect(message).toContain(`Return ${ordinary} is received.`)
-        expect(message).toContain(`If return ${ordinary} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${ordinary} same. If not, this refund stays parked. Settle the rest in Medusa Admin.`)
+        expect(message).toContain(`If return ${ordinary} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${ordinary} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
         expect(message).not.toContain('other')
         expect(message).not.toContain(`return ${id} same`)
         await mark(sale, item, ordinary, 'same')
@@ -240,8 +240,8 @@ medusaIntegrationTestRunner({
         await expectBalancePark(sale, item, before, '4.05')
         return
       }
-      expect(message).toContain('This refund stays parked. Settle the rest in Medusa Admin.')
-      expect(message).not.toContain('tally-ledger-resolve')
+      expect(message).toContain(`Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
+      expect(message).not.toMatch(/tally-ledger-resolve \S+ (?!end)/)
       await receive(id, sale.lineId, 1)
       await refused(sale, item.id, /exchange or claim/, id, 'same')
       await mark(sale, item, id, 'other')
@@ -305,8 +305,8 @@ medusaIntegrationTestRunner({
       expect(message).toContain(`Order line ${sale.lineId} has ${quantity} ${quantity === 1 ? 'unit' : 'units'} left.`)
       const { id } = await db()('order_change').where({ order_id: sale.orderId, change_type: 'edit', status: 'confirmed' }).first()
       expect(message).toContain(`Order edit ${id} took units of this refund's lines off the order.`)
-      expect(message).not.toContain('tally-ledger-resolve')
-      expect(message).toContain('This refund stays parked. Settle the rest in Medusa Admin.')
+      expect(message).not.toMatch(/tally-ledger-resolve \S+ (?!end)/)
+      expect(message).toContain(`Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
       await refused(sale, item.id, new RegExp(`has ${quantity} ${quantity === 1 ? 'unit' : 'units'} left;`), id, 'other')
     })
 
@@ -818,7 +818,7 @@ medusaIntegrationTestRunner({
         const { id } = await db()('order_change').where({ order_id: sale.orderId, change_type: 'edit', status: 'confirmed' }).first()
         const message = await parked(sale, item)
         expect(message).toContain(`Order edit ${id} took units of this refund's lines off the order.`)
-        expect(message).toContain(`If those are the goods the customer brought back, leave this refund parked and settle the rest in Medusa Admin. If not, use tally-ledger-resolve ${item.id} return ${id} other.`)
+        expect(message).toContain(`If those are the goods the customer brought back, never run resume for this refund: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. If not, use tally-ledger-resolve ${item.id} return ${id} other.`)
         expect(message).not.toContain(`return ${id} same`)
         await refused(sale, item.id, /order edit .* cannot be recorded as this refund's goods/i, id, 'same')
         await mark(sale, item, id, 'other')
@@ -955,7 +955,7 @@ medusaIntegrationTestRunner({
       }
       partialDirections(await parked(sale, item), item, id)
       await refused(sale, item.id, /Do not use other for it if some of its units are this refund's goods/, id, 'same')
-      expect(await mark(sale, item, id, 'other')).toContain("If some of its units are this refund's goods, leave this refund parked and settle the rest in Medusa Admin.")
+      expect(await mark(sale, item, id, 'other')).toContain(`If some of its units are this refund's goods, don't resume: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
       await applied(sale, item, 2, 1)
       expect(await stock()).toBe(start + (shared ? 4 : 3))
       await pending(sale, -10)
