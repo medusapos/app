@@ -648,9 +648,9 @@ export function partialRefundMessage(commandId: string, order: RefundOrder, plan
   ]
   const unstarted = open.filter(part => !part.startedAt)
   if (unstarted.length) {
-    sentences.push('If the customer got any of the rest outside the till and Medusa, for example by bank transfer, do not run resume; leave this refund parked.')
+    sentences.push('If the customer already got any of the rest another way, for example in cash from the drawer or by bank transfer, do not run resume; leave this refund parked.')
     const manual = unstarted.find(part => order.payment?.providerId === SYSTEM_PROVIDER_ID && part.paymentId === order.payment.id)
-    if (manual) sentences.push(`Payment ${manual.paymentId} is Medusa's manual payment: Medusa only records its refund and sends no money, so run resume also when the till already handed that money over.`)
+    if (manual) sentences.push(`The one exception is cash the till already handed over for payment ${manual.paymentId}: that is Medusa's manual payment, so resume only records its refund and sends no money.`)
     sentences.push(`Otherwise run tally-ledger-resolve ${commandId} resume before the register session closes: it pays or records what is still open, or says what to check first.`)
   }
   return sentences.join(' ')

@@ -179,8 +179,9 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
   })
   if (!needsCredit) return outcome
   const creditLine = await settleCreditLine(container, orderId, outcome.refundId, currencyCode).catch(error => {
-    const resume = outcome.partial ? `, then run tally-ledger-resolve ${commandId} resume` : ''
-    throw new Error(`Medusa refund ${outcome.refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${stripeRefundId}${resume}: ${error.message}`)
+    const pending = `Medusa refund ${outcome.refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${stripeRefundId}: ${error.message}`
+    if (outcome.partial) throw new Error(`${pending}${pending.endsWith('.') ? '' : '.'} The refund is still parked. Read this before you run resume: ${outcome.message}`)
+    throw new Error(pending)
   })
   return { ...outcome, creditLine }
 }

@@ -517,8 +517,8 @@ medusaIntegrationTestRunner({
 
     const recordInMedusa = (id: string, payment = 'that payment') =>
       `If Medusa already shows this refund's money on ${payment}, record it with tally-ledger-resolve ${id} apply <medusaRefundId>.`
-    const outsideTill = ' If the customer got any of the rest outside the till and Medusa, for example by bank transfer, do not run resume; leave this refund parked.'
-    const manualPayment = (payment: string) => ` Payment ${payment} is Medusa's manual payment: Medusa only records its refund and sends no money, so run resume also when the till already handed that money over.`
+    const outsideTill = ' If the customer already got any of the rest another way, for example in cash from the drawer or by bank transfer, do not run resume; leave this refund parked.'
+    const manualPayment = (payment: string) => ` The one exception is cash the till already handed over for payment ${payment}: that is Medusa's manual payment, so resume only records its refund and sends no money.`
     const resumeBeforeClose = (id: string) => ` Otherwise run tally-ledger-resolve ${id} resume before the register session closes: it pays or records what is still open, or says what to check first.`
 
     async function expectPartialApply(item: Item, id: string, payment: string, message: string) {

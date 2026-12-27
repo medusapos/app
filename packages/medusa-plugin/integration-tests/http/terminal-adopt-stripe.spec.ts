@@ -182,8 +182,8 @@ medusaIntegrationTestRunner({
     function cashStillOpen(sale: Sale, id: string, refundId: string) {
       return `Already recorded for this refund: Medusa refund ${refundId} on payment ${sale.card}. 1 of its 2 payments is not recorded yet: ${sale.cash}. ` +
         `If Medusa already shows this refund's money on that payment, record it with tally-ledger-resolve ${id} apply <medusaRefundId>. ` +
-        'If the customer got any of the rest outside the till and Medusa, for example by bank transfer, do not run resume; leave this refund parked. ' +
-        `Payment ${sale.cash} is Medusa's manual payment: Medusa only records its refund and sends no money, so run resume also when the till already handed that money over. ` +
+        'If the customer already got any of the rest another way, for example in cash from the drawer or by bank transfer, do not run resume; leave this refund parked. ' +
+        `The one exception is cash the till already handed over for payment ${sale.cash}: that is Medusa's manual payment, so resume only records its refund and sends no money. ` +
         `Otherwise run tally-ledger-resolve ${id} resume before the register session closes: it pays or records what is still open, or says what to check first.`
     }
 
@@ -243,6 +243,28 @@ medusaIntegrationTestRunner({
         expect(await adopting).toEqual(new Error(`Command ${id}, Stripe refund ${re.id}: The command changed while resolving; try again; nothing written`))
       } finally { await adopting }
       expect(await snapshot(sale)).toEqual({ ...before, commands: [{ ...before.commands[0], status: 'in_progress' }] })
+    })
+
+    it('C3c names the open payment when the credit line fails after a partial adoption', async () => {
+      const sale = await sell(600), { id, re } = await lose(sale, true, 1200)
+      try {
+        await db().raw('create function reject_adopt() returns trigger language plpgsql as $$ begin new.version := null; return new; end; $$')
+        await db().raw('create trigger reject_adopt before insert on order_change for each row execute function reject_adopt()')
+        const error = await adopt(id, re.id).then(() => null, (err: Error) => err)
+        const after = await snapshot(sale)
+        expect(after.refunds).toMatchObject([{ payment_id: sale.card, amount: '6', metadata: { stripe_refund_id: re.id } }])
+        const refundId = after.refunds[0].id, message = cashStillOpen(sale, id, refundId)
+        expect(after.tally).toMatchObject([{ status: 'needs_admin', medusa_refunds: [
+          { paymentId: sale.card, refundId }, { paymentId: sale.cash, refundId: null },
+        ] }])
+        expect(after.commands).toMatchObject([{ id, status: 'needs_admin', needs_admin_reason: { message } }])
+        expect(error).toEqual(new Error(`Medusa refund ${refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${re.id}: ` +
+          `Cannot set field 'version' of Order change to null. The refund is still parked. Read this before you run resume: ${message}`))
+        expectNoAmountToPay(error.message)
+      } finally {
+        await db().raw('drop trigger if exists reject_adopt on order_change')
+        await db().raw('drop function if exists reject_adopt()')
+      }
     })
 
     it('C4 leaves an earlier till card refund and its rows unchanged', async () => {
@@ -627,6 +649,7 @@ medusaIntegrationTestRunner({
           expect(pending.refunds).toMatchObject([{ metadata: { stripe_refund_id: re.id, tally_credit_line: { status: 'pending', amount: '4' } } }])
           const refundId = pending.refunds[0].id
           await expect(attempt).rejects.toThrow(`Medusa refund ${refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${re.id}`)
+          await expect(attempt).rejects.not.toThrow('still parked')
           expect(pending.credits).toEqual([])
           expect(pending.tally).toMatchObject([{ status: 'applied', medusa_refund_id: refundId }])
           expect(pending.commands).toMatchObject([{ id, status: 'applied' }])
