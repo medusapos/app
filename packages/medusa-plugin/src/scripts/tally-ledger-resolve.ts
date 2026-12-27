@@ -7,10 +7,12 @@ import { takeBackStockWorkflow } from '../workflows/tally-order-create/workflow'
 import { currencyDecimals, minorToMajor } from '../workflows/tally-order-create/money'
 import { recordRefundReturn } from '../workflows/tally-order-refund/goods-returned'
 import { adoptStripeRefund } from '../workflows/tally-order-refund/adopt-stripe'
+import { receiveRefundGoods } from '../workflows/tally-order-refund/receive'
 import { resolveOrderRefund, resumeInterruptedRefund } from '../workflows/tally-order-refund/execute'
 
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> apply|reject [message]
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>]   (an order.refund)
+// npx medusa exec <built path>/tally-ledger-resolve.js <commandId> receive   (an order.refund: records its returned goods, moves no money)
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> adopt-stripe <re_id> <who>   (an order.refund, sends no money)
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> return <returnId> same|other   (an order.refund)
 // Resolves an order.create or order.refund the ledger parked as needs_admin (see the plugin README).
@@ -18,11 +20,12 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
   const [id, action, ...words] = args
   const message = words.join(' ') || (action === 'reject' ? 'Rejected by an admin.' : 'Fixed by an admin.')
   // medusa exec's strict yargs refuses a dashed word, so the flag is the plain word; any other word after resume is a typo.
-  if (!id || (action !== 'apply' && action !== 'reject' && action !== 'resume' && action !== 'move' && action !== 'adopt-stripe' && action !== 'return')
+  if (!id || (action !== 'apply' && action !== 'reject' && action !== 'resume' && action !== 'move' && action !== 'adopt-stripe' && action !== 'return' && action !== 'receive')
     || (action === 'return' && (!words[0] || words.length !== 2 || (words[1] !== 'same' && words[1] !== 'other')))
+    || (action === 'receive' && words.length > 0)
     || (action === 'adopt-stripe' && (!words[0] || words.length < 2))
     || (action === 'resume' && words.length > 0 && message !== 'money-not-sent')) {
-    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>]|adopt-stripe <re_id> <who>|return <returnId> same|other for an order.refund; nothing written')
+    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|receive|apply <medusaRefundId>|move [<sessionId>]|adopt-stripe <re_id> <who>|return <returnId> same|other for an order.refund; nothing written')
   }
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -47,12 +50,16 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
       logger.info(await recordRefundReturn(container, id, words[0], words[1] as 'same' | 'other'))
       return
     }
+    if (action === 'receive') {
+      logger.info(await receiveRefundGoods(container, id))
+      return
+    }
     const outcome = interrupted ? await resumeInterruptedRefund(container, id)
       : await resolveOrderRefund(container, id, action, words[0], action === 'resume' && words[0] === 'money-not-sent')
     logger.info(`tally_ledger_resolve: refund command ${id} ${action}: ${outcome.kind === 'result' ? outcome.result.status : outcome.kind}`)
     return
   }
-  if (action === 'resume' || action === 'move' || action === 'return') throw new Error(`Command ${id} is an ${row.type}; ${action} is for an order.refund; nothing written`)
+  if (action === 'resume' || action === 'move' || action === 'return' || action === 'receive') throw new Error(`Command ${id} is an ${row.type}; ${action} is for an order.refund; nothing written`)
   const reason = row.needs_admin_reason as { orderId: string; clientOrderId: string }
   // The same per-sale lock execute.ts holds, so no order.create of this sale runs while it is resolved.
   const connection = await knex.client.acquireConnection()
