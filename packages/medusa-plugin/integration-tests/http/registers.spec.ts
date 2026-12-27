@@ -1152,7 +1152,7 @@ medusaIntegrationTestRunner({
       }
 
       // What a reopened session received before the reopening belongs to its closure, listed or not: the first closure that has it counts it.
-      // P3 pins a limit the README names: what was unfinished at that close counts only in a later reading.
+      // P3 pins a limit the README names: a sale unfinished at that close counts only in a later reading.
       it.each(['the reopened session', 'the reopened session, listing it,', 'the other session'])('P1: a sale from before the reopening that another closure lists, %s closed first', async first => {
         const session = await openDrawer(), other = await openDrawer()
         const { variantB } = await seed(container)

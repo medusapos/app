@@ -2,9 +2,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { capturePaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { cancelLeg } from '../../api/tally/v1/terminal/terminal-service'
-import { currencyDecimals } from '../../workflows/tally-order-create/money'
-import { medusaSumMinor } from '../../workflows/tally-order-refund/price'
-import { captureTerminalLegs, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import { captureTerminalLegs, receivedAsExpected, stripeFailureReason, stripeFor } from '../../workflows/tally-order-create/terminal-legs'
 import { TALLY_TERMINAL_MODULE } from '.'
 import { TALLY_LEDGER_MODULE } from '../tally-ledger'
 import type TallyLedgerModuleService from '../tally-ledger/service'
@@ -12,7 +10,6 @@ import { TerminalLegBusyError, withTerminalLegLocks } from './leg-lock'
 import { reconcileTerminalRefunds } from './refund-reconcile'
 import type TallyTerminalModuleService from './service'
 import type { TallyTerminalPaymentRecord } from './service'
-import { StripeTerminalError, StripeUnavailableError } from './stripe-terminal'
 
 // The capture sweeper (ADR 0027 section 4, amendments A1 and A4, ruling D2).
 
@@ -52,14 +49,11 @@ async function checkFailedLeg(container: MedusaContainer, id: string, now: Date)
   const [payment] = await container.resolve(Modules.PAYMENT).listPayments({ payment_session_id: row.payment_session_id },
     { select: ['id', 'raw_amount', 'currency_code', 'captured_at'] })
   if (!payment) throw new Error(`no payment for session ${row.payment_session_id}`)
-  const raw = payment.raw_amount as unknown as { value: string }
-  const medusaMinor = medusaSumMinor(currencyDecimals(payment.currency_code), [raw.value])
-  if (pi.amount_received !== Number(row.amount_minor) || pi.amount_received !== medusaMinor) {
-    container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal sweep: ${row.client_payment_id} (${pi.id}): received ${pi.amount_received}, expected ${row.amount_minor} on the leg and ${medusaMinor} in Medusa. A person must check this payment.`)
-    return
-  }
+  if (!receivedAsExpected(container, row, payment, pi)) return
   if (!payment.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: payment.id } })
   await records.updateTallyTerminalPayments({ id, capture_state: 'captured' })
+  // The till heard "not taken", so the customer may have paid again by then.
+  container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal sweep: order ${row.order_id}: the card payment ${row.client_payment_id} (${pi.id}) was reported as not taken and has now arrived. A person must check whether the customer also paid another way.`)
 }
 
 /**
@@ -84,7 +78,7 @@ export async function sweepTerminalLegs(container: MedusaContainer, now = new Da
       }
       if (action === 'capture') {
         const warnings = await withTerminalLegLocks(container, [row.client_payment_id],
-          () => captureTerminalLegs(container, row.order_id!, [row.id]))
+          () => captureTerminalLegs(container, row.order_id!, [row.id], true))
         for (const warning of warnings) logger.warn(`tally terminal sweep: ${row.client_payment_id}: ${warning.code}`)
         continue
       }
@@ -93,10 +87,7 @@ export async function sweepTerminalLegs(container: MedusaContainer, now = new Da
       const answer = await cancelLeg(container, { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id })
       if (!answer.ok) logger.info(`tally terminal sweep: cancel of ${row.client_payment_id} skipped: ${answer.code}`)
     } catch (error) {
-      // Stripe's messages name reader paths, so only its code reaches the log.
-      const reason = error instanceof TerminalLegBusyError ? 'the leg is busy'
-        : error instanceof StripeTerminalError ? `Stripe refused (${error.code})`
-          : error instanceof StripeUnavailableError ? 'Stripe did not answer' : (error as Error).message
+      const reason = error instanceof TerminalLegBusyError ? 'the leg is busy' : stripeFailureReason(error)
       logger.warn(`tally terminal sweep: ${action} of ${row.client_payment_id} skipped: ${reason}`)
     }
   }
