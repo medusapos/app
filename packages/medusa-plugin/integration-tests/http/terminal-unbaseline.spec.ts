@@ -59,8 +59,8 @@ medusaIntegrationTestRunner({
       return { sale, id, refundId, re, other }
     }
     async function partial(id: string, refundId: string, paymentId: string) {
-      await expect(resolve(id, 'apply', refundId)).rejects.toThrow(new Error(
-        `Recorded ${refundId} on payment ${paymentId}; run tally-ledger-resolve resume to finish the rest`))
+      await expect(resolve(id, 'apply', refundId)).rejects.toThrow(
+        `Recorded ${refundId} on payment ${paymentId}; run tally-ledger-resolve resume to finish the rest`)
       expect(await row(id)).toMatchObject({ status: 'needs_admin', medusa_refunds: expect.arrayContaining([expect.objectContaining({ paymentId, refundId })]) })
     }
 

@@ -487,6 +487,139 @@ medusaIntegrationTestRunner({
       expect((await medusa(sale)).map(part => part.id).sort()).toEqual([id, rest].sort())
     })
 
+    it.each([
+      [2, 'tally_refund'], [2, 'tally_command'], [1, 'tally_refund'], [1, 'tally_command'],
+    ] as const)('Q1 rolls back apply with %i part(s) when %s leaves needs_admin', async (parts, table) => {
+      const sale = await sell(3, 400, 800)
+      const item = await never(sale, false, parts === 2 ? refund(sale, 3, 1200) : refund(sale))
+      const id = await adminRefund(sale, parts === 2 ? 8 : 4)
+      const before = await row(item.id), { needs_admin_reason } = await ledger(item.id)
+      expect(before.medusa_refunds).toHaveLength(parts)
+      let applying: Promise<Error | null> | undefined
+      try {
+        await db().transaction(async blocker => {
+          expect(await blocker(table).where({ id: table === 'tally_refund' ? before.id : item.id })
+            .update({ status: 'in_progress' })).toBe(1)
+          const { rows: [{ pid }] } = await blocker.raw('select pg_backend_pid() as pid')
+          applying = resolve(item.id, 'apply', id).then(() => null, (error: Error) => error)
+          const deadline = Date.now() + 5000
+          while (!await db()('pg_stat_activity').where({ wait_event_type: 'Lock' }).where('query', 'ilike', `update "${table}" %`)
+            .whereRaw('? = any(pg_blocking_pids(pid))', [pid]).first('pid')) {
+            if (Date.now() >= deadline) throw new Error(`Timed out waiting for apply to block on ${table} for command ${item.id}`)
+            await new Promise(resolve => setTimeout(resolve, 25))
+          }
+        })
+        expect(await applying).toEqual(new Error(`Command ${item.id} changed while resolving; nothing written`))
+      } finally { await applying }
+      expect((await row(item.id)).medusa_refunds).toEqual(before.medusa_refunds)
+      expect((await ledger(item.id)).needs_admin_reason).toEqual(needs_admin_reason)
+    })
+
+    const recordInMedusa = (id: string, payment = 'that payment') =>
+      `If Medusa already shows this refund's money on ${payment}, record it with tally-ledger-resolve ${id} apply <medusaRefundId>.`
+    const outsideTill = ' If the customer already got any of the rest another way, for example in cash from the drawer or by bank transfer, do not run resume; leave this refund parked.'
+    const manualPayment = (payment: string) => ` The one exception is cash the till already handed over for payment ${payment}: that is Medusa's manual payment, so resume only records its refund and sends no money.`
+    const resumeBeforeClose = (id: string) => ` Otherwise run tally-ledger-resolve ${id} resume before the register session closes: it pays or records what is still open, or says what to check first.`
+
+    async function expectPartialApply(item: Item, id: string, payment: string, message: string) {
+      const before = (await ledger(item.id)).needs_admin_reason
+      const error = await resolve(item.id, 'apply', id).then(() => null, (err: Error) => err)
+      expect(error).toEqual(new Error(`Recorded ${id} on payment ${payment}; run tally-ledger-resolve resume to finish the rest. Read this first: ${message}`))
+      expectNoAmountToPay(error.message)
+      const park = (await ledger(item.id)).needs_admin_reason
+      expect(park).toEqual({ ...before, message })
+      expectNoAmountToPay(park.message)
+    }
+
+    it.each(['refund_unrecorded', 'money_unconfirmed'])('Q2 updates the %s park after apply, then resumes only the cash', async reason => {
+      const sale = await sell(3, 400, 800), item = refund(sale, 3, 1200)
+      if (reason === 'refund_unrecorded') {
+        const receive = steps().receiveStep
+        jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+          await receive(...args)
+          await adminRefund(sale, 8)
+        })
+      } else {
+        const pay = steps().moneyStep
+        jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(async (...args) => {
+          await pay(...args)
+          throw new Error('card refund interrupted before recording')
+        })
+      }
+      const response = await send(item)
+      expect(response).toMatchObject({ code: 'needs_admin', reason })
+      const [{ id, payment_id }] = await medusa(sale)
+      expect(payment_id).toBe(sale.cards[0].id)
+      if (reason === 'refund_unrecorded') expect((await row(item.id)).money_started_at).toBeNull()
+      await expectPartialApply(item, id, payment_id, recordedPart(id, payment_id) + `1 of its 2 payments is not recorded yet: ${sale.system}. ` +
+        recordInMedusa(item.id) + outsideTill + manualPayment(sale.system!) + resumeBeforeClose(item.id))
+      expect(await send(item)).toEqual(response)
+      expect(await paidOut(sale)).toBe(800)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).status).toBe('applied')
+      expect(await medusa(sale)).toMatchObject([{ id, payment_id }, { payment_id: sale.system }])
+      expect(await paidOut(sale)).toBe(1200)
+    })
+
+    it('Q3 applies the manual refund first, then resumes only the card', async () => {
+      const sale = await sell(3, 400, 800), item = await receivedWithoutStart(sale, refund(sale, 3, 1200))
+      const cash = sale.system!, card = sale.cards[0].id, id = await adminRefund(sale, 4, cash)
+      await expectPartialApply(item, id, cash, recordedPart(id, cash) + `1 of its 2 payments is not recorded yet: ${card}. ` +
+        recordInMedusa(item.id) + outsideTill + resumeBeforeClose(item.id))
+      expect(await paidOut(sale)).toBe(400)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).status).toBe('applied')
+      expect(await medusa(sale)).toMatchObject([{ id, payment_id: cash }, { payment_id: card, amount: '8' }])
+      expect(await paidOut(sale)).toBe(1200)
+    })
+
+    it('Q4 lists both open payments, then both recorded refunds in plan order', async () => {
+      const sale = await sell(3, 400, 400, 400), item = await receivedWithoutStart(sale, refund(sale, 3, 1200))
+      const [first, second] = sale.cards, cash = sale.system!
+      const secondId = await adminRefund(sale, 4, second.id)
+      await expectPartialApply(item, secondId, second.id, recordedPart(secondId, second.id) +
+        `2 of its 3 payments are not recorded yet: ${first.id}, ${cash}. ` +
+        recordInMedusa(item.id, 'one of those payments') + outsideTill + manualPayment(cash) + resumeBeforeClose(item.id))
+      const firstId = await adminRefund(sale, 4, first.id)
+      await expectPartialApply(item, firstId, first.id,
+        `Already recorded for this refund: Medusa refund ${firstId} on payment ${first.id}, Medusa refund ${secondId} on payment ${second.id}. ` +
+        `1 of its 3 payments is not recorded yet: ${cash}. ` + recordInMedusa(item.id) + outsideTill + manualPayment(cash) + resumeBeforeClose(item.id))
+      expect(await paidOut(sale)).toBe(800)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).status).toBe('applied')
+      expect(await medusa(sale)).toMatchObject([{ id: secondId }, { id: firstId }, { payment_id: cash, amount: '4' }])
+      expect(await paidOut(sale)).toBe(1200)
+    })
+
+    it.each(['card', 'cash', 'card with unstarted cash'])('Q5 keeps the warning for a started %s refund', async state => {
+      const mixed = state === 'card with unstarted cash'
+      const sale = await sell(3, 400, mixed ? 400 : 800, mixed ? 400 : 0)
+      const item = await never(sale, false, refund(sale, 3, 1200)), card = sale.cards[0].id, cash = sale.system!
+      const started = state === 'cash' ? cash : card
+      if (state === 'cash') {
+        // The till attempts the card first. Model a started manual refund while the card still needs apply.
+        const { medusa_refunds: plan } = await row(item.id)
+        expect(plan).toMatchObject([{ paymentId: card, startedAt: expect.any(String) }, { paymentId: cash, startedAt: null }])
+        plan[1].startedAt = plan[0].startedAt
+        plan[0].startedAt = null
+        expect(await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: JSON.stringify(plan) })).toBe(1)
+      }
+      const payment = mixed ? sale.cards[1].id : state === 'cash' ? card : cash
+      const id = await adminRefund(sale, state === 'cash' ? 8 : 4, payment)
+      const warning = state === 'cash'
+        ? "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
+        : "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, use tally-ledger-resolve adopt-stripe <re_id> <your name> to record that refund without sending money. Do not refund it again in Medusa Admin or use money-not-sent. Do this before the register session closes."
+      await expectPartialApply(item, id, payment, recordedPart(id, payment) +
+        (mixed ? `2 of its 3 payments are not recorded yet: ${card}, ${cash}. ` : `1 of its 2 payments is not recorded yet: ${started}. `) +
+        `The refund on payment ${started} was already started. ${warning} ` +
+        (mixed ? recordInMedusa(item.id, 'one of those payments') + outsideTill + manualPayment(cash) + resumeBeforeClose(item.id) : recordInMedusa(item.id)))
+      const refunds = await medusa(sale), paid = await paidOut(sale)
+      await resolve(item.id, 'resume')
+      expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed', message: warning } })
+      expect(await medusa(sale)).toEqual(refunds)
+      expect(await paidOut(sale)).toBe(paid)
+    })
+
     it.each(['parked', 'interrupted'])('P13 keeps a started remainder unconfirmed after the first part was paid (%s)', async state => {
       const sale = await sell(3, 400, 800), item = await never(sale, true, refund(sale, 3, 1200))
       await refuseCash(sale)
