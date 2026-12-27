@@ -1124,7 +1124,7 @@ medusaIntegrationTestRunner({
       if (unbooked) {
         const shownFirst = owed.startsWith('-') ? `That the customer owes ${owed.slice(1)}` : shown
         const done = unbooked.rest ? `Then run tally-ledger-resolve ${item.id} resume for the rest of this refund. The rest can stop again; then follow that message. The till shows this refund as done when every part is paid.` : 'The till then shows this refund as done.'
-        message = `Medusa shows ${shown} on this order, and this refund still has ${need} to pay for returned goods. Refunds already made on this order's payments are missing from that balance, ${unbooked.sum} in all. With them taken off it would show ${unbooked.left}. That is right if the missing ones were for returned goods and no credit line corrects them. ${shownFirst} is right if they were for goodwill or shipping and no credit line corrects them, or if they were for returned goods and a credit line does. Both need every other refund on this order to be for returned goods and booked with the amount paid. If neither fits, work it out. ${right} ${paymentMessage} Look in Medusa Admin first at the refunds on payment ${payment}, at what they were for, and at what else changed on the order. If this refund is not there yet and the customer should still get the full ${part}, refund that amount on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If Medusa Admin shows an error, look at the payment again before you try once more, because the refund can be there. Do this before the register session of this refund is closed. ${done} If the customer should get less, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If you corrected a charge on the order, run tally-ledger-resolve ${item.id} resume.`
+        message = `Medusa shows ${shown} on this order, and this refund still has ${need} to pay for returned goods. Refunds already made on this order's payments are missing from that balance, ${unbooked.sum} in all. With them taken off it would show ${unbooked.left}. That is right if the missing ones were for returned goods and no credit line corrects them. ${shownFirst} is right if they were for goodwill or shipping, are missing in full and no credit line corrects them, or if they were for returned goods and a credit line does. Both need every other refund on this order to be for returned goods and booked with the amount paid. If neither fits, work it out. ${right} ${paymentMessage} Look in Medusa Admin first at the refunds on payment ${payment}, at what they were for, and at what else changed on the order. If this refund is not there yet and the customer should still get the full ${part}, refund that amount on payment ${payment} in Medusa Admin and use tally-ledger-resolve ${item.id} apply <medusaRefundId>. If Medusa Admin shows an error, look at the payment again before you try once more, because the refund can be there. Do this before the register session of this refund is closed. ${done} If the customer should get less, settle it there and leave this refund parked; later refunds of this order then also go through Medusa Admin. If you corrected a charge on the order, run tally-ledger-resolve ${item.id} resume.`
       }
       const entry = await ledger(item.id), current = await row(item.id)
       expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message } })
@@ -1684,6 +1684,17 @@ medusaIntegrationTestRunner({
       await charge(sale)
       // The right balance is 6.43, which is neither figure: two units came back, 10.00 is paid for one, and the customer has not paid the charge of 3.57.
       await stops(sale, item, '10.43', { sum: '7.00', left: '3.43 owed to the customer' })
+    })
+
+    it('M15: neither balance is right when goodwill is booked only in part', async () => {
+      const sale = await sell(4, 1000, 0)
+      const goodwill = await unbooked(sale, refund(sale, 0, 1500, 'original_method', 1500), 15), first = unit(sale)
+      expect(await result(first)).toMatchObject({ status: 'applied' })
+      expect(await booked(sale)).toEqual([[goodwill, -10], [(await row(first.id)).medusa_refund_id!, -10]].sort())
+      await hoursAgo(sale)
+      const item = await goodsBack(sale)
+      // The right balance is 10.00, which is neither figure. Two units came back and only one has been paid for.
+      await stops(sale, item, '0.00', { sum: '5.00', left: 'that the customer owes 5.00' })
     })
   },
 })
