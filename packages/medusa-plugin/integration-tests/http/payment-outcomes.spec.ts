@@ -317,12 +317,16 @@ medusaIntegrationTestRunner({
         warn.mock.calls.map(([message]) => String(message)).filter(message => message.includes(entry.clientPaymentId) && message.includes(words))
     }
     const ARRIVED = 'has now arrived'
-    /** The requests the plugin's own Stripe client sends while `fn` runs. */
+    /**
+     * The requests about a PaymentIntent the plugin's own Stripe client sends while `fn` runs.
+     * Each sweep also lists Stripe's refunds (reconcileTerminalRefunds); that is left out.
+     */
     async function stripeRequests(fn: () => Promise<unknown>) {
       const fetch = jest.spyOn(globalThis, 'fetch')
       await fn()
       const calls = fetch.mock.calls.filter(([url]) => String(url).startsWith('https://api.stripe.com/'))
         .map(([url, init]) => `${init?.method ?? 'GET'} ${new URL(String(url)).pathname}`)
+        .filter(request => request.includes('/payment_intents/'))
       fetch.mockRestore()
       return calls
     }
@@ -403,7 +407,7 @@ medusaIntegrationTestRunner({
       const requests = await stripeRequests(async () => { sale = await sell() })
       const read = `GET /v1/payment_intents/${sale.pi}`
       // One read by the till's status poll, one by order.create's plan check.
-      expect(requests.filter(request => request.includes('/payment_intents/'))).toEqual([read, read])
+      expect(requests).toEqual([read, read])
       const crashed = await sell('none')
       expect(await stripeRequests(() => send(crashed.command))).toEqual([])
       await check(crashed.entry, 'captured')
