@@ -66,7 +66,7 @@ async function withPrinters(...profiles: PrinterProfile[]) {
 }
 
 beforeEach(async () => {
-  db = await createRxDatabase({ name: `native${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  db = await createRxDatabase({ name: `native${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
   orders = { database: db } as unknown as RxCollection<PosOrder>;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -76,7 +76,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', requests);
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.mocked(useOutboxOrders).mockReturnValue(orders);
-  vi.mocked(useOutboxContext).mockReturnValue({ orders, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
+  vi.mocked(useOutboxContext).mockReturnValue({ orders, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false) });
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
   vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: pricing, refresh: () => {} });
   vi.mocked(useSession).mockReturnValue(sessionFixture(session));

@@ -19,7 +19,7 @@ addRxPlugin(RxDBDevModePlugin);
 
 const opened: RxDatabase[] = [];
 async function ordersWith(...profiles: PrinterProfile[]) {
-  const db = await createRxDatabase({ name: `thermal${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  const db = await createRxDatabase({ name: `thermal${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
   opened.push(db);
   const printers = await addPrinterProfileCollection(db);
   if (profiles.length > 0) await printers.bulkInsert(profiles);

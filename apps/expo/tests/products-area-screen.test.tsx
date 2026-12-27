@@ -1188,6 +1188,17 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 2 of 3');
     });
 
+    it('on a phone the tag list is no bottom sheet and its search box has the focus', () => {
+      setWindowWidth(390, 844);
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      press('products-tags');
+      expect(document.activeElement).toBe(screen.getByTestId('products-tags-search'));
+      // TallyUI's sheet drops the list's own width for the window's.
+      expect(getComputedStyle(screen.getByTestId('products-tags-menu')).width).toBe('320px');
+    });
+
     it('the search box narrows the tag list, says when no tag matches, and is empty again on the next opening', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
