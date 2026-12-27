@@ -59,8 +59,8 @@ medusaIntegrationTestRunner({
       return { sale, id, refundId, re, other }
     }
     async function partial(id: string, refundId: string, paymentId: string) {
-      await expect(resolve(id, 'apply', refundId)).rejects.toThrow(new Error(
-        `Recorded ${refundId} on payment ${paymentId}; run tally-ledger-resolve resume to finish the rest`))
+      await expect(resolve(id, 'apply', refundId)).rejects.toThrow(
+        `Recorded ${refundId} on payment ${paymentId}; run tally-ledger-resolve resume to finish the rest`)
       expect(await row(id)).toMatchObject({ status: 'needs_admin', medusa_refunds: expect.arrayContaining([expect.objectContaining({ paymentId, refundId })]) })
     }
 
@@ -263,7 +263,7 @@ medusaIntegrationTestRunner({
       const { sale, id, refundId } = await cash()
       await db()('tally_refund').where({ command_id: id }).update({ received_at: null })
       await refused(sale, () => remove(id, refundId),
-        `Refund ${(await row(id)).id} has not been received. If Medusa refund ${refundId} paid for it, run tally-ledger-resolve ${id} resume to receive the goods and park again without paying, or return <returnId> same if its goods were returned in Medusa Admin. Then run this command again`)
+        `Refund ${(await row(id)).id} has not been received; run tally-ledger-resolve ${id} receive first, or return <returnId> same if its goods were returned in Medusa Admin. Then run this command again`)
     })
 
     it('U7 refuses a hand-made refund 61 seconds older than the row', async () => {
