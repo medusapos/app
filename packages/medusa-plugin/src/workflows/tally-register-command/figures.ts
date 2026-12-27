@@ -6,7 +6,7 @@ import type TallyRegisterModuleService from '../../modules/tally-register/servic
 import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
-export type FigureOrder = { listed?: boolean; claimedSale?: boolean; session?: string | null; payments: Payment[] }
+export type FigureOrder = { listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
 type ClosureLists = Pick<RegisterClosureSubmitV7Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds'>
 type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
@@ -88,9 +88,19 @@ export function deriveVariance(counted: Record<string, number>, expected: Record
 const listedOrder = "(metadata->>'tally_client_id' = any(?)) is true"
 const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is true)`
 
+// The last reopening of the session a sale or refund carries, once that session's closure is stored before the bound one (every stored
+// closure is before one that isn't). What was received before it belongs to that closure, listed or not.
+// No look at when a refund was finished: resume, apply and adopt-stripe refuse once its session has a closure, and move gives it to an
+// open session unless Medusa's refund is already recorded (#1494). A closure's created_at is taken before it waits for the session lock,
+// so comparing the two could count a refund twice.
+const heldUntil = (session: string) => `(select max(a.created_at) from tally_register_closure c join tally_register_session_alias a on a.session_id = c.session_id
+  where c.session_id = coalesce((select session_id from tally_register_session_alias where id = ${session}), ${session})
+    and c.created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity'))`
+
 function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
   const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
-  if (input.closure) query.select(query.client.raw("metadata->>'tally_client_id' as client"))
+  if (input.closure) query.select(query.client.raw(`metadata->>'tally_client_id' as client,
+    (created_at < ${heldUntil("metadata->>'tally_session_id'")}) is true as held`, [input.sessionIds[0]]))
   query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
   // The reopened till only lists the rows it still knows about.
@@ -111,7 +121,7 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: (Figure
       .whereRaw('sale_id = any(?)', [candidates.map(order => order.client)])
       .whereRaw("created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')", [input.sessionIds[0]])
       .pluck('sale_id'))
-    for (const order of candidates) order.claimedSale = claimedSales.has(order.client)
+    for (const order of candidates) order.claimedSale = order.held || claimedSales.has(order.client)
   }
   const ids = new Set(held?.map(payment => payment.clientPaymentId))
   for (const order of orders) if (Array.isArray(order.payments)) for (const payment of order.payments) {
@@ -139,9 +149,11 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
   const refunds = await knex('tally_refund as r').select('by_method as byMethod',
     knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]),
     knex.raw(`(? or r.client_refund_id = any(?) or (r.session_id = any(?) and r.created_at < ?::timestamptz) is true)
-      and (? or not exists (select from tally_register_closure c where c.session_id <> ?
-        and c.refund_ids @> jsonb_build_array(r.client_refund_id))) as "inExpected"`,
-    [ids === undefined, ids ?? [], input.sessionIds, input.lastResume, !closure, input.sessionIds[0]]))
+      and (? or not exists (select from tally_register_closure c where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id)
+        and (r.session_id = any(?) and r.created_at < ?::timestamptz and c.created_at > (select created_at from tally_register_closure where session_id = ?)) is not true))
+      and (r.created_at < ${heldUntil('r.session_id')}) is not true as "inExpected"`,
+    [ids === undefined, ids ?? [], input.sessionIds, input.lastResume, !closure, input.sessionIds[0],
+      input.sessionIds, input.lastResume, input.sessionIds[0], input.sessionIds[0]]))
     .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
       .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,

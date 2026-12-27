@@ -257,6 +257,9 @@ describe('Refund tax by rate (X3, ADR-097)', () => {
   });
 });
 
+/** The words for the store's 409 `in_progress` (#2016). */
+const STILL_WORKING = "The store is still working on this refund. Wait two minutes, then retry here. If this message stays, ask a manager to sign in on this till and retry it here. Don't refund the customer another way meanwhile.";
+
 describe('Refund in the Orders sheet (#569)', () => {
   it.each([
     { version: 2, minor: 2, partial: false, exact: 248, total: 250 },
@@ -510,6 +513,30 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(sent(1)).toEqual(sent(0));
     expect((await screen.findByTestId('order-refund-processed-toast')).textContent).toBe(`Refund of ${money(sent(1).payload.totalMinor)} processed`);
     expect(await refunds.count().exec()).toBe(1);
+  });
+
+  it('C5a: a store still working on the refund says so on the first send and on each resend of the same command (#2016)', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'status_409' }).mockResolvedValueOnce({ kind: 'retry', reason: 'status_409' })
+      .mockImplementationOnce(async (batch) => applied(batch));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const dialog = within(await screen.findByTestId('order-refund-dialog'));
+    const enabled = () => waitFor(() => expect(dialog.getByTestId('order-refund-confirm').getAttribute('aria-disabled')).not.toBe('true'));
+    expect(screen.queryByTestId('refund-modal')).toBeNull();
+    expect(dialog.getByTestId('order-refund-error').textContent).toBe(STILL_WORKING);
+    await enabled();
+    fireEvent.click(dialog.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect((await dialog.findByTestId('order-refund-error')).textContent).toBe(STILL_WORKING);
+    await enabled();
+    fireEvent.click(dialog.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('order-refund-dialog')).toBeNull());
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(sent(1).id).toBe(sent(0).id);
+    expect(sent(2).id).toBe(sent(0).id);
   });
 
   it('C5b: a rejected resume shows the store message without another Confirm', async () => {
@@ -999,10 +1026,23 @@ describe('needs_admin (#545)', () => {
     reason(form);
     await submit(form);
     fireEvent.click(await screen.findByTestId('refund-needs-admin-check-again'));
-    expect((await screen.findByTestId('order-refund-error')).textContent).toBe('The store did not answer. The refund may have gone through. Retry here to check the same refund.');
+    expect((await screen.findByTestId('order-refund-error')).textContent).toBe("The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. Don't refund the customer another way meanwhile.");
     expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('money_unconfirmed'));
     expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Store response');
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+  });
+
+  it('keeps the notice alongside the words for a store still working on the refund (#2016)', async () => {
+    send.mockImplementationOnce(parked('money_unconfirmed', 'Store response')).mockResolvedValueOnce({ kind: 'retry', reason: 'status_409' });
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    fireEvent.click(await screen.findByTestId('refund-needs-admin-check-again'));
+    expect((await screen.findByTestId('order-refund-error')).textContent).toBe(STILL_WORKING);
+    expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('money_unconfirmed'));
+    expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Store response');
   });
 
   it('clears the notice after a rejection that ends the refund, and only offers a new refund through the form', async () => {
