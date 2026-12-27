@@ -1120,6 +1120,16 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[own, 'canceled']], money: [], stripe: [] })
     })
 
+    it('R58: an item deleted from a live Admin return holds none of the refund\'s units', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), id = await adminRequest(sale, 1)
+      expect(await db()('return_item').where({ return_id: id }).update({ deleted_at: new Date() })).toBe(1)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      const { stock: now, returns } = await effects(sale)
+      expect(now).toBe(start + 1)
+      expect(returns).toEqual(expect.arrayContaining([[id, 'requested'], [(await row(item.id)).return_id, 'received']]))
+    })
+
     it('a line never counts below zero', async () => {
       const sale = await cashSale(), item = await stop(sale), id = await adminRequest(sale, 1)
       await adminReceive(id, sale.lineId, 1)
