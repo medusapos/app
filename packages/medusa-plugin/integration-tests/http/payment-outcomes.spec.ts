@@ -705,6 +705,20 @@ medusaIntegrationTestRunner({
       await check(other, state === 'none' ? 'captured' : 'unknown')
     })
 
+    it('FC4 names both failed cards of a split, each with its own id and hold', async () => {
+      const { entries: [first, second], pis, command } = await sell('none', [600, 400])
+      await leg(first).update({ capture_state: 'failed', hold_released: true })
+      await leg(second).update({ capture_state: 'failed', hold_released: false })
+      expect(await stripeRequests(async () => {
+        const { warnings } = await resend(command)
+        expect(warnings).toHaveLength(2)
+        expect(warnings).toContainEqual(failed(first, pis[0], true))
+        expect(warnings).toContainEqual(failed(second, pis[1], false))
+      })).toEqual([])
+      expect(await capturesOf(first.clientPaymentId)).toHaveLength(0)
+      expect(await capturesOf(second.clientPaymentId)).toHaveLength(0)
+    })
+
     it('FC4 names only the failed card on a sale paid by card and cash', async () => {
       const sale = await sell('released', [600], { cashMinor: 400, loseAnswer: true })
       await checkFailedReplay(sale, true)
