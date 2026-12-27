@@ -100,12 +100,11 @@ medusaIntegrationTestRunner({
         .map(({ leftOut, latePayments }) => ({ ...(leftOut && { leftOut }), ...(latePayments && { latePayments }) }))
     }
 
-    type Leg = { method: 'cash' | 'external' | 'card'; amountMinor: number }
-    /** A sale of 10.00. A `card` leg is taken on the store's reader; unless `captured`, the store can't tell whether Stripe captured it. */
-    async function sell(session: Session, legs: Leg[], captured = false) {
+    type Leg = { method: 'cash' | 'external' | 'card'; amountMinor: number; id?: string }
+    /** A sale of 10.00. A `card` leg is taken on the store's reader; unless `captured`, the store can't tell whether Stripe captured it. `failed`: Stripe refused the capture. */
+    async function sell(session: Session, legs: Leg[], captured: boolean | 'failed' = false) {
       const payments: { clientPaymentId: string; method: 'cash' | 'external'; amountMinor: number; reference?: string; sessionId: string }[] = []
-      for (const { method, amountMinor } of legs) {
-        const clientPaymentId = randomUUID()
+      for (const { method, amountMinor, id: clientPaymentId = randomUUID() } of legs) {
         let reference = method === 'external' ? 'outside-reader' : undefined
         if (method === 'card') {
           const collect = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
@@ -114,6 +113,7 @@ medusaIntegrationTestRunner({
           const query = new URLSearchParams({ clientPaymentId, paymentIntentId: reference })
           expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ state: 'authorized' })
           if (!captured) fakeStripe.failNextCapture({ kind: 'network' })
+          if (captured === 'failed') fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'canceled' })
         }
         payments.push({ clientPaymentId, method: method === 'cash' ? 'cash' : 'external', amountMinor, ...(reference ? { reference } : {}), sessionId: session.sessionId })
       }
@@ -127,11 +127,17 @@ medusaIntegrationTestRunner({
       }, 17)
       await applied(order)
       const card = payments[legs.findIndex(leg => leg.method === 'card')]?.clientPaymentId
-      if (card) expect((await reader(card)).capture_state).toBe(captured ? 'captured' : 'uncertain')
+      if (card) expect((await reader(card)).capture_state).toBe(captured === 'failed' ? 'failed' : captured ? 'captured' : 'uncertain')
       return { orderIds: [clientOrderId], payments, paymentIds: payments.map(payment => payment.clientPaymentId), card }
     }
     const card: Leg[] = [{ method: 'card', amountMinor: 1000 }], cash: Leg[] = [{ method: 'cash', amountMinor: 1000 }]
     const reader = (clientPaymentId: string) => pg()('tally_terminal_payment').where({ client_payment_id: clientPaymentId }).first()
+    /** Writes a reader row by hand for one of the sale's payments: recorded on the sale's own order unless `fields` say otherwise. */
+    async function addReaderRow(sale: Pick<Sold, 'orderIds' | 'paymentIds'>, index: number, fields = {}) {
+      const order = await pg()('order').whereRaw("metadata->>'tally_client_id' = any(?)", [sale.orderIds]).first('id')
+      await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: sale.paymentIds[index], amount_minor: 1000,
+        currency_code: 'eur', reader_id: 'tmr_A', state: 'recorded', capture_state: 'captured', order_id: order?.id ?? null, ...fields })
+    }
     const captures = async (clientPaymentId: string) => pg()('capture').whereNull('deleted_at').whereIn('payment_id',
       pg()('payment').select('id').where({ payment_session_id: (await reader(clientPaymentId)).payment_session_id }))
     async function captureLate(clientPaymentId: string) {
@@ -191,10 +197,9 @@ medusaIntegrationTestRunner({
       expect(salesCount).toBe(0)
     })
 
-    it.each(['cash', 'cash with a cancelled reader attempt'])('OB5 a till cannot leave out %s', async kind => {
+    it.each(['cash', 'cash with a recorded reader payment'])('OB5 a till cannot leave out %s', async kind => {
       const session = await openDrawer(), sale = await sell(session, cash)
-      if (kind !== 'cash') await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: sale.paymentIds[0],
-        amount_minor: 1000, currency_code: 'eur', reader_id: 'tmr_A', state: 'cancelled' })
+      if (kind !== 'cash') await addReaderRow(sale, 0)
       const { row } = await settleApproved(session, 1100, leaving(sale, sale.paymentIds), -1000)
       expect(row).toMatchObject({ expected: { cash: 2100 }, variance: { cash: -1000 }, approval_id: expect.any(String) })
     })
@@ -203,8 +208,7 @@ medusaIntegrationTestRunner({
       const unknown = kind === 'an unknown id'
       const session = await openDrawer()
       const sale = await sell(session, unknown ? cash : [{ method: 'cash', amountMinor: 600 }, { method: 'external', amountMinor: 400 }])
-      if (kind.endsWith('deleted')) await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: sale.paymentIds[1],
-        amount_minor: 400, currency_code: 'eur', reader_id: 'tmr_A', state: 'cancelled', deleted_at: new Date() })
+      if (kind.endsWith('deleted')) await addReaderRow(sale, 1, { amount_minor: 400, deleted_at: new Date() })
       const { row } = await settleApproved(session, 1100, leaving(sale, unknown ? [randomUUID()] : sale.paymentIds), unknown ? -1000 : -600)
       expect(row.expected).toEqual(unknown ? { cash: 2100 } : { cash: 1700, external: 400 })
     })
@@ -314,6 +318,51 @@ medusaIntegrationTestRunner({
       expect(await returned(next, row.id)).toEqual([{ latePayments }, { latePayments }])
       expect(await stored(first.row.id)).toEqual(first.row)
       expect(await figures(session)).toEqual({ expected: { cash: 2100 }, variance: { cash: 0 }, salesCount: 1 })
+    })
+
+    const outside: Leg[] = [{ method: 'external', amountMinor: 1000 }]
+    const kept = { expected: { cash: 1100, external: 1000 }, variance: { cash: 0 } }
+
+    it.each(['find', 'collect', 'pending', 'authorized', 'declined', 'cancelled'])('OB13 keeps an outside payment whose reader row comes from: %s', async from => {
+      const session = await openDrawer(), sale = await sell(session, outside), [clientPaymentId] = sale.paymentIds
+      expect(await reader(clientPaymentId)).toBeUndefined()
+      if (from === 'find') {
+        const { data } = await api.get(`/tally/v1/terminal/find?clientPaymentId=${clientPaymentId}`, { headers })
+        expect(data).toMatchObject({ ok: false, code: 'unknown_payment' })
+      } else if (from === 'collect') {
+        const { data } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor: 1000, currency: 'eur', readerId: 'tmr_A' }, { headers })
+        expect(data).toMatchObject({ ok: true, state: 'pending' })
+      } else await addReaderRow(sale, 0, { state: from, capture_state: 'none' })
+      expect(await reader(clientPaymentId)).toMatchObject({ state: from === 'find' ? 'cancelled' : from === 'collect' ? 'pending' : from })
+      const { row, salesCount } = await settle(session, 1100, leaving(sale, sale.paymentIds))
+      expect(row).toMatchObject(kept)
+      expect(salesCount).toBe(0)
+    })
+
+    it('OB13 a reader payment recorded on one order leaves the same id on another order counted', async () => {
+      const session = await openDrawer(), first = await sell(session, outside)
+      const second = await sell(session, [{ method: 'cash', amountMinor: 400 }, { method: 'card', amountMinor: 600, id: first.paymentIds[0] }])
+      const orderIds = [...first.orderIds, ...second.orderIds]
+      const { row, salesCount } = await settle(session, 1500, { orderIds, leftOut: { orderIds, paymentIds: [second.card!] } })
+      // The second order's 6.00 is out, the first order's 10.00 stays.
+      expect(row).toMatchObject({ expected: { cash: 1500, external: 1000 }, variance: { cash: 0 } })
+      expect(salesCount).toBe(0)
+    })
+
+    it.each(['cancelled', 'no'])('OB13 keeps a held payment with a reader row in state: %s', async state => {
+      const session = await openDrawer(), clientPaymentId = randomUUID()
+      if (state !== 'no') await addReaderRow({ orderIds: [], paymentIds: [clientPaymentId] }, 0, { state, capture_state: 'none' })
+      const { row } = await settle(session, 1100, { heldPayments: [{ clientPaymentId, method: 'external', amountMinor: 1000 }],
+        leftOut: { orderIds: [], paymentIds: [clientPaymentId] } })
+      expect(row).toMatchObject(kept)
+    })
+
+    it('OB13 leaves out a reader payment whose capture failed', async () => {
+      const session = await openDrawer(), sale = await sell(session, card, 'failed')
+      expect(await figures(session)).toEqual({ expected: { cash: 1100, external: 1000 }, salesCount: 1 })
+      const { row, salesCount } = await settle(session, 1100, leaving(sale))
+      expect(row).toMatchObject(none)
+      expect(salesCount).toBe(0)
     })
   },
 })

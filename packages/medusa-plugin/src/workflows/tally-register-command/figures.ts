@@ -6,26 +6,28 @@ import type TallyRegisterModuleService from '../../modules/tally-register/servic
 import type { HeldPayment, RegisterClosureSubmitV8Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
-export type FigureOrder = { client?: string | null; listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
+export type FigureOrder = { id?: string; client?: string | null; listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
 type ClosureLists = Pick<RegisterClosureSubmitV8Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds' | 'leftOut'>
 type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[]
-  /** The closure's leftOut: sales not counted (only listed ones), and the payments the store's own reader took. */
-  leftOut?: { orders: Set<string>; payments: Set<string> } }
+  /** The closure's leftOut: sales not counted (only listed ones), and the payments recorded from the store's own reader, each with its order's id. */
+  leftOut?: { orders: Set<string>; payments: Map<string, string | null> } }
 
 export function selectSessionPayments(orders: FigureOrder[], selection: PaymentSelection) {
   const { sessionIds, closed, claimed } = selection
   const held = (selection.held ?? []).filter(payment => !claimed.has(payment.clientPaymentId))
   const named = new Set(held.map(payment => payment.clientPaymentId))
   // Cash is never left out: a till must not lower its expected cash without a manager.
-  const leftOut = (payment: Payment) => payment.method !== 'cash' && payment.clientPaymentId !== undefined && !!selection.leftOut?.payments.has(payment.clientPaymentId)
+  // A reader payment recorded on another order says nothing about this one; a held payment may have no order here yet.
+  const leftOut = (payment: Payment, order?: FigureOrder) => payment.method !== 'cash' && payment.clientPaymentId !== undefined
+    && !!selection.leftOut?.payments.has(payment.clientPaymentId) && (!order || selection.leftOut.payments.get(payment.clientPaymentId) === order.id)
   let count = 0
   const selected = orders.map(order => {
     const sale = !order.claimedSale && ((order.listed ?? closed) || (order.session != null && sessionIds.includes(order.session)))
     // Leaving a sale out changes the count only; its payments below follow their own rule.
     if (sale && !(order.listed && order.client != null && selection.leftOut?.orders.has(order.client))) count++
     const payments = Array.isArray(order.payments) ? order.payments.filter(payment => {
-      if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId))) || leftOut(payment)) return false
+      if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId))) || leftOut(payment, order)) return false
       return typeof payment.sessionId === 'string' && payment.sessionId.length ? sessionIds.includes(payment.sessionId) : sale
     }) : []
     return { payments }
@@ -106,7 +108,7 @@ function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
   const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
   if (input.closure) query.select(query.client.raw(`metadata->>'tally_client_id' as client,
     (created_at < ${heldUntil("metadata->>'tally_session_id'")}) is true as held`, [input.sessionIds[0]]))
-  query.select(query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
+  query.select('id', query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
   // The reopened till only lists the rows it still knows about.
   if (input.closure) query.whereRaw(includedAtClose, [input.closure.orderIds, input.lastResume])
@@ -136,10 +138,10 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureO
   const claimed = ids.size ? await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements(held_payments) payment'))
     .whereNot('session_id', input.sessionIds[0]).whereRaw("payment->>'clientPaymentId' = any(?)", [[...ids]])
     .select(knex.raw("payment->>'clientPaymentId' as id")) : []
-  const onReader = leftOut?.paymentIds.length ? await knex('tally_terminal_payment').whereNull('deleted_at')
-    .whereRaw('client_payment_id = any(?)', [leftOut.paymentIds]).pluck('client_payment_id') : []
+  const onReader = leftOut?.paymentIds.length ? await knex('tally_terminal_payment').whereNull('deleted_at').where('state', 'recorded')
+    .whereRaw('client_payment_id = any(?)', [leftOut.paymentIds]).select('client_payment_id', 'order_id') : []
   return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held,
-    ...(leftOut ? { leftOut: { orders: new Set(leftOut.orderIds), payments: new Set(onReader) } } : {}) }
+    ...(leftOut ? { leftOut: { orders: new Set(leftOut.orderIds), payments: new Map(onReader.map(row => [row.client_payment_id, row.order_id])) } } : {}) }
 }
 
 export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
