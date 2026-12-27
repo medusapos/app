@@ -21,6 +21,10 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **The store had no reader when the till last asked, up to seven days ago:** the separate-terminal card works as before.
   - **The till has no answer, or a "no reader" answer older than seven days:** the separate-terminal card still works, but the tender says no reader was checked. The payment's reference starts with "No reader checked", and that prints on the receipt.
 - **On a phone, menus and number keypads open from the bottom of the screen.** That covers the product variations and the quantity and price keypads in the cart. The number keypad for quick discounts in Cart Settings, and the tag, collection and category lists in Products, still open where you press. (TallyUI 6.58.0)
+- **A refund without a clear answer says what to do next.** (#2016)
+  - **The store is still working on it:** wait two minutes, then retry on the same till. If the message stays, a manager signs in on that till and retries it there.
+  - **The store didn't answer:** retry to check the same refund. If there is still no answer, a manager checks the order in the store admin.
+  - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
 
 ## Register figures
 

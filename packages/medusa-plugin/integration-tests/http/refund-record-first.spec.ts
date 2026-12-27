@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/frame
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { TALLY_LEDGER_MODULE } from '../../src/modules/tally-ledger'
 import type TallyLedgerModuleService from '../../src/modules/tally-ledger/service'
+import { commandFingerprint } from '../../src/workflows/tally-order-create/fingerprint'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 import { seed } from './seed'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
@@ -510,7 +511,7 @@ medusaIntegrationTestRunner({
       })
       const reply = await post([order], cashier)
       expect([reply.status, reply.data.results]).toEqual([200, [expect.objectContaining({ id: order.id, status: 'rejected',
-        error: expect.objectContaining({ code: 'forbidden' }) })]])
+        error: expect.objectContaining({ code: 'forbidden', message: 'Only a manager may refund a sale.' }) })]])
       expect(await bytes(order.id)).toEqual(saved)
       await expectNoRefund(till.orderId, stock)
     })
@@ -606,6 +607,185 @@ medusaIntegrationTestRunner({
       expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress' })
       expect(await medusaRefunds(till.orderId)).toEqual([])
       expect(await stockA()).toBe(stock)
+    })
+
+    // #1992: a cashier's refund that the store doesn't know is refused for good, so a late copy of it pays nothing.
+    const refusedForGood = (id: string) => ({ id, status: 'rejected', released: true, error: { code: 'forbidden',
+      message: 'The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again.' } })
+    const answer = async (order: Refund, as = headers) => {
+      const reply = await post([order], as)
+      return [reply.status, reply.data]
+    }
+    async function expectRefused(order: Refund, as = headers) {
+      expect(await answer(order, as)).toEqual([200, expect.objectContaining({ results: [refusedForGood(order.id)] })])
+      expect(await commandRow(order.id)).toMatchObject({ type: 'order.refund', status: 'rejected', result: refusedForGood(order.id) })
+    }
+    // Runs `during` once, before the next claim or before the next stored outcome.
+    function before(step: 'claim' | 'complete', during: () => Promise<unknown>) {
+      const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+      const original = (ledger[step] as (...args: unknown[]) => Promise<unknown>).bind(ledger)
+      const spy = jest.spyOn(ledger, step).mockImplementationOnce((async (...args: unknown[]) => {
+        await during()
+        return original(...args)
+      }) as never)
+      return spy
+    }
+    // The manager's copy, stopped after its claim and before its refund record.
+    async function claimedOnly(order: Refund) {
+      const hold = await knexOf().transaction()
+      await hold('tally_register_session').where({ id: order.payload.sessionId }).forUpdate().first()
+      const reply = post([order])
+      const finish = async () => {
+        if (!hold.isCompleted()) await hold.rollback()
+        return (await reply).data.results?.[0]
+      }
+      try {
+        await untilHeld(order.payload.orderId, true)
+        expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress' })
+        expect(await record(order.id)).toEqual([])
+      } catch (error) {
+        await finish()
+        throw error
+      }
+      return finish
+    }
+
+    it('L1 a refund refused for a cashier stays refused for the manager’s late copy, and a new command pays once', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      await expectRefused(order, cashier)
+      const saved = await bytes(order.id)
+      await expectRefused(order)
+      await expectRefused(order, cashier)
+      await expectNoRefund(till.orderId, stock)
+      await applied([{ ...order, id: randomUUID() }])
+      await expectRefused(order)
+      expect(await bytes(order.id)).toEqual(saved)
+      await settled(till.orderId, stock)
+    })
+
+    it('L2 a cashier waits when the manager’s copy claims between the look and the claim', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      let finish: Awaited<ReturnType<typeof claimedOnly>> | undefined
+      before('claim', async () => { finish = await claimedOnly(order) })
+      try {
+        await busy(order, cashier)
+        expect(finish).toBeDefined()
+        expect(await commandRow(order.id)).toMatchObject({ status: 'in_progress', result: null })
+      } finally { await finish?.() }
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+      await settled(till.orderId, stock)
+    })
+
+    it('L3 a cashier gets the recorded refund when the manager’s copy finishes between the look and the claim', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      let result: Row | undefined
+      before('claim', async () => { [result] = await applied([order]) })
+      const reply = await post([order], cashier)
+      expect(result).toBeDefined()
+      expect([reply.status, reply.data.results]).toEqual([200, [{ ...result, status: 'duplicate' }]])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result })
+      await settled(till.orderId, stock)
+    })
+
+    it('L4 the manager’s copy waits while the refusal is being stored, then gets it', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      let during: unknown
+      before('complete', async () => { during = await answer(order) })
+      await expectRefused(order, cashier)
+      expect(during).toEqual([409, { code: 'in_progress', id: order.id }])
+      await expectRefused(order)
+      await expectNoRefund(till.orderId, stock)
+    })
+
+    it('L5 nothing is stored when another command records the refund between the look and the claim', async () => {
+      const till = await twoOfA(3), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      const other = { ...order, id: randomUUID() }
+      let saved: Awaited<ReturnType<typeof bytes>> | undefined
+      before('claim', async () => {
+        await interrupt(order)
+        saved = await bytes(order.id)
+      })
+      await busy(other, cashier)
+      expect(saved).toBeDefined()
+      expect(await commandRow(other.id)).toBeUndefined()
+      expect(await bytes(order.id)).toEqual(saved)
+      await applied([order])
+      await settled(till.orderId, stock)
+    })
+
+    // Row 8: the other command holds the order's refund lock here, so the refusal takes no lock.
+    it('L5b a refund id sent under a new command is refused while the first command runs without a record', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      const other = { ...order, id: randomUUID() }, finish = await claimedOnly(order)
+      try { await expectRefused(other, cashier) } finally { await finish() }
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+      await expectRefused(other)
+      await settled(till.orderId, stock)
+    })
+
+    it('L6 a refused command does not take another payload', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      await expectRefused(order, cashier)
+      const saved = await bytes(order.id)
+      expect((await post([{ ...order, payload: { ...order.payload, reason: 'Another reason' } }])).data.results).toEqual([
+        expect.objectContaining({ id: order.id, status: 'rejected', error: expect.objectContaining({ code: 'idempotency_mismatch' }) })])
+      expect(await bytes(order.id)).toEqual(saved)
+      await expectNoRefund(till.orderId, stock)
+    })
+
+    it('L7 a cashier gets the refusal already stored for this refund', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      await askedQuantity(till.lineId, 2)
+      const manager = await answer(order), saved = await bytes(order.id)
+      expect(manager).toEqual([200, expect.objectContaining({ results: [expect.objectContaining({ status: 'rejected', released: true,
+        error: expect.objectContaining({ code: 'quantity_exceeds' }) })] })])
+      expect(await answer(order, cashier)).toEqual(manager)
+      expect(await bytes(order.id)).toEqual(saved)
+      await expectNoRefund(till.orderId, stock)
+    })
+
+    it('L8 a refusal that cannot be stored is not given', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      const complete = before('complete', async () => { throw new Error('Database unavailable') })
+      const reply = await post([order], cashier)
+      expect(complete).toHaveBeenCalledTimes(1)
+      expect([reply.status, reply.data.code]).toEqual([503, 'transient'])
+      expect(await commandRow(order.id)).toBeUndefined()
+      await applied([order])
+      await settled(till.orderId, stock)
+    })
+
+    it('L9 a claim left behind before the refusal was stored ends after its lease', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      await cmd(order.id).insert({ id: order.id, type: order.type, status: 'in_progress', claim_token: randomUUID(),
+        fingerprint: commandFingerprint(order as unknown as Parameters<typeof commandFingerprint>[0]) })
+      await unchanged(order, headers)
+      await ageClaim(order.id)
+      await unchanged(order, cashier)
+      await applied([order])
+      await settled(till.orderId, stock)
+    })
+
+    it('L10 a cashier waits when the other copy gives its claim back during the claim, and nothing is stored', async () => {
+      const till = await twoOfA(), order = refund(till), cashier = await cashierLogin(), stock = await stockA()
+      const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+      let released = false
+      before('claim', async () => {
+        const held = await ledger.claim({ id: order.id, type: order.type,
+          fingerprint: commandFingerprint(order as unknown as Parameters<typeof commandFingerprint>[0]) })
+        if (!held.claimed) throw new Error('The other copy did not get the claim')
+        const retrieve = ledger.retrieveTallyCommand.bind(ledger)
+        jest.spyOn(ledger, 'retrieveTallyCommand').mockImplementationOnce((async (...args: Parameters<typeof retrieve>) => {
+          await ledger.release(order.id, held.claimToken)
+          released = true
+          return retrieve(...args)
+        }) as never)
+      })
+      await busy(order, cashier)
+      expect(released).toBe(true)
+      expect(await commandRow(order.id)).toBeUndefined()
+      await applied([order])
+      await settled(till.orderId, stock)
     })
   },
 })

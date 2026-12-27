@@ -8,6 +8,18 @@ export async function orderPendingDifference(db: Knex, orderId: string): Promise
   return totals.raw_pending_difference?.value ?? totals.pending_difference
 }
 
+/** What refunds on the order's payments still lack on the order, in major units: Medusa records the refund first and lowers the
+ * balance in a second step, which can fail (#1994). Amounts are compared per refund, because the next refund on the same payment
+ * books a missing one with its own amount. One booked too high never makes up for another. */
+export async function unbookedRefunds(db: Knex, orderId: string): Promise<BigNumberInput> {
+  const { rows } = await db.raw(`select coalesce(sum(greatest((r.raw_amount->>'value')::numeric + coalesce((
+      select sum((t.raw_amount->>'value')::numeric) from order_transaction t
+      where t.order_id = c.order_id and t.reference = 'refund' and t.reference_id = r.id and t.deleted_at is null), 0), 0)), 0)::text as missing
+    from order_payment_collection c join payment p on p.payment_collection_id = c.payment_collection_id join refund r on r.payment_id = p.id
+    where c.order_id = ? and c.deleted_at is null and p.deleted_at is null and r.deleted_at is null`, [orderId])
+  return rows[0].missing
+}
+
 export function refundCreditLineAmount(pendingDifferenceAfter: BigNumberInput, refundAmount: BigNumberInput): ReturnType<typeof MathBN.convert> {
   const pendingBefore = MathBN.sub(pendingDifferenceAfter, refundAmount)
   return MathBN.lt(pendingBefore, 0) ? MathBN.max(0, MathBN.add(refundAmount, pendingBefore)) : MathBN.convert(refundAmount)
