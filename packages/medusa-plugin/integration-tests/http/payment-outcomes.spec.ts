@@ -513,6 +513,13 @@ medusaIntegrationTestRunner({
       expect(await ask(short, full)).toEqual({ payments: [answer(short, 'unknown'), answer(full, 'captured')] })
       expect(await capturesOf(short.clientPaymentId)).toHaveLength(0)
       expect(await capturesOf(full.clientPaymentId)).toHaveLength(1)
+      // The first run can also stop before the order is completed.
+      const early = await sell('none')
+      await pg()('order').where({ id: early.entry.orderId }).update({ status: 'pending' })
+      fakeStripe.setIntentStatus(early.pi, 'succeeded')
+      fakeStripe.setAmountReceived(early.pi, 600)
+      expect((await resend(early.command)).warnings).toEqual([unconfirmed(early.entry, early.pi)])
+      expect(await capturesOf(early.entry.clientPaymentId)).toHaveLength(0)
       expect(fakeStripe.counters.captures).toBe(0)
     })
 
