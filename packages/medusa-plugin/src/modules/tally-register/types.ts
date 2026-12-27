@@ -30,7 +30,14 @@ export type RegisterMovementRecordInput = RegisterMovementRecordPayload & { cont
 export type RegisterMovementVoidInput = RegisterMovementVoidPayload & { contract?: number }
 export type HeldPayment = { clientPaymentId: string; method: string; amountMinor: number }
 export interface RegisterClosureSubmitV7Payload extends RegisterClosureSubmitV5Payload { heldPayments?: HeldPayment[]; refundIds?: string[] }
-export type RegisterClosureSubmitInput = RegisterClosureSubmitV7Payload & { contract?: number; commandId?: string; thresholdMinor?: number
+export type ClosureLeftOut = { orderIds: string[]; paymentIds: string[] }
+/** A card payment of an earlier session, decided since. Stored and returned; no figure uses it. */
+export type LatePayment = {
+  clientOrderId: string; clientPaymentId: string; sessionId: string; state: 'captured' | 'failed'; amountMinor: number
+  saleCount?: 1 | -1; taxRates?: { ratePpm: number; code?: string; netMinor: number; taxMinor: number }[]
+}
+export interface RegisterClosureSubmitV8Payload extends RegisterClosureSubmitV7Payload { leftOut?: ClosureLeftOut; latePayments?: LatePayment[] }
+export type RegisterClosureSubmitInput = RegisterClosureSubmitV8Payload & { contract?: number; commandId?: string; thresholdMinor?: number
   /** Contract 3 with unsyncedCount 0, or a false unsynced claim (the server holds every orderIds sale): the server's expected figures, which then decide the approval gate (ADR 0023). */
   serverExpected?: () => Promise<Record<string, number> | undefined>
   /** Under the same condition: the session's applied refunds, which replace a differing periodRefundsTotalMinor (#544). */
@@ -76,6 +83,7 @@ export interface StoredClosure {
   till_period_refunds_total_minor: number | null
   unsynced_count: number; unsynced_total_minor: number; software_version: string
   order_ids: string[]; movement_ids: string[]
+  left_out?: ClosureLeftOut | null; late_payments?: LatePayment[] | null
   store_key: string | null; device_name: string | null; opened_by: string | null
   opening_float_minor: number | string | null
   expected?: Record<string, number> | null; variance?: Record<string, number> | null
