@@ -237,3 +237,11 @@ An order in `leftOut.orderIds` leaves only the sales count. It stays in the clos
 **What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
 
 **What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.
+
+### What a closure doesn't count (2026-12-27, medusapos/app#1986)
+
+`GET /tally/v1/closures/{id}` answers with `unlisted`: the session's sales, refunds and cash movements that its closure doesn't count (plugin contract 40). Before, the only sign was a warning in the store's log.
+
+The list is worked out when it is read, with the same rules that choose what a closure counts. Nothing is stored, and no figure, close or refusal changes. So a sale that arrives after the close appears in it, and a sale that was unfinished at the close and is finished later leaves it when the closure names that sale. The stored variance keeps the amount it had.
+
+A sale or refund that another closure counts is shown with that closure's number, but not added to the totals, because that money isn't missing. The read is bounded: at most the newest 1,000 of each kind are totalled and 50 are shown. A failure while reading the list never hides the closure.
