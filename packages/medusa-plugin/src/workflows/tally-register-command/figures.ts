@@ -3,29 +3,34 @@ import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
-import type { HeldPayment, RegisterClosureSubmitV7Payload } from '../../modules/tally-register/types'
+import type { HeldPayment, RegisterClosureSubmitV8Payload } from '../../modules/tally-register/types'
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
-export type FigureOrder = { listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
-type ClosureLists = Pick<RegisterClosureSubmitV7Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds'>
+export type FigureOrder = { client?: string | null; listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
+type ClosureLists = Pick<RegisterClosureSubmitV8Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds' | 'leftOut'>
 type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
-type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[] }
+type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[]
+  /** The closure's leftOut: sales not counted (only listed ones), and the payments the store's own reader took. */
+  leftOut?: { orders: Set<string>; payments: Set<string> } }
 
 export function selectSessionPayments(orders: FigureOrder[], selection: PaymentSelection) {
   const { sessionIds, closed, claimed } = selection
   const held = (selection.held ?? []).filter(payment => !claimed.has(payment.clientPaymentId))
   const named = new Set(held.map(payment => payment.clientPaymentId))
+  // Cash is never left out: a till must not lower its expected cash without a manager.
+  const leftOut = (payment: Payment) => payment.method !== 'cash' && payment.clientPaymentId !== undefined && !!selection.leftOut?.payments.has(payment.clientPaymentId)
   let count = 0
   const selected = orders.map(order => {
     const sale = !order.claimedSale && ((order.listed ?? closed) || (order.session != null && sessionIds.includes(order.session)))
-    if (sale) count++
+    // Leaving a sale out changes the count only; its payments below follow their own rule.
+    if (sale && !(order.listed && order.client != null && selection.leftOut?.orders.has(order.client))) count++
     const payments = Array.isArray(order.payments) ? order.payments.filter(payment => {
-      if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId)))) return false
+      if (!payment || (payment.clientPaymentId !== undefined && (claimed.has(payment.clientPaymentId) || named.has(payment.clientPaymentId))) || leftOut(payment)) return false
       return typeof payment.sessionId === 'string' && payment.sessionId.length ? sessionIds.includes(payment.sessionId) : sale
     }) : []
     return { payments }
   })
-  return { count, orders: [...selected, { payments: held }] }
+  return { count, orders: [...selected, { payments: held.filter(payment => !leftOut(payment)) }] }
 }
 
 // A POS sale stays a received fact after an admin archives or cancels it, so reconciliation never changes after the fact.
@@ -113,7 +118,8 @@ function includesMovement(closure: ClosureLists, row: { id: string; beforeResume
   return row.beforeResume || closure.movementIds.includes(row.id)
 }
 
-async function paymentSelection(knex: Knex, input: FiguresInput, orders: (FigureOrder & { client?: string | null })[], held?: HeldPayment[]): Promise<PaymentSelection> {
+async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[],
+  { heldPayments: held, leftOut }: Pick<ClosureLists, 'heldPayments' | 'leftOut'> = {}): Promise<PaymentSelection> {
   const candidates = input.closure ? orders.filter((order): order is FigureOrder & { client: string } => order.client != null && Array.isArray(order.payments)
     && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))) : []
   if (candidates.length) {
@@ -130,7 +136,10 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: (Figure
   const claimed = ids.size ? await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements(held_payments) payment'))
     .whereNot('session_id', input.sessionIds[0]).whereRaw("payment->>'clientPaymentId' = any(?)", [[...ids]])
     .select(knex.raw("payment->>'clientPaymentId' as id")) : []
-  return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held }
+  const onReader = leftOut?.paymentIds.length ? await knex('tally_terminal_payment').whereNull('deleted_at')
+    .whereRaw('client_payment_id = any(?)', [leftOut.paymentIds]).pluck('client_payment_id') : []
+  return { sessionIds: input.sessionIds, closed: !!input.closure, claimed: new Set(claimed.map(row => row.id)), held,
+    ...(leftOut ? { leftOut: { orders: new Set(leftOut.orderIds), payments: new Set(onReader) } } : {}) }
 }
 
 export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
@@ -157,7 +166,7 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
     .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
       .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, selection, orders, closure?.heldPayments),
+    selection: await paymentSelection(knex, selection, orders, closure ?? undefined),
     ...(refunds.length ? { refunds } : {}) })
   return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
 }

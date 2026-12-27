@@ -1,4 +1,4 @@
-import type { StoredClosure } from '../../../modules/tally-register/types'
+import type { ClosureLeftOut, LatePayment, StoredClosure } from '../../../modules/tally-register/types'
 
 // Default number of closures returned per page.
 export const CLOSURES_DEFAULT_LIMIT = 50
@@ -58,6 +58,7 @@ export interface ClosureHistoryRow {
   tillPeriodRefundsTotalMinor?: number
   unsyncedCount: number; unsyncedTotalMinor: number; softwareVersion: string
   orderIds: string[]; movementIds: string[]
+  leftOut?: ClosureLeftOut; latePayments?: LatePayment[]
 }
 
 export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?: number }): ClosureHistoryRow {
@@ -82,5 +83,7 @@ export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?
     ...(stored.till_period_refunds_total_minor === null ? {} : { tillPeriodRefundsTotalMinor: stored.till_period_refunds_total_minor }),
     unsyncedCount: stored.unsynced_count, unsyncedTotalMinor: stored.unsynced_total_minor, softwareVersion: stored.software_version,
     orderIds: stored.order_ids, movementIds: stored.movement_ids,
+    ...(stored.left_out == null ? {} : { leftOut: stored.left_out }),
+    ...(stored.late_payments == null ? {} : { latePayments: stored.late_payments }),
   }
 }

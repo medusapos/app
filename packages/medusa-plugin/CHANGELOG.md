@@ -4,6 +4,7 @@
 
 ### Added
 
+- **A register closure can leave out card payments the till couldn't confirm**, and list the ones decided later (`leftOut` and `latePayments`, register version 8). `GET /tally/v1/registers/{id}/closures` and `GET /tally/v1/closures/{id}` return both (plugin contract 39).
 - **`POST /tally/v1/payment-outcomes`** tells the till what happened to its reader payments (plugin contract 38).
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
 - **`GET /tally/v1/permissions`** also reports whether Medusa lets this login update products, as `permissions.editProductDetails` (plugin contract 36).
