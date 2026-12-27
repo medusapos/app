@@ -315,17 +315,18 @@ jobs:
         working-directory: dev/medusa-store/apps/backend
 
   medusa-plugin-http:
-    name: Medusa plugin HTTP tests (${{ matrix.shard }}/3)
+    name: Medusa plugin HTTP tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # The shards took 17.3, 10.4 and 11.3 minutes on 2026-12-26. A limit close to the usual time cancels green runs
+    # Three shards took 17.3, 10.4 and 11.3 minutes on 2026-12-26; on 2026-12-27 the longest passed 33. A limit close to the usual time cancels green runs
     # on a slow runner (#1034, #1504), so 45 leaves room.
     timeout-minutes: 45
-    # Three shards, three processes: one process ran out of heap at 22 http specs (2026-11-19),
-    # and shard 1 of 2 did again after #1131 (2026-12-11).
+    # Four shards, four processes. Memory grows with every spec file a process runs: one process ran out of heap at 22
+    # http specs (2026-11-19), shard 1 of 2 did after #1131 (2026-12-11), and shard 1 of 3 did on #2028 (2026-12-27),
+    # with every test up to then passed. "JavaScript heap out of memory" here means: add a shard.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17
@@ -355,7 +356,7 @@ jobs:
           cache-dependency-path: app/packages/medusa-plugin/package-lock.json
       - run: npm ci
         working-directory: app/packages/medusa-plugin
-      - run: npm run test:integration:http -- --maxWorkers=1 --shard=${{ matrix.shard }}/3
+      - run: npm run test:integration:http -- --maxWorkers=1 --shard=${{ matrix.shard }}/4
         working-directory: app/packages/medusa-plugin
 
   medusa-plugin-checks:
