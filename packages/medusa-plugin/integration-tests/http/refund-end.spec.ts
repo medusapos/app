@@ -1,0 +1,591 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
+import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { moneyNotSentHarness } from './money-not-sent-harness'
+
+jest.setTimeout(240000)
+FeatureFlag.setFlag('rbac', true)
+
+const TILL_MESSAGE = 'A manager ended this refund in the store. Nothing was paid or returned for it. If the customer is still owed money, start a new refund.'
+const WHO = 'Sam', WHY = 'covered by another refund'
+
+// #1985: `tally-ledger-resolve <commandId> end <who> <reason…>`. Refund A is one unit of a sale of 3 × 10.00, stopped before its goods were received.
+medusaIntegrationTestRunner({
+  cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
+  testSuite: ({ api, getContainer }) => {
+    const { db, command, sell, refund, goodwill, open, row, ledger, send, result, resolve, baseline, medusa, stripe, snapshot, adminRefund, never } =
+      moneyNotSentHarness({ api, getContainer })
+    type Sale = Awaited<ReturnType<typeof sell>>
+    type Item = ReturnType<typeof refund>
+    const steps = () => require('../../.medusa/server/src/workflows/tally-order-refund/workflow') as typeof import('../../src/workflows/tally-order-refund/workflow')
+    const execute = () => require('../../.medusa/server/src/workflows/tally-order-refund/execute') as typeof import('../../src/workflows/tally-order-refund/execute')
+    const figures = (sale: Sale) => (require('../../.medusa/server/src/workflows/tally-register-command/figures') as
+      typeof import('../../src/workflows/tally-register-command/figures')).loadSessionFigures(getContainer(), sale.sessionId)
+    const cashSale = () => sell(3, 1000, 0)
+    const unit = (sale: Sale) => refund(sale, 1, 1000)
+    const returns = (sale: Sale) => db()('return').where({ order_id: sale.orderId })
+    const theReturn = (id: string) => db()('return').where({ id }).first()
+    const setRow = (item: Item, fields: Record<string, unknown>) => db()('tally_refund').where({ command_id: item.id }).update(fields)
+    let headers: Record<string, string>, location: string
+    beforeEach(async () => {
+      const { email } = await db()('user').whereLike('email', 'refund-%@example.com').first('email')
+      const login = await api.post('/auth/user/emailpass', { email, password: 'integration-test-password' })
+      headers = { Authorization: `Bearer ${login.data.token}` }
+      location = (await db()('stock_location').where({ name: 'Berlin' }).first('id')).id
+    })
+    async function post(url: string, body: Record<string, unknown> = {}) {
+      const response = await api.post(url, body, { headers })
+      expect(response.status).toBe(200)
+      return response.data
+    }
+    const items = (id: string, quantity: number) => ({ items: [{ id, quantity }] })
+    async function receive(id: string, lineId: string, quantity: number) {
+      await post(`/admin/returns/${id}/receive`)
+      if (quantity) await post(`/admin/returns/${id}/receive-items`, items(lineId, quantity))
+      await post(`/admin/returns/${id}/receive/confirm`)
+    }
+    async function askAgain(sale: Sale, id: string) {
+      await post(`/admin/returns/${id}/receive`)
+      await post(`/admin/returns/${id}/request-items`, items(sale.lineId, 1))
+      await post(`/admin/returns/${id}/request`)
+    }
+    async function deleteReturn(id: string) {
+      await post(`/admin/returns/${id}/receive`)
+      expect((await api.delete(`/admin/returns/${id}/request`, { headers })).status).toBe(200)
+    }
+    async function adminReturn(sale: Sale, quantity = 1) {
+      const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
+      await post(`/admin/returns/${id}/request-items`, items(sale.lineId, quantity))
+      await post(`/admin/returns/${id}/request`)
+      await receive(id, sale.lineId, quantity)
+      return id as string
+    }
+    async function stop(sale: Sale, item = unit(sale), step: 'return' | 'receive' = 'return') {
+      const fail = jest.spyOn(steps(), step === 'return' ? 'findOwnOpenReturn' : 'receiveStep').mockRejectedValueOnce(new Error('interrupted'))
+      expect(await send(item)).toMatchObject({ id: item.id, code: 'needs_admin', reason: 'admin_check' })
+      expect(fail).toHaveBeenCalledTimes(1)
+      fail.mockRestore()
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', return_id: step === 'return' ? null : expect.any(String),
+        received_at: null, money_started_at: null })
+      return item
+    }
+    /** A stopped after its return was requested; `own` is that return. */
+    async function requested(sale: Sale, item = unit(sale)) {
+      await stop(sale, item, 'receive')
+      return { item, own: (await row(item.id)).return_id as string }
+    }
+    const beginOwn = async (sale: Sale, item: Item) => steps().beginReturn(getContainer(), {
+      orderId: sale.orderId, locationId: location, note: 'Wrong size', refundRowId: (await row(item.id)).id })
+    async function stock() {
+      const levels = await db()('inventory_level').where({ location_id: location }).select('stocked_quantity')
+      return levels.reduce((total, level) => total + Number(level.stocked_quantity), 0)
+    }
+    async function effects(sale: Sale) {
+      return { stock: await stock(), returns: (await returns(sale)).map(r => [r.id, r.status, Boolean(r.deleted_at)]).sort(),
+        money: (await medusa(sale)).map(r => [r.id, Number(r.amount)]), stripe: stripe(sale) }
+    }
+    const paid = async (sale: Sale) => (await medusa(sale)).reduce((sum, part) => sum + Number(part.amount), 0)
+    /** Everything the store holds about the order, byte for byte. */
+    async function everything(sale: Sale) {
+      const order = { order_id: sale.orderId }, table = (name: string) => db()(name).where(order).orderBy('id')
+      return { ...await snapshot(sale), effects: await effects(sale), order: await db()('order').where({ id: sale.orderId }).first(),
+        returns: await table('return'), items: await db()('return_item').whereIn('return_id', returns(sale).select('id')).orderBy('id'),
+        changes: await table('order_change'), lines: await table('order_item'), summaries: await table('order_summary') }
+    }
+    async function printed(run: () => Promise<unknown>) {
+      const log = jest.spyOn(getContainer().resolve(ContainerRegistrationKeys.LOGGER), 'info')
+      try {
+        await run()
+        return log.mock.calls.map(([text]) => text).join('\n')
+      } finally { log.mockRestore() }
+    }
+    const end = (item: Item) => resolve(item.id, 'end', WHO, ...WHY.split(' '))
+    // A Medusa workflow can throw a plain object, which rejects.toThrow doesn't take for an error.
+    const failure = (run: () => Promise<unknown>) => run().then(() => undefined, error => error as Error)
+
+    async function refused(sale: Sale, item: { id: string }, reason: RegExp, words = [WHO, WHY]) {
+      const before = await everything(sale), entry = await ledger(item.id)
+      expect((await failure(() => resolve(item.id, 'end', ...words)))?.message).toMatch(reason)
+      expect(await everything(sale)).toEqual(before)
+      expect(await ledger(item.id)).toEqual(entry)
+    }
+
+    /** Ends the refund and checks all that `end` may and may not change. `released` are its own returns that Medusa must let go. */
+    async function ended(sale: Sale, item: Item, released: string[] = []) {
+      const before = await everything(sale), prior = await row(item.id), entry = await ledger(item.id)
+      const provider = jest.spyOn(globalThis, 'fetch'), money = jest.spyOn(steps(), 'moneyStep'), goods = jest.spyOn(steps(), 'receiveStep')
+      const text = await printed(() => end(item))
+      for (const call of [provider, money, goods]) {
+        expect(call).not.toHaveBeenCalled()
+        call.mockRestore()
+      }
+      const after = await everything(sale)
+      const kept = <T extends { returns: unknown[][] }>(all: T) => ({ ...all, returns: all.returns.filter(([id]) => !released.includes(id as string)) })
+      expect(kept(after.effects)).toEqual(kept(before.effects))
+      for (const id of released) {
+        const { status, deleted_at, canceled_at } = await theReturn(id)
+        expect(status === 'canceled' ? canceled_at : deleted_at).toEqual(expect.any(Date))
+        expect(text).toContain(`Its own return ${id} was cancelled in Medusa.`)
+      }
+      if (!released.length) {
+        const { tally: _tally, commands: _commands, ...rest } = before
+        expect(after).toMatchObject(rest)
+        expect(text).not.toContain('was cancelled')
+      }
+      // Every other refund of the order stays as it was.
+      expect(after.tally).toEqual(before.tally.filter(part => part.id !== prior.id))
+      expect(await row(item.id)).toBeUndefined()
+      const stored = { id: item.id, status: 'rejected', released: true, error: { code: 'platform_error', message: TILL_MESSAGE,
+        data: { platformCode: 'TALLY_ADMIN_REJECTED', platformMessage: TILL_MESSAGE, orderId: sale.orderId } } }
+      expect(await ledger(item.id)).toEqual({ ...entry, status: 'rejected', result: stored, updated_at: expect.any(Date),
+        needs_admin_reason: { ...entry.needs_admin_reason, ended: { who: WHO, reason: WHY, at: expect.any(String), refund: JSON.parse(JSON.stringify(prior)) } } })
+      for (const part of [prior.id, item.id, sale.orderId, `ended by ${WHO}: ${WHY}`, 'This command moved no money and no stock.',
+        'If the customer was paid for it outside Medusa, that payment is recorded nowhere: record it in Medusa Admin before anyone refunds these goods again.'])
+        expect(text).toContain(part)
+      expect(await send(item)).toEqual({ results: [stored] })
+      expect((await everything(sale)).effects).toEqual(after.effects)
+      return text
+    }
+
+    /** The till refunds `quantity` units: received and paid once. */
+    async function refunds(sale: Sale, quantity: number, unitMinor = 1000) {
+      const start = await stock(), before = await paid(sale), item = refund(sale, quantity, quantity * unitMinor)
+      expect(await result(item)).toMatchObject({ status: 'applied', refund: { totalMinor: quantity * unitMinor } })
+      expect(await result(item)).toMatchObject({ status: 'duplicate' })
+      expect(await stock()).toBe(start + quantity)
+      expect(await paid(sale)).toBeCloseTo(before + quantity * unitMinor / 100, 2)
+      expect(await theReturn((await row(item.id)).return_id)).toMatchObject({ status: 'received' })
+      return item
+    }
+    /** Resumes it into `goods_returned`. The message names `end`, or `same` when that can record the goods. */
+    async function goodsParked(item: Item, words = 'end <who> <reason>') {
+      await resolve(item.id, 'resume')
+      const entry = await ledger(item.id)
+      expect(entry).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'goods_returned' } })
+      expect(entry.needs_admin_reason.message).toContain(`tally-ledger-resolve ${item.id} ${words}`)
+      return entry.needs_admin_reason.message as string
+    }
+
+    it('E1 (rows 1, 2): ends a refund with no return, and the till then refunds all three units once', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale)
+      expect(await result(refund(sale, 3, 3000))).toMatchObject({ status: 'rejected' })
+      await ended(sale, item)
+      expect(await effects(sale)).toEqual({ stock: start, returns: [], money: [], stripe: [] })
+      await refunds(sale, 3)
+      expect(await paid(sale)).toBe(30)
+      expect(await stock()).toBe(start + 3)
+    })
+
+    /** An amount without goods goes straight to the money step, so its start is taken back by hand. */
+    async function amountOnly(sale: Sale, minor = 500) {
+      const item = await never(sale, false, goodwill(sale, minor, 'original_method'))
+      const { medusa_refunds } = await row(item.id)
+      await setRow(item, { money_started_at: null, medusa_refunds: JSON.stringify(medusa_refunds.map(part => ({ ...part, startedAt: null }))) })
+      return item
+    }
+
+    it('E1 (row 25): ends a refund without goods', async () => {
+      const sale = await cashSale(), item = await amountOnly(sale)
+      await ended(sale, item)
+      expect(await effects(sale)).toMatchObject({ returns: [], money: [] })
+      await refunds(sale, 3)
+    })
+
+    it('E2 (row 3): cancels its own requested return, and all three units can be refunded', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale)
+      await ended(sale, item, [own])
+      expect(await theReturn(own)).toMatchObject({ status: 'canceled', canceled_at: expect.any(Date) })
+      expect(await stock()).toBe(start)
+      await refunds(sale, 3)
+      expect(await paid(sale)).toBe(30)
+      expect(await stock()).toBe(start + 3)
+    })
+
+    it.each(['begun', 'begun and recorded', 'orphan', 'being received'])('E2 (row 4): cancels its own open return (%s)', async state => {
+      const sale = await cashSale(), start = await stock()
+      let item: Item, own: string
+      if (state === 'being received') {
+        ({ item, own } = await requested(sale))
+        await post(`/admin/returns/${own}/receive`)
+      } else {
+        item = await stop(sale)
+        own = await beginOwn(sale, item)
+        if (state === 'begun and recorded') await setRow(item, { return_id: own })
+        if (state === 'orphan') expect(await db()('order_change').where({ return_id: own }).update({ deleted_at: new Date() })).toBe(1)
+        expect(await theReturn(own)).toMatchObject({ status: 'open', deleted_at: null })
+      }
+      await ended(sale, item, [own])
+      expect(await stock()).toBe(start)
+      expect(await db()('order_change').where({ return_id: own }).whereIn('status', ['pending', 'requested']).whereNull('deleted_at')).toEqual([])
+      await refunds(sale, 3)
+    })
+
+    it.each(['cancelled', 'deleted', 'missing'])('E2 (row 30): its own return was %s before anything came back', async state => {
+      const sale = await cashSale(), { item, own } = await requested(sale)
+      if (state === 'deleted') await deleteReturn(own)
+      else await post(`/admin/returns/${own}/cancel`)
+      if (state === 'missing') await setRow(item, { return_id: 'return_missing' })
+      expect((await row(item.id)).return_id).toBe(state === 'missing' ? 'return_missing' : own)
+      await ended(sale, item)
+      // Medusa keeps counting the unit of a deleted return, so only two are left then.
+      if (state === 'deleted') expect(await result(refund(sale, 3, 3000))).toMatchObject({ status: 'rejected' })
+      await refunds(sale, state === 'deleted' ? 2 : 3)
+    })
+
+    it('E2: its own return was finished in Admin with no unit; the parked message names end', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale)
+      await receive(own, sale.lineId, 0)
+      const { status } = await theReturn(own)
+      expect(['received', 'partially_received']).toContain(status)
+      if (status === 'received') expect(await goodsParked(item)).toContain('was finished in Medusa with fewer units than this refund has.')
+      await ended(sale, item, [own])
+      expect(await stock()).toBe(start)
+      await refunds(sale, 3)
+    })
+
+    it('E3 (row 5): another till refund covered the unit', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), other = await refunds(sale, 1)
+      const covered = await row(other.id), entry = await ledger(other.id)
+      await goodsParked(item)
+      expect(await result(refund(sale, 2, 2000))).toMatchObject({ status: 'rejected' })
+      await ended(sale, item)
+      expect(await row(other.id)).toEqual(covered)
+      expect(await ledger(other.id)).toEqual(entry)
+      expect(await result(refund(sale, 3, 3000))).toMatchObject({ status: 'rejected' })
+      await refunds(sale, 2)
+      expect(await paid(sale)).toBe(30)
+      expect(await stock()).toBe(start + 3)
+    })
+
+    it.each([false, true])('E3 (rows 6, 7): Medusa Admin returned and paid the unit (marked other before: %s)', async other => {
+      const [sale, plain] = [await cashSale(), await cashSale()], start = await stock(), item = await stop(sale)
+      const back = await adminReturn(sale), money = await adminRefund(sale, 10, sale.system)
+      await goodsParked(item, `return ${back} same`)
+      if (other) await resolve(item.id, 'return', back, 'other')
+      expect(await ended(sale, item)).toContain(`Medusa shows 10.00 refunded on payment ${sale.system} that no till refund or baseline records; this command left it as it is.`)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[back, 'received', false]], money: [[money, 10]], stripe: [] })
+      // The next till refund gets the answer of an order that Admin refunded and the till never touched.
+      await adminReturn(plain)
+      await adminRefund(plain, 10, plain.system)
+      const [next, control] = [await send(unit(sale)), await send(unit(plain))]
+      const answer = ({ results: [first], ...rest }: { results: any[] }) => ({ ...rest, status: first.status, code: first.error?.code, total: first.refund?.totalMinor })
+      expect(control.results).toHaveLength(1)
+      expect(answer(next)).toEqual(answer(control))
+      expect(await paid(sale)).toBe(await paid(plain))
+    })
+
+    it("E3 (row 26): another parked refund stays as it is, and its resume sees the ended refund's unit as free", async () => {
+      const sale = await cashSale(), start = await stock(), other = await stop(sale, refund(sale, 2, 2000)), { item, own } = await requested(sale)
+      expect(await goodsParked(other)).toContain(`Return ${own} belongs to till refund`)
+      const parked = await row(other.id), entry = await ledger(other.id)
+      await ended(sale, item, [own])
+      expect(await row(other.id)).toEqual(parked)
+      expect(await ledger(other.id)).toEqual(entry)
+      await resolve(other.id, 'resume')
+      expect(await row(other.id)).toMatchObject({ status: 'applied' })
+      await refunds(sale, 1)
+      expect(await paid(sale)).toBe(30)
+      expect(await stock()).toBe(start + 3)
+    })
+
+    const goodsBack = (own: string, words = '1 of its 1 units') => new RegExp(`can't be ended: its own return ${own} brought back ${words}\\. .* Nothing written\\.$`)
+    it('E4 (row 8): refuses once its goods are recorded', async () => {
+      const sale = await cashSale(), { item } = await requested(sale)
+      await resolve(item.id, 'receive')
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', received_at: expect.any(Date) })
+      await refused(sale, item, new RegExp(`its goods are already recorded\\. .*tally-ledger-resolve ${item.id} resume.*tally-ledger-resolve ${item.id} apply`))
+      // The mark alone is enough, whatever Medusa shows.
+      const second = await stop(sale)
+      await setRow(second, { received_at: new Date() })
+      await refused(sale, second, /its goods are already recorded/)
+    })
+
+    it.each(['received', 'requested again', 'deleted', 'not on the row'])('E4 (row 9): refuses when its own return brought the unit back (%s)', async state => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale)
+      await receive(own, sale.lineId, 1)
+      if (state === 'requested again') await askAgain(sale, own)
+      if (state === 'deleted') await deleteReturn(own)
+      if (state === 'not on the row') await setRow(item, { return_id: null })
+      expect(await theReturn(own)).toMatchObject(state === 'requested again' ? { status: 'requested' } : state === 'deleted' ? { deleted_at: expect.any(Date) } : { status: 'received' })
+      await refused(sale, item, goodsBack(own))
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it.each(['partly received', 'deleted'])('E4 (row 9): refuses when one of its two units came back (%s)', async state => {
+      const sale = await cashSale(), { item, own } = await requested(sale, refund(sale, 2, 2000))
+      await receive(own, sale.lineId, 1)
+      if (state === 'deleted') await deleteReturn(own)
+      await refused(sale, item, goodsBack(own, '1 of its 2 units'))
+      await refused(sale, item, state === 'deleted' ? /leave this refund parked and settle the rest in Medusa Admin/ : /Receive the rest in Medusa Admin, then run .* resume/)
+    })
+
+    it('E4 (row 10): refuses after the Admin return was recorded with same', async () => {
+      const sale = await cashSale(), item = await stop(sale), back = await adminReturn(sale)
+      await goodsParked(item, `return ${back} same`)
+      await resolve(item.id, 'return', back, 'same')
+      await refused(sale, item, /its goods are already recorded/)
+    })
+
+    const moneyStarted = /its money has started or been recorded\. Run tally-ledger-resolve \S+ resume\..* apply <medusaRefundId>.* adopt-stripe <re_id> <who>/
+    it('E5 (row 11): refuses once its money started, which the store writes before it calls the provider', async () => {
+      const sale = await cashSale(), item = goodwill(sale, 500, 'original_method')
+      let written: Awaited<ReturnType<typeof row>>
+      const pay = jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(async () => {
+        // Another connection sees it, so it is committed.
+        written = await row(item.id)
+        throw new Error('card refund interrupted')
+      })
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      pay.mockRestore()
+      expect(written!).toMatchObject({ money_started_at: expect.any(Date), medusa_refund_id: null, medusa_refunds: [{ startedAt: expect.any(String), refundId: null }] })
+      await refused(sale, item, moneyStarted)
+    })
+
+    it('E5 (row 12): refuses with one of two parts recorded and the other not started', async () => {
+      const sale = await sell(3, 1000, 600), item = await never(sale, true, goodwill(sale, 900, 'original_method'))
+      const { medusa_refunds: plan } = await row(item.id)
+      expect(plan).toEqual([expect.objectContaining({ refundId: expect.any(String) }), expect.objectContaining({ refundId: null })])
+      await setRow(item, { medusa_refunds: JSON.stringify([plan[0], { ...plan[1], startedAt: null }]) })
+      await refused(sale, item, moneyStarted)
+    })
+
+    it.each(['money_started_at', 'medusa_refund_id', 'startedAt', 'refundId'])('E5: %s alone is enough to refuse', async field => {
+      const sale = await cashSale(), item = await stop(sale), { medusa_refunds: plan } = await row(item.id)
+      await setRow(item, field === 'money_started_at' ? { money_started_at: new Date() } : field === 'medusa_refund_id' ? { medusa_refund_id: 'ref_recorded' }
+        : { medusa_refunds: JSON.stringify(plan.map(part => ({ ...part, [field]: field === 'startedAt' ? new Date().toISOString() : 'ref_recorded' }))) })
+      await refused(sale, item, moneyStarted)
+    })
+
+    it.each(['parked by a resume', 'its own requested return', 'its own return, not on the row'])('E6 (rows 13, 14): unrecorded money blocks the end until it is baselined (%s)', async state => {
+      const sale = await cashSale(), { item } = state === 'parked by a resume' ? { item: await stop(sale) } : await requested(sale)
+      let own: string | null = (await row(item.id)).return_id
+      if (state === 'its own return, not on the row') await setRow(item, { return_id: null })
+      const money = await adminRefund(sale, 10, sale.system)
+      if (state === 'parked by a resume') {
+        await resolve(item.id, 'resume')
+        expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'refund_unrecorded' } })
+        // The resume had begun its return before it saw the money.
+        own = (await row(item.id)).return_id
+      }
+      const run = `tally-ledger-resolve ${item.id}`
+      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end again\\. Nothing written\\.$`))
+      await baseline(sale.orderId, money, 'hand-made')
+      expect(await ended(sale, item, [own!])).not.toContain('Medusa shows')
+      expect(await paid(sale)).toBe(10)
+    })
+
+    async function webSale() {
+      const { api_key: key } = await post('/admin/api-keys', { title: 'Storefront', type: 'publishable' })
+      await post(`/admin/api-keys/${key.id}/sales-channels`, { add: [(await db()('store').first()).default_sales_channel_id] })
+      const store = { headers: { 'x-publishable-api-key': key.token } }
+      const { data: { cart } } = await api.post('/store/carts', { region_id: (await db()('region').where({ name: 'Europe' }).first()).id,
+        email: 'web@example.com', items: [{ variant_id: (await db()('product_variant').where({ sku: 'A' }).first()).id, quantity: 3 }],
+        shipping_address: { first_name: 'Web', last_name: 'Order', address_1: 'Alexanderplatz 3', city: 'Berlin', postal_code: '10178', country_code: 'de' } }, store)
+      const option = await db()('shipping_option as o').join('service_zone as z', 'z.id', 'o.service_zone_id').where('z.name', 'Berlin Germany').first('o.id')
+      await api.post(`/store/carts/${cart.id}/shipping-methods`, { option_id: option.id }, store)
+      const { data: { payment_collection } } = await api.post('/store/payment-collections', { cart_id: cart.id }, store)
+      await api.post(`/store/payment-collections/${payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' }, store)
+      const { data: completed } = await api.post(`/store/carts/${cart.id}/complete`, {}, store)
+      expect(completed.type).toBe('order')
+      const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+        fields: ['items.id', 'payment_collections.payments.id'], filters: { id: completed.order.id } })
+      const ids = order.payment_collections!.flatMap(c => c!.payments!.map(p => p!.id))
+      const sale: Sale = { ...await open(), orderId: completed.order.id, ids, system: ids[0], cards: [], lineId: order.items![0]!.id }
+      await post(`/admin/payments/${sale.system}/capture`)
+      await post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: location, ...items(sale.lineId, 3) })
+      return sale
+    }
+
+    it.each(['web order', 'card sale'])('E7 (row 15): ends a refund of a %s without asking a provider', async kind => {
+      const sale = kind === 'web order' ? await webSale() : await sell(3, 1000, 3000)
+      const item = await stop(sale, kind === 'web order' ? refund(sale, 1, 1190) : unit(sale))
+      if (kind === 'web order') await db()('payment').where({ id: sale.system }).update({ provider_id: 'pp_stripe_stripe' })
+      await ended(sale, item)
+      expect(await effects(sale)).toMatchObject({ returns: [], money: [], stripe: [] })
+    })
+
+    it('E7 (row 16): the unit of an ended web order refund is returned and paid once', async () => {
+      const sale = await webSale(), start = await stock(), { item, own } = await requested(sale, refund(sale, 1, 1190))
+      await ended(sale, item, [own])
+      await refunds(sale, 1, 1190)
+      expect(await paid(sale)).toBe(11.9)
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it.each([false, true])('E8 (row 17): a closed session keeps its figures (the closure names the refund: %s)', async named => {
+      const sale = await cashSale(), item = await stop(sale), { sessionId, registerId } = sale
+      const { metadata } = await db()('order').where({ id: sale.orderId }).first('metadata')
+      const openedAt = '2026-01-01T08:00:00.000Z', closedAt = '2026-01-01T18:00:00.000Z', counted = { cash: 3100 }
+      expect(await result(command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted }))).toMatchObject({ status: 'applied' })
+      expect(await result(command('register.closure.submit', { closureId: randomUUID(), sessionId, registerId, number: 1, openedAt, closedAt, counted,
+        tillExpected: counted, periodSalesTotalMinor: 3000, periodRefundsTotalMinor: 0, perpetualSalesTotalMinor: 3000, perpetualRefundsTotalMinor: 0,
+        unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [metadata.tally_client_id], movementIds: [],
+        refundIds: named ? [item.payload.clientRefundId] : [] }, 7))).toMatchObject({ status: 'applied' })
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).needs_admin_reason.reason).toBe('session_closed')
+      const closure = () => db()('tally_register_closure').where({ session_id: sessionId })
+      const before = await figures(sale), stored = await closure()
+      expect(before).toMatchObject({ expected: { cash: 3100 } })
+      expect(stored).toEqual([expect.objectContaining({ refund_ids: named ? [item.payload.clientRefundId] : [] })])
+      await ended(sale, item)
+      expect(await figures(sale)).toEqual(before)
+      expect(await closure()).toEqual(stored)
+    })
+
+    it('E9 (rows 18, 19, 29): the till gets the stored refusal, also for a cancelled order and a login that may not refund', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      await ended(sale, item)
+      const { result: stored } = await ledger(item.id), before = await effects(sale)
+      expect(stored).toMatchObject({ status: 'rejected', released: true })
+      expect(JSON.stringify(stored)).not.toMatch(new RegExp(`${WHO}|${WHY}`))
+      const email = `cashier-${randomUUID()}@example.com`, password = 'integration-test-password', auth = getContainer().resolve(Modules.AUTH)
+      const user = await getContainer().resolve(Modules.USER).createUsers({ email })
+      const { authIdentity } = await auth.register('emailpass', { body: { email, password } })
+      await auth.updateAuthIdentities({ id: authIdentity!.id, app_metadata: { user_id: user.id } })
+      await require('../../.medusa/server/src/scripts/tally-pos-roles').default({ container: getContainer(), args: [] })
+      const [role] = await getContainer().resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
+      await getContainer().resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.USER]: { user_id: user.id }, [Modules.RBAC]: { rbac_role_id: role.id } })
+      const login = await api.post('/auth/user/emailpass', { email, password })
+      const as = (body: Item) => api.post('/tally/v1/commands', { commands: [body] },
+        { headers: { Authorization: `Bearer ${login.data.token}`, 'X-Tally-Protocol': '1' }, validateStatus: () => true })
+      expect((await as(unit(sale))).data.results).toEqual([expect.objectContaining({ error: expect.objectContaining({ code: 'forbidden' }) })])
+      expect((await as(item)).data).toEqual({ results: [stored] })
+      expect(await result({ ...item, payload: { ...item.payload, totalMinor: 900 } })).toEqual({ id: item.id, status: 'rejected', error: {
+        code: 'idempotency_mismatch', message: `Command ${item.id} was already used for a different payload.` } })
+      // Medusa refuses to cancel a fulfilled order, so its status is set by hand.
+      await db()('order').where({ id: sale.orderId }).update({ status: 'canceled', canceled_at: new Date() })
+      expect(await send(item)).toEqual({ results: [stored] })
+      expect((await as(item)).data).toEqual({ results: [stored] })
+      expect(await effects(sale)).toEqual(before)
+      expect(await row(item.id)).toBeUndefined()
+    })
+
+    it("E10 (row 20): stays parked with Medusa's reason when its own return can't be cancelled", async () => {
+      const sale = await cashSale(), { item, own } = await requested(sale)
+      await post('/admin/order-edits', { order_id: sale.orderId })
+      await refused(sale, item, new RegExp(`stays parked: Medusa did not cancel its return ${own}: .*already has an existing active order change`))
+      expect((await api.delete(`/admin/order-edits/${sale.orderId}`, { headers })).status).toBe(200)
+      await ended(sale, item, [own])
+    })
+
+    it.each(['end', 'resume'])('E10 (row 21): stopped after its return was cancelled, then %s', async next => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale)
+      const before = await snapshot(sale), cancel = steps().cancelUnreceivedReturn, writes: string[] = []
+      const observe = ({ sql }: { sql: string }) => { if (/^(update|delete from) "tally_(refund|command)"/.test(sql)) writes.push(sql) }
+      jest.spyOn(steps(), 'cancelUnreceivedReturn').mockImplementationOnce(async (...args) => {
+        await cancel(...args)
+        throw new Error('stopped after Medusa cancelled the return')
+      })
+      db().on('query', observe)
+      try {
+        expect((await failure(() => end(item)))?.message).toContain('stopped after Medusa cancelled the return')
+      } finally { db().off('query', observe) }
+      expect(writes).toEqual([])
+      expect(await snapshot(sale)).toEqual(before)
+      const cancelled = { stock: start, returns: [[own, 'canceled', false]], money: [], stripe: [] }
+      expect(await effects(sale)).toEqual(cancelled)
+      if (next === 'resume') {
+        await resolve(item.id, 'resume')
+        expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return' } })
+        expect(await row(item.id)).toMatchObject({ received_at: null, money_started_at: null })
+        expect(await effects(sale)).toEqual(cancelled)
+      }
+      await ended(sale, item)
+      await refunds(sale, 3)
+    })
+
+    it('E11 (row 22): waits for no lock, and refuses during a resume', async () => {
+      const sale = await cashSale(), { item } = await requested(sale)
+      await db().transaction(async trx => {
+        await trx.raw("select pg_advisory_xact_lock(hashtext('tally_refund'), hashtext(?))", [sale.orderId])
+        await refused(sale, item, new RegExp(`^A refund of order ${sale.orderId} is in progress; try again$`))
+      })
+      const real = steps().receiveStep
+      let release = () => {}, started = () => {}
+      const held = new Promise<void>(done => { release = done }), running = new Promise<void>(done => { started = done })
+      jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+        started()
+        await held
+        return real(...args)
+      })
+      const resumed = resolve(item.id, 'resume')
+      await running
+      try { await refused(sale, item, new RegExp(`still running; run tally-ledger-resolve ${item.id} resume first; nothing written$`)) } finally {
+        release()
+        await resumed
+      }
+      expect(await row(item.id)).toMatchObject({ status: 'applied' })
+      expect(await paid(sale)).toBe(10)
+      await refused(sale, item, /applied, not needs_admin/)
+    })
+
+    it.each(['end', 'resume'])('E11 (row 22): a second %s during an end moves nothing, and the refund ends once', async second => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale), cancel = steps().cancelUnreceivedReturn
+      let release = () => {}, started = () => {}
+      const held = new Promise<void>(done => { release = done }), running = new Promise<void>(done => { started = done })
+      const spy = jest.spyOn(steps(), 'cancelUnreceivedReturn').mockImplementationOnce(async (...args) => {
+        started()
+        await held
+        return cancel(...args)
+      })
+      const first = end(item)
+      await running
+      const other = failure(() => second === 'end' ? end(item) : resolve(item.id, 'resume'))
+      // A second end is refused at once. A resume waits for the rows the end holds.
+      if (second === 'end') expect((await other)?.message).toMatch(/is in progress; try again/)
+      else expect(await Promise.race([other.then(() => 'done'), new Promise(done => setTimeout(done, 500, 'waiting'))])).toBe('waiting')
+      release()
+      await first
+      const refusal = await other
+      expect(refusal?.message).toEqual(expect.any(String))
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(await row(item.id)).toBeUndefined()
+      expect(await ledger(item.id)).toMatchObject({ status: 'rejected', result: { released: true }, needs_admin_reason: { ended: { who: WHO } } })
+      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, 'canceled', false]], money: [], stripe: [] })
+      await refunds(sale, 3)
+    })
+
+    it.each(['row', 'command', 'started money'])('E11: reads the %s again under the lock', async changed => {
+      const sale = await cashSale(), item = await stop(sale), lock = execute().takeOrderLock
+      jest.spyOn(execute(), 'takeOrderLock').mockImplementationOnce(async (...args) => {
+        if (changed === 'row') await setRow(item, { status: 'in_progress' })
+        else if (changed === 'command') await db()('tally_command').where({ id: item.id }).update({ status: 'in_progress' })
+        else await setRow(item, { money_started_at: new Date() })
+        return lock(...args)
+      })
+      expect((await failure(() => end(item)))?.message).toMatch(changed === 'started money' ? moneyStarted : /changed: it is not an order\.refund parked needs_admin; nothing written/)
+      expect(await row(item.id)).toMatchObject({ order_id: sale.orderId })
+      expect((await ledger(item.id)).needs_admin_reason.ended).toBeUndefined()
+      expect((await ledger(item.id)).status).toBe(changed === 'command' ? 'in_progress' : 'needs_admin')
+    })
+
+    it('E12 (rows 23, 24): refuses commands that are not a parked order.refund, and a missing name or reason', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      for (const words of [[], [WHO], [WHO, ' '], [' ', WHY]]) await refused(sale, item, /^Usage: .*end <who> <reason> for an order\.refund; nothing written$/, words)
+      await db()('tally_command').where({ id: item.id }).update({ status: 'in_progress' })
+      await refused(sale, item, new RegExp(`run tally-ledger-resolve ${item.id} resume first`))
+      await db()('tally_command').where({ id: item.id }).update({ status: 'needs_admin' })
+      const other = unit(sale)
+      expect(await result(other)).toMatchObject({ status: 'applied' })
+      await refused(sale, other, /applied, not needs_admin; nothing written/)
+      await ended(sale, item)
+      await refused(sale, item, /rejected, not needs_admin; nothing written/)
+      const create = await db()('tally_command').where({ type: 'order.create' }).first('id')
+      await db()('tally_command').where({ id: create.id }).update({ status: 'needs_admin' })
+      await refused(sale, create, /end is for an order\.refund; nothing written/)
+    })
+
+    it('E13 (rows 27, 28, store half): once ended, no resend and no command starts the refund again', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      await ended(sale, item)
+      const entry = await ledger(item.id), before = await everything(sale)
+      for (const [action, ...words] of [['resume'], ['resume', 'money-not-sent'], ['receive'], ['apply', 'ref_any'], ['move'], ['reject'], ['return', 'return_any', 'same']])
+        expect((await failure(() => resolve(item.id, action, ...words)))?.message).toMatch(/rejected, not needs_admin; nothing written/)
+      expect(await send(item)).toEqual({ results: [entry.result] })
+      expect(await ledger(item.id)).toEqual(entry)
+      expect(await everything(sale)).toEqual(before)
+    })
+  },
+})
