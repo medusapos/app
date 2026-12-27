@@ -6,13 +6,18 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { addRequestMetricsCollection, createRequestMetrics, persistRequestMetrics, REQUEST_METRICS_HOUR_MS, type RequestMetricsCollection } from '@tallyui/database';
 import type { PosOrder } from '@tallyui/pos';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installRequestMetering, requestMetricsFor, useRequestMetrics, useRequestMetricsPersistence } from './request-metrics';
 
 addRxPlugin(RxDBDevModePlugin);
 
 const opened: RxDatabase[] = [];
-afterEach(async () => { await Promise.all(opened.splice(0).map((db) => db.close())); });
+// Requests are stored per hour, so a run across the full hour would split them over two rows. Only the clock stands still; timers run.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T12:30:00Z') }); });
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((db) => db.close()));
+  vi.useRealTimers();
+});
 
 // The registry is module-wide, so every test meters its own store.
 let stores = 0;
