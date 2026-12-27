@@ -465,7 +465,9 @@ Section 4 let the sweeper capture a row that is `none` or `uncertain` without lo
 
 - Stripe received the expected amount: the capture is recorded in Medusa, if it isn't yet.
 - Stripe received another amount, or doesn't answer: nothing is recorded, and the row is `uncertain`. This also holds when Medusa already has the capture.
-- Stripe still holds the money: it is captured, as before.
+- Stripe still holds the money, or gives any other state: the capture is tried, as before. If Medusa already has the capture, nothing is tried and the row is `uncertain`.
+
+A row that an older plugin already marked `captured` is not looked at again.
 
 The first capture of a sale is unchanged and sends no extra read.
 
