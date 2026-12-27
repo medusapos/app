@@ -498,9 +498,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     if (allBack) return
     if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`, 'goods_returned')
     if (ownStatus === 'received' && !own.deleted_at) {
-      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? 'Leave this refund parked and settle the rest in Medusa Admin.' : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
-    if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
+      const next = back ? `If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+        : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
+      return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
+    }
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
@@ -519,24 +523,25 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
+    const end = `tally-ledger-resolve ${id} end <who> <reason>`
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
       let offeredSame = false
       for (const r of outside) {
-        if (r.owner) messages.push("If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked.")
+        if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
         else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
           if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
           messages.push(`If return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
           offeredSame = true
         }
       }
-      messages.push(offeredSame ? 'If not, this refund stays parked. Settle the rest in Medusa Admin.' : 'This refund stays parked. Settle the rest in Medusa Admin.')
+      messages.push(`${offeredSame ? 'If not, settle' : 'Settle'} the rest in Medusa Admin, then run ${end}.`)
     } else {
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
-        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, leave this refund parked and settle the rest in Medusa Admin. If not, use ${command} other.`)
-        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: a manager can end it on the till that made it, and the store keeps it parked. If this refund is for different units, use ${command} other.`)
-        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command: leave this refund parked and settle the rest in Medusa Admin.`)
+        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: settle the rest in Medusa Admin, then run ${end}. If not, use ${command} other.`)
+        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
+        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: settle the rest in Medusa Admin, then run ${end}.`)
         else {
           if (r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
           messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
@@ -620,6 +625,14 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
   }
 }
 
+export function refundCreditLines(db: Knex, refundId: string) {
+  return db('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
+    .where('f.id', refundId).whereNull('c.deleted_at').where('c.amount', '<', 0)
+    // Later order versions copy the line with a new id and created_at, preserving its original version.
+    .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
+    .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').select('c.id', 'c.amount')
+}
+
 async function runSteps(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; order: RefundOrder
   row: RefundRow; trx: Knex.Transaction; continuing: boolean; moneyNotSent?: boolean }): Promise<Run> {
   const { id, claimToken, actorId, order, row } = ctx
@@ -688,11 +701,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       if (entry.startedAt) return await park(step, unconfirmed(entry), 'money_unconfirmed')
       await probe(ctx.trx, order.id)
       if (ctx.continuing) {
-        const credit = await knex('order_credit_line as c').join('tally_refund as f', 'f.order_id', 'c.order_id')
-          .where('f.id', row.id).whereNull('c.deleted_at').where('c.amount', '<', 0)
-          // Later order versions copy the line with a new id and created_at, preserving its original version.
-          .whereRaw("coalesce(c.metadata->>'created_in_version', c.version::text) = c.version::text")
-          .whereRaw("c.created_at >= f.created_at - interval '5 minutes'").orderBy('c.id').first('c.id')
+        const [credit] = await refundCreditLines(knex, row.id)
         const goods = row.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
         const paid = plan.reduce((sum, part) => sum + (part.refundId ? part.totalMinor : 0), 0)
         const paymentMessage = paid > 0 ? `${minorToMajor(paid, order.decimals)} of this refund is already paid. This payment was not made.` : 'This run moved no money.'
