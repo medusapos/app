@@ -41,12 +41,12 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
   }
   if (action === 'adopt-stripe') {
     const stripeRefundId = words[0], who = words.slice(1).join(' ')
-    const { orderId, paymentId, refundId, amountMinor, currencyCode, creditLine, partial } =
+    const { orderId, paymentId, refundId, amountMinor, currencyCode, creditLine, message } =
       await adoptStripeRefund(container, { commandId: id, stripeRefundId, who })
     const decimals = currencyDecimals(currencyCode)
     const credit = creditLine ? `, credit line ${creditLine.id} ${minorToMajor(creditLine.amountMinor, decimals)} ${currencyCode}` : ''
     logger.info(`tally_ledger_resolve: command ${id}, order ${orderId}, payment ${paymentId}, Stripe refund ${stripeRefundId}, Medusa refund ${refundId}, ${minorToMajor(amountMinor, decimals)} ${currencyCode} recorded by ${who.trim()}${credit}`)
-    if (partial) logger.info(`The cash part is still to be paid; run tally-ledger-resolve ${id} resume before the register session closes.`)
+    if (message) logger.info(message)
     return
   }
   if (!interrupted && row?.status !== 'needs_admin') throw new Error(`Command ${id} is ${row?.status ?? 'missing'}, not needs_admin; nothing written`)
