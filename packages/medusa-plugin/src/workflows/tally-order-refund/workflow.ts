@@ -58,11 +58,11 @@ export async function requestedReturnUnits(container: MedusaContainer, returnIds
       new Map<string, number>())]))
 }
 
-// For a return_item i, count every confirmed receipt of its line, including damaged units.
-export const receivedUnitsSql = `(select coalesce(sum(coalesce(a.details#>>'{quantity,value}', a.details->>'quantity')::numeric), 0)
+// For a return_item i, count every confirmed receipt of its line, including damaged units. `only` narrows the receipts.
+export const receivedUnitsSql = (only = '') => `(select coalesce(sum(coalesce(a.details#>>'{quantity,value}', a.details->>'quantity')::numeric), 0)
   from order_change receipt join order_change_action a on a.order_change_id = receipt.id
   where receipt.return_id = i.return_id and receipt.change_type = 'return_receive' and receipt.status = 'confirmed'
-    and receipt.deleted_at is null and a.deleted_at is null and a.details->>'reference_id' = i.item_id
+    and receipt.deleted_at is null and a.deleted_at is null and a.details->>'reference_id' = i.item_id ${only}
     and a.action in ('RECEIVE_RETURN_ITEM', 'RECEIVE_DAMAGED_RETURN_ITEM'))`
 
 /**
@@ -72,7 +72,7 @@ export const receivedUnitsSql = `(select coalesce(sum(coalesce(a.details#>>'{qua
 export async function unitsBack(db: Knex, returnId: string, lines: { orderLineId: string; quantity: number }[]) {
   const items: { item_id: string; units: string }[] = await db('return_item as i').join('return as r', 'r.id', 'i.return_id').where('r.id', returnId)
     .where(item => item.whereNull('i.deleted_at').orWhereNotNull('r.deleted_at')).groupBy('i.return_id', 'i.item_id')
-    .select('i.item_id', db.raw(`${receivedUnitsSql} as units`))
+    .select('i.item_id', db.raw(`${receivedUnitsSql()} as units`))
   return { total: lines.reduce((sum, line) => sum + line.quantity, 0),
     back: lines.reduce((sum, line) => sum + Math.min(line.quantity, Math.max(0, Number(items.find(item => item.item_id === line.orderLineId)?.units ?? 0))), 0) }
 }

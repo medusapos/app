@@ -4,36 +4,44 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
+import { plainReturn } from './money-not-sent'
 import { cancelUnreceivedReturn, receivedUnitsSql, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
 
+/** What to do about units that never came back. `end` takes only a plain refund that Medusa Admin already paid. */
+export const settleInAdmin = (row: RefundRow, commandId: string, check = '') => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
+  ? `${check}settle this refund in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
+  : 'leave this refund parked and settle it in Medusa Admin.'
+export const CHECK_PAID = 'check that the customer was not already paid, '
+
 // A target is resolved even after an "other" note, so the manager can repeat or correct it.
 async function refundGoods(db: Knex, row: RefundRow, target: string | null = null, withOther = false) {
   const { rows: candidates } = await db.raw(`with candidates as (
-    select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag, r.deleted_at is not null as deleted
-    from "return" r join tally_refund f on f.id = ?
+    select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag, r.deleted_at is not null as deleted, f.since, touch.touched
+    from "return" r join (select *, created_at - ? * interval '1 minute' as since from tally_refund) f on f.id = ?
+    cross join lateral (select exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null and c.status = 'confirmed'
+      and c.change_type in ('return_request', 'exchange', 'claim', 'return_receive')
+      and (c.confirmed_at is null or c.confirmed_at >= f.since)) as touched) touch
     where r.order_id = f.order_id and r.canceled_at is null and r.status <> 'canceled'
       and (r.deleted_at is null or (r.exchange_id is null and r.claim_id is null))
       and exists (select 1 from order_change c where c.return_id = r.id and c.deleted_at is null
         and c.change_type in ('return_request', 'exchange', 'claim') and c.status = 'confirmed')
-      and (?::text = r.id or (r.id is distinct from f.return_id and exists (
-        select 1 from order_change c where c.return_id = r.id and c.deleted_at is null and c.status = 'confirmed'
-          and c.change_type in ('return_request', 'exchange', 'claim', 'return_receive')
-          and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute'))))
+      and (?::text = r.id or (r.id is distinct from f.return_id and touch.touched))
     union all
-    select c.id, 'edit', null, null, null, false from order_change c join tally_refund f on f.id = ?
+    select c.id, 'edit', null, null, null, false, null, false from order_change c join tally_refund f on f.id = ?
     where c.order_id = f.order_id and c.status = 'confirmed' and c.change_type = 'edit' and c.deleted_at is null
       and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute')
       and exists (select 1 from order_change_action a where a.order_change_id = c.id and a.deleted_at is null
         and a.action = 'ITEM_UPDATE' and a.details->>'reference_id' = any(?::text[])
         and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
-    select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received])
-      from (select i.item_id, sum(i.quantity) held, ${receivedUnitsSql} received from return_item i
+    select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received, u.before])
+      from (select i.item_id, sum(i.quantity) held, ${receivedUnitsSql()} received,
+        case when c.touched then ${receivedUnitsSql('and receipt.confirmed_at < c.since')} else 0 end before from return_item i
         where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.return_id, i.item_id) u) as units
     from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
-  [row.id, target, CLOCK_SKEW_MINUTES, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
+  [CLOCK_SKEW_MINUTES, row.id, target, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
   const others = await db('tally_refund as f').join('tally_refund as own', join => join.onVal('own.id', '=', row.id)).whereNot('f.id', row.id)
     .where(q => q.whereIn('f.id', candidates.map(r => r.tag)).orWhereIn('f.return_id', candidates.map(r => r.id)))
     .select('f.id', 'f.command_id', 'f.lines', 'f.return_id',
@@ -43,10 +51,12 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
     const noted = (id: string, goods: string) => r.notes?.some(n => n.returnId === r.id && n.refundId === id && n.goods === goods)
     const tagged = others.find(f => f.id === r.tag), recorded = others.filter(f => f.return_id === r.id)
     const units = row.lines.map(({ orderLineId, quantity }) => {
-      const [requested, received] = r.units?.[orderLineId] ?? [0, 0]
-      const held = r.deleted ? Math.max(0, received) : requested
+      const [requested, sum, earlier] = r.units?.[orderLineId] ?? [0, 0, 0]
+      const total = Math.max(0, sum), all = r.deleted ? total : requested
       const taken = recorded.reduce((sum, f) => sum + (f.lines.find(l => l.orderLineId === orderLineId)?.quantity ?? 0), 0)
-      return { orderLineId, quantity, held, free: held - taken, received: Math.max(0, received - taken) }
+      // Units received before this refund began are not its goods. An earlier refund may have recorded the same ones.
+      const before = Math.max(0, earlier), gone = Math.max(taken, before)
+      return { orderLineId, quantity, held: Math.max(0, all - before), free: all - gone, received: Math.max(0, total - gone) }
     })
     if ((!target || r.deleted) && r.status !== 'edit' && !units.some(u => u.held > 0)) return []
     if (!target && ((!withOther && noted(row.id, 'other')) || tagged?.earlier)) return []
@@ -110,11 +120,12 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         if (r.hasReceipts) {
           const direction = r.units.some(u => u.received > 0) ? `Return ${returnId} has too few received units of ${short.orderLineId}. Receive only those still missing in Medusa.`
             : `Receive return ${returnId} in Medusa first, and receive only those still missing.`
-          throw new Error(`${direction} If they did not come back, settle this refund in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>. Nothing written.`)
+          throw new Error(`${direction} If they did not come back, ${settleInAdmin(row, commandId, CHECK_PAID)} Nothing written.`)
         }
         throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       }
-      if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.`)
+      if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.${
+        r.deleted ? ` If the rest did not come back, ${settleInAdmin(row, commandId)}` : ''}`)
       for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })
       next = `If the customer is still owed this refund, run ${resume}: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${commandId} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`

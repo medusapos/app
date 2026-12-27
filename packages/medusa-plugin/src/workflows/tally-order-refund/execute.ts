@@ -22,7 +22,7 @@ import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type Pri
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
-import { goodsReturned } from './goods-returned'
+import { CHECK_PAID, goodsReturned, settleInAdmin } from './goods-returned'
 import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
@@ -523,7 +523,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       let message = `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
       if (kind === 'Return' && (r.deleted || r.status !== 'received') && r.hasReceipts) {
         if (!r.short) message += ' Enough units for this refund were already received on it. Do not receive them again.'
-        else if (!r.deleted && !r.partial) message += ` Receive only those still missing in Medusa. If they did not come back, do not use same: settle this refund in Medusa Admin, then run tally-ledger-resolve ${id} end <who> <reason>.`
+        else if (!r.deleted && !r.partial) message += ` Receive only those still missing in Medusa. If they did not come back, do not use same: ${settleInAdmin(row, id, CHECK_PAID)}`
       }
       return message
     })
@@ -531,13 +531,15 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     messages.push('This run moved no money and no stock.')
     const end = `tally-ledger-resolve ${id} end <who> <reason>`
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
+    // `same` takes a return that still misses units only once they are received.
+    const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
     if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
       let offeredSame = false
       for (const r of outside) {
         if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
         else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
-          messages.push(`If return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
+          messages.push(`${missing(r) ? 'Once the missing units are received and' : 'If'} return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
           offeredSame = true
         }
       }
@@ -550,7 +552,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: settle the rest in Medusa Admin, then run ${end}.`)
         else {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
-          messages.push(`If these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
+          messages.push(`${missing(r) && r.status !== 'received' ? 'Once the missing units are received and' : 'If'} these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
         }
       }
       const after = outside.some(r => r.deleted || (r.hasReceipts && r.status !== 'received'))
