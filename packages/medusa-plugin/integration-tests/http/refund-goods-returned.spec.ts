@@ -458,7 +458,7 @@ medusaIntegrationTestRunner({
         expect(entry.needs_admin_reason).toMatchObject({ ...reason, step: goods === 'same' ? 'refund' : reason.step,
           message: expect.stringContaining(resume) })
         if (goods === 'same') {
-          for (const text of [id, 'moved no money', 'apply <medusaRefundId>'])
+          for (const text of [id, 'moved no money', `If the customer is still owed this refund, run ${resume}: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${item.id} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`])
             expect(entry.needs_admin_reason.message).toContain(text)
         }
       } else expect(entry.needs_admin_reason).toEqual(reason)
@@ -995,6 +995,35 @@ medusaIntegrationTestRunner({
       await pending(sale, -20)
     })
 
+    it.each([['deleted', 1], ['deleted', 2], ['requested again', 1], ['requested again', 2]] as const)('G11: same cannot displace an own return with a unit back (%s, refund of %i)', async (state, quantity) => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, quantity, 1000 * quantity), 'receive'), own = (await row(item.id)).return_id
+      await receive(own, sale.lineId, 1)
+      await post(`/admin/returns/${own}/receive`)
+      if (state === 'deleted') expect((await api.delete(`/admin/returns/${own}/request`, { headers })).status).toBe(200)
+      else {
+        await post(`/admin/returns/${own}/request-items`, items(sale.lineId, 1))
+        await post(`/admin/returns/${own}/request`)
+      }
+      const id = await adminReturn(sale, 1), run = `run tally-ledger-resolve ${item.id} resume\\. Nothing written\\.$`
+      const words = quantity === 1 ? `is already received; ${run}` : state === 'deleted'
+        ? 'was deleted in Medusa after some of its units came back; leave this refund parked and settle the rest in Medusa Admin\\. Nothing written\\.$'
+        : `is partly received; receive the rest in Medusa first, then ${run}`
+      await refused(sale, item.id, new RegExp(`^This refund's own return ${own} ${words}`), id, 'same')
+      expect(await stock()).toBe(start + 2)
+    })
+
+    it('G11: same sends an own return finished in Admin with fewer units to resume', async () => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale, refund(sale, 2, 2000)), own = await beginOwn(sale, item)
+      await db()('tally_refund').where({ command_id: item.id }).update({ return_id: own })
+      await post(`/admin/returns/${own}/request-items`, items(sale.lineId, 1))
+      await post(`/admin/returns/${own}/request`)
+      await receive(own, sale.lineId, 1)
+      expect(await returns(sale).where({ id: own }).first('status')).toEqual({ status: 'received' })
+      const id = await adminReturn(sale)
+      await refused(sale, item.id, new RegExp(`^This refund's own return ${own} is already received; run tally-ledger-resolve ${item.id} resume\\. Nothing written\\.$`), id, 'same')
+      expect(await stock()).toBe(start + 2)
+    })
+
     it('J21: same prints the order balance after the return fee alongside the till payout', async () => {
       const sale = await cashSale(), item = await stop(sale)
       const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
@@ -1077,6 +1106,10 @@ medusaIntegrationTestRunner({
         const message = `Return ${id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`
         expect(await parked(sale, item)).toBe(message)
         expect(await parked(sale, item)).toBe(message)
+        const before = await row(item.id), start = await stock()
+        expect(await parked(sale, item, () => resolve(item.id, 'receive'))).toBe(message)
+        expect(await row(item.id)).toEqual(before)
+        expect(await stock()).toBe(start)
         expect(await medusa(sale)).toEqual([])
       } else await applied(sale, item, 0, 0)
     })

@@ -53,6 +53,19 @@ medusaIntegrationTestRunner({
     const endEdit = async (sale: Sale) =>
       expect((await api.delete(`/admin/order-edits/${sale.orderId}`, { headers })).status).toBe(200)
 
+    /** Deletes a return in Admin, which leaves its received units counted. */
+    async function deleteReturn(id: string) {
+      await post(`/admin/returns/${id}/receive`)
+      expect((await api.delete(`/admin/returns/${id}/request`, { headers })).status).toBe(200)
+    }
+    /** Requests units again on a return, which makes it `requested` whatever it already received. */
+    async function askAgain(sale: Sale, id: string, quantity = 1) {
+      await post(`/admin/returns/${id}/receive`)
+      await post(`/admin/returns/${id}/request-items`, items(sale.lineId, quantity))
+      await post(`/admin/returns/${id}/request`)
+      expect((await db()('return').where({ id }).first('status')).status).toBe('requested')
+    }
+
     const mixedSale = () => sell(3, 400, 800), cashSale = () => sell(3, 400, 0)
     const unit = (sale: Sale) => refund(sale, 1, 400, 'cash')
     async function refuseCard(sale: Sale) {
@@ -86,7 +99,7 @@ medusaIntegrationTestRunner({
     const reasonOf = async (item: Item) => (await ledger(item.id)).needs_admin_reason
 
     /** `receive` records the goods from one return, moves no money and leaves the refund parked under the same code, but for `goods_returned`. */
-    async function received(sale: Sale, item: Item, stockDelta = 1, returnDelta = 1) {
+    async function received(sale: Sale, item: Item, stockDelta = 1, returnDelta = 1, status: 'received' | 'requested' | 'deleted' = 'received') {
       const before = await effects(sale), prior = await row(item.id), command = await ledger(item.id)
       const money = jest.spyOn(steps(), 'moneyStep')
       await resolve(item.id, 'receive')
@@ -95,10 +108,10 @@ medusaIntegrationTestRunner({
       const after = await effects(sale), current = await row(item.id)
       expect(after).toMatchObject({ stock: before.stock + stockDelta, money: before.money, stripe: before.stripe })
       expect(after.returns).toHaveLength(before.returns.length + returnDelta)
-      expect(after.returns).toContainEqual([current.return_id, 'received'])
+      if (status !== 'deleted') expect(after.returns).toContainEqual([current.return_id, status])
       expect(current).toEqual({ ...prior, return_id: current.return_id, received_at: expect.any(Date), updated_at: expect.any(Date) })
-      // Only a return that is gone from Medusa or cancelled there is replaced.
-      if (before.returns.some(([id, status]) => id === prior.return_id && status !== 'canceled')) expect(current.return_id).toBe(prior.return_id)
+      // Only a return that is gone from Medusa or cancelled there, with no unit back on it, is replaced.
+      if (status === 'deleted' || before.returns.some(([id, status]) => id === prior.return_id && status !== 'canceled')) expect(current.return_id).toBe(prior.return_id)
       else expect(before.returns.map(([id]) => id)).not.toContain(current.return_id)
       const entry = await ledger(item.id), { reason, ...rest } = command.needs_admin_reason
       expect(entry).toEqual({ ...command, updated_at: expect.any(Date), needs_admin_reason: { ...rest, ...(reason && reason !== 'goods_returned' && { reason }), step: 'refund',
@@ -115,10 +128,10 @@ medusaIntegrationTestRunner({
       expect(await snapshot(sale)).toEqual(before)
       expect(await effects(sale)).toEqual(medusaBefore)
     }
-    /** Exactly one 4.00 in all, on the refund's own row, and a resend answers with the stored result. */
+    /** Exactly one payment in all (4.00 a unit), on the refund's own row, and a resend answers with the stored result. */
     async function settled(sale: Sale, item: Item, id?: string) {
       const refunds = await medusa(sale)
-      expect(refunds.map(part => Number(part.amount))).toEqual([4])
+      expect(refunds.map(part => Number(part.amount))).toEqual([Number(item.payload.totalMinor) / 100])
       if (id) expect(refunds[0].id).toBe(id)
       expect(stripe(sale)).toEqual([])
       expect(await row(item.id)).toMatchObject({ status: 'applied', medusa_refund_id: refunds[0].id, medusa_refunds: [{ refundId: refunds[0].id }] })
@@ -609,10 +622,8 @@ medusaIntegrationTestRunner({
       expect(await stock()).toBe(start + 1)
     })
 
-    it.each([
-      ['R22', 'Medusa Admin', 1], ['R22', 'the till', 1], ['R23', 'Medusa Admin', 2],
-    ] as const)('%s: keeps the refund parked after %s receives one unit of %i and deletes the return', async (_, by, quantity) => {
-      const sale = await cashSale(), start = await stock(), item = refund(sale, quantity, 400 * quantity, 'cash')
+    /** A refund whose own return received one unit, in Admin or by a run that stopped before it wrote that down. */
+    async function ownReceived(sale: Sale, item = unit(sale), by: 'Medusa Admin' | 'the till' = 'Medusa Admin') {
       if (by === 'the till') {
         const real = steps().receiveStep
         jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
@@ -626,14 +637,96 @@ medusaIntegrationTestRunner({
       }
       const { return_id: own, received_at } = await row(item.id)
       expect(received_at).toBeNull()
-      await post(`/admin/returns/${own}/receive`)
-      expect((await api.delete(`/admin/returns/${own}/request`, { headers })).status).toBe(200)
+      return { item, own: own as string }
+    }
+
+    // A run that received the goods again, or on a new return, would change the stock or the returns.
+    it.each([
+      ['R22', 'Medusa Admin', 'receive', 'deleted'], ['R22', 'the till', 'resume', 'deleted'],
+      ['R28', 'Medusa Admin', 'receive', 'requested'], ['R28', 'the till', 'resume', 'requested'],
+      ['R29', 'Medusa Admin', 'receive', 'requested, deleted'],
+    ] as const)('%s: records the unit %s received, by %s, from its own return (now %s)', async (_, by, action, state) => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale, unit(sale), by)
+      if (state !== 'deleted') await askAgain(sale, own)
+      if (state !== 'requested') await deleteReturn(own)
+      const returns = state === 'requested' ? [[own, 'requested']] : []
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns, money: [], stripe: [] })
+      if (action === 'receive') await received(sale, item, 0, 0, state === 'requested' ? 'requested' : 'deleted')
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 1, returns })
+      expect(await row(item.id)).toMatchObject({ return_id: own, received_at: expect.any(Date) })
+      expect(await db()('return').where({ order_id: sale.orderId })).toHaveLength(1)
+    })
+
+    it('R28: does not count a unit on an item deleted from its live return', async () => {
+      const sale = await cashSale(), item = await stop(sale, unit(sale), 'receiveStep'), { return_id: own } = await row(item.id)
+      const live = await db()('return_item').where({ return_id: own }).first()
+      await db()('return_item').insert({ ...live, id: 'retitem_deleted', received_quantity: 1, raw_received_quantity: { value: '1', precision: 20 }, deleted_at: new Date() })
+      expect(await received(sale, item, 1, 0)).toBe(own)
+    })
+
+    it('R30: does not record a refund with one of its two units back on a return requested again', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale, refund(sale, 2, 800, 'cash'))
+      await askAgain(sale, own)
+      for (const action of ['receive', 'resume'] as const)
+        expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' })).toContain(`Return ${own} of this refund is partly received in Medusa.`)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[own, 'requested']], money: [], stripe: [] })
+      await adminReceive(own, sale.lineId, 1)
+      // Medusa compares the last receipt with every request of the line, so it still calls the return partly received.
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received']], money: [], stripe: [] })
+      expect(await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'receive' })).toContain('If all of its units are already back in stock, receive nothing more')
+      await askAgain(sale, own)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, returns: [[own, 'requested']] })
+    })
+
+    it.each(['partially_received', 'received'])('R31: replaces its own return when that was confirmed empty (%s) and deleted', async status => {
+      const sale = await cashSale(), start = await stock()
+      if (status === 'received') jest.spyOn(steps(), 'cancelReturn').mockRejectedValueOnce(new Error('cancel interrupted'))
+      const item = await stop(sale, unit(sale), status === 'received' ? 'requestReturn' : 'receiveStep'), { return_id: own } = await row(item.id)
+      if (status !== 'received') await post(`/admin/returns/${own}/receive`)
+      await post(`/admin/returns/${own}/receive/confirm`)
+      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, status]], money: [], stripe: [] })
+      await deleteReturn(own)
+      expect(await parks(sale, item, 'resume', { step: 'return' })).toContain(`Return ${own} is missing.`)
+      expect(await received(sale, item)).not.toBe(own)
+      await resolve(item.id, 'resume')
+      await settled(sale, item)
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it('R32: applies an Admin refund after it records the unit of a deleted return', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale)
+      await deleteReturn(own)
+      const paid = await adminRefund(sale, 4, sale.system)
+      await received(sale, item, 0, 0, 'deleted')
+      await resolve(item.id, 'apply', paid)
+      await settled(sale, item, paid)
+      expect(await stock()).toBe(start + 1)
+    })
+
+    it.each(['deleted', 'requested'])('R33: resume looks for unrecorded money before it records a unit already back (%s return)', async state => {
+      const sale = await cashSale(), { item, own } = await ownReceived(sale)
+      await (state === 'deleted' ? deleteReturn(own) : askAgain(sale, own))
+      await adminRefund(sale, 4, sale.system)
+      const before = await effects(sale), prior = await row(item.id)
+      await resolve(item.id, 'resume')
+      expect(await reasonOf(item)).toMatchObject({ reason: 'refund_unrecorded', step: 'receive' })
+      expect(await effects(sale)).toEqual(before)
+      expect(await row(item.id)).toEqual({ ...prior, received_at: null, updated_at: expect.any(Date) })
+    })
+
+    it('R23: keeps the refund parked when its return was deleted with one of its two units back', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await ownReceived(sale, refund(sale, 2, 800, 'cash'))
+      await deleteReturn(own)
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [], money: [], stripe: [] })
       for (const action of ['resume', 'receive', 'resume'] as const) {
         expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' }))
-          .toBe(`Return ${own} of this refund was received in Medusa and then deleted there. Its units are already back. This run moved no money and no stock. Receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`)
+          .toBe(`Return ${own} of this refund was deleted in Medusa after 1 of its 2 units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`)
         expect(await db()('return').where({ order_id: sale.orderId }).select('id', 'status', 'deleted_at'))
-          .toEqual([{ id: own, status: quantity === 1 ? 'received' : 'partially_received', deleted_at: expect.any(Date) }])
+          .toEqual([{ id: own, status: 'partially_received', deleted_at: expect.any(Date) }])
       }
     })
 
@@ -662,19 +755,23 @@ medusaIntegrationTestRunner({
       expect(await received(sale, item)).not.toBe('ret_missing')
     })
 
-    it('R26: names the order edit opened just before the receive step', async () => {
+    it.each(['order edit', 'Admin return draft'])('R26: names what blocks the receive step (%s)', async obstacle => {
       const sale = await cashSale(), start = await stock(), item = await stop(sale), real = steps().receiveStep
+      let draft = ''
       jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
-        await edit(sale)
+        if (obstacle === 'order edit') await edit(sale)
+        else draft = (await post('/admin/returns', { order_id: sale.orderId, location_id: location })).return.id
         return real(...args)
       })
       const failure = await resolve(item.id, 'receive').then(() => undefined, error => error)
-      expect(failure?.message).toContain(`the refund stays parked. If an order edit is open, confirm or cancel it. Then run tally-ledger-resolve ${item.id} receive again`)
+      expect(failure?.message).toContain(`the refund stays parked. If an order edit is open, confirm or cancel it; if a return, claim or exchange was started and never finished, cancel it. Then run tally-ledger-resolve ${item.id} receive again`)
       expect(failure.message).not.toContain('Cancel an open return, claim or exchange')
       const { return_id: own } = await row(item.id)
-      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, 'requested']], money: [], stripe: [] })
-      await endEdit(sale)
+      expect(await effects(sale)).toEqual({ stock: start, returns: [[own, 'requested'], ...(draft ? [[draft, 'open']] : [])].sort(), money: [], stripe: [] })
+      if (draft) expect((await api.delete(`/admin/returns/${draft}/request`, { headers })).status).toBe(200)
+      else await endEdit(sale)
       expect(await received(sale, item, 1, 0)).toBe(own)
+      expect(await stock()).toBe(start + 1)
     })
 
     it('R27: keeps the canceled return when the lock is lost before clearing its id', async () => {

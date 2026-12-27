@@ -21,7 +21,7 @@ import { placeRounding, refundRoundingRefusal, storedCashRoundings, type CashRou
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
-  requestedReturnUnits, requestReturn } from './workflow'
+  requestedReturnUnits, requestReturn, unitsBack } from './workflow'
 import { goodsReturned } from './goods-returned'
 import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
@@ -486,20 +486,21 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
   const write = (fields: Record<string, unknown>) => knex('tally_refund').where({ id: row.id }).update({ ...fields, updated_at: knex.fn.now() })
   const stop = (step: GoodsStop['step'], message: string, reason?: GoodsStop['reason']): GoodsStop => ({ step, message, reason })
   const lines = row.lines.map(({ orderLineId, quantity, restock }) => ({ orderLineId, quantity, restock }))
+  // Every unit is already back on the refund's own return: only `received_at` is missing, and nothing may be received again.
+  let allBack = false
   const checkGoods = async (step: 'return' | 'receive') => {
     if (!ctx.continuing || row.received_at) return
     await probe(ctx.trx, order.id)
     const own = row.return_id && await knex('return').where({ id: row.return_id }).first('status', 'deleted_at', 'canceled_at')
     const ownStatus = own?.status
-    if (own?.deleted_at && (ownStatus === 'received' || ownStatus === 'partially_received'))
-      return stop('receive', `Return ${row.return_id} of this refund was received in Medusa and then deleted there. Its units are already back. This run moved no money and no stock. Receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
-    if (ownStatus === 'received') {
-      const received = await knex('return_item').where({ return_id: row.return_id }).whereNull('deleted_at')
-        .select('item_id').sum<{ item_id: string; units: string }[]>({ units: 'received_quantity' }).groupBy('item_id')
-      if (lines.every(line => Number(received.find(item => item.item_id === line.orderLineId)?.units ?? 0) >= line.quantity)) return
+    const { back, total } = own ? await unitsBack(knex, row.return_id!, lines) : { back: 0, total: 0 }
+    allBack = back > 0 && back === total && (own.deleted_at || !['partially_received', 'canceled'].includes(ownStatus))
+    if (allBack) return
+    if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    if (ownStatus === 'received' && !own.deleted_at) {
       return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. Leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
     }
-    if (ownStatus === 'partially_received') return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. If units of it are still missing, receive them in Medusa and run tally-ledger-resolve ${id} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`, 'goods_returned')
     const fresh = await loadRefundOrder(container, order.id)
     if (!fresh) throw new Error(`Order ${order.id} of refund ${row.id} is missing`)
     const { outside, noRoom } = await goodsReturned(container, fresh, row)
@@ -589,7 +590,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       }
       await probe(ctx.trx, order.id)
       try {
-        await requestReturn(container, { returnId: row.return_id!, lines, actorId })
+        if (!allBack) await requestReturn(container, { returnId: row.return_id!, lines, actorId })
       } catch (error) {
         await probe(ctx.trx, order.id)
         if (!begun) throw error
@@ -609,7 +610,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       const message = await beforeReceive?.()
       if (message) return stop(step, message, 'refund_unrecorded')
       await probe(ctx.trx, order.id)
-      await receiveStep(container, { returnId: row.return_id!, lines, actorId })
+      if (!allBack) await receiveStep(container, { returnId: row.return_id!, lines, actorId })
       await write({ received_at: new Date() })
     }
     return null
