@@ -385,10 +385,18 @@ medusaIntegrationTestRunner({
         own = (await row(item.id)).return_id
       }
       const run = `tally-ledger-resolve ${item.id}`
-      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, in exactly its amount on that payment, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
+      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, in exactly its amount on that payment, and its goods came back, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If it is this refund's money in another amount, its goods did not come back, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '10.00')], [own!])).not.toContain('Medusa shows')
       expect(await paid(sale)).toBe(10)
+    })
+
+    it('E6: unrecorded money of a refund without goods is recorded by `apply` alone', async () => {
+      const sale = await cashSale(), item = await never(sale, false, goodwill(sale, 500, 'cash')), { medusa_refunds: plan } = await row(item.id)
+      await setRow(item, { money_started_at: null, medusa_refunds: JSON.stringify(plan.map(part => ({ ...part, startedAt: null }))) })
+      await adminRefund(sale, 5, sale.system)
+      const run = `tally-ledger-resolve ${item.id}`
+      await refused(sale, item, new RegExp(`in exactly its amount on that payment, record it: run ${run} apply <medusaRefundId>\\. If it is not, run .* other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
     })
 
     async function webSale() {
@@ -727,7 +735,7 @@ medusaIntegrationTestRunner({
       const payment = order!.payments[kind === 'web' ? 0 : 1].id
       const money = await adminRefund(sale, 1, payment)
       for (const words of [[WHO, WHY], [WHO, 'other-money', WHY]]) {
-        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
+        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If it is this refund's money in another amount, its goods did not come back, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
       }
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '1.00')], [own])).not.toContain(baselineAdvice(sale))

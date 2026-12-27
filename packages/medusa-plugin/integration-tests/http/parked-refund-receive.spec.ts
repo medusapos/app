@@ -1197,10 +1197,10 @@ medusaIntegrationTestRunner({
       if (status !== 'received') expect(message).toContain(ENOUGH)
     }
     /** The refund paid its units once, after the `earlier` payments. Medusa still owes `owed` on the order. */
-    async function paidOnce(sale: Sale, item: Item, { units, owed, earlier = [] as string[] }: { units: number; owed: number; earlier?: string[] }) {
+    async function paidOnce(sale: Sale, item: Item, { units, owed, earlier = [] }: { units: number; owed: number; earlier?: (string | [string, number])[] }) {
       const current = await row(item.id), after = await effects(sale)
       expect(current).toMatchObject({ status: 'applied', received_at: expect.any(Date), medusa_refund_id: expect.any(String) })
-      expect(after).toMatchObject({ stock: units, money: [...earlier, current.medusa_refund_id].map(id => [id, 4]), stripe: [] })
+      expect(after).toMatchObject({ stock: units, money: [...earlier, current.medusa_refund_id].map(paid => Array.isArray(paid) ? paid : [paid, 4]), stripe: [] })
       const { totals } = await db()('order_summary').where({ order_id: sale.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
       expect(-Number(totals.pending_difference)).toBeCloseTo(owed, 2)
       expect(await result(item)).toMatchObject({ id: item.id, status: 'duplicate' })
@@ -1324,6 +1324,137 @@ medusaIntegrationTestRunner({
       await resolve(item.id, 'return', id, 'same')
       await resolve(item.id, 'resume')
       await paidOnce(sale, item, { units: start + 1, owed: 0 })
+    })
+
+    // D rows: two parked refunds on one Admin return R. Each unit counts for one of them only. D12 is Q7.
+    // A sale of five, as the store prices the second of four units at 4.01 after an Admin return.
+    // Medusa keeps R `partially_received` when its two requests were for different quantities.
+    /** The refund records R as its goods and is paid. */
+    async function take(item: Item, id: string) {
+      await resolve(item.id, 'return', id, 'same')
+      await resolve(item.id, 'resume')
+      const current = await row(item.id)
+      expect(current).toMatchObject({ status: 'applied', return_id: id, received_at: expect.any(Date), medusa_refund_id: expect.any(String) })
+      return current.medusa_refund_id as string
+    }
+    /** Moves R and the refunds that began before now an hour back. */
+    async function ageAll(id: string, refunds: Item[], minutes = 60) {
+      await ageReturn(id, minutes)
+      for (const { id: command_id } of refunds) await back('tally_refund', { command_id }, ['created_at', 'updated_at', 'received_at'], minutes)
+    }
+
+    it.each([['D1, D2', 5, false], ['D3', 5, true], ['D4', 3, false]])('%s: the second refund waits for its own unit (sale of %i, old unit refunded in Admin: %s)', async (_, quantity, paid) => {
+      const sale = await sell(quantity as number, 400, 0), start = await stock(), id = await adminReturn(sale)
+      await ageReturn(id)
+      const earlier = paid ? [await paidEarlier(sale)] : [], a = await stop(sale), b = await stop(sale)
+      await askAgain(sale, id, 2)
+      await adminReceive(id, sale.lineId, 1)
+      earlier.push(await take(a, id))
+      const message = await waits(sale, b, id, { status: 'partly received' })
+      expect(message.includes(`Order line ${sale.lineId} has 0 units left.`)).toBe(quantity === 3)
+      expect(message).toContain(quantity === 3 ? `Once the missing units are received and return ${id} holds` : 'Once the missing units are received and these are')
+      expect(await stock()).toBe(start + 2)
+      await adminReceive(id, sale.lineId, 1)
+      await enough(sale, b, id, 'partly received')
+      await take(b, id)
+      await paidOnce(sale, b, { units: start + 3, owed: paid ? 0 : 4, earlier })
+    })
+
+    it('D5: the only new unit belongs to the refund that took it', async () => {
+      const sale = await sell(5, 400, 0), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), b = await stop(sale)
+      await askAgain(sale, id)
+      await adminReceive(id, sale.lineId, 1)
+      await take(a, id)
+      const message = await parks(sale, b, 'resume', { reason: 'goods_returned' })
+      expect(message).toContain(`Return ${id} belongs to till refund ${(await row(a.id)).id} (command ${a.id}).`)
+      expect(message).not.toContain(`return ${id} same`)
+      await refused(sale, () => resolve(b.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
+    })
+
+    // Q10 has the same units, recorded before the new one came in.
+    it.each([1, 2])('D6: %i refunds that began earlier take the old units of one receipt, and the new unit is the last refund\'s', async count => {
+      const sale = await sell(5, 400, 0), start = await stock(), first: Item[] = [], earlier: string[] = []
+      while (first.length < count) first.push(await stop(sale))
+      const id = await adminReturn(sale, count)
+      await ageAll(id, first)
+      const item = await stop(sale)
+      await askAgain(sale, id)
+      await adminReceive(id, sale.lineId, 1)
+      for (const other of first) earlier.push(await take(other, id))
+      await enough(sale, item, id, count === 1 ? 'received' : 'partly received')
+      await take(item, id)
+      await paidOnce(sale, item, { units: start + count + 1, owed: 0, earlier })
+    })
+
+    it.each([
+      ['D7: one refund took a unit from before and one from after it', [2], false],
+      ['D7: the same, and nobody took the oldest unit', [2], true],
+      ['D9: two refunds took one unit each, and nobody took the oldest', [1, 1], true],
+    ])('%s', async (_, quantities, old) => {
+      const sale = await sell(5, 400, 0), start = await stock(), first: Item[] = [], earlier: [string, number][] = []
+      let id = old ? await adminReturn(sale) : ''
+      if (old) await ageReturn(id)
+      for (const quantity of quantities as number[]) first.push(await stop(sale, refund(sale, quantity, quantity * 400, 'cash')))
+      if (old) {
+        await askAgain(sale, id)
+        await adminReceive(id, sale.lineId, 1)
+      } else id = await adminReturn(sale)
+      await ageAll(id, first)
+      const item = await stop(sale)
+      await askAgain(sale, id, 2)
+      await adminReceive(id, sale.lineId, 1)
+      for (const other of first) earlier.push([await take(other, id), Number(other.payload.totalMinor) / 100])
+      await waits(sale, item, id, { status: 'partly received' })
+      await adminReceive(id, sale.lineId, 1)
+      await enough(sale, item, id, 'partly received')
+      await take(item, id)
+      await paidOnce(sale, item, { units: start + (old ? 4 : 3), owed: old ? 4 : 0, earlier })
+    })
+
+    it('D8: an old unit that a manager named by hand for an earlier refund is subtracted once', async () => {
+      const sale = await cashSale(), start = await stock(), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), earlier = [await take(a, id)]
+      await ageAll(id, [a], 180)
+      const b = await stop(sale)
+      await askAgain(sale, id)
+      await adminReceive(id, sale.lineId, 1)
+      await enough(sale, b, id, 'received')
+      await take(b, id)
+      await paidOnce(sale, b, { units: start + 2, owed: 0, earlier })
+    })
+
+    it('D10, D11: a unit asked for before the refund began is still out when a manager names the return', async () => {
+      const sale = await sell(5, 400, 0), start = await stock(), id = await adminReturn(sale)
+      await askAgain(sale, id)
+      await ageReturn(id)
+      const item = await stop(sale)
+      await refused(sale, () => resolve(item.id, 'return', id, 'same'),
+        `Receive return ${id} in Medusa first, and receive only those still missing. If they did not come back, ${checkPaid(item)} Nothing written.`)
+      await adminReceive(id, sale.lineId, 1)
+      await take(item, id)
+      await paidOnce(sale, item, { units: start + 2, owed: 4 })
+    })
+
+    it('D13: a deleted return holds nothing for the second refund', async () => {
+      const sale = await sell(5, 400, 0), start = await stock(), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), b = await stop(sale)
+      await askAgain(sale, id, 2)
+      await adminReceive(id, sale.lineId, 1)
+      const earlier = [await take(a, id)]
+      await deleteReturn(id)
+      await refused(sale, () => resolve(b.id, 'return', id, 'same'), 'nothing written')
+      // As in R42, the return is still named, as the other refund's.
+      const message = await parks(sale, b, 'resume', { reason: 'goods_returned' })
+      expect(message).toContain(`Return ${id} belongs to till refund ${(await row(a.id)).id} (command ${a.id}).`)
+      expect(message).not.toMatch(/Enough units|return \S+ same/)
+      await resolve(b.id, 'return', id, 'other')
+      await resolve(b.id, 'resume')
+      await paidOnce(sale, b, { units: start + 3, owed: 4, earlier })
+      expect((await effects(sale)).returns).toEqual([[(await row(b.id)).return_id, 'received']])
     })
 
     // `end` takes only a plain refund, so a refund with an adjustment is never sent to it.

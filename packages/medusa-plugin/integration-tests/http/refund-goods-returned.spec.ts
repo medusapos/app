@@ -966,6 +966,38 @@ medusaIntegrationTestRunner({
       await pending(sale, -10)
     })
 
+    // `end` refuses a refund with shipping or an adjustment once Medusa Admin paid it, so no message sends one there.
+    it.each(['plain', 'adjustment', 'shipping'])('S1, S2: how to settle the rest (%s)', async kind => {
+      const adjustment = kind === 'adjustment' ? -100 : 0
+      async function start(sale: Sale, quantity: number) {
+        const item = await stop(sale, refund(sale, quantity, quantity * 1000 + adjustment, 'original_method', adjustment))
+        if (kind === 'shipping') await db()('tally_refund').where({ command_id: item.id }).update({ shipping_minor: 100 })
+        return { item, rest: kind === 'plain' ? `ettle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
+          : 'eave this refund parked and settle the rest in Medusa Admin.' }
+      }
+      const first = kind === 'plain' ? 's' : 'l', check = (text: string, ...parts: string[]) => {
+        for (const part of parts) expect(text).toContain(part)
+        if (kind !== 'plain') expect(text).not.toContain('end <who>')
+      }
+      const partly = await cashSale(), part = await start(partly, 2), one = await adminReturn(partly)
+      check(await parked(partly, part.item), `If some are, use neither command and never run resume: ${first}${part.rest}`)
+      check(await mark(partly, part.item, one, 'other'), `If some of its units are this refund's goods, don't resume: ${first}${part.rest}`)
+
+      const empty = await sell(1, 1000, 0), none = await start(empty, 1), last = await adminReturn(empty)
+      check(await parked(empty, none.item), `return ${last} same. If not, ${first}${none.rest}`)
+      await noteOther(empty, none.item, last)
+      check(await parked(empty, none.item), `This run moved no money and no stock. ${first.toUpperCase()}${none.rest}`)
+
+      const edited = await cashSale(), cut = await start(edited, 1)
+      const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+        fields: ['fulfillments.id'], filters: { id: edited.orderId } })
+      await post(`/admin/orders/${edited.orderId}/fulfillments/${order.fulfillments![0]!.id}/cancel`)
+      await post('/admin/order-edits', { order_id: edited.orderId })
+      await post(`/admin/order-edits/${edited.orderId}/items/item/${edited.lineId}`, { quantity: 2 })
+      await post(`/admin/order-edits/${edited.orderId}/confirm`)
+      check(await parked(edited, cut.item), `never run resume for this refund: ${first}${cut.rest} If not, use tally-ledger-resolve`)
+    })
+
     it.each(['J18', 'J19'])('%s: other clears the cancelled own return and resume replaces it', async test => {
       const sale = await cashSale(), item = await stop(sale, unit(sale), 'receive'), own = (await row(item.id)).return_id
       if (test === 'J18') await post(`/admin/returns/${own}/cancel`)

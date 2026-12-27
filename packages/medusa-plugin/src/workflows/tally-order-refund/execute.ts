@@ -529,7 +529,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
-    const end = `tally-ledger-resolve ${id} end <who> <reason>`
+    const end = `tally-ledger-resolve ${id} end <who> <reason>`, settleRest = settleInAdmin(row, id, '', true)
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     // `same` takes a return that still misses units only once they are received.
     const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
@@ -543,13 +543,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
           offeredSame = true
         }
       }
-      messages.push(`${offeredSame ? 'If not, settle' : 'Settle'} the rest in Medusa Admin, then run ${end}.`)
+      messages.push(offeredSame ? `If not, ${settleRest}` : settleRest[0].toUpperCase() + settleRest.slice(1))
     } else {
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
-        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: settle the rest in Medusa Admin, then run ${end}. If not, use ${command} other.`)
+        if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
-        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: settle the rest in Medusa Admin, then run ${end}.`)
+        else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
         else {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
           messages.push(`${missing(r) && r.status !== 'received' ? 'Once the missing units are received and' : 'If'} these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)

@@ -5,16 +5,39 @@ import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
 import { plainReturn } from './money-not-sent'
-import { cancelUnreceivedReturn, receivedUnitsSql, requestedReturnUnits, unitsBack } from './workflow'
+import { cancelUnreceivedReturn, receiptsSql, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
 
-/** What to do about units that never came back. `end` takes only a plain refund that Medusa Admin already paid. */
-export const settleInAdmin = (row: RefundRow, commandId: string, check = '') => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
-  ? `${check}settle this refund in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
-  : 'leave this refund parked and settle it in Medusa Admin.'
+/** What to do about units that never came back, or the `rest`. `end` takes only a plain refund that Medusa Admin already paid. */
+export const settleInAdmin = (row: RefundRow, commandId: string, check = '', rest = false) => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
+  ? `${check}settle ${rest ? 'the rest' : 'this refund'} in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
+  : `leave this refund parked and settle ${rest ? 'the rest' : 'it'} in Medusa Admin.`
 export const CHECK_PAID = 'check that the customer was not already paid, '
+
+type Receipt = { units: number; at: string | null }
+const unitsOf = (receipts: Receipt[]) => Math.max(0, receipts.reduce((sum, receipt) => sum + receipt.units, 0))
+
+/**
+ * What is left of a line's receipts (oldest first) once each refund took its units, one refund after the other: first from
+ * receipts between its start and its recording, then from any other. A unit given to one refund is not given to the next.
+ */
+function receiptsLeft(receipts: Receipt[], refunds: { units: number; created_at: Date; received_at: Date | null }[]) {
+  // A defensive count.
+  const left = receipts.map(receipt => ({ ...receipt, units: Math.max(0, receipt.units) })), skew = CLOCK_SKEW_MINUTES * 60_000
+  for (const { units, created_at, received_at } of refunds) {
+    const inside = ({ at }: Receipt) => !at || (Date.parse(at) >= created_at.getTime() - skew
+      && (!received_at || Date.parse(at) <= received_at.getTime() + skew))
+    let missing = units
+    for (const receipt of [...left.filter(inside), ...left.filter(other => !inside(other))]) {
+      const given = Math.min(missing, receipt.units)
+      receipt.units -= given
+      missing -= given
+    }
+  }
+  return left
+}
 
 // A target is resolved even after an "other" note, so the manager can repeat or correct it.
 async function refundGoods(db: Knex, row: RefundRow, target: string | null = null, withOther = false) {
@@ -36,27 +59,31 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
       and exists (select 1 from order_change_action a where a.order_change_id = c.id and a.deleted_at is null
         and a.action = 'ITEM_UPDATE' and a.details->>'reference_id' = any(?::text[])
         and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
-    select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, array[u.held, u.received, u.before])
-      from (select i.item_id, sum(i.quantity) held, ${receivedUnitsSql()} received,
-        case when c.touched then ${receivedUnitsSql('and receipt.confirmed_at < c.since')} else 0 end before from return_item i
+    select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, jsonb_build_object('requested', u.requested, 'receipts', u.receipts))
+      from (select i.item_id, sum(i.quantity) requested, ${receiptsSql} receipts from return_item i
         where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.return_id, i.item_id) u) as units
     from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
   [CLOCK_SKEW_MINUTES, row.id, target, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
   const others = await db('tally_refund as f').join('tally_refund as own', join => join.onVal('own.id', '=', row.id)).whereNot('f.id', row.id)
     .where(q => q.whereIn('f.id', candidates.map(r => r.tag)).orWhereIn('f.return_id', candidates.map(r => r.id)))
-    .select('f.id', 'f.command_id', 'f.lines', 'f.return_id',
+    .orderByRaw('f.received_at nulls last, f.id')
+    .select('f.id', 'f.command_id', 'f.lines', 'f.return_id', 'f.created_at', 'f.received_at',
       db.raw("f.status = 'applied' and f.updated_at < own.created_at as earlier"))
-  return (candidates as { id: string; status: string; exchange_id: string; claim_id: string; tag: string; deleted: boolean
-    units: Record<string, number[]> | null; notes: { returnId: string; refundId: string; goods: string }[] | null }[]).flatMap(r => {
+  return (candidates as { id: string; status: string; exchange_id: string; claim_id: string; tag: string; deleted: boolean; since: Date; touched: boolean
+    units: Record<string, { requested: number; receipts: Receipt[] }> | null; notes: { returnId: string; refundId: string; goods: string }[] | null }[]).flatMap(r => {
     const noted = (id: string, goods: string) => r.notes?.some(n => n.returnId === r.id && n.refundId === id && n.goods === goods)
     const tagged = others.find(f => f.id === r.tag), recorded = others.filter(f => f.return_id === r.id)
     const units = row.lines.map(({ orderLineId, quantity }) => {
-      const [requested, sum, earlier] = r.units?.[orderLineId] ?? [0, 0, 0]
-      const total = Math.max(0, sum), all = r.deleted ? total : requested
-      const taken = recorded.reduce((sum, f) => sum + (f.lines.find(l => l.orderLineId === orderLineId)?.quantity ?? 0), 0)
-      // Units received before this refund began are not its goods. An earlier refund may have recorded the same ones.
-      const before = Math.max(0, earlier), gone = Math.max(taken, before)
-      return { orderLineId, quantity, held: Math.max(0, all - before), free: all - gone, received: Math.max(0, total - gone) }
+      const { requested, receipts } = r.units?.[orderLineId] ?? { requested: 0, receipts: [] }
+      const total = unitsOf(receipts), all = r.deleted ? total : requested
+      const takers = recorded.map(f => ({ ...f, units: f.lines.find(l => l.orderLineId === orderLineId)?.quantity ?? 0 }))
+      const taken = takers.reduce((sum, f) => sum + f.units, 0)
+      // Units received before this refund began are not its goods, but a manager can still name a return finished by then.
+      const oldUnits = (list: Receipt[]) => r.touched || (!r.deleted && requested > total)
+        ? unitsOf(list.filter(({ at }) => at && Date.parse(at) < r.since.getTime())) : 0
+      // Another refund may have recorded some of the old units: subtract each unit once.
+      const old = oldUnits(receipts), gone = taken + Math.min(old, oldUnits(receiptsLeft(receipts, takers)))
+      return { orderLineId, quantity, held: Math.max(0, all - old), free: all - gone, received: Math.max(0, total - gone) }
     })
     if ((!target || r.deleted) && r.status !== 'edit' && !units.some(u => u.held > 0)) return []
     if (!target && ((!withOther && noted(row.id, 'other')) || tagged?.earlier)) return []
@@ -64,7 +91,7 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
     const owner = tillMade ?? (!units.some(u => u.free > 0) ? recorded.find(f =>
       units.some(u => u.held > 0 && f.lines.some(l => l.orderLineId === u.orderLineId))) : undefined)
     const short = units.find(u => u.received < u.quantity)
-    const hasReceipts = Object.values(r.units ?? {}).some(([, received]) => received > 0)
+    const hasReceipts = Object.values(r.units ?? {}).some(({ receipts }) => unitsOf(receipts) > 0)
     return [{ ...r, owner, tillMade, partial: !!short && units.some(u => u.free < u.quantity), units, short, hasReceipts }]
   })
 }
@@ -143,7 +170,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
       warning = count === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
         : `Resume will return ${count} more units and pay for them. Use other only when the customer brought back ${count} other units.`
-      if (r.status !== 'edit' && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: settle the rest in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
+      if (r.status !== 'edit' && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}`
     }
 
     const note = { refundId: row.id, returnId, goods }
