@@ -16,7 +16,7 @@ export async function unbookedRefunds(db: Knex, orderId: string): Promise<BigNum
       select sum((t.raw_amount->>'value')::numeric) from order_transaction t
       where t.order_id = c.order_id and t.reference = 'refund' and t.reference_id = r.id and t.deleted_at is null), 0), 0)), 0)::text as missing
     from order_payment_collection c join payment p on p.payment_collection_id = c.payment_collection_id join refund r on r.payment_id = p.id
-    where c.order_id = ? and c.deleted_at is null and r.deleted_at is null`, [orderId])
+    where c.order_id = ? and c.deleted_at is null and p.deleted_at is null and r.deleted_at is null`, [orderId])
   return rows[0].missing
 }
 
