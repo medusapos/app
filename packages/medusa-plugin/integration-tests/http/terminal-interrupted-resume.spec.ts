@@ -487,6 +487,70 @@ medusaIntegrationTestRunner({
       expect((await medusa(sale)).map(part => part.id).sort()).toEqual([id, rest].sort())
     })
 
+    it.each([
+      [2, 'tally_refund'], [2, 'tally_command'], [1, 'tally_refund'], [1, 'tally_command'],
+    ] as const)('Q1 rolls back apply with %i part(s) when %s leaves needs_admin', async (parts, table) => {
+      const sale = await sell(3, 400, 800)
+      const item = await never(sale, false, parts === 2 ? refund(sale, 3, 1200) : refund(sale))
+      const id = await adminRefund(sale, parts === 2 ? 8 : 4)
+      const before = await row(item.id), { needs_admin_reason } = await ledger(item.id)
+      expect(before.medusa_refunds).toHaveLength(parts)
+      let applying: Promise<Error | null> | undefined
+      try {
+        await db().transaction(async blocker => {
+          expect(await blocker(table).where({ id: table === 'tally_refund' ? before.id : item.id })
+            .update({ status: 'in_progress' })).toBe(1)
+          const { rows: [{ pid }] } = await blocker.raw('select pg_backend_pid() as pid')
+          applying = resolve(item.id, 'apply', id).then(() => null, (error: Error) => error)
+          const deadline = Date.now() + 5000
+          while (!await db()('pg_stat_activity').where({ wait_event_type: 'Lock' }).where('query', 'ilike', `update "${table}" %`)
+            .whereRaw('? = any(pg_blocking_pids(pid))', [pid]).first('pid')) {
+            if (Date.now() >= deadline) throw new Error(`Timed out waiting for apply to block on ${table} for command ${item.id}`)
+            await new Promise(resolve => setTimeout(resolve, 25))
+          }
+        })
+        expect(await applying).toEqual(new Error(`Command ${item.id} changed while resolving; nothing written`))
+      } finally { await applying }
+      expect((await row(item.id)).medusa_refunds).toEqual(before.medusa_refunds)
+      expect((await ledger(item.id)).needs_admin_reason).toEqual(needs_admin_reason)
+    })
+
+    it.each(['refund_unrecorded', 'money_unconfirmed'])('Q2 updates the %s park after apply, then resumes only the cash', async reason => {
+      const sale = await sell(3, 400, 800), item = refund(sale, 3, 1200)
+      if (reason === 'refund_unrecorded') {
+        const receive = steps().receiveStep
+        jest.spyOn(steps(), 'receiveStep').mockImplementationOnce(async (...args) => {
+          await receive(...args)
+          await adminRefund(sale, 8)
+        })
+      } else {
+        const pay = steps().moneyStep
+        jest.spyOn(steps(), 'moneyStep').mockImplementationOnce(async (...args) => {
+          await pay(...args)
+          throw new Error('card refund interrupted before recording')
+        })
+      }
+      const response = await send(item)
+      expect(response).toMatchObject({ code: 'needs_admin', reason })
+      const before = (await ledger(item.id)).needs_admin_reason
+      const [{ id, payment_id }] = await medusa(sale)
+      expect(payment_id).toBe(sale.cards[0].id)
+      if (reason === 'refund_unrecorded') expect((await row(item.id)).money_started_at).toBeNull()
+      await expect(resolve(item.id, 'apply', id)).rejects.toThrow(new Error(
+        `Recorded ${id} on payment ${payment_id}; run tally-ledger-resolve resume to finish the rest`))
+      const park = (await ledger(item.id)).needs_admin_reason
+      expect(park).toEqual({ ...before, message: recordedPart(id, payment_id) + '1 of its 2 payments is not recorded yet. ' +
+        `If Medusa already shows a refund for this too, record it with tally-ledger-resolve ${item.id} apply <medusaRefundId>. ` +
+        `If the customer already got the rest another way, do not run resume. Otherwise run tally-ledger-resolve ${item.id} resume: it pays what is still open, or says what to check first.` })
+      expectNoAmountToPay(park.message)
+      expect(await send(item)).toEqual(response)
+      expect(await paidOut(sale)).toBe(800)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).status).toBe('applied')
+      expect(await medusa(sale)).toMatchObject([{ id, payment_id }, { payment_id: sale.system }])
+      expect(await paidOut(sale)).toBe(1200)
+    })
+
     it.each(['parked', 'interrupted'])('P13 keeps a started remainder unconfirmed after the first part was paid (%s)', async state => {
       const sale = await sell(3, 400, 800), item = await never(sale, true, refund(sale, 3, 1200))
       await refuseCash(sale)

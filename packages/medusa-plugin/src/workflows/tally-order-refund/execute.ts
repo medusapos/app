@@ -945,13 +945,22 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
         return true
       }
       entry.refundId = medusaRefundId
-      const partial = plan.some(part => !part.refundId)
+      const open = plan.filter(part => !part.refundId).length
       const rows = await trx('tally_refund').where({ id: row.id, status: 'needs_admin' }).update({ medusa_refunds: JSON.stringify(plan), updated_at: trx.fn.now(),
-        ...(partial ? {} : { status: 'applied', medusa_refund_id: plan[plan.length - 1].refundId }) })
-      if (partial) return 'partial'
+        ...(open ? {} : { status: 'applied', medusa_refund_id: plan[plan.length - 1].refundId }) })
+      if (rows !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+      if (open) {
+        const message = `Already recorded for this refund: Medusa refund ${medusaRefundId} on payment ${refund.payment_id}. ${open} of its ${plan.length} payments ${open === 1 ? 'is' : 'are'} not recorded yet. ` +
+          `If Medusa already shows a refund for this too, record it with tally-ledger-resolve ${commandId} apply <medusaRefundId>. ` +
+          `If the customer already got the rest another way, do not run resume. Otherwise run tally-ledger-resolve ${commandId} resume: it pays what is still open, or says what to check first.`
+        const commands = await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update({
+          needs_admin_reason: trx.raw("jsonb_set(needs_admin_reason, '{message}', to_jsonb(?::text))", [message]), updated_at: trx.fn.now() })
+        if (commands !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+        return 'partial'
+      }
       const commands = await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ status: 'applied',
         result: JSON.stringify(parseCommandResult(result)), needs_admin_reason: null, updated_at: trx.fn.now() })
-      if (rows !== 1 || commands !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+      if (commands !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
     })
     if (sessionClosed === 'partial') throw new Error(`Recorded ${medusaRefundId} on payment ${refund.payment_id}; run tally-ledger-resolve resume to finish the rest`)
     if (sessionClosed) throw new Error(`Refund ${row.id}'s register session is closed; moved no money and no stock; it stays parked (session_closed)`)
