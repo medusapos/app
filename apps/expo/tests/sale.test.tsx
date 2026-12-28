@@ -111,27 +111,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('sale', () => {
-  it.each([401, 500, 'forbidden rejection'])('C10/C11 Add Discount handles a coupon read failure (%s)', async failure => {
-    const signedIn = sessionFixture({ ...session, capabilities: { orderCreate: 6, coupons: true, pluginContract: 8 } });
-    vi.mocked(useSession).mockReturnValue(signedIn);
-    const read = vi.spyOn(couponReads, 'readStoreCoupons');
-    if (failure === 'forbidden rejection') read.mockRejectedValueOnce(new ConnectorUnauthorizedError('Forbidden', 403));
-    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
-      status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
-    }));
-    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
-    fireEvent.click(await screen.findByTestId('cart-add-menu'));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
-    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
-    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
-    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
-    expect(screen.getByText('No coupons found')).toBeTruthy();
-    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'SAVE' } });
-    expect(sheet.getByTestId('add-coupon-combobox').textContent).toContain('SAVE');
-  });
-
   it.each(['auth', 'refused'])('pads the receipt immediately by the fixed %s strip height, on screen only', async (kind) => {
     const view = render(<OutboxStrip><SaleHarness /></OutboxStrip>);
     addSaleLines();
@@ -506,6 +485,28 @@ describe('the paid screen network receipt', () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
   });
   afterEach(async () => { shelf.products = []; await db.close(); });
+
+  it.each([401, 500, 'forbidden rejection'])('C10/C11 Add Discount handles a coupon read failure (%s)', async failure => {
+    const signedIn = sessionFixture({ ...session, capabilities: { orderCreate: 6, coupons: true, pluginContract: 8 } });
+    vi.mocked(useSession).mockReturnValue(signedIn);
+    const read = vi.spyOn(couponReads, 'readStoreCoupons');
+    if (failure === 'forbidden rejection') read.mockRejectedValueOnce(new ConnectorUnauthorizedError('Forbidden', 403));
+    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
+      status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
+    }));
+    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    await screen.findByTestId('product-tile-Shirt');
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'SAVE' } });
+    expect(sheet.getByTestId('add-coupon-combobox').textContent).toContain('SAVE');
+  });
 
   async function completeSale(method: 'external' | 'cash') {
     await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });

@@ -440,7 +440,7 @@ describe('CouponsScreen', () => {
 
     it('S1/S2 keeps the same line until a search returns 401 and shows it again on the next letter', async () => {
       let finish!: (response: Response) => void;
-      await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }), () => page([coupons[1]]));
       vi.useFakeTimers();
       search('s');
       const line = screen.getByTestId('coupons-searching-line');
@@ -451,6 +451,25 @@ describe('CouponsScreen', () => {
       expect(rows()).toEqual(['coupon-row-SAVE10']);
       search('su');
       expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      await advance(300);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      // The text that ended in a 401 is searched for again.
+      search('s');
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+    });
+
+    it('S3 a replaced 401 does not end the newer search for the same text', async () => {
+      const finish: Array<(response: Response) => void> = [];
+      const held = () => new Promise<Response>(resolve => { finish.push(resolve); });
+      await mount(() => page([inactive]), held, held, held);
+      vi.useFakeTimers();
+      for (const text of ['s', 'su', 's']) { search(text); await advance(300); }
+      expect(finish).toHaveLength(3);
+      await act(async () => { finish[0](json({}, 401)); });
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      await act(async () => { finish[2](page([coupons[0]])); });
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(rows()).toEqual(['coupon-row-CODE0']);
     });
 
     it.each([500, 503])('S4/C9 keeps the first 100 rows and shows the error under Load more on %i', async status => {
