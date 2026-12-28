@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Card, ChevronLeftIcon, ChevronRightIcon, SettingsLayout } from '@tallyui/components';
@@ -42,6 +42,9 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
   const [chosen, setChosen] = useState(opened ?? HEALTH_PAGES[0]);
   const { width, height } = useWindowDimensions();
   const split = width >= HEALTH_SPLIT_MIN_WIDTH;
+  useEffect(() => {
+    if (split && opened) setChosen(opened);
+  }, [split, opened]);
   const page = split ? chosen : opened;
   // No title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
@@ -75,7 +78,10 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
     <SettingsLayout layout="split" testID="health-area" role="main" aria-label={HEALTH_AREA_LABEL} navSlot={
       <View testID="health-nav" className="gap-1 px-2 pb-2" style={{ paddingTop: 8 + topInset }}>
         {HEALTH_PAGES.map((entry) => <Pressable key={entry.id} testID={`health-nav-${entry.id}`} accessibilityRole="button"
-          aria-selected={chosen.id === entry.id} accessibilityState={{ selected: chosen.id === entry.id }} onPress={() => setChosen(entry)}
+          aria-selected={chosen.id === entry.id} accessibilityState={{ selected: chosen.id === entry.id }} onPress={() => {
+            setChosen(entry);
+            router.setParams({ section: entry.id });
+          }}
           className={`min-h-11 justify-center rounded-md border px-4 ${chosen.id === entry.id ? 'border-border bg-card shadow-sm' : 'border-transparent'}`}>
           <Text className="text-foreground">{entry.label}</Text>
         </Pressable>)}

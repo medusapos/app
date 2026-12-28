@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HealthCollections } from '../components/health-collections';
 import { coverage, deviceRecordCount, fetchServerCount, lastCheckText, syncDotTone, useHealthCollections } from '../lib/health-collections';
 import { authHeaders } from '../lib/pos-connector';
+import { setWindowWidth } from './window-width';
 
 const orders = new BehaviorSubject(7);
 const refunds = new BehaviorSubject(2);
@@ -35,6 +36,8 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 let productsStatus: number;
 
 beforeEach(() => {
+  vi.stubGlobal('innerHeight', window.innerHeight);
+  setWindowWidth(1024);
   vi.clearAllMocks();
   useCatalogueSnapshot.mockReturnValue(snapshot);
   measureCollectionBytes.mockImplementation(async (collection) => ({ bytes: sizes.get(collection) }));
@@ -48,7 +51,13 @@ beforeEach(() => {
     return response({ count: serverCounts[pathname] }, pathname === '/admin/products' ? productsStatus : 200);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (document.documentElement as { clientWidth?: number }).clientWidth;
+  delete (document.documentElement as { clientHeight?: number }).clientHeight;
+  window.dispatchEvent(new Event('resize'));
+});
 
 function CollectionsHarness(props: { salesStuck: number; storageBytes?: number | null }) {
   const counts = useHealthCollections(session);
@@ -268,7 +277,8 @@ it('only Products has a menu, and checking for changes syncs once', async () => 
   expect(snapshot.sync).toHaveBeenCalledTimes(1);
 });
 
-it('clears only after confirming, never on cancel', async () => {
+it.each([390, 1024])('clears only after confirming, never on cancel at %i px', async (width) => {
+  setWindowWidth(width);
   await mount();
   const title = 'Clear Products from this device?';
   for (const action of ['cancel', 'confirm']) {
@@ -291,6 +301,64 @@ it('disables the Products menu during sync', async () => {
   expect(cell('products-menu').getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(cell('products-menu'));
   expect(screen.queryByTestId('health-collection-products-clear')).toBeNull();
+});
+
+it('shows compact figures, captions and controls on a phone', async () => {
+  setWindowWidth(390);
+  await mount();
+  expect(screen.queryByText('Coverage')).toBeNull();
+  const productsRow = within(cell('products'));
+  const device = productsRow.getByTestId('health-collection-products-device');
+  expect(device.textContent).toBe('2');
+  expect(productsRow.getByTestId('health-collection-products-server').textContent).toBe('4');
+  expect(device.parentElement!.textContent).toBe('2 of 4');
+  expect(productsRow.getByTestId('health-collection-products-size').textContent).toBe('≈ 2.0 KB');
+  expect(productsRow.getByRole('progressbar', { name: '50% on this device' })).toBe(cell('products-coverage'));
+  expect(productsRow.getByRole('button', { name: 'More actions' })).toBe(cell('products-menu'));
+  expect(cell('orders-device').parentElement!.textContent).toBe("7 · this till's sales");
+  expect(screen.queryByTestId('health-collection-orders-server')).toBeNull();
+  expect(screen.queryByText("This till's")).toBeNull();
+  expect(cell('customers-server').parentElement!.textContent).toBe('5,146 in the store · searched live, never kept');
+  expect(screen.queryByTestId('health-collection-customers-device')).toBeNull();
+  expect(screen.queryByText('Searched live')).toBeNull();
+});
+
+it('shows a single dash for the figures when both counts are unknown on a phone', async () => {
+  setWindowWidth(390);
+  openProductCacheFor.mockReturnValue(undefined);
+  productsStatus = 500;
+  await mount();
+  expect(cell('products-device').textContent).toBe('—');
+  expect(cell('products-device').parentElement!.textContent).toBe('—');
+  expect(screen.queryByTestId('health-collection-products-server')).toBeNull();
+});
+
+it('omits empty coverage when both counts are zero on a phone', async () => {
+  setWindowWidth(390);
+  products.next([]);
+  serverCounts['/admin/products'] = 0;
+  await mount();
+  expect(cell('products-device').parentElement!.textContent).toBe('0 of 0');
+  expect(screen.queryByTestId('health-collection-products-coverage')).toBeNull();
+});
+
+it.each([439, 440])('uses one layout at a window width of %i before measurement', async (width) => {
+  setWindowWidth(width);
+  await mount();
+  expect(Boolean(screen.queryByText('Coverage'))).toBe(width === 440);
+  const ids = screen.getAllByTestId(/^health-collection-/).map((node) => node.dataset.testid);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+it.each([[1024, 439], [390, 440]])('uses the reported table width in a %i px window', async (windowWidth, tableWidth) => {
+  setWindowWidth(windowWidth);
+  await mount();
+  expect(Boolean(screen.queryByText('Coverage'))).toBe(windowWidth >= 440);
+  const table = cell('products').parentElement as HTMLElement & {
+    __reactLayoutHandler: (event: { nativeEvent: { layout: { width: number } } }) => void;
+  };
+  act(() => table.__reactLayoutHandler({ nativeEvent: { layout: { width: tableWidth } } }));
+  expect(Boolean(screen.queryByText('Coverage'))).toBe(tableWidth === 440);
 });
 
 it('shows device, server and coverage per row', async () => {
@@ -382,10 +450,11 @@ it('the product rows drop to a dash when the cache closes', async () => {
   expect(products.observers).toHaveLength(0);
 });
 
-it('stuck sales show a badge on Orders', async () => {
+it.each([390, 1024])('stuck sales show a badge on Orders at %i px', async (width) => {
+  setWindowWidth(width);
   const view = await mount(3);
   expect(cell('orders-stuck').textContent).toBe('3 stuck');
-  fireEvent.click(cell('orders-stuck-link'));
+  fireEvent.click(within(cell('orders')).getByTestId('health-collection-orders-stuck-link'));
   expect(push).toHaveBeenCalledWith('/orders');
   view.rerender(<CollectionsHarness salesStuck={0} />);
   expect(screen.queryByTestId('health-collection-orders-stuck')).toBeNull();
