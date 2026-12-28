@@ -31,12 +31,14 @@ export async function reconcileTerminalRefunds(container: MedusaContainer, now =
       if (page === MAX_REFUND_PAGES) logger.warn('tally refund sweep: recent refund page cap reached')
     }
   } catch { logger.warn('tally refund sweep: recent refunds unavailable'); return }
-  // A payment with capture rows of which none has its order transaction never reached the order: no refund is missing there.
+  // A payment with capture rows of which none has its order transaction never reached the order, so a refund made at Stripe
+  // isn't missing there. A refund made in Medusa is still compared: Medusa counts it, also when it failed at Stripe.
   const rows = await knex('tally_terminal_payment').distinctOn('payment_intent_id').select('payment_intent_id', 'order_id', 'payment_session_id')
     .whereIn('payment_intent_id', [...ids]).where({ state: 'recorded' }).whereNotNull('order_id').whereNull('deleted_at')
     .whereRaw(`not exists (select 1 from payment p join capture c on c.payment_id = p.id and c.deleted_at is null
       left join order_transaction t on t.reference = 'capture' and t.reference_id = c.id and t.deleted_at is null
       where p.payment_session_id = tally_terminal_payment.payment_session_id and p.deleted_at is null
+        and not exists (select 1 from refund r where r.payment_id = p.id and r.deleted_at is null)
       group by p.id having count(t.id) = 0)`).orderBy('payment_intent_id')
   await reconcileCandidates(container, rows, now, () => stripe)
 }
