@@ -6,7 +6,7 @@ import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
 import { parseCommandResult } from '../../modules/tally-ledger/command-result'
 import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
-import type { RegisterOutcome, RegisterSessionOpenV2Payload, RegisterSessionOpenInput, RegisterSessionTransitionPayload,
+import type { HeldPayment, RegisterOutcome, RegisterSessionOpenV2Payload, RegisterSessionOpenInput, RegisterSessionTransitionPayload,
   RegisterSessionTransitionInput, RegisterMovementRecordInput, RegisterMovementVoidInput, RegisterClosureSubmitInput,
   RegisterMovementRecordPayload, RegisterMovementVoidPayload, RegisterClosureSubmitV8Payload } from '../../modules/tally-register/types'
 import { approvalThresholdMinor } from '../../api/tally/v1/versions'
@@ -16,7 +16,7 @@ import { commandFingerprint } from '../tally-order-create/fingerprint'
 import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 import { clientTimeStageErrors } from '../client-time'
 import { registerPayloadErrors } from './payload-shape'
-import { holdsEveryOrder, loadSessionFigures, warnUnlisted } from './figures'
+import { holdsEveryOrder, loadSessionFigures, recordedHeldPayments, warnUnlisted } from './figures'
 
 type RegisterResult = CommandResult
 const conflictMessages = {
@@ -106,8 +106,9 @@ export async function executeRegisterCommand(container: MedusaContainer, command
             const figures = await serverFigures()
             return figures ? figures.refundsTotalMinor ?? 0 : undefined
           }
+          const recordedHeld = async (held: HeldPayment[]) => (await serverFigures())?.heldPayments ?? recordedHeldPayments(container, held)
           outcome = await service.submitClosure({ ...closing, contract: command.version, commandId: command.id,
-            thresholdMinor: approvalThresholdMinor(options), serverExpected, serverRefundsTotalMinor } satisfies RegisterClosureSubmitInput)
+            thresholdMinor: approvalThresholdMinor(options), serverExpected, serverRefundsTotalMinor, recordedHeld } satisfies RegisterClosureSubmitInput)
           // A stored closure is returned without requesting figures. Warn about omissions only after a new server decision.
           if (outcome.kind === 'ok' && await loaded) {
             await warnUnlisted(container, closing.sessionId).catch(() => { /* advisory only */ })
