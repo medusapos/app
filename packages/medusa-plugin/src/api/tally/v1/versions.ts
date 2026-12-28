@@ -17,7 +17,8 @@ export const LINE_TAX = { none: false, classes: false }
 // Version 4 adds the optional openingFloat to the closure (TallyUI 6.11.0, desk ruling 2026-12-04); the other commands are unchanged at 4.
 // Version 5 adds the optional countNote to the closure (TallyUI #1218, desk ruling 2026-12-14); the other commands are unchanged at 5.
 // Version 7 adds heldPayments and refundIds to the closure. Version 6 is reserved for money in store units.
-export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 7]
+// Version 8 adds leftOut and latePayments to the closure (TallyUI 6.58.0); the other commands are unchanged at 8.
+export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 7, 8]
 // The order.refund versions this plugin accepts (TallyUI ADR-080, ADR 0026).
 // Version 2 adds cashRoundingMinor (TallyUI#1530, ADR 0026 decision 9).
 export const SUPPORTED_ORDER_REFUND_VERSIONS: readonly number[] = [1, 2]
@@ -65,8 +66,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 36 adds editProductDetails on GET /tally/v1/permissions: Medusa's own product update permission for this login (AUDIT 30, desk 2026-12-24)
 // Contract 37 adds POST /tally/v1/release-approvals for parked refunds and reader payments
 // Contract 38 adds POST /tally/v1/payment-outcomes for card payments taken on the store reader
+// Contract 39 adds leftOut and latePayments on each GET /tally/v1/registers/{id}/closures row and on GET /tally/v1/closures/{id} (register 8)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 38
+export const PLUGIN_CONTRACT = 39
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

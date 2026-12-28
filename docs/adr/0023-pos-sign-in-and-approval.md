@@ -223,3 +223,17 @@ A second limit: a refund that was finished before the resume, but whose cash was
 Besides these, the stored figure and a later reading can differ when a listed sale arrives after the close, or while the close is being stored, when the store refuses, after the close, a sale the closure counted, and when a later closure claims a held payment that this closure counted through its listed sale.
 
 A sale finished as its register closed is in no closure: not in the one that closed, and not in the next session's. Once the closure is stored, its cash is not in any expected figure. If it was in the drawer when the drawer was counted, it shows as a surplus there; if it stays in the drawer, it is part of the float counted at the next opening. The till's Orders list marks the sale.
+
+## Amendment to closure figures: card payments left out (2026-12-27)
+
+From register version 8 a closure can carry two lists, `leftOut` and `latePayments`. The contract is TallyUI's `payment-outcomes-v1.md`.
+
+**What a closure leaves out.** A card payment on the store's reader can be failed or unconfirmed at the close. The till names it in `leftOut.paymentIds`, and that closure then doesn't count it, neither at the close nor in a later reading. The store accepts only a payment that isn't cash and that a sale recorded as a payment on the store's own reader; a lookup or a failed attempt on the reader isn't enough. Any other id is ignored and its payment still counts, so the difference shows as a variance when the till counts that method. Without that rule a till could name a cash payment and lower the cash it must account for.
+
+An order in `leftOut.orderIds` leaves only the sales count. It stays in the closure's `orderIds`, so its cash still counts, and so does a payment of it that isn't left out.
+
+**Lists that contradict each other.** The store doesn't look at another closure's `leftOut`. When one closure leaves a payment out and another names it in `heldPayments`, the other one counts it. So does a closure that lists the order of a payment without a session of its own, when the closure that left the payment out didn't list that order. The store can't tell which of two such lists is right, and no till sends them, so it compares nothing.
+
+**What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
+
+**What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.

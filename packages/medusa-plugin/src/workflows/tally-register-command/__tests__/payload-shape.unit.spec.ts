@@ -78,6 +78,54 @@ describe('closure refundIds', () => {
   })
 })
 
+describe('closure leftOut and latePayments', () => {
+  const validate = (fields: object, version = 8) => registerPayloadErrors('register.closure.submit', { ...closure, ...fields }, version)
+  const late = { clientOrderId: 'o', clientPaymentId: 'p', sessionId: 's', state: 'captured', amountMinor: 1000 }
+  const rate = { ratePpm: 190000, code: 'VAT', netMinor: -840, taxMinor: -160 }
+  const undone = { ...late, state: 'failed', amountMinor: 0, saleCount: -1, taxRates: [rate] }
+
+  it('accepts version 8 with neither field, with empty lists and with full rows', () => {
+    const ids = ['a', 'x'.repeat(64)]
+    for (const fields of [{}, { leftOut: { orderIds: [], paymentIds: [] }, latePayments: [] },
+      { leftOut: { orderIds: ids, paymentIds: ids }, heldPayments: [], refundIds: [] },
+      { latePayments: [late, { ...undone, clientPaymentId: 'q' }, { ...late, clientPaymentId: 'r', amountMinor: -5, saleCount: 1, taxRates: [] },
+        { ...late, clientPaymentId: 't', amountMinor: 0 }, { ...undone, clientPaymentId: 'u', taxRates: [{ ratePpm: 0, netMinor: 0, taxMinor: 0 }] }] },
+      { latePayments: Array.from({ length: 1500 }, (_, index) => ({ ...late, clientPaymentId: `p${index}` })) },
+    ]) expect(validate(fields)).toEqual([])
+  })
+
+  it.each([
+    [null, 'leftOut'], [[], 'leftOut'], [{ paymentIds: [] }, 'leftOut.orderIds'], [{ orderIds: [] }, 'leftOut.paymentIds'],
+    [{ orderIds: 'o', paymentIds: [] }, 'leftOut.orderIds'], [{ orderIds: [], paymentIds: [1] }, 'leftOut.paymentIds[0]'],
+    [{ orderIds: [''], paymentIds: [] }, 'leftOut.orderIds[0]'], [{ orderIds: [], paymentIds: ['x'.repeat(65)] }, 'leftOut.paymentIds[0]'],
+    [{ orderIds: ['o\0'], paymentIds: [] }, 'leftOut.orderIds[0]'], [{ orderIds: ['o', 'o'], paymentIds: [] }, 'leftOut.orderIds[1]'],
+    [{ orderIds: [], paymentIds: ['p', 'p'] }, 'leftOut.paymentIds[1]'], [{ orderIds: [], paymentIds: [], extra: 1 }, 'leftOut.extra'],
+  ])('refuses leftOut %j and names %s', (leftOut, field) => {
+    expect(validate({ leftOut })).toEqual([expect.stringContaining(`payload.${field}:`)])
+  })
+
+  it.each([
+    [null, 'latePayments'], [{}, 'latePayments'], [[null], 'latePayments[0]'], [[late, late], 'latePayments[1].clientPaymentId'],
+    ...(['clientOrderId', 'clientPaymentId', 'sessionId'] as const).flatMap(key => [undefined, 1, '', 'x'.repeat(65), 'x\0']
+      .map(value => [[{ ...late, [key]: value }], `latePayments[0].${key}`] as const)),
+    [[{ ...late, state: 'open' }], 'latePayments[0].state'], [[{ ...late, amountMinor: 1.5 }], 'latePayments[0].amountMinor'],
+    [[{ ...late, amountMinor: undefined }], 'latePayments[0].amountMinor'], [[{ ...late, extra: 1 }], 'latePayments[0].extra'],
+    [[{ ...late, saleCount: 1 }], 'latePayments[0].taxRates'], [[{ ...late, taxRates: [] }], 'latePayments[0].saleCount'],
+    [[{ ...undone, saleCount: 0 }], 'latePayments[0].saleCount'], [[{ ...undone, taxRates: {} }], 'latePayments[0].taxRates'],
+    [[{ ...undone, taxRates: [null] }], 'latePayments[0].taxRates[0]'],
+    ...([['ratePpm', -1], ['ratePpm', 1.5], ['ratePpm', undefined], ['code', ''], ['code', 1], ['code', 'V\0'],
+      ['netMinor', 1.5], ['netMinor', undefined], ['taxMinor', '1'], ['taxMinor', undefined], ['extra', 1]] as const)
+      .map(([key, value]) => [[{ ...undone, taxRates: [{ ...rate, [key]: value }] }], `latePayments[0].taxRates[0].${key}`] as const),
+  ])('refuses latePayments %j and names %s', (latePayments, field) => {
+    expect(validate({ latePayments })).toEqual([expect.stringContaining(`payload.${field}:`)])
+  })
+
+  it.each([1, 2, 3, 4, 5, 7])('refuses both as unknown fields at version %i', version => {
+    expect(validate({ leftOut: { orderIds: [], paymentIds: [] }, latePayments: [] }, version)).toEqual(['leftOut', 'latePayments']
+      .map(field => `payload.${field}: unknown field for register.closure.submit version ${version}`))
+  })
+})
+
 it('a v5 closure accepts countNote', () => {
   expect(registerPayloadErrors('register.closure.submit', { ...closure, countNote: 'counted\u0007 twice' }, 5)).toEqual([])
 })
