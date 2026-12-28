@@ -26,10 +26,10 @@ it.each([[undefined, 500], [0, 0], [250, 250], [-1, 500], [1.5, 500], [Infinity,
 })
 
 it('accepts supported register versions, subject to the optional minimum', () => {
-  expect(SUPPORTED_REGISTER_VERSIONS).toEqual([1, 2, 3, 4, 5, 7])
-  for (const version of [1, 2, 3, 4, 5, 7]) expect(registerVersionAccepted(version, {})).toBe(true)
+  expect(SUPPORTED_REGISTER_VERSIONS).toEqual([1, 2, 3, 4, 5, 7, 8])
+  for (const version of [1, 2, 3, 4, 5, 7, 8]) expect(registerVersionAccepted(version, {})).toBe(true)
   for (const version of [1, 2]) expect(registerVersionAccepted(version, { minRegisterContract: 3 })).toBe(false)
-  for (const version of [3, 4, 5, 7]) expect(registerVersionAccepted(version, { minRegisterContract: 3 })).toBe(true)
+  for (const version of [3, 4, 5, 7, 8]) expect(registerVersionAccepted(version, { minRegisterContract: 3 })).toBe(true)
   expect(registerVersionAccepted(6, {})).toBe(false)
   expect(registerVersionAccepted(6, { minRegisterContract: 3 })).toBe(false)
 })
@@ -46,13 +46,13 @@ it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 38 and order.refund [1, 2] on /info', async () => {
-  expect(PLUGIN_CONTRACT).toBe(38)
+it('V1: advertises plugin contract 39 and order.refund [1, 2] on /info', async () => {
+  expect(PLUGIN_CONTRACT).toBe(39)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1, 2])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 38, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 39, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1, 2] } }))
 })
 

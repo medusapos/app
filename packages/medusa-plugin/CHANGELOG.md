@@ -4,6 +4,7 @@
 
 ### Added
 
+- **A register closure can leave out failed and unconfirmed card payments**, and list the ones decided later (`leftOut` and `latePayments`, register version 8). `GET /tally/v1/registers/{id}/closures` and `GET /tally/v1/closures/{id}` return both (plugin contract 39).
 - **`POST /tally/v1/payment-outcomes`** tells the till what happened to its reader payments (plugin contract 38). For this the 15-minute check now also follows a failed payment whose hold is still open, for 30 days. If Stripe took that payment in full after all, the capture is recorded in Medusa, so an order that looked unpaid can become paid. Migration: a new nullable column, `hold_released`, on `tally_terminal_payment`.
 - **An unconfirmed card payment is compared with Stripe before it is recorded.** The 15-minute check, and a sale the till sends again, now read the payment at Stripe first, also when an earlier try never got as far as the capture and when Medusa already has the capture. If Stripe received another amount than the sale expects, or doesn't answer, the plugin records nothing. The payment stays unconfirmed, and for another amount the log asks for a person to check it. Before, the full amount was recorded whatever Stripe had received. A sale sent again waits for one answer from Stripe per unconfirmed card.
 - **`GET` and `POST /tally/v1/orders/:id/note`** read and change the note of a finished order, for logins that Medusa lets edit orders (plugin contract 35).
