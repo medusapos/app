@@ -9,6 +9,7 @@ import { customerAddressLines } from '../lib/customer-address-lines';
 import { DEFAULT_CUSTOMER_COLUMNS, DEFAULT_CUSTOMER_COLUMN_ORDER, type CustomerColumn, type CustomerColumnSettings } from '../lib/customer-columns';
 import { formatShortDay } from '../lib/format-date';
 import { AppText as Text } from './app-text';
+import { useTableColumnWidths } from './table-column-widths';
 
 // v2 shows rows below 768 px, like the Sale: the table's columns are too narrow to read.
 export const PHONE_BREAKPOINT = 768;
@@ -18,6 +19,9 @@ type SortField = typeof sortFields[number];
 export const isCustomerSortField = (field: string): field is SortField => sortFields.some((id) => id === field);
 // v2's opening order for the customers table.
 export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc' };
+
+// The columns that share the free width, and so can be resized; Avatar and Actions are fixed.
+const SHARES = { id: 1, firstName: 1, lastName: 1, email: 2, billing: 2, shipping: 2, createdAt: 1 };
 
 // v2's customers table, with a multi-line billing address. Below PHONE_BREAKPOINT it is v2's phone list instead: one row
 // per customer, avatar, name over email, billing city and country at the right, as in v2's customers/row.tsx.
@@ -32,6 +36,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   const setSort = onSortChange ?? setLocalSort;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const visible = order.filter((id) => columns[id]);
+  const widths = useTableColumnWidths<CustomerColumn>('customers', visible, SHARES);
   const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
   if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const activeSort = sort; // v2's DataTable only hides the column, so its sort stays active.
@@ -62,9 +67,9 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
       : <View key={customer.id} {...rowProps(customer)} className={className}>{leading}<View className="min-w-0 flex-1">{body}</View>{trailing}</View>;
   })}</View>;
   const sticky = Platform.OS === 'web';
-  const sortHead = (field: SortField, label: string, className?: string) => {
+  const sortHead = (field: SortField, label: string) => {
     const dir = activeSort?.field === field ? activeSort.dir : null;
-    return <TableHead key={field} className={className} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+    return <TableHead key={field} {...widths.head(field, label)} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`customers-sort-${field}`}
         className="min-w-0 shrink flex-row items-center"
         onPress={() => setSort(sort?.field === field ? { field, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { field, dir: 'asc' })}>
@@ -75,10 +80,11 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
             : <ChevronDownIcon size={14} className="text-muted-foreground" />}
         </View> : null}
       </Pressable>
+      {widths.handle(field, label)}
     </TableHead>;
   };
   return (
-    <Table testID="customers-table" className="w-full">
+    <Table testID="customers-table" className={`w-full ${widths.tableClass}`}>
       <TableHeader style={sticky ? { display: 'contents' } : undefined}>
       <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
@@ -87,8 +93,11 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           case 'id': return sortHead('id', 'ID');
           case 'firstName': return sortHead(id, 'First name');
           case 'lastName': return sortHead(id, 'Last name');
-          case 'email': return sortHead(id, 'Email', 'flex-[2]');
-          case 'billing': case 'shipping': return <TableHead key={id} className="flex-[2]"><TableText numberOfLines={1}>{id === 'billing' ? 'Billing address' : 'Shipping address'}</TableText></TableHead>;
+          case 'email': return sortHead(id, 'Email');
+          case 'billing': case 'shipping': {
+            const label = id === 'billing' ? 'Billing address' : 'Shipping address';
+            return <TableHead key={id} {...widths.head(id, label)}><TableText numberOfLines={1}>{label}</TableText>{widths.handle(id, label)}</TableHead>;
+          }
           case 'createdAt': return sortHead(id, 'Date created');
           case 'actions': return onOpen ? <TableHead key={id} className="w-10 flex-none" /> : null;
         } })}
@@ -97,15 +106,15 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         const props = { ...rowProps(customer), className: 'flex-1 flex-row items-center' };
         const cell = `customer-cell-${customer.id}`;
         const cells = <>
-          {visible.map((id) => { switch (id) {
+          {widths.cells((id) => { switch (id) {
             case 'avatar': return <TableCell key={id} testID={`${cell}-avatar`} className="w-16 flex-none justify-center">
               <Avatar fallback={avatarInitials(customer.name)} tone="primary" />
             </TableCell>;
             case 'id': return <TableCell key={id} testID={`${cell}-id`}><Text numberOfLines={1} className="text-foreground">{customer.id}</Text></TableCell>;
             case 'firstName': return <TableCell key={id} testID={`${cell}-first`}><Text className="text-foreground">{customer.firstName ?? ''}</Text></TableCell>;
             case 'lastName': return <TableCell key={id} testID={`${cell}-last`}><Text className="text-foreground">{customer.lastName ?? ''}</Text></TableCell>;
-            case 'email': return <TableCell key={id} testID={`${cell}-email`} className="flex-[2]"><Text numberOfLines={1} className="text-foreground">{customer.email ?? ''}</Text></TableCell>;
-            case 'billing': case 'shipping': return <TableCell key={id} testID={`${cell}-${id}`} className="flex-[2]">
+            case 'email': return <TableCell key={id} testID={`${cell}-email`}><Text numberOfLines={1} className="text-foreground">{customer.email ?? ''}</Text></TableCell>;
+            case 'billing': case 'shipping': return <TableCell key={id} testID={`${cell}-${id}`}>
               {customerAddressLines(customer[id]).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
             </TableCell>;
             case 'createdAt': return <TableCell key={id} testID={`${cell}-created`}><Text className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell>;

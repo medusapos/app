@@ -12,7 +12,7 @@ import {
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, inCategory, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Order, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -76,6 +76,7 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
+import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -799,6 +800,22 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onViewStateChange({ ...viewState, categoryId: next.categoryId, sort: nextSort });
     }
   };
+  // Clear all, and the empty list's Clear filters. In Stock is set back even when it looks unchanged here: Catalogue's own
+  // clear, just before this runs, may have switched it off.
+  const clearAllFilters = () => {
+    onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
+    setInStock(initialInStock.current);
+  };
+  // v2's sentence for a search or filters that find nothing (AUDIT 3). An open category tile is the place, not a filter.
+  const emptyPlace = productSettings.browse === 'tiles' && labels.category !== null ? viewState.categoryId : null;
+  const placeCount = useMemo(() => emptyPlace === null ? sorted.length
+    : sorted.filter((doc) => inCategory(doc, emptyPlace, catalogueTraits)).length, [sorted, emptyPlace, catalogueTraits]);
+  const noResults = sorted.length > 0 && (catalogueQuery.trim() !== '' || activeFilterCount > 0) ? {
+    title: catalogueEmptyTitle({ query: catalogueQuery, category: productSettings.browse === 'chips' ? labels.category : null, onSale,
+      inStock: filters.inStock && !initialInStock.current, tag: labels.tag, collection: labels.collection,
+      place: emptyPlace === null ? null : labels.category, count: placeCount }),
+    onClear: clearAllFilters,
+  } : undefined;
   // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
   // the panel starts.
   const [settingsSheet, setSettingsSheet] = useState<ProductSettingsSheet>('closed');
@@ -858,7 +875,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
-      pullError={error}
+      pullError={error} noResults={noResults}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
@@ -882,10 +899,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       }} termPills={termPills} termPicks={termPicks}
       filterBarAccessory={<>
         {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
-        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={() => {
-          onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
-          if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
-        }}><UiText>Clear all</UiText></Button>}
+        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={clearAllFilters}><UiText>Clear all</UiText></Button>}
         <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames} query={catalogueQuery}
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}

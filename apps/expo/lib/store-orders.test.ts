@@ -124,8 +124,9 @@ describe('storeOrderDetailFigures', () => {
       totalMinor: 2400,
     });
     expect(storeOrderDetailFigures(plain)).toEqual({
-      lineItems: [{ name: 'Blue shirt', quantity: 2, unitPrice: '€12.00', total: '€24.00' }], subtotal: '€24.00', tax: '€0.00', total: '€24.00', taxLines: [],
+      lineItems: [{ name: 'Blue shirt', quantity: 2, unitPrice: '€12.00', total: '€24.00' }], subtotal: '€24.00', total: '€24.00', taxLines: [],
     });
+    expect(storeOrderDetailFigures(plain)).not.toHaveProperty('tax');
     const full = storeOrder('order_2', {
       lines: [{ id: 'l1', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 240, totalMinor: 1000, taxMinor: 200 }],
       shipping: [{ name: 'Courier', totalMinor: 500, taxMinor: 100 }],
@@ -182,12 +183,25 @@ describe('storeOrderDetailFigures', () => {
     expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'Tax exempt', amount: '€0.00' }]);
   });
 
-  it('shows one fees row for all receipt fees', () => {
+  it('L7: keeps the Tax row beside a store rate line of zero', () => {
+    const figures = storeOrderDetailFigures(storeOrder('order_9', { taxLines: [{ label: 'Zero rated', ratePpm: 0, amountMinor: 0 }] }));
+    expect(figures.tax).toBe('€0.00');
+    expect(figures.taxLines).toEqual([{ label: 'Zero rated 0%', amount: '€0.00' }]);
+  });
+
+  it('L9: keeps a negative tax', () => {
+    const figures = storeOrderDetailFigures(storeOrder('order_10', { taxMinor: -240, totalMinor: -1440 }));
+    expect(figures).toMatchObject({ tax: '-€2.40', taxLines: [] });
+  });
+
+  it('names each store fee and keeps one fees row for them all', () => {
     const order = storeOrder('order_3', {
       fees: [{ name: 'Handling', totalMinor: 150, taxMinor: 0 }, { name: 'Gift wrap', totalMinor: 75, taxMinor: 0 }],
       totalMinor: 225,
     });
-    expect(storeOrderDetailFigures(order).fees).toBe('€2.25');
+    const figures = storeOrderDetailFigures(order);
+    expect(figures.feeLines).toEqual([{ name: 'Handling', amount: '€1.50' }, { name: 'Gift wrap', amount: '€0.75' }]);
+    expect(figures.fees).toBe('€2.25');
   });
 
   it('leaves the fees row out when the fees come to zero, keeps free shipping and a negative fee', () => {
