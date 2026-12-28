@@ -31,7 +31,7 @@ vi.mock('../lib/customer-billing', async (original) => ({
   ...await original<typeof import('../lib/customer-billing')>(), loadCustomerAddresses: vi.fn(),
 }));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
-  Stack: { Screen: ({ options }: { options: { headerRight: () => ReactNode } }) => options.headerRight() } }));
+  Stack: { Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => options.headerRight?.() ?? null } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));

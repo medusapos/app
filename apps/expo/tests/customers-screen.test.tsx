@@ -990,7 +990,7 @@ describe('with searchCustomersPage', () => {
     fireEvent.click(screen.getByTestId('customers-refresh'));
     expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).toBe('true');
     await debounce();
-    expect(screen.getByTestId('customers-retry')).toBeTruthy();
+    expect(screen.getByTestId('customers-refresh-failed')).toBeTruthy();
     expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).not.toBe('true');
   });
 
@@ -1012,22 +1012,64 @@ describe('with searchCustomersPage', () => {
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
   });
 
-  it('a failed refresh shows the error and Retry in the card and drops the count and Load more', async () => {
+  it('keeps both pages and continues paging after a failed refresh, until a fresh answer replaces them', async () => {
     render(<CustomersScreen />);
     await debounce();
-    expect(count()).toBe('Showing 2 of 120');
-    expect(screen.getByTestId('customers-load-more')).toBeTruthy();
+    searchCustomersPage.mockResolvedValueOnce({ customers: [{ id: 'nia', name: 'Nia' }], total: 1234 });
+    await loadMore();
+    const list = screen.getByTestId('customers-list');
+    list.scrollTop = 500;
 
     searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
     fireEvent.click(screen.getByTestId('customers-refresh'));
     await debounce();
 
-    const card = within(screen.getByTestId('customers-table-card'));
-    expect(card.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
-    expect(card.getByRole('button', { name: 'Retry loading customers' })).toBe(card.getByTestId('customers-retry'));
-    expect(screen.queryByTestId('customers-count')).toBeNull();
-    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+    const toast = within(screen.getByTestId('customers-refresh-failed'));
+    expect(toast.getByText("Couldn't refresh.")).toBeTruthy();
+    expect(toast.getByText(NETWORK_ERROR_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
+    expect(screen.getByTestId('customers-list').scrollTop).toBe(500);
+    for (const id of ['ada', 'grace', 'nia']) expect(screen.getByTestId('customer-row-' + id)).toBeTruthy();
+    expect(count()).toBe(`Showing 3 of ${(1234).toLocaleString()}`);
+    await loadMore();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 3 });
+    expect(screen.getByTestId('customers-refresh-failed')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
+    await debounce();
+    expect(screen.queryByTestId('customer-row-nia')).toBeNull();
+    expect(count()).toBe('Showing 2 of 120');
+  });
+
+  it.each(['new search', 'empty refresh'])('offers Retry with no rows or toast after a failed %s', async action => {
+    if (action === 'empty refresh') searchCustomersPage.mockResolvedValueOnce({ customers: [], total: 0 });
+    render(<CustomersScreen />);
+    await debounce();
+    searchCustomersPage.mockRejectedValueOnce(new Error('offline'));
+    if (action === 'new search') typeQuery('new');
+    else fireEvent.click(screen.getByTestId('customers-refresh'));
+    await debounce();
+    expect(screen.getByTestId('customers-retry')).toBeTruthy();
     expect(screen.queryAllByTestId(/^customer-row-/)).toHaveLength(0);
+    expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
+  });
+
+  it('ignores a superseded refresh failure and reports a current 401 without a toast', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    let reject!: (error: Error) => void;
+    searchCustomersPage.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    await debounce();
+    typeQuery('ada');
+    await act(async () => { reject(new Error('offline')); });
+    expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
+    await debounce();
+    searchCustomersPage.mockRejectedValueOnce(new ConnectorUnauthorizedError('expired', 401));
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    await debounce();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
   });
 
   it('shows the footer and refresh while a message shows', () => {
@@ -1144,6 +1186,32 @@ describe('with searchCustomersPage', () => {
       vi.advanceTimersByTime(16);
       fireEvent.scroll(list, { target: { scrollTop: 600 } });
       expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for page 2 again on a scroll after a failed refresh replaced the running page 2', async () => {
+      searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>(() => {}));
+      fireEvent.scroll(list, { target: { scrollTop: 560 } });
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, '', { limit: 50, page: 2 });
+      searchCustomersPage.mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(screen.getByTestId('customers-refresh'));
+      await debounce();
+      expect(screen.getByTestId('customers-refresh-failed')).toBeTruthy();
+      expect(searchCustomersPage).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(16);
+      await act(async () => { fireEvent.scroll(list, { target: { scrollTop: 580 } }); });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(4);
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, '', { limit: 50, page: 2 });
+    });
+
+    it('drops the rows of the old text when Refresh is pressed right after typing and fails', async () => {
+      typeQuery('new');
+      searchCustomersPage.mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(screen.getByTestId('customers-refresh'));
+      await debounce();
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'new', { limit: 50, page: 1 });
+      expect(screen.getByTestId('customers-retry')).toBeTruthy();
+      expect(screen.queryAllByTestId(/^customer-row-/)).toHaveLength(0);
+      expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
     });
 
     it('waits for Load more after a failure, then loads page 3 only on a downward scroll', async () => {

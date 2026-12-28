@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthPage, useHealthOverview } from '../components/health-section';
 import * as collections from '../lib/health-collections';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
+import * as logging from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
 import * as storageUsage from '../lib/storage-usage';
@@ -317,6 +318,14 @@ describe('Store health pages', () => {
     const repeated = within(lines[1]!);
     expect(repeated.getByTestId('settings-health-log-scope').textContent).toBe('sale');
     expect(repeated.getByTestId('settings-health-log-count').textContent).toBe('×3');
+  });
+
+  it('groups both numbers in the log footer', async () => {
+    saleLogger.info('Register opened');
+    const entries = Array.from({ length: 1234 }, () => logging.recentLogs()[0]!);
+    vi.spyOn(logging, 'recentLogs').mockReturnValue(entries);
+    await mount();
+    expect(text('settings-health-logs-showing')).toBe(`Showing ${(1234).toLocaleString()} of ${(1234).toLocaleString()}`);
   });
 
   it('logs: counts, pills and search', async () => {
