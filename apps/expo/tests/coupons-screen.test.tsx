@@ -8,7 +8,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
 import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
 
-const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
+const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/coupons',
@@ -111,6 +111,23 @@ describe('CouponsScreen', () => {
     sessionState.session!.capabilities!.pluginContract = 17;
     info = () => json({ contracts: {}, pluginContract: 17 });
   };
+
+  it.each([31, 8, 17, 33])('C1/C2 first read on contract %i reports a 401 and offers Retry', async contract => {
+    sessionState.session!.capabilities!.pluginContract = contract;
+    await mount(() => json({}, 401));
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('coupons-error').textContent).toBe(COUPONS_ERROR_TEXT);
+    expect(screen.getByTestId('coupons-retry').textContent).toBe('Retry');
+    expect(screen.queryByTestId('coupons-loading')).toBeNull();
+  });
+
+  it('C7 ignores a 401 after the area closes', async () => {
+    let finish!: (response: Response) => void;
+    await mount(() => new Promise(resolve => { finish = resolve; }));
+    cleanup();
+    await act(async () => { finish(json({}, 401)); });
+    expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+  });
 
   describe('coupon pages', () => {
     const coupons = Array.from({ length: 150 }, (_, i) => ({ ...inactive, id: `promo_${i}`, code: `CODE${i}` }));
@@ -355,7 +372,7 @@ describe('CouponsScreen', () => {
       expect(urls()).toEqual([url + '0', url + '0&q=summer']);
     });
 
-    it('S3 retains current rows while searching and ignores a late answer for an older query', async () => {
+    it.each([200, 401])('S3/C6 retains current rows and ignores a late %i for an older query', async status => {
       let finish!: (response: Response) => void;
       const pending = new Promise<Response>(resolve => { finish = resolve; });
       await mount(() => page([inactive]), () => pending, () => page([coupons[1]]));
@@ -367,18 +384,69 @@ describe('CouponsScreen', () => {
       await advance(300);
       expect(urls()).toEqual([url + '0', url + '0&q=old', url + '0&q=new']);
       expect(rows()).toEqual(['coupon-row-CODE1']);
-      await act(async () => { finish(page([coupons[0]])); });
+      await act(async () => { finish(status === 200 ? page([coupons[0]]) : json({}, status)); });
+      expect(rows()).toEqual(['coupon-row-CODE1']);
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('C3 reports a 401 on Load more and keeps the loaded page and its button', async () => {
+      await mount(first, () => json({}, 401));
+      fireEvent.click(more());
+      await settle();
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(coupons.slice(0, 100).map(coupon => `coupon-row-${coupon.code}`));
+      expect(more().textContent).toBe('Load more');
+      expect(more().hasAttribute('disabled') || more().getAttribute('aria-disabled') === 'true').toBe(false);
+      expect(screen.queryByTestId('coupons-load-more-error')).toBeNull();
+    });
+
+    it('ignores a Load more 401 after Refresh replaces its page', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive], 2), () => new Promise(resolve => { finish = resolve; }), () => page([coupons[1]]));
+      fireEvent.click(more());
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await settle();
+      await act(async () => { finish(json({}, 401)); });
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
       expect(rows()).toEqual(['coupon-row-CODE1']);
     });
 
-    it('S4 keeps the first 100 rows and shows the error under Load more on failure', async () => {
-      await mount(first, () => json({}, 503));
+    it.each(['Refresh', 'Clear and Refresh'])('C4 reports a 401 on %s and ends the refresh', async action => {
+      await mount(() => page([inactive]), () => json({}, 401));
+      const refresh = screen.getByTestId('coupons-refresh');
+      if (action === 'Refresh') fireEvent.click(refresh);
+      else {
+        fireEvent.contextMenu(refresh);
+        fireEvent.click(screen.getByTestId('coupons-clear-refresh'));
+      }
+      expect(refresh.getAttribute('aria-busy')).toBe('true');
+      await settle();
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      expect(screen.getByTestId('coupons-refresh').getAttribute('aria-busy')).not.toBe('true');
+    });
+
+    it('C5 reports a search 401 and keeps the previous rows without a pending search', async () => {
+      await mount(() => page([inactive]), () => json({}, 401));
+      vi.useFakeTimers();
+      search('summer');
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      await advance(300);
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(screen.queryByTestId('coupons-searching')).toBeNull();
+    });
+
+    it.each([500, 503])('S4/C9 keeps the first 100 rows and shows the error under Load more on %i', async status => {
+      await mount(first, () => json({}, status));
       fireEvent.click(more());
       await settle();
       expect(rows()).toEqual(coupons.slice(0, 100).map(coupon => `coupon-row-${coupon.code}`));
       expect(footer()).toBe('Showing 100 of 150');
       expect(more().textContent).toBe('Load more');
       expect(screen.getByTestId('coupons-load-more-error').textContent).toBe(COUPONS_ERROR_TEXT);
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
     });
 
     it('S5 on contract 31 reads once, filters locally and keeps the listing footer', async () => {
@@ -685,8 +753,9 @@ describe('CouponsScreen', () => {
     expect(rows()).toEqual([]);
   });
 
-  it('shows the error on a 500 and the rows after Retry', async () => {
-    await mount(() => json({}, 500), () => json(listBody([save10, flat5])));
+  it.each([403, 404, 500, 'offline'])('C8 shows the error on %s and the rows after Retry', async failure => {
+    await mount(() => failure === 'offline' ? Promise.reject(new Error('offline')) : json({}, Number(failure)), () => json(listBody([save10, flat5])));
+    expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
     expect(screen.getByTestId('coupons-error').textContent).toBe(COUPONS_ERROR_TEXT);
     expect(screen.queryByTestId('coupons-admin-note')).toBeNull();
     fireEvent.click(screen.getByTestId('coupons-retry'));

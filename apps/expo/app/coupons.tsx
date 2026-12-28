@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
+import { ConnectorUnauthorizedError } from '@tallyui/core';
 import { Button, Card, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
@@ -51,6 +52,7 @@ export default function CouponsScreen() {
 }
 
 function CouponsList({ session }: { session: Session }) {
+  const { reportUnauthorized } = useSession();
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const columns = useCouponColumns(defaultStorage(), session.baseUrl, session.email);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
@@ -109,9 +111,16 @@ function CouponsList({ session }: { session: Session }) {
       setRefreshing(false);
       if (answer && !pageQuery) setStoreTotal({ count: answer.count, truncated: answer.truncated });
       setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
+    }, (error) => {
+      if (current !== request.current) return;
+      setRefreshing(false);
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setList(prev => prev.state === 'ready' && prev.coupons.length ? prev : { state: 'error' });
+        reportUnauthorized();
+      } else setList({ state: 'error' });
     });
     return () => { ++request.current; };
-  }, [contract, session, reads, paged, pageQuery]);
+  }, [contract, session, reads, paged, pageQuery, reportUnauthorized]);
 
   const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
   const loaded = list.state === 'ready' ? list.coupons : [];
@@ -120,7 +129,16 @@ function CouponsList({ session }: { session: Session }) {
     if (!paged || list.state !== 'ready') return;
     const current = ++request.current;
     setMore('loading');
-    const page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset });
+    let page;
+    try { page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset }); }
+    catch (error) {
+      if (current !== request.current) return;
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setMore('idle');
+        reportUnauthorized();
+      } else setMore('error');
+      return;
+    }
     if (current !== request.current) return;
     if (!page) { setMore('error'); return; }
     if (!needle) setStoreTotal({ count: page.count, truncated: page.truncated });
@@ -131,7 +149,7 @@ function CouponsList({ session }: { session: Session }) {
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
-  const pendingSearch = paged && list.state === 'ready' && needle !== list.query;
+  const pendingSearch = paged && list.state === 'ready' && needle !== list.query && (refreshing || needle !== pageQuery);
   const searching = pendingSearch && shown.length > 0;
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
@@ -161,7 +179,7 @@ function CouponsList({ session }: { session: Session }) {
       onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
       <Button variant="outline" testID="coupons-load-more" onPress={loadMore}
-        disabled={more === 'loading' || refreshing || pageQuery !== needle}>
+        disabled={more === 'loading' || refreshing || pageQuery !== needle || list.query !== needle}>
         <ButtonText>{more === 'loading' ? 'Loading…' : 'Load more'}</ButtonText>
       </Button>
       {more === 'error' && <Text testID="coupons-load-more-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>}

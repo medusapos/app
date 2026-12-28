@@ -5,7 +5,7 @@ import { useContext } from 'react';
 import { createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
+import { ConnectorUnauthorizedError, formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { Cart, orderReference, Receipt, Tender } from '@tallyui/components';
@@ -21,6 +21,7 @@ import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../
 import { savePrintingSettings } from '../lib/printing-settings';
 import { fetchStoreSettings, loadCachedSettings, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { useSession } from '../lib/session-context';
+import * as couponReads from '../lib/store-coupons';
 import { sessionFixture } from './session-fixture';
 import { capabilities } from './pos-connector-mock';
 import ProductsScreen from '../app/index';
@@ -110,6 +111,27 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('sale', () => {
+  it.each([401, 500, 'forbidden rejection'])('C10/C11 Add Discount handles a coupon read failure (%s)', async failure => {
+    const signedIn = sessionFixture({ ...session, capabilities: { orderCreate: 6, coupons: true, pluginContract: 8 } });
+    vi.mocked(useSession).mockReturnValue(signedIn);
+    const read = vi.spyOn(couponReads, 'readStoreCoupons');
+    if (failure === 'forbidden rejection') read.mockRejectedValueOnce(new ConnectorUnauthorizedError('Forbidden', 403));
+    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
+      status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
+    }));
+    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'SAVE' } });
+    expect(sheet.getByTestId('add-coupon-combobox').textContent).toContain('SAVE');
+  });
+
   it.each(['auth', 'refused'])('pads the receipt immediately by the fixed %s strip height, on screen only', async (kind) => {
     const view = render(<OutboxStrip><SaleHarness /></OutboxStrip>);
     addSaleLines();
