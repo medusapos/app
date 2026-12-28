@@ -61,12 +61,14 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const [shippingFields, setShippingFields] = useState(() => billingFields(storedShipping));
   const [sameAsBilling, setSameAsBilling] = useState(() => shippingIsBilling({ billing: stored, shipping: storedShipping }));
   const [billingStatus, setBillingStatus] = useState(customer && loadAddresses ? 'loading' : 'ready');
+  const [addressAttempt, setAddressAttempt] = useState(0);
   const [companyOpen, setCompanyOpen] = useState(() => !!customer?.company?.trim());
   const [open, setOpen] = useState(() => openBlocks({ billing: stored, shipping: storedShipping }));
   const countryValid = billingCountryValid(fields);
   const shippingCountryValid = sameAsBilling || billingCountryValid(shippingFields);
   useEffect(() => {
     if (!customer || !loadAddresses) return;
+    setBillingStatus('loading');
     let live = true; // a load that settles after the editor closes changes nothing
     void loadAddresses().then((addresses) => {
       if (!live) return;
@@ -83,11 +85,11 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
     });
     return () => { live = false; };
-  }, []);
+  }, [customer?.id, addressAttempt]);
   async function submit() {
-    if (saving || values.email.trim() === '' || !countryValid || !shippingCountryValid) return;
+    if (saving || !countryValid || !shippingCountryValid) return;
     if (!EMAIL_SHAPE.test(values.email.trim())) {
-      setEmailError('Invalid email address');
+      setEmailError(values.email.trim() ? 'Invalid email address' : 'Enter an email address');
       return;
     }
     setSaving(true);
@@ -116,6 +118,12 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       setSaving(false);
     }
   }
+  const addressError = billingStatus === 'failed' && <>
+    <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
+    <Button variant="outline" className="self-start" testID="customer-addresses-retry" onPress={() => setAddressAttempt(addressAttempt + 1)}>
+      <Text>Retry</Text>
+    </Button>
+  </>;
   const form = <>
     <CustomerForm values={values} emailError={emailError ?? undefined} onChangeField={(field, value) => {
       setValues((current) => ({ ...current, [field]: value }));
@@ -124,13 +132,13 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       showAddress={false} showCompany={!optionalDetails || companyOpen} taxIds={taxIds} />
     {optionalDetails && <View className="gap-3 px-4 pt-4">
       <Text className="text-sm font-medium text-muted-foreground">Addresses and other optional details</Text>
-      {billingStatus === 'failed' && <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>}
+      {addressError}
     </View>}
     {(!optionalDetails || open.billing) && <View className="gap-3 p-4">
       <Text className="text-sm font-medium text-foreground">Billing address</Text>
       <AddressGrid fields={fields} disabled={billingStatus !== 'ready'} countryTestID="customer-billing-country"
         onChange={(field, value) => setFields((current) => ({ ...current, [field]: value }))} />
-      {billingStatus === 'failed' && <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>}
+      {!optionalDetails && addressError}
       {!countryValid && <Text className="text-sm text-destructive">{BILLING_COUNTRY_HINT}</Text>}
     </View>}
     {(!optionalDetails || open.shipping) && <View className="gap-3 p-4">
@@ -175,7 +183,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     </View>}
   </>;
   const shown = message ? <Text accessibilityRole="alert" className="text-sm text-destructive">{message}</Text> : null;
-  const saveButton = <Button testID="customer-save" disabled={saving || values.email.trim() === '' || !countryValid || !shippingCountryValid}
+  const saveButton = <Button testID="customer-save" disabled={saving || !countryValid || !shippingCountryValid}
     onPress={submit}>
     <Text>{saving ? 'Saving…' : saveLabel}</Text>
   </Button>;

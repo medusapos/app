@@ -81,6 +81,12 @@ function classes(node: Element): string[] {
 }
 
 describe('CustomersScreen', () => {
+  it.each([360, 1024])('leaves the search box unfocused at width %i', (width) => {
+    setWindowWidth(width, 740);
+    render(<CustomersScreen />);
+    expect(document.activeElement).not.toBe(screen.getByTestId('customers-search'));
+  });
+
   it('shows the Offline mark before the search while offline', () => {
     vi.mocked(useNetworkOnline).mockReturnValue(false);
     render(<CustomersScreen />);
@@ -128,7 +134,11 @@ describe('CustomersScreen', () => {
     expect(sheetClasses).not.toContain('max-h-[90%]');
     expect(within(editor).getByRole('heading', { name: 'Edit Ada Lovelace' })).toBeTruthy();
     changeField('First name', 'Augusta');
-    fireEvent.click(screen.getByTestId('customer-editor-x'));
+    const scroll = screen.getByTestId('customer-form-scroll');
+    expect(scroll.contains(screen.getByPlaceholderText('First name'))).toBe(true);
+    expect(scroll.contains(screen.getByTestId('customer-save'))).toBe(false);
+    expect(scroll.contains(screen.getByTestId('customer-close'))).toBe(false);
+    fireEvent.click(screen.getByTestId('customer-close'));
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(updateCustomer).not.toHaveBeenCalled();
   });
@@ -149,8 +159,12 @@ describe('CustomersScreen', () => {
   it('keeps unsaved typing when switching from JSON back to View', async () => {
     await editAda();
     changeField('First name', 'Augusta');
+    changeField('Phone number', '+44 2');
     fireEvent.click(screen.getByTestId('customer-editor-tab-json'));
+    expect(screen.queryByRole('button', { name: 'Save customer' })).toBeNull();
     fireEvent.click(screen.getByTestId('customer-editor-tab-view'));
+    expect(screen.getByDisplayValue('+44 2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save customer' })).toBeTruthy();
     expect((screen.getByPlaceholderText('First name') as HTMLInputElement).value).toBe('Augusta');
   });
 
@@ -229,6 +243,7 @@ describe('CustomersScreen', () => {
     changeField('email@example.com', 'changed@example.com');
     await saveCustomer();
     expect(within(screen.getByTestId('customer-editor')).getByRole('alert').textContent).toBe(CUSTOMER_SAVE_FAILED);
+    expect(screen.getByTestId('customer-form-scroll').contains(screen.getByText(CUSTOMER_SAVE_FAILED))).toBe(false);
     expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
   });
 
@@ -321,8 +336,11 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customer-editor-tab-view')).toBeNull();
     expect(screen.queryByTestId('customer-editor-tab-json')).toBeNull();
     expect(within(screen.getByTestId('customer-save')).getByText('Add Customer')).toBeTruthy();
-    expect(screen.getByTestId('customer-save').getAttribute('aria-disabled')).toBe('true');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Enter an email address');
+    expect(createCustomer).not.toHaveBeenCalled();
     changeField('email@example.com', 'new@example.com');
+    expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
     changeField('First name', 'Nia');
     await saveCustomer();
     expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: 'new@example.com', firstName: 'Nia' });

@@ -258,3 +258,26 @@ test('on a phone the Customers area lists rows, not a wide table, and a row open
   await row.click();
   await expect(page.getByTestId('customer-editor')).toBeVisible();
 });
+
+test('on a 360 × 740 phone Save stays in view while both customer addresses scroll', async ({ page }) => {
+  const email = `footer-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-search').fill(email);
+  await page.getByTestId(`customer-row-${id}`).click();
+  await page.getByTestId('customer-add-billing').click();
+  await page.getByTestId('customer-add-shipping').click();
+  await page.getByTestId('customer-shipping-different').click();
+  const scroll = page.getByTestId('customer-form-scroll');
+  const save = page.getByTestId('customer-save');
+  await scroll.evaluate(el => { el.scrollTop = 0; });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(async () => {
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    expect(await scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    await expect(save).toBeInViewport({ ratio: 1, timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+});

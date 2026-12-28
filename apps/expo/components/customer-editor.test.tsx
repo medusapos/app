@@ -55,6 +55,54 @@ it('disables Save and shows Saving… until the save finishes', async () => {
 });
 
 describe('CustomerEditor billing', () => {
+  it.each([{ mode: 'Add', customer: null, email: '\u00a0' }, { mode: 'Edit', customer: ada, email: '' }])(
+    'shows the email error for a blank address on $mode', async ({ customer, email }) => {
+      const save = vi.fn();
+      render(<CustomerEditor customer={customer} save={save} onUnauthorized={vi.fn()} />);
+      changeForm('email@example.com', email);
+      await submit();
+      expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Enter an email address');
+      expect(save).not.toHaveBeenCalled();
+      changeForm('email@example.com', 'fixed@example.com');
+      expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+    });
+
+  it.each([false, true])('retries the addresses and keeps the typed name (optionalDetails: %s)', async (optionalDetails) => {
+    const { load, settle } = deferredLoad({ billing: stored });
+    load.mockRejectedValueOnce(new Error('offline'));
+    const save = vi.fn();
+    render(<CustomerEditor customer={ada} optionalDetails={optionalDetails} loadAddresses={load} save={save} onUnauthorized={vi.fn()} />);
+    await screen.findByText(BILLING_LOAD_FAILED);
+    changeForm('First name', 'Augusta');
+    fireEvent.click(screen.getByTestId('customer-addresses-retry'));
+    expect(screen.queryByTestId('customer-addresses-retry')).toBeNull();
+    expect(screen.queryByText(BILLING_LOAD_FAILED)).toBeNull();
+    if (optionalDetails) expect(screen.getByTestId('customer-add-billing').getAttribute('aria-disabled')).toBe('true');
+    else expect(input('City').readOnly).toBe(true);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(input('City').value).toBe('London');
+    expect(screen.getByDisplayValue('Augusta')).toBeTruthy();
+    change('City', 'Leeds');
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ firstName: 'Augusta' }), { ...stored, city: 'Leeds' }, undefined);
+  });
+
+  it.each([false, true])('reports a retry 401 only while the editor is open (closed: %s)', async (closed) => {
+    let reject!: (error: Error) => void;
+    const load = vi.fn(() => new Promise<{}>((_, fail) => { reject = fail; })).mockRejectedValueOnce(new Error('offline'));
+    const onUnauthorized = vi.fn();
+    const view = render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={onUnauthorized} />);
+    fireEvent.click(await screen.findByTestId('customer-addresses-retry'));
+    if (closed) view.unmount();
+    await act(async () => { reject(new ConnectorUnauthorizedError('expired', 401)); });
+    expect(onUnauthorized).toHaveBeenCalledTimes(closed ? 0 : 1);
+    if (!closed) {
+      expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect(screen.getByTestId('customer-addresses-retry')).toBeTruthy();
+    }
+  });
+
   it('sends the new billing address with trimmed names and an uppercase country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const loadAddresses = vi.fn();

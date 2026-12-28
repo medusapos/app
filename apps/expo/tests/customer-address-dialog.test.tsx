@@ -101,6 +101,7 @@ describe('CustomerAddressDialog', () => {
     setup(async () => null);
     await settle();
     expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
     expect(screen.queryByTestId('customer-save')).toBeNull();
   });
 
@@ -110,6 +111,40 @@ describe('CustomerAddressDialog', () => {
     expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
     expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByTestId('customer-save')).toBeNull();
+  });
+
+  it.each([ada, null])('retries a failed read through a 401 and loads the store answer %j', async (answer) => {
+    let resolve!: (customer: Customer | null) => void;
+    const { getCustomer, onUnauthorized } = setup(async () => { throw new Error('offline'); });
+    await settle();
+    getCustomer.mockRejectedValueOnce(new ConnectorUnauthorizedError('expired', 401))
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-address-retry')); });
+    expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId('customer-address-retry'));
+    expect(screen.getByText(CUSTOMER_LOADING)).toBeTruthy();
+    expect(screen.getByTestId('customer-address-close')).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
+    expect(getCustomer.mock.calls).toEqual([['ada'], ['ada'], ['ada']]);
+    await act(async () => { resolve(answer); });
+    if (answer) expect(input('City').value).toBe('London');
+    else expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
+  });
+
+  it.each([null, 'nia'])('ignores a late retry 401 after moving to %s', async (id) => {
+    let reject!: (error: Error) => void;
+    const { getCustomer, onUnauthorized, rerender } = setup(async () => { throw new Error('offline'); });
+    await settle();
+    getCustomer.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }))
+      .mockResolvedValue({ id: 'nia', name: 'Nia', email: 'nia@example.com' });
+    fireEvent.click(screen.getByTestId('customer-address-retry'));
+    rerender(id);
+    await act(async () => { reject(new ConnectorUnauthorizedError('expired', 401)); });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    if (id) expect(screen.getByDisplayValue('nia@example.com')).toBeTruthy();
+    else expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
   });
 
   it('stays open with the network message when the update fails', async () => {
