@@ -492,32 +492,64 @@ function CardReadersSection({ session }: { session: Session }) {
   // The till may have read the readers long ago, so opening reads them again. After the hook above, so its own first read is joined.
   useEffect(() => { void rereadStoreTerminal(session.baseUrl); }, [session.baseUrl]);
   const mode = cardPaymentMode(TILL_PAYMENT_METHODS);
-  const [read, setRead] = useState<{ providers: PaymentProvider[] | null; contract: number | null }>({ providers: null, contract: null });
-  useEffect(() => {
-    let mounted = true;
+  // An undefined answer is not in yet; a null one failed. Kept with the session it answers, so another session starts at loading.
+  const sessionKey = `${session.baseUrl} ${session.token}`;
+  const [read, setRead] = useState<{ session: string; providers?: PaymentProvider[] | null; contract?: number | null }>({ session: sessionKey });
+  const [retrying, setRetrying] = useState(false);
+  const { providers, contract } = read.session === sessionKey ? read : {};
+  // Each new read outdates the one before it; so does a new session, or closing the section.
+  const lastRead = useRef(0);
+  function readStoreAnswers() {
+    const id = ++lastRead.current;
     const regionId = loadCachedPricing(defaultStorage(), session.baseUrl)?.pricingContext?.region_id;
-    Promise.all([fetchPaymentProviders(session, undefined, regionId), readPluginContractVersion(session)])
-      .then(([providers, contract]) => { if (mounted) setRead({ providers, contract }); });
-    return () => { mounted = false; };
+    return { isLast: () => lastRead.current === id,
+      providers: fetchPaymentProviders(session, undefined, regionId), contract: readPluginContractVersion(session) };
+  }
+  useEffect(() => {
+    const answers = readStoreAnswers();
+    setRead({ session: sessionKey });
+    setRetrying(false);
+    void answers.providers.then((providers) => { if (answers.isLast()) setRead((current) => ({ ...current, providers })); });
+    void answers.contract.then((contract) => { if (answers.isLast()) setRead((current) => ({ ...current, contract })); });
+    return () => { lastRead.current += 1; };
   }, [session.baseUrl, session.token]);
+  // Waits for the terminal too, so a store whose readers are now on never reads as having none in between.
+  async function retry() {
+    setRetrying(true);
+    const answers = readStoreAnswers();
+    const [providers, contract] = await Promise.all([answers.providers, answers.contract, rereadStoreTerminal(session.baseUrl)]);
+    if (!answers.isLast()) return;
+    setRead({ session: sessionKey, providers, contract });
+    setRetrying(false);
+  }
   // Only a plugin on contract 6 marks its terminal providers and answers for the till's region.
-  const current = read.contract !== null && read.contract >= CARD_READERS_PLUGIN_CONTRACT;
-  const readers = current ? (read.providers ?? []).filter((provider) => provider.terminal) : [];
-  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} onRetry={() => rereadStoreTerminal(session.baseUrl)} methodName={mode?.method} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
+  const current = typeof contract === 'number' && contract >= CARD_READERS_PLUGIN_CONTRACT;
+  const failed = contract === null || (current && providers === null);
+  const loading = contract === undefined || (current && providers === undefined);
+  const readers = current ? (providers ?? []).filter((provider) => provider.terminal) : [];
+  const how = mode && `At checkout, pick ${mode.method}, take the payment on the card terminal, then type its receipt number in Terminal reference.`;
+  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} onRetry={() => rereadStoreTerminal(session.baseUrl)} methodName={mode?.method} /><PaymentProvidersGroup providers={providers ?? []} /></>;
   return <><SettingsGroup title="Card readers" testID="settings-card-readers" description="Readers this till can take card payments with.">
     {readers.map((reader, index) => <SettingsRow key={reader.id} label={reader.name} testID={`settings-card-reader-${reader.id}`} divider={index > 0} action={
       <Text testID={`settings-card-reader-${reader.id}-state`} className="max-w-40 text-right text-sm text-muted-foreground">Not paired</Text>
     } />)}
     {mode ? <View className={`gap-2 px-4 pb-4${readers.length ? ' pt-2' : ''}`}>
+      {loading ? <Text testID="settings-card-readers-loading" className="text-sm text-muted-foreground">Loading card readers…</Text> : null}
+      {failed ? <View className="items-start gap-2">
+        <Text testID="settings-card-readers-read-failed" role="alert" className="text-sm text-destructive">Couldn't read this store's card readers. Check the connection and try again.</Text>
+        <Button variant="ghost" className="min-h-11" testID="settings-card-readers-read-retry" disabled={retrying} onPress={() => { void retry(); }}>
+          <TallyText>Retry</TallyText>
+        </Button>
+      </View> : null}
       <Text testID="settings-card-readers-how" className="text-sm text-muted-foreground">{readers.length
         ? 'These readers take payments from the till once the store turns on card readers. Until then, take the payment on the reader, then type its receipt number in Terminal reference at checkout.'
-        : `No card readers are set up for this store. At checkout, pick ${mode.method}, take the payment on the card terminal, then type its receipt number in Terminal reference.`}</Text>
-      {read.contract !== null && !current ? <Text testID="settings-card-readers-update" className="text-sm text-muted-foreground">Update the MedusaPOS plugin on the store to list its card readers here.</Text> : null}
+        : loading || failed ? how : `No card readers are set up for this store. ${how}`}</Text>
+      {typeof contract === 'number' && !current ? <Text testID="settings-card-readers-update" className="text-sm text-muted-foreground">Update the MedusaPOS plugin on the store to list its card readers here.</Text> : null}
     </View> : <View className="px-4 pb-4">
       <Text testID="settings-card-readers-none" className="text-sm text-muted-foreground">This till takes no card payments.</Text>
     </View>}
   </SettingsGroup>
-  <PaymentProvidersGroup providers={read.providers ?? []} />
+  <PaymentProvidersGroup providers={providers ?? []} />
   </>;
 }
 // Match the key glyphs in v2's test-panel.tsx.

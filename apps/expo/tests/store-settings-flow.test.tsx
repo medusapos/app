@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import ProductsScreen from '../app/index';
+import { FrameMenuButton } from '../components/app-frame';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';
 import { DEMO_ACCOUNTS } from '../lib/demo';
@@ -13,6 +14,7 @@ import { setWindowWidth } from './window-width';
 import { pickMethod, take, takeLeg, tenderLegs } from './tender-pane';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities, storeSettings } from './pos-connector-mock';
+import * as posConnector from '../lib/pos-connector';
 import { POS_CONNECTOR_ID } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
@@ -26,8 +28,15 @@ import { openRegisterFixture } from './register-fixture';
 
 vi.mock('../lib/pos-connector', async (importOriginal) => (await import('./pos-connector-mock')).mockPosConnector(importOriginal));
 // Stack.Screen renders nothing but records its options, so a test can read the header title.
-const { stackScreen } = vi.hoisted(() => ({ stackScreen: vi.fn((_props: { options?: { title?: string } }) => null) }));
+const { stackScreen } = vi.hoisted(() => ({ stackScreen: vi.fn((_props: { options?: { title?: string; headerLeft?: () => ReactElement | null } }) => null) }));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { replace: vi.fn(), push: vi.fn() }, Stack: { Screen: stackScreen } }));
+// jsdom drops class names; the text's own is echoed so a test can read the colour of a message.
+vi.mock('../components/app-text', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/app-text')>();
+  const { forwardRef } = await import('react');
+  return { ...actual, AppText: forwardRef<never, Parameters<typeof actual.AppText>[0]>((props, ref) =>
+    <actual.AppText ref={ref} {...props} {...{ dataSet: { class: props.className } }} />) };
+});
 // expo-localization's native module isn't available under vitest.
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
@@ -883,5 +892,145 @@ describe('store settings flow', () => {
     render(<ProductsScreen />);
     await pos();
     expect(useSession().reportUnauthorized).toHaveBeenCalledTimes(reports);
+  });
+});
+
+describe('Sign out while the till cannot open (AUDIT 28)', () => {
+  const never = () => new Promise<never>(() => {});
+  const buttons = () => screen.queryAllByRole('button').map((element) => element.textContent);
+  const header = () => stackScreen.mock.lastCall?.[0].options;
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  async function openGate(props: { hidden?: boolean; session?: typeof session } = {}) {
+    const signOut = vi.fn();
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<StoreSettingsGate session={session} Leaf={() => <div data-testid="till" />} signOut={signOut}
+      onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} {...props} />); });
+    return { signOut, view };
+  }
+  const expectMenuButton = () => expect(header()?.headerLeft?.()?.type).toBe(FrameMenuButton);
+  const failedRead = () => { vi.mocked(fetchStoreSettings).mockRejectedValue(new AppStoreSettingsError('unreachable', 'Store unreachable')); };
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each<[string, string[], () => void]>([
+    ['Store unreachable', ['Retry'], failedRead],
+    ["Stock location Copenhagen is in DK, which the store's default region does not cover.", ['Retry'],
+      () => { storeSettings.mockRejectedValue(choiceRequired({ countries: ['de'], channels })); }],
+    ['Stock location Copenhagen is in DK, which region reg_de does not cover.', ['Retry', 'Choose another region'], () => {
+      saveSettingsChoice(localStorage, session.baseUrl, { region: 'reg_de', channel: 'pk_1' });
+      storeSettings.mockRejectedValue(choiceRequired({ countries: ['de'], channels }));
+    }],
+    ["This store can't supply its settings to the till", ['Retry'], () => {
+      const create = posConnector.createPosConnector;
+      vi.spyOn(posConnector, 'createPosConnector').mockImplementation((...args) => ({ ...create(...args), storeSettings: undefined }));
+    }],
+    ['Failed to fetch', ['Retry'], () => { storeSettings.mockRejectedValue(new TypeError('Failed to fetch')); }],
+    ["Can't reach the store's settings yet. Retrying…", ['Retry'], () => { capabilities.mockResolvedValue(undefined); storeSettings.mockResolvedValue(pricing); }],
+  ])('"%s" offers Sign out after its other buttons, and a press only signs out', async (text, others, arrange) => {
+    arrange();
+    try {
+      const { signOut } = await openGate();
+      expect((await screen.findByText(text)).dataset.class).toBe('text-destructive');
+      expect(buttons()).toEqual([...others, 'Sign out']);
+      expect(screen.getByTestId('till-sign-out')).toBe(button('Sign out'));
+      expectMenuButton();
+      expect(header()).not.toHaveProperty('title');
+      const reads = [vi.mocked(fetchStoreSettings).mock.calls.length, storeSettings.mock.calls.length];
+      const choice = loadSettingsChoice(localStorage, session.baseUrl);
+      await act(async () => { fireEvent.click(button('Sign out')); });
+      expect(signOut).toHaveBeenCalledOnce();
+      expect([vi.mocked(fetchStoreSettings).mock.calls.length, storeSettings.mock.calls.length]).toEqual(reads);
+      expect(loadSettingsChoice(localStorage, session.baseUrl)).toEqual(choice);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    ['store settings', () => { vi.mocked(fetchStoreSettings).mockImplementation(never); }],
+    ['pricing', () => { storeSettings.mockImplementation(never); }],
+  ])('loading the %s offers Sign out only after 5 seconds, and stays muted', async (_read, arrange) => {
+    vi.useFakeTimers();
+    arrange();
+    const { signOut } = await openGate();
+    await wait(4900);
+    expect(screen.getByText('Loading store settings…').dataset.class).toBe('text-muted-foreground');
+    expect(buttons()).toEqual([]);
+    expectMenuButton();
+    await wait(200);
+    expect(buttons()).toEqual(['Sign out']);
+    expect(screen.getByText('Loading store settings…').dataset.class).toBe('text-muted-foreground');
+    fireEvent.click(button('Sign out'));
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it('a loading message that follows another starts its own 5 seconds', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchStoreSettings).mockImplementation(() => new Promise((resolve) => { setTimeout(() => resolve(settings), 3000); }));
+    storeSettings.mockImplementation(never);
+    await openGate();
+    expect(storeSettings).not.toHaveBeenCalled();
+    await wait(3000);
+    expect(storeSettings).toHaveBeenCalledOnce();
+    await wait(4900);
+    expect(buttons()).toEqual([]);
+    await wait(200);
+    expect(buttons()).toEqual(['Sign out']);
+  });
+
+  it('Retry after a failed read starts the 5 seconds again', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Store unreachable')).mockImplementation(never);
+    await openGate();
+    await wait(6000);
+    await act(async () => { fireEvent.click(button('Retry')); });
+    await wait(4900);
+    expect(buttons()).toEqual([]);
+    await wait(200);
+    expect(buttons()).toEqual(['Sign out']);
+  });
+
+  it('the setup screen offers Sign out after Continue, saves no choice, and keeps its title beside the menu button', async () => {
+    storeSettings.mockRejectedValue(choiceRequired({ regions }));
+    const { signOut } = await openGate();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Germany' }));
+    expect(buttons().slice(-2)).toEqual(['Continue', 'Sign out']);
+    expect(header()?.title).toBe('Set up this till');
+    expectMenuButton();
+    await act(async () => { fireEvent.click(screen.getByTestId('till-sign-out')); });
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(loadSettingsChoice(localStorage, session.baseUrl)).toBeUndefined();
+    expect(storeSettings).toHaveBeenCalledOnce();
+  });
+
+  it('the demo setup message has no button, and clears the menu button of the loading message before it', async () => {
+    const originalDemoMode = storeConfig.demo;
+    storeConfig.demo = true;
+    // The till chooses in the message's own first effect, so the message is on screen exactly when that choice is read.
+    const during = vi.fn();
+    storeSettings.mockRejectedValueOnce(choiceRequired({ regions })).mockImplementationOnce(() => {
+      during(document.body.textContent, buttons(), header()?.headerLeft?.());
+      return never();
+    });
+    try {
+      await openGate({ session: { ...session, email: DEMO_ACCOUNTS[0].email } });
+      await waitFor(() => expect(during.mock.calls).toEqual([['Setting up the demo till…', [], null]]));
+    } finally {
+      storeConfig.demo = originalDemoMode;
+    }
+  });
+
+  it.each<[string, () => void]>([
+    ['a failed read', failedRead],
+    ['a read that never answers', () => { vi.mocked(fetchStoreSettings).mockImplementation(never); }],
+    ['a pricing read that never answers', () => { storeSettings.mockImplementation(never); }],
+    ['a needed choice', () => { storeSettings.mockRejectedValue(choiceRequired({ regions })); }],
+  ])('a hidden gate shows nothing and leaves the header alone for %s', async (_state, arrange) => {
+    vi.useFakeTimers();
+    arrange();
+    const { view } = await openGate({ hidden: true });
+    await wait(6000);
+    expect(view.container.innerHTML).toBe('');
+    expect(stackScreen).not.toHaveBeenCalled();
   });
 });
