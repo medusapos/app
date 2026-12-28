@@ -1461,6 +1461,59 @@ medusaIntegrationTestRunner({
       await secondIsPaid(sale, b, id, 'received', { units: start + 2, owed: 0, earlier })
     })
 
+    /** Runs with Node's clock this many seconds ahead of the database's. The plugin and Medusa run in this process. */
+    async function nodeAhead(seconds: number, run: () => Promise<void>) {
+      const real = Date, now = () => real.now() + seconds * 1000
+      globalThis.Date = new Proxy(real, {
+        construct: (target, args, made) => Reflect.construct(target, args.length ? args : [now()], made),
+        get: (target, key) => key === 'now' ? now : Reflect.get(target, key),
+      })
+      try { await run() } finally { globalThis.Date = real }
+    }
+
+    it('D17: the database clock is behind, and a unit received just before a refund was recorded is that refund\'s', async () => {
+      const sale = await sell(5, 400, 0), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), b = await stop(sale)
+      await nodeAhead(20, async () => {
+        await askAgain(sale, id, 2)
+        await adminReceive(id, sale.lineId, 1)
+        await resolve(a.id, 'return', id, 'same')
+        await waits(sale, b, id, { status: 'partly received' })
+      })
+    })
+
+    it('D18: the database clock is ahead, and a unit received just after a refund was recorded is not that refund\'s', async () => {
+      const sale = await sell(5, 400, 0), start = await stock(), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), b = await stop(sale)
+      await nodeAhead(-20, async () => {
+        await resolve(a.id, 'return', id, 'same')
+        await askAgain(sale, id)
+        await adminReceive(id, sale.lineId, 1)
+        // A is recorded but not paid, so Medusa still owes its 4.00.
+        await secondIsPaid(sale, b, id, 'received', { units: start + 2, owed: 4, earlier: [] })
+      })
+    })
+
+    it('D19: refunds take their units in the order they were recorded, so a third refund is not given the second one\'s', async () => {
+      const sale = await sell(5, 400, 0), start = await stock(), id = await adminReturn(sale)
+      await ageReturn(id)
+      const a = await stop(sale), b = await stop(sale), c = await stop(sale), earlier: [string, number][] = []
+      await askAgain(sale, id)
+      await adminReceive(id, sale.lineId, 1)
+      earlier.push([await take(a, id), 4])
+      await ageAll(id, [a, b, c], 2)
+      await askAgain(sale, id, 2)
+      await adminReceive(id, sale.lineId, 1)
+      earlier.push([await take(b, id), 4])
+      await refused(sale, () => resolve(c.id, 'return', id, 'same'),
+        `Receive return ${id} in Medusa first, and receive only those still missing. If they did not come back, ${checkPaid(c)} Nothing written.`)
+      await adminReceive(id, sale.lineId, 1)
+      await take(c, id)
+      await paidOnce(sale, c, { units: start + 4, owed: 4, earlier })
+    })
+
     it('D10, D11: a unit asked for before the refund began is still out when a manager names the return', async () => {
       const sale = await sell(5, 400, 0), start = await stock(), id = await adminReturn(sale)
       await askAgain(sale, id)

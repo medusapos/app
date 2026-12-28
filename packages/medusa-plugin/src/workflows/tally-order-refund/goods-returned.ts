@@ -155,7 +155,8 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.${
         r.deleted ? ` If the rest did not come back, ${settleInAdmin(row, commandId)}` : ''}`)
       for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
-      await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: trx.fn.now(), updated_at: trx.fn.now() })
+      // Node's clock, which also writes Medusa's receipts: receiptsLeft compares the two times.
+      await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: new Date(), updated_at: trx.fn.now() })
       next = `If the customer is still owed this refund, run ${resume}: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${commandId} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`
       const { currency_code } = await trx('order').where({ id: orderId }).first('currency_code')
       const decimals = currencyDecimals(currency_code)

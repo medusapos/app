@@ -50,7 +50,7 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       if (extraMinor > 0) unrecorded.push(`Medusa shows ${minorToMajor(extraMinor, order.decimals)} refunded on payment ${payment.id} that no till refund or baseline records`)
     }
     if (unrecorded.length && !outside.length) throw refuse(unrecorded.join('; '),
-      `If that is this refund's money, in exactly its amount on that payment,${row.lines.length ? ' and its goods came back,' : ''} record it: ${row.lines.length ? `run ${run} receive, or run ${run} return <returnId> same when a return in Medusa already has them, then run ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>. If it is this refund's money in another amount, ${row.lines.length ? 'its goods did not come back, ' : ''}or receive can't record the goods, leave this refund parked.`)
+      `If that is this refund's money, in exactly its amount on that payment,${row.lines.length ? ' and its goods came back,' : ''} record it: ${row.lines.length ? `run ${run} receive, or run ${run} return <returnId> same when a return in Medusa already has them, then run ` : 'run '}${run} apply <medusaRefundId>. If it is not, run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>. If it is this refund's money in another amount, ${row.lines.length ? 'its goods did not come back, or neither command can' : "or receive can't"} record the goods, leave this refund parked.`)
 
     const credits = await refundCreditLines(trx, row.id)
     const others = await trx('tally_refund').where({ order_id: orderId }).whereNot({ id: row.id })
