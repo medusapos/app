@@ -2,14 +2,15 @@ import { createRef, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { BackspaceIcon, Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, DIGIT_ROWS, IconButton, Input,
-  Keypad, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem,
-  SelectTrigger, SelectValue, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
+  Keypad, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem,
+  SelectTrigger, SelectValue, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, QUICK_DISCOUNT_SLOTS, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
 import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
 // v2's Columns rows are [column, flag, label]. The sheet groups them by column in saved order (cartColumnOrder) and indents Split, Name's SKU, and On Sale under their columns.
@@ -143,21 +144,16 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
           ? 'No quick keys. The price keypad shows the digits only.' : 'As the cashier sees them on the price keypad. Tap a key to change it.'}</Text>
         {error ? <Text className="text-destructive" accessibilityRole="alert">{error}</Text> : null}
         <View className="flex-row items-center gap-2">
-          {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
-              items-center would center the thumb and the "on" translate would push it past the track. */}
-          <Switch size="sm" testID="cart-settings-complete-on-paid" className="flex-row" aria-labelledby="cart-settings-complete-on-paid-label"
-            checked={settings.completeOnPaid} onCheckedChange={(on) => save({ ...settings, completeOnPaid: on })} />
-          <Label nativeID="cart-settings-complete-on-paid-label">Complete sale when paid</Label>
+          <LabelledSwitch testID="cart-settings-complete-on-paid" checked={settings.completeOnPaid}
+            onCheckedChange={(on) => save({ ...settings, completeOnPaid: on })}>Complete sale when paid</LabelledSwitch>
         </View>
         <View className="flex-row items-center gap-2">
-          <Switch size="sm" testID="cart-settings-auto-show-receipt" className="flex-row" aria-labelledby="cart-settings-auto-show-receipt-label"
-            checked={settings.autoShowReceipt} onCheckedChange={(on) => save({ ...settings, autoShowReceipt: on })} />
-          <Label nativeID="cart-settings-auto-show-receipt-label">Automatically show receipt after checkout</Label>
+          <LabelledSwitch testID="cart-settings-auto-show-receipt" checked={settings.autoShowReceipt}
+            onCheckedChange={(on) => save({ ...settings, autoShowReceipt: on })}>Automatically show receipt after checkout</LabelledSwitch>
         </View>
         <View className="flex-row items-center gap-2">
-          <Switch size="sm" testID="cart-settings-auto-print-receipt" className="flex-row" aria-labelledby="cart-settings-auto-print-receipt-label"
-            checked={printing.settings.autoPrintReceipt} onCheckedChange={(on) => printing.save({ ...printing.settings, autoPrintReceipt: on })} />
-          <Label nativeID="cart-settings-auto-print-receipt-label">Automatically print receipt after checkout</Label>
+          <LabelledSwitch testID="cart-settings-auto-print-receipt" checked={printing.settings.autoPrintReceipt}
+            onCheckedChange={(on) => printing.save({ ...printing.settings, autoPrintReceipt: on })}>Automatically print receipt after checkout</LabelledSwitch>
         </View>
         {printing.settings.autoPrintReceipt && !settings.autoShowReceipt && <Text testID="cart-settings-auto-print-hint" className="pl-13 text-sm text-muted-foreground">
           Without a receipt printer, the print dialog opens after each sale.
@@ -179,9 +175,8 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
                   {...gripProps(column)}>
                   <GripVerticalIcon size={16} />
                 </View>}
-                <Switch size="sm" testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
-                  columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })} />
-                <Label className="flex-1" nativeID={`${id}-label`}>{label}</Label>
+                <LabelledSwitch testID={id} className="flex-1" checked={checked} onCheckedChange={(on) => save({ ...settings,
+                  columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })}>{label}</LabelledSwitch>
               </View>;
             })}
           </View>;
