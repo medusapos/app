@@ -84,14 +84,40 @@ it('marks the current cashier in a bounded menu and only closes when picked agai
   expect(screen.queryByTestId('closures-cashier-menu')).toBeNull();
 });
 
-it('choosing a register sets registerId', () => {
+it('opens register choices outside the header row and only reports a changed selection', () => {
   const onChange = vi.fn();
-  render(<ClosureRegisterSelect value="register-1" options={registerOptions} onChange={onChange} />);
-  expect(screen.getByTestId('closures-register').textContent).toBe('Test shop · Register 1');
-  fireEvent.click(screen.getByTestId('closures-register'));
-  fireEvent.click(screen.getByTestId('closures-register-option-register-2'));
-  expect(onChange).toHaveBeenCalledWith('register-2');
+  render(<><ClosureRegisterSelect value="register-1" options={registerOptions} onChange={onChange} /><PortalHost /></>);
+  const trigger = screen.getByTestId('closures-register');
+  expect(trigger.textContent).toBe('Test shop · Register 1');
+  fireEvent.click(trigger);
+  const menu = screen.getByTestId('closures-register-menu');
+  expect(trigger.parentElement!.contains(menu)).toBe(false);
+  const chosen = within(menu).getByRole('radio', { name: registerOptions[0].label, checked: true });
+  expect(chosen).toBe(screen.getByTestId('closures-register-option-register-1'));
+  fireEvent.click(chosen);
+  expect(screen.queryByTestId('closures-register-menu')).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  const other = screen.getByRole('radio', { name: registerOptions[1].label, checked: false });
+  expect(other).toBe(screen.getByTestId('closures-register-option-register-2'));
+  fireEvent.click(other);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('register-2');
+  expect(screen.queryByTestId('closures-register-menu')).toBeNull();
   expect(screen.queryByTestId('closures-register-option-register-2')).toBeNull();
+});
+
+it('dismisses the register menu with Escape, an outside press or a second trigger press', () => {
+  const onChange = vi.fn();
+  render(<><ClosureRegisterSelect value="register-1" options={registerOptions} onChange={onChange} /><PortalHost /></>);
+  const trigger = screen.getByTestId('closures-register');
+  for (const dismiss of [() => fireEvent.keyDown(document, { key: 'Escape' }),
+    () => fireEvent.pointerDown(document.body, { pointerType: 'mouse' }), () => fireEvent.click(trigger)]) {
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('closures-register-menu')).toBeTruthy();
+    dismiss();
+    expect(screen.queryByTestId('closures-register-menu')).toBeNull();
+  }
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it('a trailing element ends the filter row', () => {

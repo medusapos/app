@@ -187,7 +187,7 @@ describe('Sign in again with the real session and outbox', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     fetchStub.mockResolvedValueOnce(new Response(null, { status: 500 }));
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('The backend could not sign you in. Please try again.');
+    expect((await screen.findByRole('alert')).textContent).toBe('The store could not sign you in. Please try again.');
   }, 10000);
 
   it('submits with Enter, but not with an empty password or while signing in', async () => {

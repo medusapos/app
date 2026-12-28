@@ -270,38 +270,49 @@ function TaxSection({ session }: { session: Session }) {
   </View>;
 }
 function RegisterSection({ session }: { session: Session }) {
-  const { tillName, save } = useTillName(defaultStorage(), session.baseUrl);
-  const { closeAt, save: saveTime } = useCloseReminder(defaultStorage(), session.baseUrl);
-  const [invalidTime, setInvalidTime] = useState<{ text: string; error: string } | null>(null);
-  function onChangeTime(text: string) {
-    try { saveTime(text); setInvalidTime(null); }
+  const storage = defaultStorage();
+  const { tillName, save } = useTillName(storage, session.baseUrl);
+  const { closeAt, save: saveTime } = useCloseReminder(storage, session.baseUrl);
+  const [invalidTime, setInvalidTime] = useState<{ text: string | null; error: string } | null>(null);
+  function onChangeTime(time: string | null, text = time) {
+    try { saveTime(time); setInvalidTime(null); }
     catch (err) { setInvalidTime({ text, error: err instanceof Error ? err.message : 'Could not save.' }); }
   }
   const [nameInput, setNameInput] = useState(tillName ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   function onSave() {
-    try { save(nameInput); setError(null); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+    clearTimeout(timer.current);
+    try {
+      save(nameInput);
+      setError(null);
+      setSaved(!!storage);
+      if (storage) timer.current = setTimeout(() => setSaved(false), SAVED_HOLD_MS);
+    } catch (err) { setSaved(false); setError(err instanceof Error ? err.message : 'Could not save.'); }
   }
   return <SettingsGroup title="Register" testID="settings-register">
     <View className="gap-4 p-4">
-      <Field accessibilityLabel="Till name" label="Till name" value={nameInput} onChangeText={setNameInput}
+      <Field accessibilityLabel="Till name" label="Till name" value={nameInput}
+        onChangeText={(text) => { setNameInput(text); setSaved(false); }}
         help={`Shown to another till that finds this register open or takes it over. Leave empty to use “${getDeviceName()}”.`} />
-      {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
-      <View className="flex-row gap-3">
+      {error ? <Text role="alert" className="text-sm text-destructive">{error}</Text> : null}
+      <View className="flex-row items-center gap-3">
         <Pressable accessibilityRole="button" accessibilityLabel="Save till name" onPress={onSave} className={`${buttonClass} bg-primary`}>
           <Text className="font-semibold text-primary-foreground">Save</Text>
         </Pressable>
+        {saved && <SavedMark name="till-name" />}
       </View>
     </View>
     <SettingsRow label="Remind the cashier to close at" actionAlign="end" divider action={
       <Switch size="sm" accessibilityLabel="Remind the cashier to close at" testID="settings-close-reminder" className="flex-row"
-        checked={closeAt !== null} onCheckedChange={(on) => { saveTime(on ? DEFAULT_CLOSE_REMINDER : null); setInvalidTime(null); }} />
+        checked={closeAt !== null} onCheckedChange={(on) => onChangeTime(on ? DEFAULT_CLOSE_REMINDER : null, invalidTime?.text ?? null)} />
     } />
     <View className="gap-1 px-4 pb-4">
       {closeAt !== null && <Field accessibilityLabel="Close at" label="Close at" testID="settings-close-reminder-time"
         value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} />}
-      {closeAt !== null && invalidTime && <Text className="text-sm text-destructive">{invalidTime.error}</Text>}
+      {invalidTime && <Text role="alert" className="text-sm text-destructive">{invalidTime.error}</Text>}
       <Text className="text-sm text-muted-foreground">After this time the register shows Overdue, and an empty cart offers Close register. Kept on this till only.</Text>
     </View>
   </SettingsGroup>;
@@ -639,8 +650,10 @@ function ScannerSection({ session }: { session: Session }) {
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
-      save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
-        prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      try {
+        save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
+          prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); return; }
       refusedKeys.current.clear();
       setError(null);
       setFieldMark(null);

@@ -669,6 +669,8 @@ describe('ReportsScreen', () => {
     const [back, select] = ['closures-back', 'closures-register'].map((id) => within(header).getByTestId(id));
     expect(back.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(select.textContent).toBe('Test shop · Register 1');
+    fireEvent.click(select);
+    expect(header.contains(await screen.findByTestId('closures-register-menu'))).toBe(false);
     const filters = screen.getByTestId('closures-filters');
     const exportButton = await within(filters).findByTestId('closures-export');
     expect(within(filters).getByTestId('closures-cashier').compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -3303,7 +3303,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       await continuePastHungSave();
       vi.mocked(useStoreSettings).mockReturnValue({ state: 'unsupported' });
       await act(async () => { hungView.rerender(hungTree()); });
-      expect(screen.getByText('This backend can\'t supply store settings')).toBeTruthy();
+      expect(screen.getByText('This store can\'t supply its settings to the till')).toBeTruthy();
       expect(screen.queryByTestId('user-menu')).toBeNull();
       // (g) #86 review, item 1: the earlier-sale note shows above the settings screen too, not only the sale screen.
       expect(screen.getByText(EARLIER_SALE_SAVING)).toBeTruthy();

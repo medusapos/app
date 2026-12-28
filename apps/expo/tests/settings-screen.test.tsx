@@ -387,6 +387,28 @@ describe('SettingsScreen', () => {
       fireEvent.click(screen.getByTestId('settings-scanner-reset'));
       expect(marks()).toEqual([]);
     });
+
+    it('keeps the refused draft, mark and stored settings when Reset to defaults cannot write', () => {
+      type(THRESHOLD, '60');
+      type(MIN_CHARS, '0');
+      const field = screen.getByLabelText<HTMLInputElement>(MIN_CHARS);
+      const reset = screen.getByTestId('settings-scanner-reset');
+      const stored = loadScannerSettings(localStorage, baseUrl);
+      expect(stored.avgKeyMs).toBe(60);
+      const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Storage full'); });
+      try {
+        fireEvent.click(reset);
+        expect(screen.getByTestId('settings-scanner-error').textContent).toBe('Storage full');
+        expect(field.value).toBe('0');
+        expect(marks()).toEqual(['settings-barcode-min-chars-failed']);
+        expect(loadScannerSettings(localStorage, baseUrl)).toEqual(stored);
+      } finally { write.mockRestore(); }
+      fireEvent.click(reset);
+      expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+      expect(screen.getByLabelText<HTMLInputElement>(MIN_CHARS).value).toBe(String(DEFAULT_SCANNER_SETTINGS.minChars));
+      expect(marks()).toEqual([]);
+      expect(loadScannerSettings(localStorage, baseUrl)).toEqual(DEFAULT_SCANNER_SETTINGS);
+    });
   });
 
   it('B2 a two-character prefix is refused and not saved', async () => {
@@ -714,10 +736,52 @@ describe('SettingsScreen', () => {
   it('a 65-character till name shows the error and saves nothing', async () => {
     params.section = 'register';
     await mount();
-    fireEvent.change(screen.getByLabelText('Till name'), { target: { value: 'x'.repeat(65) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save till name' }));
-    expect(screen.getByText('A till name can be at most 64 characters.')).toBeTruthy();
+    const field = screen.getByLabelText<HTMLInputElement>('Till name');
+    const save = screen.getByRole('button', { name: 'Save till name' });
+    fireEvent.click(save);
+    expect(screen.getByTestId('saved-till-name').textContent).toBe('Saved');
+    fireEvent.change(field, { target: { value: 'x'.repeat(65) } });
+    expect(screen.queryByTestId('saved-till-name')).toBeNull();
+    fireEvent.click(save);
+    expect(screen.getByRole('alert').textContent).toBe('A till name can be at most 64 characters.');
+    expect(screen.queryByTestId('saved-till-name')).toBeNull();
+    expect(field.value).toBe('x'.repeat(65));
     expect(loadTillName(localStorage, baseUrl)).toBeNull();
+    fireEvent.change(field, { target: { value: 'Front' } });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    fireEvent.click(save);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('saved-till-name')).toBeTruthy();
+  });
+
+  it('shows Saved for 1200 ms from the latest name save, including an unchanged name', async () => {
+    params.section = 'register';
+    await mount();
+    vi.useFakeTimers();
+    const save = screen.getByRole('button', { name: 'Save till name' });
+    fireEvent.change(screen.getByLabelText('Till name'), { target: { value: 'Front' } });
+    fireEvent.click(save);
+    expect(screen.getByTestId('saved-till-name').getAttribute('role')).toBe('status');
+    act(() => { vi.advanceTimersByTime(1000); });
+    fireEvent.click(save);
+    act(() => { vi.advanceTimersByTime(1199); });
+    expect(screen.getByTestId('saved-till-name').textContent).toBe('Saved');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('saved-till-name')).toBeNull();
+  });
+
+  it('removes the till name mark when a repeat save is refused', async () => {
+    params.section = 'register';
+    await mount();
+    const save = screen.getByRole('button', { name: 'Save till name' });
+    fireEvent.click(save);
+    expect(screen.getByTestId('saved-till-name')).toBeTruthy();
+    const remove = vi.spyOn(localStorage, 'removeItem').mockImplementation(() => { throw 'blocked'; });
+    try {
+      fireEvent.click(save);
+      expect(screen.queryByTestId('saved-till-name')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe('Could not save.');
+    } finally { remove.mockRestore(); }
   });
 
   it('starts the close reminder off and resets its time each time it is enabled', async () => {
@@ -754,11 +818,30 @@ describe('SettingsScreen', () => {
     expect(time.value).toBe('18:45');
     fireEvent.change(time, { target: { value: '18:4' } });
     expect(time.value).toBe('18:4');
-    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(message);
     expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
     fireEvent.change(time, { target: { value: '18:40' } });
     expect(screen.queryByText(message)).toBeNull();
     expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:40');
+  });
+
+  it('keeps the reminder switch at its stored state until a write succeeds', async () => {
+    params.section = 'register';
+    await mount();
+    const toggle = screen.getByTestId('settings-close-reminder');
+    for (const method of ['setItem', 'removeItem'] as const) {
+      const wasOn = method === 'removeItem';
+      const write = vi.spyOn(localStorage, method).mockImplementation(() => { throw new Error('Storage blocked'); });
+      try {
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute('aria-checked')).toBe(String(wasOn));
+        expect(!!screen.queryByLabelText('Close at')).toBe(wasOn);
+        expect(screen.getByRole('alert').textContent).toBe('Storage blocked');
+      } finally { write.mockRestore(); }
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-checked')).toBe(String(!wasOn));
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
   });
 
   it('marks a slow trace as typing in both verdict and history', async () => {
