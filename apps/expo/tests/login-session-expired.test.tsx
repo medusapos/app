@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import LoginScreen from '../app/login';
 import { storeConfig } from '../lib/config';
@@ -134,6 +134,8 @@ it('a second attempt starts without the last one\'s access message', async () =>
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByText('Incorrect email or password.')).toBeTruthy();
+  // The message can show a moment before the button works again.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(signIn).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('button', { name: 'Signing in…' })).toBeTruthy();
