@@ -22,7 +22,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
-import { EditView, type StoreOrderEdit } from './order-edit-view';
+import { EditView, useDiscardQuestion, type StoreOrderEdit } from './order-edit-view';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -167,6 +167,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     return () => { active = false; };
   }, [reprint, orderId, sessionId, sessions, registers]);
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
+  const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, (to: 'close' | typeof tab) => {
+    if (to === 'close') onClose();
+    else setTab(to);
+  });
   const editOrder = edit && order?.syncStatus === 'applied' && storeOrder ? storeOrder : null;
   if (tab === 'edit' && !editOrder) setTab('view');
   const [syncing, setSyncing] = useState(false);
@@ -206,11 +210,11 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
-    else onClose();
+    else ask('close');
   }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync.state === 'failed' && <SheetSyncFailed testID="order-sync-failed" />}
-      <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
+      <Tabs value={tab} onValueChange={(value) => ask(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order ${orderReference(order)}`}</DialogTitle>
         <PanelClose testID="order-detail-dismiss" label="Close panel" />
@@ -282,7 +286,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
       {edit && editOrder && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView testIDPrefix="order-detail-edit" order={editOrder} edit={edit} cashier={cashier} tillKinds={tillKinds} />
+        <EditView testIDPrefix="order-detail-edit" order={editOrder} edit={edit} cashier={cashier} tillKinds={tillKinds} onUnsavedChange={onUnsavedChange} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
@@ -292,6 +296,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       </Tabs>
     </DialogContent> : null}
   </Dialog>
+    {question}
     {overlays}
   </>;
 }
