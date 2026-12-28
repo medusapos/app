@@ -8,17 +8,21 @@ import { formatDayYear, formatShortDay } from '../lib/format-date';
 import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 import { AppText as Text } from './app-text';
 import { PHONE_BREAKPOINT } from './orders-table';
+import { useTableColumnWidths } from './table-column-widths';
 
 // Compact columns keep the open arrow in view on portrait tablets.
 const WIDE_TABLE_MIN_WIDTH = 1024;
+// A column in `shares` takes that share of the free width and can be resized; the others are fixed by their class.
 const WIDE = {
   table: 'min-w-[840px] w-full', active: 'w-28 flex-none', code: undefined, amount: 'items-end', type: undefined,
-  description: 'flex-[2]', usage: 'items-end', expires: undefined, open: 'w-11 flex-none',
+  description: undefined, usage: 'items-end', expires: undefined, open: 'w-11 flex-none',
+  shares: { code: 1, amount: 1, type: 1, description: 2, usage: 1, expires: 1 },
 };
 const COMPACT = {
-  table: 'min-w-[640px] w-full', active: 'w-[92px] flex-none px-2', code: 'flex-[3] px-2',
-  amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'flex-[4] px-2',
+  table: 'min-w-[640px] w-full', active: 'w-[92px] flex-none px-2', code: 'px-2',
+  amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'px-2',
   usage: 'w-[60px] flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
+  shares: { code: 3, description: 4 },
 };
 
 const couponTypeLabel = (coupon: StoreCoupon) => coupon.type === 'percentage' ? 'Percentage' : 'Fixed amount';
@@ -45,6 +49,9 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
 }) {
   const { width } = useWindowDimensions();
   const phone = width < PHONE_BREAKPOINT;
+  const sizes = width < WIDE_TABLE_MIN_WIDTH ? COMPACT : WIDE;
+  const visible = order.filter((id) => id === 'code' || columns[id]);
+  const widths = useTableColumnWidths<CouponColumn>('coupons', visible, sizes.shares);
   if (coupons.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const openLink = (coupon: CouponListing) => onOpen && coupon.id !== null && <Pressable testID={`coupon-open-${coupon.code}`}
     accessibilityRole="link" accessibilityLabel={`Open ${coupon.code} in Medusa Admin`} onPress={() => onOpen(coupon)}
@@ -67,19 +74,20 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
       {openLink(coupon)}
     </View>;
   })}</View>;
-  const sizes = width < WIDE_TABLE_MIN_WIDTH ? COMPACT : WIDE;
-  const visible = order.filter((id) => id === 'code' || columns[id]);
   const sticky = Platform.OS === 'web' && width >= 768;
   const table = (
-    <Table testID="coupons-table" className={sizes.table}>
+    <Table testID="coupons-table" className={`${sizes.table} ${widths.tableClass}`}>
       <TableHeader style={sticky ? { display: 'contents' } : undefined}>
       <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
-        {visible.map((id) => <TableHead key={id} className={sizes[id]}>
-          <TableText className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>
-            {COUPON_COLUMNS.find((column) => column.id === id)!.label}
-          </TableText>
-        </TableHead>)}
+        {visible.map((id) => {
+          const { label } = COUPON_COLUMNS.find((column) => column.id === id)!;
+          // A head that can be made narrow stays on one line, as in the other tables.
+          return <TableHead key={id} className={sizes[id]} {...widths.head(id, label)}>
+            <TableText numberOfLines={id in sizes.shares ? 1 : undefined} className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>{label}</TableText>
+            {widths.handle(id, label)}
+          </TableHead>;
+        })}
         {onOpen && coupons.some(coupon => coupon.id !== null) && <TableHead className={sizes.open} />}
       </TableRow></TableHeader>
       <TableBody>{coupons.length === 0 ? <View testID="coupons-table-empty" className="items-center py-10">{emptyState}</View> : coupons.map((coupon) => {
@@ -87,7 +95,7 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
         const typeLabel = couponTypeLabel(coupon);
         const link = openLink(coupon);
         return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>
-          {visible.map((id) => { switch (id) {
+          {widths.cells((id) => { switch (id) {
             case 'active': return <TableCell key={id} testID={`${cell}-active`} className={sizes.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>;
             case 'code': return <TableCell key={id} testID={`${cell}-code`} className={sizes.code}><Text className="text-foreground">{coupon.code}</Text></TableCell>;
             case 'amount': return <TableCell key={id} testID={`${cell}-amount`} className={sizes.amount}>

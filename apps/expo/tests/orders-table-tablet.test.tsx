@@ -392,17 +392,16 @@ it.each([
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
-    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]',
-    'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-[46px]', 'w-10',
+    'w-[100px]', 1.5, 1.2, 1.5, 1.5, 'w-[46px]', 1.5, 1.5, 1.5, 'w-[46px]', 1.1, 1.1, 1.1, 1.1, 'w-[46px]', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
   expect(cells).toHaveLength(widths.length);
   widths.forEach((width, index) => {
     for (const node of [heads[index]!, cells[index]!]) {
       const tokens = classes(node);
-      expect(tokens).toContain(width);
+      if (typeof width === 'number') expect(node.style.flexGrow).toBe(`${width}`);
+      else expect(tokens).toEqual(expect.arrayContaining([width, 'flex-none']));
       if (index === 1) expect(tokens).toContain('items-center');
-      if (width.startsWith('w-')) expect(tokens).toContain('flex-none');
       expect(tokens).toContain('px-2');
       expect(tokens).not.toContain('px-4');
     }
@@ -424,14 +423,16 @@ it('centres order cells with compact vertical padding and a minimum row height',
 });
 
 it.each([
-  { width: 1023, status: 'w-[100px]', cashier: 'flex-[1.1]' },
-  { width: 1024, status: 'flex-[1.6]', cashier: 'flex-[1.4]' },
+  { width: 1023, status: 'w-[100px]', cashier: 1.1 },
+  { width: 1024, status: 1.6, cashier: 1.4 },
 ])('sizes the default Status and Cashier columns at $width px', ({ width, status, cashier }) => {
   setWindowWidth(width, 768);
   renderTable();
   for (const [name, size] of [['Status', status], ['Cashier', cashier]] as const) {
-    expect(classes(screen.getByRole('columnheader', { name }))).toContain(size);
-    expect(classes(screen.getByTestId(`orders-row-one-${name.toLowerCase()}`))).toContain(size);
+    for (const node of [screen.getByRole('columnheader', { name }), screen.getByTestId(`orders-row-one-${name.toLowerCase()}`)]) {
+      if (typeof size === 'number') expect(node.style.flexGrow).toBe(`${size}`);
+      else expect(classes(node)).toContain(size);
+    }
   }
 });
 
