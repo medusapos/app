@@ -82,6 +82,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
+  // The first read, search or refresh under way, as the kind of the read that would replace it.
+  const reading = useRef<'refresh' | 'search' | null>(null);
+  // Customers created here, so Load more can tell that one landed while it waited.
+  const added = useRef(0);
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
   const editorSession = useRef<{ current: Customer | null } | null>(restoreId ? { current: null } : null);
@@ -140,18 +144,21 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     setFailed(false);
     const searchCustomers = connector.searchCustomers;
     if ((!query.trim() && !connector.searchCustomersPage) || !searchCustomers) return;
+    reading.current = keep ?? 'refresh';
     const timer = setTimeout(async () => {
       try {
         const answer = connector.searchCustomersPage
           ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
+        reading.current = null;
         setPage(1);
         setLoading(null);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
+        reading.current = null;
         setLoading(null);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
           if (keep === 'search') {
@@ -166,22 +173,33 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setMessage(errorText(error));
       }
     }, 250);
-    return () => { clearTimeout(timer); ++request.current; };
+    return () => { clearTimeout(timer); ++request.current; reading.current = null; };
   }, [connector, context, query, onUnauthorized, attempt]);
+
+  // The answer of a read under way may be from before the save: drop it at once, not at the next render, and ask again.
+  function readAgainAfterSave() {
+    if (!reading.current) return;
+    ++request.current;
+    keepListOnRead.current = reading.current;
+    setAttempt((previous) => previous + 1);
+  }
 
   async function loadMore() {
     if (!connector.searchCustomersPage || loading) return;
     const current = request.current;
+    const addedBefore = added.current;
     requestedFor.current = customers;
     setLoading('more');
     setPageError(null);
     try {
       const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
       if (current !== request.current) return;
+      const landed = added.current !== addedBefore;
       setList((list) => {
         const rows = new Map(list.customers.map((customer) => [customer.id, customer]));
         for (const customer of answer.customers) if (!rows.has(customer.id)) rows.set(customer.id, customer);
-        return { customers: [...rows.values()], total: answer.total };
+        // The answer's total may be from before the new customer.
+        return { customers: [...rows.values()], total: landed ? Math.max(answer.total ?? 0, list.total ?? 0) : answer.total };
       });
       setPage(page + 1);
     } catch (error) {
@@ -327,21 +345,27 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
             const created = editorSession.current!;
             if (editing === 'new') {
-              const added = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
+              let create = !created.current;
+              const customer = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
                 update: connector.updateCustomer && ((id, patch) => connector.updateCustomer!(context, id, patch)) },
                 values, billing, shipping, created, (saved) => {
+                // Called again once the address is saved: that is not another customer.
+                if (create) ++added.current;
+                create = false;
                 setList((list) => list.customers.some((customer) => customer.id === saved.id)
                   ? { ...list, customers: list.customers.map((customer) => customer.id === saved.id ? saved : customer) }
                   : { customers: [saved, ...list.customers], total: list.total === undefined ? undefined : list.total + 1 });
                 setMessage(null);
                 setFailed(false);
+                readAgainAfterSave();
               });
-              toast.show(added.name);
+              toast.show(customer.name);
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
                 editing, values, billing, shipping);
               if (updated) {
                 setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
+                readAgainAfterSave();
                 toast.show(updated.name);
               }
             }
