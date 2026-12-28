@@ -41,6 +41,27 @@ const matchNames = (query: string) => { change('Country search', query);
   return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=option]'), (row) => row.textContent); };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+it('reports when typing changes the unsaved state and clears it on unmount', () => {
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  const { unmount } = render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  changeForm('First name', 'A');
+  changeForm('First name', 'Ada');
+  changeForm('First name', '');
+  change('City', 'Leeds');
+  unmount();
+  expect(report.mock.calls.map(([rows]) => rows.length > 0)).toEqual([false, true, false, true, false]);
+});
+
+it('reports an unchanged form as unsaved while its save is pending', async () => {
+  const saved = Promise.withResolvers<void>();
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  render(<CustomerEditor customer={ada} save={() => saved.promise} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  await submit();
+  expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+  await act(async () => { saved.resolve(); });
+  expect(report).toHaveBeenLastCalledWith([]);
+});
+
 it('disables Save and shows Saving… until the save finishes', async () => {
   let finish!: () => void;
   const save = () => new Promise<void>((resolve) => { finish = resolve; });
@@ -344,6 +365,17 @@ describe('CustomerEditor shipping', () => {
     change('Shipping city', 'Beverley');
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, { ...shipping, city: 'Beverley' });
+  });
+  it('reports a changed shipping address as unsaved until it is as it was', async () => {
+    const report = vi.fn<(rows: readonly string[]) => void>();
+    render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report}
+      loadAddresses={loaded({ billing: stored, shipping })} />);
+    await waitFor(() => expect(input('Shipping city').value).toBe('Hull'));
+    expect(report).toHaveBeenLastCalledWith([]);
+    change('Shipping city', 'Beverley');
+    expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+    change('Shipping city', 'Hull');
+    expect(report).toHaveBeenLastCalledWith([]);
   });
   it('keeps a shipping address equal to billing in step with a billing change', async () => {
     const save = vi.fn().mockResolvedValue(undefined);

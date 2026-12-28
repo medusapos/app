@@ -94,6 +94,35 @@ describe('Customers reload', () => {
     expect(step.close).not.toHaveBeenCalled();
   });
 
+  it.each(['saved', 'failed'])('handles a %s update while the discard question is open', async (outcome) => {
+    const saved = Promise.withResolvers<Customer>();
+    updateCustomer.mockReturnValueOnce(saved.promise);
+    mount();
+    await loadList();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '+44 2' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+    close();
+    expect(screen.getByTestId('customer-discard')).toBeTruthy();
+    expect(step.close).not.toHaveBeenCalled();
+    if (outcome === 'saved') {
+      await act(async () => { saved.resolve({ ...ada, phone: '+44 2' }); });
+      expect(screen.queryByTestId('customer-discard')).toBeNull();
+      expect(screen.queryByTestId('customer-editor')).toBeNull();
+      expect(step.close).toHaveBeenCalledOnce();
+      expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
+    } else {
+      await act(async () => { saved.reject(new Error('offline')); });
+      expect(screen.getByTestId('customer-discard')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('customer-discard-cancel'));
+      expect(screen.queryByTestId('customer-discard')).toBeNull();
+      expect(within(screen.getByTestId('customer-editor')).getByRole('alert').textContent).toBe("Couldn't save the customer. Try again.");
+      expect(screen.getByDisplayValue('+44 2')).toBeTruthy();
+      expect(step.close).not.toHaveBeenCalled();
+    }
+    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id, { phone: '+44 2' });
+  });
+
   it.each([false, true])('Back ends a pending save’s opening (Grace opened afterwards: %s)', async (openGrace) => {
     const grace = { id: 'grace', name: 'Grace Hopper', firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' };
     const saved = Promise.withResolvers<Customer>();

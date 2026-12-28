@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Button, Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger,
   CustomerForm, InputField, PlusIcon, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
@@ -29,8 +29,13 @@ const openBlocks = ({ billing, shipping }: Addresses) => {
   return { billing: billingOpen, shipping: billingOpen || hasBilling(billingFields(shipping)) };
 };
 
+function differs<T extends object>(current: T, initial: T) {
+  return (Object.keys(initial) as (keyof T)[]).some((key) => current[key] !== initial[key]);
+}
+
 export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, layout, saveLabel = 'Save customer',
-  optionalDetails, taxIds, defaultCountry }: {
+  optionalDetails, taxIds, defaultCountry, onUnsavedChange }: {
+  onUnsavedChange?: (rows: readonly string[]) => void;
   /** The store's country, filled into an address block the cashier adds. */
   defaultCountry?: string;
   taxIds?: CustomerFormProps['taxIds'];
@@ -64,6 +69,18 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const [addressAttempt, setAddressAttempt] = useState(0);
   const [companyOpen, setCompanyOpen] = useState(() => !!customer?.company?.trim());
   const [open, setOpen] = useState(() => openBlocks({ billing: stored, shipping: storedShipping }));
+  const initial = useRef({ values, fields, shippingFields, sameAsBilling });
+  const unsaved = saving || differs(values, initial.current.values) || (billingStatus === 'ready' && (
+    differs(fields, initial.current.fields) || differs(shippingFields, initial.current.shippingFields)
+    || sameAsBilling !== initial.current.sameAsBilling));
+  const report = useRef(onUnsavedChange);
+  report.current = onUnsavedChange;
+  useEffect(() => {
+    report.current?.(unsaved ? ['customer'] : []);
+  }, [unsaved]);
+  const dirty = useRef(unsaved);
+  dirty.current = unsaved;
+  useEffect(() => () => { if (dirty.current) report.current?.([]); }, []);
   const countryValid = billingCountryValid(fields);
   const shippingCountryValid = sameAsBilling || billingCountryValid(shippingFields);
   useEffect(() => {
@@ -73,10 +90,13 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     void loadAddresses().then((addresses) => {
       if (!live) return;
       setStored(addresses.billing);
-      setFields(billingFields(addresses.billing));
+      initial.current.fields = billingFields(addresses.billing);
+      setFields(initial.current.fields);
       setStoredShipping(addresses.shipping);
-      setShippingFields(billingFields(addresses.shipping));
-      setSameAsBilling(shippingIsBilling(addresses));
+      initial.current.shippingFields = billingFields(addresses.shipping);
+      setShippingFields(initial.current.shippingFields);
+      initial.current.sameAsBilling = shippingIsBilling(addresses);
+      setSameAsBilling(initial.current.sameAsBilling);
       setOpen(openBlocks(addresses));
       setBillingStatus('ready');
     }, (error) => {
@@ -169,11 +189,20 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
         .map(([block, label]) => <Button key={block} variant="outline" testID={`customer-add-${block}`}
           disabled={billingStatus !== 'ready'} onPress={() => {
             const country = defaultCountry && /^[a-z]{2}$/i.test(defaultCountry) ? defaultCountry.toUpperCase() : '';
-            if (block === 'billing' && country && !fields.country) setFields({ ...fields, country });
+            if (block === 'billing' && country && !fields.country) {
+              initial.current.fields = { ...initial.current.fields, country };
+              setFields({ ...fields, country });
+            }
             // Shipping added with no billing on screen opens its own fields: there is no billing to be the same as.
             if (block === 'shipping' && !open.billing) {
-              setSameAsBilling(false);
-              if (country && !shippingFields.country) setShippingFields({ ...shippingFields, country });
+              if (sameAsBilling === initial.current.sameAsBilling) {
+                initial.current.sameAsBilling = false;
+                setSameAsBilling(false);
+              }
+              if (country && !shippingFields.country) {
+                initial.current.shippingFields = { ...initial.current.shippingFields, country };
+                setShippingFields({ ...shippingFields, country });
+              }
             }
             setOpen((current) => ({ ...current, [block]: true }));
           }}>

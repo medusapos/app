@@ -10,6 +10,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { CustomerAddLayout } from '../components/customer-add-layout';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
+import { useDiscardQuestion } from '../components/discard-question';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField, PHONE_BREAKPOINT } from '../components/customers-table';
@@ -198,7 +199,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     setEditing(null);
   }
 
-  function closeEditor() {
+  const { ask, question, onUnsavedChange } = useDiscardQuestion(editing === 'new' ? 'new' : openCustomerId ?? undefined,
+    'customer-discard', finishEditor, false);
+  const closeEditor = () => ask('close');
+  function finishEditor() {
     if (openCustomerId) {
       router.setParams({ customerId: undefined });
       step.close();
@@ -308,7 +312,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             <TabsTrigger value="json" testID="customer-editor-tab-json" className="flex-1"><ButtonText>JSON</ButtonText></TabsTrigger>
           </TabsList>
         </View>}
-        {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
+        {editing !== null && <CustomerEditor onUnsavedChange={onUnsavedChange} key={editing === 'new' ? 'new' : editing.id}
           layout={editing === 'new' ? (parts) => <CustomerAddLayout {...parts} onCancel={closeEditor} />
             : ({ form, message, save }) => <View role="tabpanel" className="flex-1 gap-4" style={tab === 'json' ? { display: 'none' } : undefined}>
               <ScrollView testID="customer-form-scroll" className="flex-1" keyboardShouldPersistTaps="handled">{form}</ScrollView>
@@ -341,7 +345,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
                 toast.show(updated.name);
               }
             }
-            if (editorSession.current === created) closeEditor();
+            if (editorSession.current === created) finishEditor();
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
           <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
@@ -349,6 +353,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         </Tabs>}
       </DialogContent>
     </Dialog>
+    {question}
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">
       <CustomerSavedToast name={toast.name} />
     </View>}

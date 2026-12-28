@@ -48,6 +48,44 @@ describe('CustomerAddressDialog', () => {
     expect(screen.queryByTestId('customer-form-tax-ids-save')).toBeNull();
   });
 
+  it('closes immediately after editing only a sale Tax ID', async () => {
+    const onChange = vi.fn(() => true);
+    const { onClose, update } = setup(undefined, { taxIds: {
+      value: [{ type: 'eu_vat', value: 'FR40303265045' }], types: MEDUSA_TAX_ID_TYPES, onChange,
+    } });
+    await settle();
+    const field = screen.getByTestId('customer-form-tax-ids-0-value');
+    fireEvent.change(field, { target: { value: 'DE123456789' } });
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ type: 'eu_vat', value: 'DE123456789' }]);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('treats the loaded billing address as the starting address', async () => {
+    const { onClose } = setup();
+    await settle();
+    expect(input('City').value).toBe('London');
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+  });
+
+  it('asks after switching off Same as billing and drops the question when the customer leaves the cart', async () => {
+    const { rerender, onClose } = setup();
+    await settle();
+    fireEvent.click(screen.getByTestId('customer-shipping-different'));
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(screen.getByTestId('customer-discard')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(null);
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('commits a picked EU VAT ID on blur (accepted: %s)', async (accepted) => {
     const onChange = vi.fn(() => accepted);
     setup(undefined, { taxIds: { value: [], types: MEDUSA_TAX_ID_TYPES, onChange } });
@@ -201,6 +239,7 @@ describe('CustomerAddressDialog', () => {
       await settle();
       fireEvent.change(input('City'), { target: { value: 'Leeds' } });
       await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(update).not.toHaveBeenCalled();
       expect(onSaved).not.toHaveBeenCalled();
