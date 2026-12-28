@@ -2079,9 +2079,13 @@ describe('Reopen a store order (row 10.3)', () => {
 
     it.each([['conflict', { code: 'note_changed', note: 'Side door' }, 409], ['refusal', { code: 'forbidden' }, 403]])(
       'is not there after a %s', async (_name, body, status) => {
-        const { store, save, shown } = await openEdit();
+        const { store, tab, save, shown } = await openEdit();
         store.noteRoute = async () => Response.json(body, { status });
         await save('Knock');
+        // The refused note is still unsaved, so leaving the tab asks first.
+        await tab('view');
+        fireEvent.click(screen.getByTestId('order-edit-discard-confirm'));
+        await settle();
         expect(await shown()).toEqual(['Ring', 'Ring']);
       });
 
@@ -2748,9 +2752,9 @@ describe('Billing Address column and day headers (row 10.1)', () => {
   it('the Billing Address head and its cells take the same double width', async () => {
     listOrders.mockResolvedValue(page([storeOrder(1)]));
     await mount();
-    const head = within(table()).getByText('Billing Address', { exact: true }).closest('[role="columnheader"]');
-    expect(head?.getAttribute('data-class')).toBe('flex-[2]');
-    expect(screen.getByTestId('orders-row-order_1-billing').getAttribute('data-class')?.split(' ')).toContain('flex-[2]');
+    const head = within(table()).getByText('Billing Address', { exact: true }).closest<HTMLElement>('[role="columnheader"]');
+    expect(head?.style.flexGrow).toBe('2');
+    expect(screen.getByTestId('orders-row-order_1-billing').style.flexGrow).toBe('2');
   });
 });
 

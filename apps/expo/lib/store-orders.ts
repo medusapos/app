@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
+import type { OrderStatus } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
@@ -62,10 +62,7 @@ export function withTaxPercents(order: StoreOrder): StoreOrder {
 }
 
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.
-export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: ReadonlyMap<string, string>): {
-  lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string; fees?: string;
-  taxLines: OrderDetailTaxLine[];
-} {
+export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: ReadonlyMap<string, string>): ReturnType<typeof receiptDetailFigures> {
   const receipt = buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: '' });
   // The store receipt builder uses order.pricesIncludeTax for both displayAmountMinor and lineTotalMinor.
   const figures = receiptDetailFigures(receipt);

@@ -32,6 +32,8 @@ export const TallyRegisterClosure = model.define('tally_register_closure', {
   software_version: model.text(),
   held_payments: model.json().nullable(),
   refund_ids: model.json().nullable(),
+  left_out: model.json().nullable(),
+  late_payments: model.json().nullable(),
   order_ids: model.json(),
   movement_ids: model.json(),
 }).indexes([

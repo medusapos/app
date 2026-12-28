@@ -14,7 +14,7 @@ import { storeOrderDetailFigures, storeOrderStatus, withTaxPercents } from '../l
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
-import { EditView, type StoreOrderEdit } from './order-edit-view';
+import { EditView, useDiscardQuestion, type StoreOrderEdit } from './order-edit-view';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -60,6 +60,10 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
+  const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, (to: 'close' | typeof tab) => {
+    if (to === 'close') onClose();
+    else setTab(to);
+  });
   const [reprint, setReprint] = useState<false | 'direct' | 'fromOrder'>(false);
   const showReceipt = (showing: boolean) => { setReprint(showing ? 'fromOrder' : false); onReceiptChange?.(showing); };
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt' ? 'direct' : false); }, [order?.id, initialView]);
@@ -95,11 +99,11 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
-    else onClose();
+    else ask('close');
   }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync.state === 'failed' && <SheetSyncFailed testID="store-order-sync-failed" />}
-      <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
+      <Tabs value={tab} onValueChange={(value) => ask(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
         <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
         <PanelClose testID="store-order-dismiss" label="Close panel" />
@@ -158,7 +162,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         onReceipt={() => showReceipt(true)} />
       </TabsContent>
       {edit && <TabsContent value="edit" className="mt-0 flex-1">
-        <EditView testIDPrefix="store-order-edit" order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} />
+        <EditView testIDPrefix="store-order-edit" order={order} edit={edit} cashier={cashier} tillKinds={tillKinds} onUnsavedChange={onUnsavedChange} />
       </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
@@ -168,6 +172,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
       </Tabs>
     </DialogContent> : null}
   </Dialog>
+    {question}
     {overlays}
   </>;
 }
