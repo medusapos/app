@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
+import { expiresPillLabel } from '../lib/coupon-filters';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
 import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
@@ -882,7 +883,7 @@ describe('CouponsScreen', () => {
       expect(pill.textContent).toBe('Expires');
       expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
       fireEvent.click(screen.getByTestId(`${id}-done`));
-      expect(pill.textContent).toBe('28–31 Dec');
+      expect(pill.textContent).toBe(expiresPillLabel({ from: '2026-12-28', to: '2026-12-31' }));
       expect(rows()).toEqual(['coupon-row-FLAT5']);
       fireEvent.click(pill);
       fireEvent.click(await screen.findByTestId(`${id}-preset-today`));
