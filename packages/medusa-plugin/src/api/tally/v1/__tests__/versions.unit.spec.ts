@@ -46,13 +46,13 @@ it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 37 and order.refund [1, 2] on /info', async () => {
-  expect(PLUGIN_CONTRACT).toBe(37)
+it('V1: advertises plugin contract 38 and order.refund [1, 2] on /info', async () => {
+  expect(PLUGIN_CONTRACT).toBe(38)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1, 2])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 37, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 38, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1, 2] } }))
 })
 
@@ -76,7 +76,9 @@ describe('/info terminal', () => {
   }
 
   it('no terminal option: info silent', async () => {
-    expect(await info({})).not.toHaveProperty('terminal')
+    const body = await info({})
+    expect(body).not.toHaveProperty('terminal')
+    expect(body.contracts).not.toHaveProperty(['payment.outcomes'])
     expect(await info({ terminal }, stripe({ apiKey: 'sk_test_secret', capture: true }))).not.toHaveProperty('terminal')
     expect(await info({ terminal }, stripe({ capture: false }))).not.toHaveProperty('terminal')
     expect(await info({ terminal: { ...terminal, providerId: 'pp_stripe_other' } })).not.toHaveProperty('terminal')
@@ -84,6 +86,7 @@ describe('/info terminal', () => {
 
   it('info advertises terminal', async () => {
     const body = await info({ terminal })
+    expect(body.contracts).toHaveProperty(['payment.outcomes'], [1])
     expect(body.terminal).toEqual({ provider: 'stripe', currency: ['eur', 'usd'] })
     expect(JSON.stringify(body)).not.toMatch(/sk_test|tml_|tmr_|apiKey|locationId|readerIds/)
   })

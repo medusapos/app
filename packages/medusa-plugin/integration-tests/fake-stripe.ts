@@ -400,6 +400,7 @@ export const fakeStripe = {
   },
   /** Moves a PaymentIntent to `status`, as Stripe does when an authorization expires or a capture is processing. */
   setIntentStatus(id: string, status: string) { setStatus(intent(id), status) },
+  setAmountReceived(id: string, amount: number) { intent(id).amount_received = amount },
   intent(id: string) { return copy(intent(id)) },
   intents() { return [...state.intents.values()].map(copy) },
   addDashboardRefund: storeRefund,
