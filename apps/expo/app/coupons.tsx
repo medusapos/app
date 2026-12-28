@@ -13,6 +13,7 @@ import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
@@ -59,6 +60,8 @@ function CouponsList({ session }: { session: Session }) {
   const [list, setList] = useState<List>({ state: 'loading' });
   const [storeTotal, setStoreTotal] = useState<{ count: number; truncated: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const keepOnFailure = useRef(false);
   const [reads, setReads] = useState(0);
   const [query, setQuery] = useAreaState(session, 'coupons.query', '');
   const [filters, setFilters] = useAreaState<CouponFilters>(session, 'coupons.filters', {});
@@ -94,6 +97,10 @@ function CouponsList({ session }: { session: Session }) {
 
   useEffect(() => {
     if (serverQuery === pageQuery) return;
+    if (refreshing && list.state === 'ready' && list.query === pageQuery) {
+      ++request.current;
+      setRefreshing(false);
+    }
     const timer = setTimeout(() => setPageQuery(serverQuery), 300);
     return () => clearTimeout(timer);
   }, [serverQuery, pageQuery]);
@@ -102,6 +109,9 @@ function CouponsList({ session }: { session: Session }) {
     if (contract === null) return;
     if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
     const current = ++request.current;
+    const keep = keepOnFailure.current;
+    keepOnFailure.current = false;
+    setRefreshFailed(false);
     // A refresh keeps the loaded list on screen until the new one arrives.
     setUnauthorizedQuery(null);
     setRefreshing(list.state === 'ready');
@@ -116,7 +126,8 @@ function CouponsList({ session }: { session: Session }) {
       if (current !== request.current) return;
       setRefreshing(false);
       if (answer && !pageQuery) setStoreTotal({ count: answer.count, truncated: answer.truncated });
-      setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
+      if (!answer && keep) setRefreshFailed(true);
+      else setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
     }, (error) => {
       if (current !== request.current) return;
       setRefreshing(false);
@@ -124,12 +135,17 @@ function CouponsList({ session }: { session: Session }) {
         setUnauthorizedQuery(pageQuery);
         setList(prev => prev.state === 'ready' && prev.coupons.length ? prev : { state: 'error' });
         reportUnauthorized();
-      } else setList({ state: 'error' });
+      } else if (keep) setRefreshFailed(true);
+      else setList({ state: 'error' });
     });
     return () => { ++request.current; };
   }, [contract, session, reads, paged, pageQuery, reportUnauthorized]);
 
-  const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
+  const readAgain = (q = query) => {
+    keepOnFailure.current = q === query && list.state === 'ready' && list.query === serverQuery && list.coupons.length > 0;
+    setPageQuery(paged ? q.trim() : '');
+    setReads((count) => count + 1);
+  };
   const loaded = list.state === 'ready' ? list.coupons : [];
   const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;
   const canLoadMore = hasMore && more !== 'loading' && !refreshing && pageQuery === needle && list.query === needle;
@@ -234,10 +250,14 @@ function CouponsList({ session }: { session: Session }) {
         </Pressable>
       </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
-        {`Showing ${shown.length} of ${Math.max(storeTotal?.count ?? 0, list.count)}${storeTotal?.truncated || list.truncated ? '+' : ''}`}</Text>
+        {`Showing ${shown.length.toLocaleString()} of ${Math.max(storeTotal?.count ?? 0, list.count).toLocaleString()}${storeTotal?.truncated || list.truncated ? '+' : ''}`}</Text>
       <CatalogueSyncButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" syncing={refreshing}
         menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={() => readAgain()}
         onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(''); }} />
+    </View>}
+    {refreshFailed && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center">
+      <RefreshFailedToast testID="coupons-refresh-failed" title="Couldn't refresh."
+        description="The list is unchanged. Check your connection and try again." />
     </View>}
   </View>;
 }

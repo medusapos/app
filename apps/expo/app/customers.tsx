@@ -18,6 +18,7 @@ import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { RecordJsonView } from '../components/record-json-view';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -71,6 +72,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const searching = loading === 'search';
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const loadedQuery = useRef('');
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const { customerId } = useLocalSearchParams();
@@ -136,6 +139,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       setMessage(pendingMessage);
     }
     setLoading(keep);
+    setRefreshError(null);
     setPageError(null);
     setFailed(false);
     const searchCustomers = connector.searchCustomers;
@@ -147,6 +151,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
         setPage(1);
+        loadedQuery.current = query.trim();
         setLoading(null);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
@@ -159,6 +164,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             setMessage(pendingMessage);
           }
           onUnauthorized();
+          return;
+        }
+        if (keep === 'refresh' && customers.length && loadedQuery.current === query.trim()) {
+          requestedFor.current = null;
+          setRefreshError(errorText(error));
           return;
         }
         setFailed(true);
@@ -283,7 +293,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     {phone ? emptyState ?? list : <Card testID="customers-table-card" className="mx-4 flex-1 overflow-hidden">{list}</Card>}
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
-        {`Showing ${customers.length} of ${total}`}</Text>}
+        {`Showing ${customers.length.toLocaleString()} of ${total.toLocaleString()}`}</Text>}
       <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loading === 'more' || loading === 'refresh'}
         menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
@@ -354,6 +364,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       </DialogContent>
     </Dialog>
     {question}
+    {refreshError && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center">
+      <RefreshFailedToast testID="customers-refresh-failed" title="Couldn't refresh." description={refreshError} />
+    </View>}
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">
       <CustomerSavedToast name={toast.name} />
     </View>}
