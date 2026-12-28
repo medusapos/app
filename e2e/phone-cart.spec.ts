@@ -58,8 +58,13 @@ for (const [width, height] of [[360, 740], [390, 844]]) {
     await expect(take).toBeInViewport({ ratio: 1 });
     const takeY = (await take.boundingBox())!.y;
     const scroll = page.getByTestId('tender-scroll');
-    await scroll.evaluate(el => el.scrollTo(0, el.scrollHeight));
-    await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    // Split opens with an animation, so the content can still grow after a scroll: scroll again on each try.
+    await expect(keypad.getByRole('button', { name: '0', exact: true })).toBeVisible();
+    await expect(async () => {
+      await scroll.evaluate(el => el.scrollTo(0, el.scrollHeight));
+      await expect(keypad.getByRole('button', { name: '0', exact: true })).toBeInViewport({ ratio: 1, timeout: 500 });
+      expect(await scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 10_000 });
     await expect(take).toBeInViewport({ ratio: 1 });
     expect((await take.boundingBox())!.y).toBe(takeY);
     const zero = keypad.getByRole('button', { name: '0', exact: true });
