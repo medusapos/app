@@ -379,3 +379,157 @@ it('without a heading the empty text names the period', async () => {
   expect((await screen.findByTestId('earlier-closures-empty')).textContent).toBe('No closures in this period');
   expect(screen.queryByTestId('earlier-closures-heading')).toBeNull();
 });
+
+// The first page of the loaded selection read again: the connection came back, or Retry after that read failed.
+const deferred = () => {
+  let answer!: (value: Response) => void;
+  fetchImpl.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+  return (body: unknown, status?: number) => act(async () => { answer(response(body, status)); });
+};
+const listed = () => screen.queryAllByTestId(/^earlier-closure-[^-]+$/).map((row) => row.getAttribute('data-testid')!.slice('earlier-closure-'.length));
+const fourth = { ...second, closureId: 'c9', number: 9 };
+const newest = { ...first, closureId: 'c13', number: 13 };
+async function loadedPages(...pages: { closures: { closureId: string; correctionsCount?: number }[]; more: boolean }[]) {
+  const spies = { onRows: vi.fn(), onCount: vi.fn(), onCashiers: vi.fn(), onMore: vi.fn(), onCorrections: vi.fn() };
+  const element = (props: object) => <EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
+    registerName="Till" cashierNames={{ 'user-1': 'Ana', 'user-2': 'Ben' }} from="2026-11-01" to="2026-11-09" {...spies} {...props} />;
+  for (const page of pages) fetchImpl.mockResolvedValueOnce(response(page));
+  const view = render(element({}));
+  for (const [index, page] of pages.entries()) {
+    if (index > 0) fireEvent.click(screen.getByTestId('earlier-closures-more'));
+    await screen.findByTestId(`earlier-closure-${page.closures.at(-1)!.closureId}`);
+  }
+  const show = (props: object) => act(async () => { view.rerender(element(props)); });
+  return { spies, show, reconnect: async () => {
+    await show({ online: false });
+    Object.values(spies).forEach((spy) => spy.mockClear());
+    await show({ online: true });
+  } };
+}
+
+it('keeps the loaded rows on screen while the first page is read again after reconnecting', async () => {
+  const { spies, reconnect } = await loadedPages({ closures: [{ ...first, correctionsCount: 1 }], more: true });
+  const answer = deferred();
+  await reconnect();
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(fetchedUrls()[1]).not.toContain('before=');
+  expect(listed()).toEqual(['c12']);
+  expect(screen.queryByTestId('earlier-closures-loading')).toBeNull();
+  for (const spy of [spies.onRows, spies.onCount, spies.onCashiers, spies.onCorrections]) expect(spy).not.toHaveBeenCalled();
+  const more = screen.getByTestId('earlier-closures-more');
+  expect(more.textContent).toBe('Loading…');
+  expect(more.getAttribute('aria-disabled')).toBe('true');
+  await answer({ closures: [newest, first], more: true });
+  expect(listed()).toEqual(['c13', 'c12']);
+  expect(screen.getByTestId('earlier-closures-more').textContent).toBe('Load more');
+  expect(spies.onRows.mock.calls).toEqual([[[newest, first]]]);
+  expect(spies.onCount.mock.calls).toEqual([[2]]);
+  expect(spies.onCashiers).not.toHaveBeenCalledWith([]);
+  expect(spies.onMore.mock.calls).toEqual([[true]]);
+});
+
+it.each([
+  [true, false], [false, true],
+])('puts the new first page before the older rows and keeps Load more=%s when the answer says %s', async (before, answered) => {
+  const { reconnect } = await loadedPages({ closures: [first, second], more: true }, { closures: [third, fourth], more: before });
+  const answer = deferred();
+  await reconnect();
+  expect(!!screen.queryByTestId('earlier-closures-more')).toBe(before);
+  await answer({ closures: [newest, first], more: answered });
+  // c11 was on the old first page and is pushed to the next one: it stays, and nothing shows twice.
+  expect(listed()).toEqual(['c13', 'c12', 'c11', 'c10', 'c9']);
+  expect(!!screen.queryByTestId('earlier-closures-more')).toBe(before);
+});
+
+it('drops a loaded row between shared rows that the new page no longer has', async () => {
+  const { reconnect } = await loadedPages({ closures: [first, second, third, fourth], more: false });
+  const answer = deferred();
+  await reconnect();
+  await answer({ closures: [first, third], more: true });
+  expect(listed()).toEqual(['c12', 'c10', 'c9']);
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+});
+
+it.each([true, false])('takes more=%s from an answer that covers every loaded row', async (more) => {
+  const { reconnect } = await loadedPages({ closures: [first], more: !more });
+  const answer = deferred();
+  await reconnect();
+  await answer({ closures: [first], more });
+  expect(listed()).toEqual(['c12']);
+  expect(!!screen.queryByTestId('earlier-closures-more')).toBe(more);
+});
+
+it.each([true, false])('an answer that shares no row replaces the list and gives more=%s', async (more) => {
+  const { reconnect } = await loadedPages({ closures: [third, fourth], more: !more });
+  const answer = deferred();
+  await reconnect();
+  await answer({ closures: [newest, first], more });
+  expect(listed()).toEqual(['c13', 'c12']);
+  expect(!!screen.queryByTestId('earlier-closures-more')).toBe(more);
+});
+
+it('an empty answer after reconnecting empties the list', async () => {
+  const { spies, reconnect } = await loadedPages({ closures: [first, second], more: true });
+  const answer = deferred();
+  await reconnect();
+  await answer({ closures: [], more: false });
+  expect(screen.getByTestId('earlier-closures-empty')).toBeTruthy();
+  expect(listed()).toEqual([]);
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+  expect(spies.onRows).toHaveBeenLastCalledWith([]);
+});
+
+it('a failed read after reconnecting keeps the rows, and so does its Retry', async () => {
+  const { spies, reconnect } = await loadedPages({ closures: [first, second], more: true });
+  fetchImpl.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await reconnect();
+  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe('Could not load closures');
+  expect(listed()).toEqual(['c12', 'c11']);
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+  const answer = deferred();
+  await act(async () => { fireEvent.click(screen.getByTestId('earlier-closures-retry')); });
+  expect(fetchedUrls()[2]).not.toContain('before=');
+  expect(listed()).toEqual(['c12', 'c11']);
+  expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
+  expect(screen.queryByTestId('earlier-closures-loading')).toBeNull();
+  expect(spies.onRows).not.toHaveBeenCalled();
+  expect(spies.onCount).not.toHaveBeenCalled();
+  await answer({ closures: [newest, first], more: false });
+  expect(listed()).toEqual(['c13', 'c12', 'c11']);
+  expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
+  expect(screen.getByTestId('earlier-closures-more').textContent).toBe('Load more');
+});
+
+it('a 403 after reconnecting takes the rows away', async () => {
+  const { spies, reconnect } = await loadedPages({ closures: [first, second], more: true });
+  const answer = deferred();
+  await reconnect();
+  expect(listed()).toEqual(['c12', 'c11']);
+  await answer({}, 403);
+  expect(screen.getByTestId('earlier-closures-error').textContent).toBe(NO_POS_ACCESS_MESSAGE);
+  expect(listed()).toEqual([]);
+  expect(spies.onRows).toHaveBeenLastCalledWith([]);
+  expect(spies.onMore).toHaveBeenLastCalledWith(false);
+  for (const id of ['retry', 'more']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+});
+
+it('a row that changed in the store shows the new values', async () => {
+  const { reconnect } = await loadedPages({ closures: [first, second], more: false });
+  expect(screen.queryByTestId('earlier-closure-c12-corrected')).toBeNull();
+  const answer = deferred();
+  await reconnect();
+  await answer({ closures: [{ ...first, closedBy: 'user-2', correctionsCount: 1 }], more: false });
+  expect(screen.getByTestId('earlier-closure-c12-cashier').textContent).toBe('Ben');
+  expect(screen.getByTestId('earlier-closure-c12-corrected')).toBeTruthy();
+  expect(listed()).toEqual(['c12', 'c11']);
+});
+
+it.each([{ from: '2026-11-02' }, { cashierId: 'user-1' }, { registerId: 'reg/2' }])('a change to %o empties the rows at once', async (change) => {
+  const { spies, show } = await loadedPages({ closures: [first], more: true });
+  fetchImpl.mockReturnValue(new Promise<Response>(() => {}));
+  await show(change);
+  expect(listed()).toEqual([]);
+  expect(screen.getByTestId('earlier-closures-loading')).toBeTruthy();
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+  expect(spies.onRows).toHaveBeenLastCalledWith([]);
+});

@@ -250,9 +250,14 @@ export default function ReportsScreen() {
               onOpenCard={(card) => { if (isPanelCard(card)) { setPanelExportError(null); setOpenCard(card); } }}
               allLeftOut={periodLeftOut > 0 && periodLeftOut === summary.periodOrders.length}
               hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
-            {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
-              Refunds couldn't be read from the store, so the Refunds card may be short.
-            </Text> : null}
+            {refundsRead.state === 'failed' ? <>
+              <Text role="alert" testID="reports-refunds-unread" className="text-sm text-muted-foreground">
+                Refunds couldn't be read from the store, so the Refunds card may be short.
+              </Text>
+              <Button testID="reports-refunds-retry" variant="outline" className="min-h-11 self-start" onPress={refundsRead.retry}>
+                <Text className="text-foreground">Try again</Text>
+              </Button>
+            </> : null}
             {refundsRead.state === 'reading' ? <Text testID="reports-refunds-reading" className="text-sm text-muted-foreground">
               Refunds are still being read from the store, so the Refunds card may be short.
             </Text> : null}
