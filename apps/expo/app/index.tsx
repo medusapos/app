@@ -693,7 +693,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       {uncheckedCard && <Text testID="tender-reader-unchecked" className="px-4 py-1 text-sm text-muted-foreground">{READER_UNCHECKED}</Text>}
-      <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid pinnedAction
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
         legNote={legNote} drivers={drivers} approveRelease={approveRelease} onOpenReaderSettings={openReaderSettings}
@@ -1225,7 +1225,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     router[method]({ pathname: href, params: { saleId: failedPrint.saleId, view: 'receipt' } });
   };
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
-  const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
+  const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 min-h-0 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
     {columnHeader}
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
@@ -1302,7 +1302,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* v2's Panel position applies only to the split. */}
           {!phone ? <ResizableSplit testID="till-panels" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
             start={tillStart} end={tillEnd} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
-          : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
+          : sale.stage.kind === 'tender' ? <View className="flex-1 min-h-0 bg-card">
             {/* Phone: Pay by item is TallyUI's Pick items toggle in the pane (pickList), with no bill beside it. */}
             {tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">
