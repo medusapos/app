@@ -73,6 +73,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  // The search the rows were loaded for; null once they are cleared.
   const loadedQuery = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
@@ -139,6 +140,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     keepListOnRead.current = null;
     const pendingMessage = query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT;
     if (!keep) {
+      loadedQuery.current = null;
       setList({ customers: [] });
       setMessage(pendingMessage);
     }
@@ -167,6 +169,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setLoading(null);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
           if (keep === 'search') {
+            loadedQuery.current = null;
             setList({ customers: [] });
             setMessage(pendingMessage);
           }
@@ -179,6 +182,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           return;
         }
         setFailed(true);
+        loadedQuery.current = null;
         setList({ customers: [] });
         setMessage(errorText(error));
       }

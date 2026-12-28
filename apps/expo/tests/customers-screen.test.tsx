@@ -629,6 +629,68 @@ describe('CustomersScreen', () => {
       expect(rows()).toEqual([]);
     });
 
+    describe('forgets what was loaded once the rows are cleared', () => {
+      const offline = () => new CustomerServiceError('network', 'offline');
+      const search = async (text: string) => { typeQuery(text); await debounce(); };
+      const expectNothingLoaded = () => {
+        expect(rows()).toEqual([]);
+        expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+        expect(screen.getByTestId('customers-retry')).toBeTruthy();
+        expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
+      };
+
+      it('after a failed search, a save while the emptied search reads, and a failure', async () => {
+        await open(before);
+        await search('ni');
+        await fail(1, offline());
+        await search('');
+        await add(nia);
+        await debounce();
+        expect(reads).toHaveLength(4);
+        lastRead('');
+        await fail(3, offline());
+        expectNothingLoaded();
+      });
+
+      it('after Clear and refresh, a save during its read, and a failure', async () => {
+        await open(before);
+        fireEvent.contextMenu(screen.getByTestId('customers-refresh'));
+        fireEvent.click(screen.getByTestId('customers-clear-refresh'));
+        await debounce();
+        await add(nia);
+        await debounce();
+        await fail(2, offline());
+        expectNothingLoaded();
+      });
+
+      it.each([['failure', offline()], ['401', unauthorized()]])('after a %s of a search, then a save and Refresh with the search emptied', async (_kind, error) => {
+        await open(before);
+        await search('ni');
+        await fail(1, error);
+        await add(nia);
+        expect(rows()).toEqual(['nia']);
+        typeQuery('');
+        refresh();
+        await debounce();
+        expect(reads).toHaveLength(3);
+        await fail(2, offline());
+        expectNothingLoaded();
+      });
+    });
+
+    it('keeps a customer added to a list that loaded empty when the refresh fails', async () => {
+      await open({ customers: [], total: 0 });
+      refresh();
+      await debounce();
+      await add(nia);
+      await debounce();
+      expect(reads).toHaveLength(3);
+      await fail(2, new CustomerServiceError('network', 'offline'));
+      expect(rows()).toEqual(['nia']);
+      expect(screen.getByTestId('customers-refresh-failed').textContent).toContain("Couldn't refresh.");
+      expect(screen.queryByTestId('customers-retry')).toBeNull();
+    });
+
     it('R4 keeps the new value of an edit that lands during a refresh begun after Save', async () => {
       await open(before);
       const land = await pressEditAda();
