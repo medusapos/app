@@ -15,6 +15,7 @@ import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { OrderNotFoundSheet } from '../components/order-not-found-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
 import { canMarkHandled, OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { RefundChecksBlock } from '../components/refund-checks-block';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -116,6 +117,22 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
   const restoring = useRef<string | null>(null);
   const openingCheck = useRef<Promise<StoreOrder | null | undefined> | null>(null);
+  const [busyPaymentId, setBusyPaymentId] = useState<string>();
+  const [failedPaymentId, setFailedPaymentId] = useState<string>();
+  const [checkMissing, setCheckMissing] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
+  const restoreRefused = useRef(false);
+  useEffect(() => { setOpenFailed(false); }, [search, filters]);
+  const cancelCheck = () => {
+    openingCheck.current = null;
+    setBusyPaymentId(undefined);
+  };
+  const clearOpenFeedback = () => {
+    cancelCheck();
+    setFailedPaymentId(undefined);
+    setCheckMissing(false);
+    setOpenFailed(false);
+  };
   const [restoreMiss, setRestoreMiss] = useState<'missing' | 'failed' | null>(connector.getOrders ? null : 'failed');
   // As in WCPOS v2, a receipt has its own address, so a reload shows it again. Read once, on load: a change of view inside
   // the sheet writes the address only, since a new initialView resets the sheet.
@@ -134,20 +151,23 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onReceiptChange = (showing: boolean) => router.setParams({ view: showing ? 'receipt' : undefined });
   const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
     restoring.current = null;
-    openingCheck.current = null;
+    clearOpenFeedback();
     setOpenStoreId(null);
     setInitialView(view);
     setOpenId(id);
     step.open();
     router.setParams({ saleId: id, orderId: undefined, view: view === 'receipt' ? view : undefined });
   };
-  const showSale = () => step.leave(() => { const to = frameStep('orders', 'sale'); if (to) router[to.method](to.href as Href); });
+  const showSale = () => {
+    cancelCheck();
+    step.leave(() => { const to = frameStep('orders', 'sale'); if (to) router[to.method](to.href as Href); });
+  };
   const onReceipt = (id: string) => onOpen(id, 'receipt');
   const [checkedOrder, setCheckedOrder] = useState<StoreOrder | null>(null);
   const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>(openStoreId && addressView === 'receipt' ? 'receipt' : 'detail');
   const showStoreOrder = (id: string, view: 'detail' | 'receipt') => {
     restoring.current = null;
-    openingCheck.current = null;
+    clearOpenFeedback();
     setOpenId(null);
     setStoreInitialView(view);
     setOpenStoreId(id);
@@ -158,7 +178,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onReceiptStore = (order: StoreOrder) => onOpenStore(order, 'receipt');
   const onClose = () => {
     restoring.current = null;
-    openingCheck.current = null;
+    cancelCheck();
     setOpenId(null);
     setOpenStoreId(null);
     router.setParams({ saleId: undefined, orderId: undefined, view: undefined });
@@ -167,7 +187,6 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onReopen = (order: StoreOrder) => {
     // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
     requestReopen(order, session.baseUrl);
-    openingCheck.current = null;
     setOpenId(null);
     setOpenStoreId(null);
     showSale();
@@ -178,7 +197,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
-  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized, pathname === '/orders');
+  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, () => {
+    if (restoring.current) restoreRefused.current = true;
+    onUnauthorized();
+  }, pathname === '/orders');
   // An older sale of this till is not in `recent`, but is still its own sale. `appliedSales` above must not count these:
   // they come from the store's list, so counting them would load it again.
   const saleIds = useMemo(() => [...store.orders.map(order => order.clientOrderId), openId].filter(id => id != null), [store.orders, openId]);
@@ -192,12 +214,18 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       { baseUrl: session.baseUrl, token: session.token }, undefined, showSavedNote) } : connector,
     [connector, editsNote, session.baseUrl, session.token, showSavedNote]);
   const onOpenCheck = (check: RefundCheck) => {
+    setFailedPaymentId(undefined);
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
     const request = store.refresh(check.orderId);
     openingCheck.current = request;
+    setBusyPaymentId(check.paymentId);
     request.then(order => {
-      if (order && openingCheck.current === request) { setCheckedOrder(order); onOpenStore(order); }
+      if (openingCheck.current !== request) return;
+      cancelCheck();
+      if (order === null) setFailedPaymentId(check.paymentId);
+      else if (order === undefined) setCheckMissing(true);
+      else { setCheckedOrder(order); onOpenStore(order); }
     });
   };
   const customerSearch = useOrderCustomerSearch(connector, context, store.filterFields.includes('customerId'), networkOnline, onUnauthorized);
@@ -317,12 +345,16 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const saleRow = openSale && { kind: 'local' as const, key: openSale.id, order: withStoreBilling(openSale, openSaleStore?.id), storeId: openSaleStore?.id };
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
   const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
-  const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound;
+  useEffect(() => {
+    if (openStore || openSale) clearOpenFeedback();
+  }, [openStore?.id, openSale?.id]);
+  const scansActive = pathname === '/orders' && !openSale && !openStore && !showNotFound && !checkMissing;
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
   useDeviceScans(scansActive, onScan);
   // Only an id from the address starts a read: on mount, or the browser's Forward. The list can supply the order first.
   const restore = (id: string) => {
     restoring.current = id;
+    restoreRefused.current = false;
     setRestoreMiss(connector.getOrders ? null : 'failed');
     if (!connector.getOrders) return;
     store.refresh(id).then(order => {
@@ -334,7 +366,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   useEffect(() => { if (openStoreId && !restoring.current) restore(openStoreId); }, []);
   useEffect(() => {
     if (openStore) restoring.current = null;
-    else if (restoring.current && restoreMiss && !store.loading && !showNotFound) onClose();
+    else if (restoring.current && restoreMiss && !store.loading && !showNotFound) {
+      onClose();
+      if (restoreMiss === 'failed' && connector.getOrders && !store.refused && !restoreRefused.current) setOpenFailed(true);
+    }
   }, [openStoreId, openStore, restoreMiss, store.loading, showNotFound]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore.order);
   const [storeSyncs, setStoreSyncs] = useState(0);
@@ -373,14 +408,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
         const previousY = lastScrollY.current;
         lastScrollY.current = contentOffset.y;
-        if (contentOffset.y <= previousY || fallback || !store.hasMore || store.loading) return;
+        if (contentOffset.y <= previousY || fallback || store.moreFailed || !store.hasMore || store.loading) return;
         const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
         if (remaining > layoutMeasurement.height * 0.1 || requestedFor.current === store.orders) return;
         // More scroll events can arrive before loading renders. Each page supplies a new list.
         requestedFor.current = store.orders;
         store.loadMore();
       }}>
-      <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatOrderDate} />
+      <RefundChecksBlock checks={refundChecks} busyPaymentId={busyPaymentId} failedPaymentId={failedPaymentId} onOpen={onOpenCheck} formatDate={formatOrderDate} />
       {attention.length > 0 ? <>
         <Text testID="orders-attention-title" accessibilityRole="header" className="text-xl font-semibold text-destructive">
           {attention.length === 1 ? '1 sale needs attention' : `${attention.length} sales need attention`}
@@ -438,7 +473,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
       {!fallback && store.loadingMore ? <Loader size="sm" className="self-center" testID="orders-loading-more" /> : null}
-      {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
+      {store.moreFailed ? <View className="items-center gap-2">
+        <Text role="alert" testID="orders-load-more-error">Couldn't load more orders.</Text>
+        <Button variant="outline" testID="orders-load-more-retry" onPress={store.retryMore}><ButtonText>Try again</ButtonText></Button>
+      </View> : !fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
@@ -446,7 +484,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {store.total !== undefined ? <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">
         {`Showing ${store.orders.length.toLocaleString()} of ${store.total.toLocaleString()}`}</Text> : null}
       <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
-        menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
+        menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={() => { setOpenFailed(false); store.retry(); }}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
     {/* Looked up in `ownSales`, not the filtered list: the sheet shows live sync status and survives a search. */}
@@ -467,7 +505,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {...(saleRow && orderViewAddresses(saleRow, store.addresses))}
       phone={saleRow ? orderPhone(saleRow, store.phones) : undefined}
       formatDate={formatOrderDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
-    {showNotFound ? <OrderNotFoundSheet onClose={onClose} /> : null}
+    {checkMissing || showNotFound ? <OrderNotFoundSheet onClose={checkMissing ? () => setCheckMissing(false) : onClose} /> : null}
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onReceiptChange={onReceiptChange} onClose={onClose} formatDate={formatOrderDate}
       onSync={connector.getOrders ? async ({ id }) => {
         const order = await store.refresh(id);
@@ -499,6 +537,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       thumbnails={openStore ? store.thumbnails.get(openStore.id) : undefined}
       onReopen={onReopen} />
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+      {openFailed && <RefreshFailedToast testID="orders-open-failed" title="Couldn't open the order." description="Try again in a moment." />}
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
   </View>;

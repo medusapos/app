@@ -850,6 +850,7 @@ describe('Orders lists the whole store (row 10)', () => {
     let scroll: HTMLElement;
     beforeEach(async () => {
       listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true, total: 3 }));
+      connector.getOrders = vi.fn().mockResolvedValue([storeOrder(3, { status: 'pending' })]);
       await mount();
       scroll = screen.getByTestId('orders-scroll');
       Object.defineProperties(scroll, {
@@ -914,6 +915,28 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(listOrders).toHaveBeenCalledTimes(2);
     });
 
+    it('waits for Try again after a scroll fails, even after syncing a listed order', async () => {
+      listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      const scrollTo = async (scrollTop: number) => {
+        vi.advanceTimersByTime(16);
+        fireEvent.scroll(scroll, { target: { scrollTop } });
+        await settle();
+      };
+      await scrollTo(560);
+      expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+      await scrollTo(570);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Open order #1003' }));
+      await settle();
+      fireEvent.click(screen.getByTestId('order-detail-sync'));
+      await settle();
+      fireEvent.click(screen.getByTestId('store-order-dismiss'));
+      await settle();
+      expect(cell('order_3', 'status')).toBe('Pending');
+      await scrollTo(580);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+
     it('S5: a failed refresh leaves the fallback list with no scroll paging', async () => {
       listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
       fireEvent.click(screen.getByTestId('orders-refresh'));
@@ -971,8 +994,64 @@ describe('Orders lists the whole store (row 10)', () => {
     await mount();
     fireEvent.click(screen.getByTestId('orders-load-more'));
     await settle();
-    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.getByRole('alert')).toBe(screen.getByTestId('orders-load-more-error'));
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't load more orders.");
+    expect(screen.queryByText(ORDERS_OFFLINE_TEXT)).toBeNull();
+    expect(screen.queryByText(ORDERS_FAILED_TEXT)).toBeNull();
+    expect(screen.queryByTestId('orders-load-more')).toBeNull();
     expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 2');
+    expect(openButtons()).toEqual(['Open order #1002']);
+  });
+
+  it('retries the failed page until it loads, then advances once', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('still offline'));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    fireEvent.click(screen.getByTestId('orders-load-more-retry'));
+    await settle();
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    expect(openButtons()).toEqual(['Open order #1003']);
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByTestId('orders-load-more-retry'));
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+    expect(screen.getByTestId('orders-loading-more')).toBeTruthy();
+    await act(async () => finish(page([storeOrder(2)], { hasMore: true })));
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(listOrders.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2, 2, 3]);
+  });
+
+  it.each(['refresh', 'search'])('clears the failed page when %s starts reading page one', async action => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    if (action === 'refresh') fireEvent.click(screen.getByTestId('orders-refresh'));
+    else fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'Ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenCalledTimes(3);
+    expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), {
+      page: 1, perPage: 25, ...(action === 'search' && { search: 'Ada' }),
+    });
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+  });
+
+  it('reports a refused later page without a retry notice', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
   });
 
   it('Load more counts and shows an order only once when pages overlap', async () => {
@@ -1403,6 +1482,81 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });
 
+  describe('opening unlisted refund checks', () => {
+    const read = vi.fn();
+    beforeEach(() => {
+      sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+      connector.getOrders = read.mockReset();
+      const checks = [1, 2].map(n => ({
+        orderId: storeOrder(n).id, reference: storeOrder(n).reference, paymentId: `pay_${n}`, kind: 'stripe_more',
+        stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: storeOrder(n).placedAt,
+      }));
+      billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks }) : billingAnswer([]));
+    });
+
+    it('keeps only the newest row busy and drops the previous failure', async () => {
+      let fail!: (error: Error) => void;
+      let finish!: (orders: StoreOrder[]) => void;
+      read.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue([storeOrder(2)]);
+      await mount();
+      const [first, second] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      expect(first.getAttribute('aria-busy')).toBe('true');
+      expect(first.getAttribute('aria-disabled')).toBe('true');
+      expect(within(first).getByTestId('refund-check-loader')).toBeTruthy();
+      expect(second.getAttribute('aria-disabled')).not.toBe('true');
+      expect(second.getAttribute('aria-busy')).not.toBe('true');
+      fireEvent.click(first);
+      expect(read).toHaveBeenCalledTimes(1);
+      fireEvent.click(second);
+      expect(first.getAttribute('aria-busy')).not.toBe('true');
+      expect(second.getAttribute('aria-busy')).toBe('true');
+      await act(async () => fail(new Error('offline')));
+      expect(screen.queryByTestId('refund-check-error')).toBeNull();
+      expect(second.getAttribute('aria-busy')).toBe('true');
+      await act(async () => finish([storeOrder(2)]));
+      expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1002');
+      expect(second.getAttribute('aria-busy')).not.toBe('true');
+      expect(screen.queryByTestId('refund-check-loader')).toBeNull();
+    });
+
+    it('shows a failed read in its row until the next press', async () => {
+      read.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+      await mount();
+      const [first, second] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      await settle();
+      expect(within(first).getByRole('alert')).toBe(screen.getByTestId('refund-check-error'));
+      expect(within(first).getByRole('alert').textContent).toBe("Couldn't open this order. Try again.");
+      expect(within(second).queryByRole('alert')).toBeNull();
+      expect(first.getAttribute('aria-busy')).not.toBe('true');
+      expect(first.getAttribute('aria-disabled')).not.toBe('true');
+      fireEvent.click(second);
+      expect(screen.queryByTestId('refund-check-error')).toBeNull();
+    });
+
+    it('closes a missing check without changing the address or stepping back', async () => {
+      read.mockResolvedValue([]);
+      const back = vi.spyOn(window.history, 'back');
+      await mount();
+      const [first] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      await settle();
+      expect(screen.getByTestId('orders-not-found')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('store-order-dismiss'));
+      await settle();
+      expect(screen.queryByTestId('orders-not-found')).toBeNull();
+      expect(router.setParams).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+      back.mockRestore();
+      fireEvent.click(first);
+      await settle();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('orders-not-found')).toBeTruthy();
+    });
+  });
+
   it('keeps the order opened while an unlisted refund check was being read', async () => {
     sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
     const order = storeOrder(3);
@@ -1417,8 +1571,12 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(screen.getByTestId('refund-check-row'));
     fireEvent.click(screen.getByRole('button', { name: 'Open order #1004' }));
     await settle();
+    expect(screen.queryByTestId('refund-check-loader')).toBeNull();
     await act(async () => finish([order]));
     expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1004');
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    await settle();
+    expect(screen.getByTestId('refund-check-row').getAttribute('aria-busy')).not.toBe('true');
   });
 
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
@@ -2282,6 +2440,7 @@ describe('Orders states', () => {
     withSales(synced);
     listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
     await mount();
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
     expect(screen.getByTestId(`orders-row-${synced.id}`)).toBeTruthy();
     expect(screen.queryByTestId('orders-empty')).toBeNull();
