@@ -6,8 +6,8 @@ import { AUTHORIZED_WINDOW_MS, PENDING_WINDOW_MS, sweepAction, sweepTerminalLegs
 const now = new Date('2026-12-10T12:00:00.000Z')
 const ago = (ms: number) => new Date(now.getTime() - ms)
 const MINUTE = 60 * 1000
-const row = (state: string, extra: { capture_state?: string; order_id?: string | null; age?: number } = {}) => ({
-  state, capture_state: extra.capture_state ?? 'none', order_id: extra.order_id ?? null, created_at: ago(extra.age ?? 0),
+const row = (state: string, extra: { capture_state?: string; hold_released?: boolean | null; order_id?: string | null; age?: number } = {}) => ({
+  state, hold_released: extra.hold_released ?? null, capture_state: extra.capture_state ?? 'none', order_id: extra.order_id ?? null, created_at: ago(extra.age ?? 0),
 }) as Parameters<typeof sweepAction>[0]
 
 describe('the capture-sweeper selection', () => {
@@ -22,7 +22,16 @@ describe('the capture-sweeper selection', () => {
       expect(sweepAction(row('recorded', { capture_state: 'none', order_id: 'order_1', age }), now)).toBe('capture')
       expect(sweepAction(row('recorded', { capture_state: 'uncertain', order_id: 'order_1', age }), now)).toBe('capture')
       expect(sweepAction(row('recorded', { capture_state: 'captured', order_id: 'order_1', age }), now)).toBeNull()
-      expect(sweepAction(row('recorded', { capture_state: 'failed', order_id: 'order_1', age }), now)).toBeNull()
+    }
+  })
+
+  it('checks a failed leg with an outstanding hold only during its first 30 days', () => {
+    const limit = 30 * 24 * 60 * MINUTE
+    for (const age of [0, limit - 1, limit, limit + 1]) {
+      for (const hold_released of [false, null, true]) {
+        expect(sweepAction(row('recorded', { capture_state: 'failed', hold_released, age }), now))
+          .toBe(!hold_released && age < limit ? 'check' : null)
+      }
     }
   })
 
