@@ -181,7 +181,8 @@ describe('CouponsTable', () => {
     const onFilterType = vi.fn();
     render(<CouponsTable coupons={coupons} onFilterType={onFilterType} />);
     const chip = screen.getByTestId('coupon-cell-FLAT5-type-chip');
-    expect(screen.getByLabelText('Filter coupons by Fixed amount')).toBe(chip);
+    expect(screen.getByRole('button', { name: 'Filter coupons by Fixed amount' })).toBe(chip);
+    expect(chip.getAttribute('tabindex')).toBe('0');
     fireEvent.click(chip);
     expect(onFilterType).toHaveBeenCalledTimes(1);
     expect(onFilterType).toHaveBeenCalledWith('fixed');

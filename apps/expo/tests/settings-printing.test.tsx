@@ -303,6 +303,7 @@ describe('Settings › Printing › Receipt templates', () => {
     await act(async () => { fireEvent.click(within(sheet).getByTestId('receipt-template-test-print')); });
     const failed = await within(sheet).findByTestId('receipt-template-print-status');
     expect(failed.textContent).toBe("Couldn't print. Try again.");
+    expect(failed.getAttribute('role')).toBe('alert');
   });
 
   it('Test print is pressed once while a print is pending, and is ready again when it settles', async () => {

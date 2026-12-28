@@ -163,7 +163,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         {showAdmin && <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>}
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
-        {countError !== null && <Text testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
+        {countError !== null && <Text role="alert" testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
       </> : undefined}
       showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
       onSignOut={() => {

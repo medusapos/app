@@ -117,7 +117,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     </Button>
     {doneFirst ? null : doneButton}
     {notice}
-    {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
+    {pdf === 'failed' ? <Text role="alert" testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {pdf === 'done' || typeof status === 'object' ? <View pointerEvents="box-none" className="absolute inset-x-0 bottom-full items-center gap-2 px-2 pb-2">
       {pdf === 'done' ? <SaleDoneToast text="PDF downloaded" testID="paid-pdf-done" /> : null}
       {typeof status === 'object' ? <PrintFailedToast text={status.failure} retry={null}

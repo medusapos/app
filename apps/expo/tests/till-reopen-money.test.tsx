@@ -475,6 +475,7 @@ it('still sold: checks the catalogue first', async () => {
   const { order, resolve } = await stillSold();
   const row = await pressReopen(order);
   expect(text(`${row}-reopen-error`)).toBe(checking);
+  expect(screen.getByTestId(`${row}-reopen-error`).getAttribute('role')).toBe('alert');
   expect(reconcileIds).toHaveBeenCalledTimes(1);
   expect(await draftsCollection(store.orders)!.find().exec()).toHaveLength(0);
   expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeUndefined();

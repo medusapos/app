@@ -101,6 +101,13 @@ describe('wide orders with a fine pointer', () => {
     expect(onOpenStore).not.toHaveBeenCalled();
   });
 
+  it('makes Receipt a tabbable button when the chevron opens the order', () => {
+    render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
+    const receipt = screen.getByRole('button', { name: 'Print receipt for order local' });
+    expect(receipt).toBe(screen.getByTestId('orders-row-local-receipt-button'));
+    expect(receipt.getAttribute('tabindex')).toBe('0');
+  });
+
   it('opens only from the chevron when Actions is shown', () => {
     const onOpenStore = vi.fn();
     renderTable(undefined, onOpenStore);
@@ -261,7 +268,11 @@ it('pressing the printer button reprints that sale and does not open the row or 
   const onOpen = vi.fn(), onReceipt = vi.fn();
   render(<OrdersTable {...receiptTable} onOpen={onOpen} onReceipt={onReceipt} />);
   render(<PortalHost />);
-  fireEvent.click(screen.getByTestId('orders-row-local-receipt-button'));
+  const receipt = screen.getByTestId('orders-row-local-receipt-button');
+  expect(receipt.closest('button')).toBe(screen.getByRole('button', { name: 'Open order local' }));
+  expect(receipt.getAttribute('role')).not.toBe('button');
+  expect(receipt.tabIndex).toBe(-1);
+  fireEvent.click(receipt);
   expect(onReceipt).toHaveBeenCalledExactlyOnceWith(local.id);
   expect(onOpen).not.toHaveBeenCalled();
   expect(screen.queryByRole('tooltip')).toBeNull();

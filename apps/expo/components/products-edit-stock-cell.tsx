@@ -43,7 +43,8 @@ export function EditableStockCount({ row, edit, readOnly }: {
     else edit.commit(target, 'stockOnHand', count);
   };
   return <View className="w-full items-center gap-1">
-    <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel="Stock" inputMode="numeric"
+    <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel={`Stock of ${row.name}${row.attributes ? ` (${row.attributes})` : ''}`}
+      inputMode="numeric"
       className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-center tabular-nums text-foreground ${STANDALONE_FIELD}`}
       value={showText ? text : row.stock} onFocus={() => { setFocused(true); edit.open(target, 'stockOnHand'); }}
       ref={input} onKeyPress={({ nativeEvent }) => {
@@ -57,9 +58,10 @@ export function EditableStockCount({ row, edit, readOnly }: {
       }}
       onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { typed.current = true; setText(next); setError(undefined); } }} />
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
-    {error ? <Text className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
-    {notice ? <View className="flex-row items-center justify-center gap-2" testID={`product-edit-stock-notice-${id}`}>
+    {error ? <Text role="alert" className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
+    {notice ? <View role="alert" className="flex-row items-center justify-center gap-2" testID={`product-edit-stock-notice-${id}`}>
       <Text className="text-center text-xs">{noticeText(notice, fresh => fresh.stockOnHand?.quantity?.toLocaleString() ?? 'this value')}</Text>
-      <Pressable role="button" accessibilityLabel="Dismiss" onPress={() => edit.dismiss(target)}><Text className="text-xs text-primary">Dismiss</Text></Pressable>
+      <Pressable role="button" accessibilityLabel="Dismiss" hitSlop={16}
+        className="web:-my-3.5 web:min-h-11 web:min-w-11 items-center justify-center" onPress={() => edit.dismiss(target)}><Text className="text-xs text-primary">Dismiss</Text></Pressable>
     </View> : null}</View>;
 }

@@ -103,8 +103,8 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
             </TableCell>;
             case 'type': return <TableCell key={id} testID={`${cell}-type`} className={sizes.type}>
               {onFilterType ? <Pressable testID={`${cell}-type-chip`}
-                accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
+                accessibilityRole="button" focusable accessibilityLabel={`Filter coupons by ${typeLabel}`}
+                className="max-w-full self-start rounded-full border border-border px-2 web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2"
                 onPress={(event) => { event.stopPropagation?.(); onFilterType(coupon.type); }}>
                 <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
               </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}

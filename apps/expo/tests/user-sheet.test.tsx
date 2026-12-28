@@ -564,6 +564,7 @@ it('keeps the sheet open after a count refusal and clears the error when the she
   expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
   expect(within(screen.getByTestId('cashier-sheet-foot')).getByTestId('user-sheet-count-error').textContent)
     .toBe('The count could not start: Figures are still being worked out');
+  expect(screen.getByTestId('user-sheet-count-error').getAttribute('role')).toBe('alert');
   expect(screen.queryByTestId('register-panel')).toBeNull();
   fireEvent.click(screen.getByTestId('cashier-sheet-close'));
   open();

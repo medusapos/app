@@ -87,7 +87,8 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     {cell.phase === 'open' && !price ? <>
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
-    </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
+    </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel={`Regular price of ${row.name}${row.attributes ? ` (${row.attributes})` : ''}`}
+      inputMode="decimal"
       className={`w-full min-w-0 rounded-md border ${boxed ? 'border-border bg-background' : 'border-transparent bg-transparent'} px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
       value={showText ? text : regularPrice}
       ref={input} onKeyPress={({ nativeEvent }) => {
@@ -103,10 +104,11 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
       onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit}
       onChangeText={(next) => { if (cell.phase === 'open') { typed.current = true; setText(next); setError(undefined); } }} />}
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-busy-${id}`} /> : null}
-    {error ? <Text className="text-xs text-destructive" testID={`product-edit-error-${id}`}>{error}</Text> : null}
-    {notice ? <View className="flex-row items-center gap-2" testID={`product-edit-notice-${id}`}>
+    {error ? <Text role="alert" className="text-xs text-destructive" testID={`product-edit-error-${id}`}>{error}</Text> : null}
+    {notice ? <View role="alert" className="flex-row items-center gap-2" testID={`product-edit-notice-${id}`}>
       <Text className="text-xs">{noticeText(notice, value)}</Text>
-      <Pressable role="button" accessibilityLabel="Dismiss" onPress={() => edit.dismiss(target)}>
+      <Pressable role="button" accessibilityLabel="Dismiss" hitSlop={16}
+        className="web:-my-3.5 web:min-h-11 web:min-w-11 items-center justify-center" onPress={() => edit.dismiss(target)}>
         <Text className="text-xs text-primary">Dismiss</Text>
       </Pressable>
     </View> : null}
