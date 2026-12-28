@@ -3,6 +3,7 @@
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
+import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -352,6 +353,89 @@ describe('CustomersScreen', () => {
     expect(updateCustomer).toHaveBeenCalledOnce();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+  });
+
+  describe('late saves', () => {
+    const grace = { id: 'grace', name: 'Grace Hopper', firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' };
+    const anna = { id: 'anna', name: 'Anna', firstName: 'Anna', email: 'anna@example.com' };
+    const bob = { id: 'bob', name: 'Bob', firstName: 'Bob', email: 'bob@example.com' };
+    const close = () => fireEvent.click(screen.getByTestId('customer-editor-x'));
+    function openAdd(customer: typeof anna) {
+      fireEvent.click(screen.getByTestId('customers-add'));
+      changeField('First name', customer.firstName);
+      changeField('email@example.com', customer.email);
+    }
+
+    it.each([
+      ['L1', grace],
+      ['L2', ada],
+    ] as const)('%s keeps the next edit of %o open when Ada’s save lands', async (_case, next) => {
+      const saved = Promise.withResolvers<Customer>();
+      updateCustomer.mockReturnValueOnce(saved.promise);
+      searchCustomers.mockResolvedValue([ada, grace]);
+      render(<><CustomersScreen /><PortalHost /></>);
+      typeQuery('a');
+      await debounce();
+      fireEvent.click(screen.getByTestId('customer-row-ada'));
+      changeField('Phone number', '+44 2');
+      await saveCustomer();
+      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id, { phone: '+44 2' });
+      close();
+      fireEvent.click(screen.getByTestId(`customer-row-${next.id}`));
+      changeField('Phone number', '+44 3');
+      await act(async () => { saved.resolve({ ...ada, phone: '+44 2' }); });
+
+      expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
+      expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+      expect(screen.queryByDisplayValue('+44 3')).toBeTruthy();
+      expect(within(screen.getByTestId('customer-editor')).getByRole('heading', { name: `Edit ${next.name}` })).toBeTruthy();
+      expect(router.setParams).toHaveBeenLastCalledWith({ customerId: next.id });
+    });
+
+    it.each(['L3 pending', 'L4 rejected'])('%s billing for Anna leaves Bob’s Add form independent', async (billingState) => {
+      const created = Promise.withResolvers<Customer>();
+      const address = Promise.withResolvers<Customer>();
+      createCustomer.mockReturnValueOnce(created.promise).mockResolvedValueOnce(bob);
+      updateCustomer.mockReturnValueOnce(address.promise);
+      render(<><CustomersScreen /><PortalHost /></>);
+      openAdd(anna);
+      fireEvent.click(screen.getByTestId('customer-add-billing'));
+      fireEvent.change(screen.getByLabelText('Address line 1'), { target: { value: '1 Market St' } });
+      await saveCustomer();
+      expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { firstName: 'Anna', email: anna.email });
+      close();
+      openAdd(bob);
+      await act(async () => { created.resolve(anna); });
+      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, anna.id, {
+        billing: { firstName: 'Anna', address1: '1 Market St' },
+      });
+      if (billingState === 'L4 rejected') {
+        await act(async () => { address.reject(new ConnectorUnauthorizedError('expired', 401)); });
+        expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+      }
+      const editor = within(screen.getByTestId('customer-editor'));
+      expect(editor.getByDisplayValue('Bob')).toBeTruthy();
+      expect(editor.getByDisplayValue(bob.email)).toBeTruthy();
+      expect(editor.queryByRole('alert')).toBeNull();
+      expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
+      await saveCustomer();
+      expect(createCustomer).toHaveBeenNthCalledWith(2, context, { firstName: 'Bob', email: bob.email });
+      expect(updateCustomer).toHaveBeenCalledTimes(1);
+      if (billingState === 'L3 pending') await act(async () => { address.resolve(anna); });
+    });
+
+    it('L5 shows the new row and toast when the create lands after closing the editor', async () => {
+      const created = Promise.withResolvers<Customer>();
+      createCustomer.mockReturnValueOnce(created.promise);
+      render(<><CustomersScreen /><PortalHost /></>);
+      openAdd(anna);
+      await saveCustomer();
+      close();
+      await act(async () => { created.resolve(anna); });
+      expect(screen.getByLabelText('Anna, anna@example.com')).toBeTruthy();
+      expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Anna saved');
+      expect(screen.queryByTestId('customer-editor')).toBeNull();
+    });
   });
 
   it('no message when the new customer\'s address is not saved', async () => {
