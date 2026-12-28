@@ -8,7 +8,7 @@ export type ClosureHistoryEntry = {
   closureId: string; number: number; businessDay?: string; openedAt: string; closedAt: string; periodSalesTotalMinor: number;
   registerId?: string; closedBy?: string; counted?: Record<string, number>; tillExpected?: Record<string, number>;
   expected?: Record<string, number>; variance?: Record<string, number>;
-  openingFloatMinor?: number;
+  openingFloatMinor?: number; unsyncedCount?: number; countNote?: string;
 };
 export class ClosureHistoryError extends Error {
   constructor(readonly code: 'unauthorized' | 'forbidden' | 'failed', message: string) { super(message); }
@@ -46,6 +46,8 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
     const entry: ClosureHistoryEntry = { closureId, number, ...(businessDay === undefined ? {} : { businessDay }), openedAt, closedAt, periodSalesTotalMinor };
     if (Number.isFinite(row.openingFloatMinor)) entry.openingFloatMinor = row.openingFloatMinor;
     if (Number.isSafeInteger(row.correctionsCount) && row.correctionsCount >= 0) entry.correctionsCount = row.correctionsCount;
+    if (Number.isSafeInteger(row.unsyncedCount) && row.unsyncedCount >= 0) entry.unsyncedCount = row.unsyncedCount;
+    if (typeof row.countNote === 'string' && row.countNote) entry.countNote = row.countNote;
     for (const key of ['registerId', 'closedBy'] as const) {
       if (typeof row[key] === 'string') entry[key] = row[key];
     }
