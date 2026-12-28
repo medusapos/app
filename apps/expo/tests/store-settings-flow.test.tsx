@@ -994,7 +994,10 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
     storeSettings.mockRejectedValue(choiceRequired({ regions }));
     const { signOut } = await openGate();
     fireEvent.click(await screen.findByRole('radio', { name: 'Germany' }));
-    expect(buttons().slice(-2)).toEqual(['Continue', 'Sign out']);
+    // TallyUI's Continue has no button role, so its place is read from its words.
+    expect(buttons()).toEqual(['Sign out']);
+    expect(screen.getByText('Continue').compareDocumentPosition(screen.getByTestId('till-sign-out')))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(header()?.title).toBe('Set up this till');
     expectMenuButton();
     await act(async () => { fireEvent.click(screen.getByTestId('till-sign-out')); });
