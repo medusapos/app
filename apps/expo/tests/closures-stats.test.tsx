@@ -135,6 +135,13 @@ describe('Closures stat cards', () => {
     expect(value('activity').textContent).toBe(`+${formatMoney('0.00')}`);
   });
 
+  it('counts a single session in the singular', () => {
+    const stats = { ...balanced, sessions: 1, closed: 1, floatsKnown: 0, activityKnown: 0 };
+    render(<ClosuresStats stats={stats} ctx={ctx} online />);
+    expect(detail('cash-open')).toBe('floats · 0 of 1 session');
+    expect(detail('activity')).toBe('sales − refunds ± movements · 0 of 1 session');
+  });
+
   it('omits absent kinds between short and exact', () => {
     const stats = { ...balanced, sessions: 6, closed: 6, counts: 6, varianceMinor: -500, short: 5, over: 0, exact: 1 };
     render(<ClosuresStats stats={stats} ctx={ctx} online />);

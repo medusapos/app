@@ -106,6 +106,18 @@ test('demo page works at phone width', async ({ page }) => {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   }
+  // On a short window the whole card can be scrolled to, from its title to its last link.
+  await page.setViewportSize({ width: 390, height: 600 });
+  const title = page.getByRole('heading', { name: 'Medusa POS demo store', exact: true });
+  const last = page.getByRole('link', { name: 'Sign in with another account', exact: true });
+  await expect.poll(() => page.getByTestId('demo-scroll').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await title.scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto('/demo');
   await page.getByTestId('demo-enter-manager').click();
   await expect(page.getByText(products)).toBeVisible({ timeout });
 });
