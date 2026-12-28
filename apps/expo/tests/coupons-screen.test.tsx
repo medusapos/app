@@ -427,7 +427,7 @@ describe('CouponsScreen', () => {
     });
 
     it('C5 reports a search 401 and keeps the previous rows without a pending search', async () => {
-      await mount(() => page([inactive]), () => json({}, 401));
+      await mount(() => page([inactive], 2), () => json({}, 401));
       vi.useFakeTimers();
       search('summer');
       expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
@@ -436,6 +436,8 @@ describe('CouponsScreen', () => {
       expect(rows()).toEqual(['coupon-row-SAVE10']);
       expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
       expect(screen.queryByTestId('coupons-searching')).toBeNull();
+      // The rows belong to the old search: its next page must not be asked for with the new text.
+      expect(more().hasAttribute('disabled') || more().getAttribute('aria-disabled') === 'true').toBe(true);
     });
 
     it('S1/S2 keeps the same line until a search returns 401 and shows it again on the next letter', async () => {
