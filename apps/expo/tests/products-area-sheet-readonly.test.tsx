@@ -52,6 +52,8 @@ const expectWord = (sheet: Sheet, word: string) => {
   expect(within(sheet.getByTestId(`${sheetId}-readonly-status`)).getByText(word)).toBeTruthy();
   expect(sheet.queryByTestId(`${sheetId}-status-select`)).toBeNull();
 };
+/** What this sheet lets the cashier change. On the web a price is a button that opens a keypad, so the text fields alone don't tell. */
+const editable = (sheet: Sheet) => [...sheet.queryAllByRole('textbox'), ...sheet.queryAllByTestId(/^product-edit-[A-Za-z]+$/)];
 /** The rows of the product itself are gone, and the variation's own are there. */
 const expectVariationRows = (sheet: Sheet) => {
   for (const row of ['name', 'categories', 'variations', 'status']) expect(sheet.queryByTestId(`${sheetId}-row-${row}`), row).toBeNull();
@@ -111,19 +113,19 @@ it('R7: with only the price editable shows the status as a word', async () => {
   mount('published', { ...DENIED, editProducts: 'allowed' });
   const sheet = await open('v1');
   expectWord(sheet, 'Published');
-  expect(sheet.getAllByRole('textbox')).toEqual([sheet.getByTestId('product-edit-basePrice')]);
+  expect(editable(sheet)).toEqual([sheet.getByTestId('product-edit-basePrice')]);
 });
 
 it('R8: without edit rights an opened variation shows only its own rows', async () => {
   mount('published', DENIED);
   const sheet = await openVariation();
   expectVariationRows(sheet);
-  expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(editable(sheet)).toEqual([]);
 });
 
 it('R9: with the price editable an opened variation shows only its own rows', async () => {
   mount('published', { ...DENIED, editProducts: 'allowed' });
   const sheet = await openVariation();
   expectVariationRows(sheet);
-  expect(sheet.getAllByRole('textbox')).toEqual([sheet.getByTestId('product-edit-basePrice')]);
+  expect(editable(sheet)).toEqual([sheet.getByTestId('product-edit-basePrice')]);
 });
