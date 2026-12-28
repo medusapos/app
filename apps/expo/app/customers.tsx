@@ -73,7 +73,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const loadedQuery = useRef('');
+  const loadedQuery = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const { customerId } = useLocalSearchParams();
