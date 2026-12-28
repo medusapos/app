@@ -150,6 +150,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
         {stacked ? <View testID={`settings-receipt-template-${template.id}-actions`}
           className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{actions}</View> : null}
         {printed === 'sent' || printed === 'failed' ? <Text testID={`settings-receipt-template-${template.id}-print-status`}
+          role={printed === 'failed' ? 'alert' : undefined}
           className={`px-4 pb-3 text-sm ${printed === 'sent' ? 'text-muted-foreground' : 'text-destructive'}`}>
           {printed === 'sent' ? 'Sent to Print dialog' : "Couldn't print. Try again."}</Text> : null}
       </Fragment>;

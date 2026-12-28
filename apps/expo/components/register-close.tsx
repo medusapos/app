@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, type TextInput, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
@@ -77,6 +77,8 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
   const busyRef = useRef(false);
   const request = useRef<AbortController | null>(null);
   const settled = useRef(false);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
   const finish = (result: DialogApproval | null) => {
     if (settled.current) return;
     settled.current = true;
@@ -111,7 +113,11 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
     } catch (e) {
       if (settled.current) return;
       if (e instanceof ApprovalError && e.code === 'offline') setUnreachable(true);
-      else setError(e instanceof ApprovalError ? e.message : APPROVE_FAILED);
+      else {
+        setError(e instanceof ApprovalError ? e.message : APPROVE_FAILED);
+        // The manager types the password again at once, unless they are already correcting the address.
+        if (!emailRef.current?.isFocused()) passwordRef.current?.focus();
+      }
     } finally {
       busyRef.current = false;
       if (!settled.current) setBusy(false);
@@ -130,12 +136,14 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
       </View> : null}
       {offline ? <Text testID="approval-offline" accessibilityRole="alert">{offlineText}</Text> : <>
         <Label nativeID="approval-email-label">Email</Label>
-        <Input><Input.Field testID="approval-email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="off"
-          keyboardType="email-address" accessibilityLabel="Email" accessibilityLabelledBy="approval-email-label" /></Input>
+        <Input><Input.Field ref={emailRef} testID="approval-email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="off"
+          keyboardType="email-address" returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => passwordRef.current?.focus()}
+          accessibilityLabel="Email" accessibilityLabelledBy="approval-email-label" /></Input>
         <Label nativeID="approval-password-label">Password</Label>
         {/* new-password: browsers ignore "off" on a password field; this keeps them from filling in the cashier's
             saved password. A browser may still offer to save the approver's (ADR 0018; testers.md says never to). */}
-        <Input><Input.Field testID="approval-password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password"
+        <Input><Input.Field ref={passwordRef} testID="approval-password" value={password} onChangeText={setPassword} secureTextEntry
+          autoComplete="new-password" returnKeyType="go" blurOnSubmit={false}
           onSubmitEditing={() => { void submit(); }} accessibilityLabel="Password" accessibilityLabelledBy="approval-password-label" /></Input>
         {error ? <Text testID="approval-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}
         <Button testID="approval-approve" className="min-h-11" disabled={busy || !email.trim() || !password} onPress={() => { void submit(); }}>
