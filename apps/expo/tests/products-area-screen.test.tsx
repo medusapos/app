@@ -4072,19 +4072,26 @@ describe('the Stock count edit', () => {
       await mountRead();
       await act(async () => { press('product-open-v1'); });
       const row = within(screen.getByTestId('product-edit-sheet-row-stock'));
-      const input = row.queryByTestId('product-edit-stockOnHand') as HTMLInputElement | null;
-      expect(!!input).toBe(edits);
+      const stock = 'product-edit-stockOnHand';
+      const button = row.queryByTestId(stock);
+      expect(!!button).toBe(edits);
       expect(screen.getByTestId('product-edit-basePrice')).toBeTruthy();
-      if (!input) {
+      if (!button) {
         expect(row.getByTestId('product-stock-quantity').textContent).toBe(inventory_quantity === undefined ? '—' : '5');
         expect(row.getByText('Not editable from the till.')).toBeTruthy();
         return;
       }
-      expect(input.value).toBe('6');
-      await typeAndBlur(input, '8');
+      expect(button.textContent).toBe('6');
+      // The count is a button that opens a keypad above the sheet.
+      await act(async () => { fireEvent.click(button); });
+      await vi.waitFor(() => expect(row.queryByTestId('product-edit-busy')).toBeNull());
+      expect(screen.getByTestId(`${stock}-value`).textContent).toBe('6');
+      press(`${stock}-keypad-key-8`);
+      expect(writes()).toEqual([]);
+      await act(async () => { press(`${stock}-done`); });
       expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 6, stockedQuantity: 8 }]);
       expect(sync).toHaveBeenCalledTimes(1);
-      expect(input.value).toBe('8');
+      expect(button.textContent).toBe('8');
     });
 
   it('a refused stock count restores the store count and keeps the notice', async () => {
