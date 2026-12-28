@@ -169,7 +169,7 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(38)
+      expect(response.data.pluginContract).toBe(39)
     })
 
     it.each([

@@ -266,6 +266,21 @@ describe('the register on the sale screen', () => {
     expect(row).toMatchObject({ register_id: 'register-1', status: 'open', counted_float_minor: 10000, opened_by: 'admin@store.test' });
   });
 
+  it('says under the picker that the register can be changed later only when there is another to change to', async () => {
+    await mount();
+    await screen.findByTestId('register-picker');
+    expect(screen.queryByTestId('register-picker-switch-hint')).toBeNull();
+    cleanup();
+    DEFAULT_REGISTERS.push({ id: 'register-2', name: 'Register 2' });
+    try {
+      await mount();
+      await screen.findByTestId('register-picker-row-register-2');
+      expect(screen.getByTestId('register-picker-switch-hint')).toBeTruthy();
+    } finally {
+      DEFAULT_REGISTERS.pop();
+    }
+  });
+
   it.each([['unbound', 'register-picker'], ['bound, not open', 'open-register-card']])(
     'while %s, taps and scans still add to the cart, and Checkout refuses above it without starting the tender',
     async (state, gate) => {
