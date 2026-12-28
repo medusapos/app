@@ -438,6 +438,21 @@ describe('CouponsScreen', () => {
       expect(screen.queryByTestId('coupons-searching')).toBeNull();
     });
 
+    it('S1/S2 keeps the same line until a search returns 401 and shows it again on the next letter', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      vi.useFakeTimers();
+      search('s');
+      const line = screen.getByTestId('coupons-searching-line');
+      await advance(300);
+      expect(screen.getByTestId('coupons-searching-line')).toBe(line);
+      await act(async () => { finish(json({}, 401)); });
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      search('su');
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+    });
+
     it.each([500, 503])('S4/C9 keeps the first 100 rows and shows the error under Load more on %i', async status => {
       await mount(first, () => json({}, status));
       fireEvent.click(more());

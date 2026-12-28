@@ -67,6 +67,7 @@ function CouponsList({ session }: { session: Session }) {
   const needle = query.trim();
   const serverQuery = paged ? needle : '';
   const [pageQuery, setPageQuery] = useState('');
+  const [unauthorizedQuery, setUnauthorizedQuery] = useState<string | null>(null);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
@@ -98,6 +99,7 @@ function CouponsList({ session }: { session: Session }) {
     if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
     const current = ++request.current;
     // A refresh keeps the loaded list on screen until the new one arrives.
+    setUnauthorizedQuery(null);
     setRefreshing(list.state === 'ready');
     setMore('idle');
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
@@ -115,6 +117,7 @@ function CouponsList({ session }: { session: Session }) {
       if (current !== request.current) return;
       setRefreshing(false);
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setUnauthorizedQuery(pageQuery);
         setList(prev => prev.state === 'ready' && prev.coupons.length ? prev : { state: 'error' });
         reportUnauthorized();
       } else setList({ state: 'error' });
@@ -149,7 +152,7 @@ function CouponsList({ session }: { session: Session }) {
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
-  const pendingSearch = paged && list.state === 'ready' && needle !== list.query && (refreshing || needle !== pageQuery);
+  const pendingSearch = paged && list.state === 'ready' && needle !== list.query && needle !== unauthorizedQuery;
   const searching = pendingSearch && shown.length > 0;
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
