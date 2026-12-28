@@ -9,7 +9,7 @@ import { CustomerEditor } from './customer-editor';
 
 const { createCustomer, updateCustomer } = vi.hoisted(() => ({ createCustomer: vi.fn(), updateCustomer: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
+  useLocalSearchParams: () => ({}), usePathname: () => '/customers', router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers: vi.fn(), createCustomer, updateCustomer }) }));
