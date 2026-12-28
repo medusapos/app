@@ -33,6 +33,70 @@ test('the phone tender is titled Checkout Order and its close returns to the car
   await expect(page.getByTestId('tender-complete')).toHaveCount(0);
 });
 
+for (const [width, height] of [[360, 740], [390, 844]]) {
+  test(`at ${width} × ${height} the split tender keeps Take and Complete sale in view`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    await addE2E1(page);
+    await cartTab(page).click();
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-complete-on-paid').click();
+    await page.getByTestId('cart-settings-close').click();
+    await page.getByTestId('cart-checkout').click();
+    const split = page.getByTestId('tender-split-chip');
+    await split.click();
+    const keypad = page.getByTestId('tender-keypad');
+    for (const key of ['Clear', '1', '0', '0']) {
+      await keypad.getByRole('button', { name: key, exact: true }).click();
+    }
+    const take = page.getByTestId('tender-take');
+    await take.click();
+    await expect(page.getByTestId('tender-ledger')).toContainText('Cash');
+    // Recording a leg closes Split. Reopen it at the headline before checking Take.
+    await split.click();
+    await expect(split).toHaveAttribute('aria-pressed', 'true');
+    await expect(take).toBeInViewport({ ratio: 1 });
+    const takeY = (await take.boundingBox())!.y;
+    const scroll = page.getByTestId('tender-scroll');
+    await scroll.evaluate(el => el.scrollTo(0, el.scrollHeight));
+    await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    await expect(take).toBeInViewport({ ratio: 1 });
+    expect((await take.boundingBox())!.y).toBe(takeY);
+    const zero = keypad.getByRole('button', { name: '0', exact: true });
+    await expect(zero).toBeInViewport({ ratio: 1 });
+    const lastRow = (await zero.boundingBox())!;
+    const pinnedTop = (await page.getByTestId('tender-pinned').boundingBox())!.y;
+    expect(lastRow.y + lastRow.height).toBeLessThanOrEqual(pinnedTop);
+    const chips = page.getByTestId('tender-quick').getByRole('button');
+    await expect(chips.first()).toBeVisible();
+    for (const chip of await chips.all()) {
+      await chip.scrollIntoViewIfNeeded();
+      await expect(chip).toBeInViewport({ ratio: 1 });
+      const box = (await chip.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(pinnedTop);
+    }
+    await take.click();
+    const complete = page.getByTestId('tender-complete');
+    await expect(complete).toBeInViewport({ ratio: 1 });
+    await scroll.evaluate(el => el.scrollTo(0, el.scrollHeight));
+    await expect(complete).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('at 1280 × 720 the split tender fits its slot with Take in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page);
+  await addE2E1(page);
+  await page.getByTestId('cart-checkout').click();
+  await page.getByTestId('tender-split-chip').click();
+  await expect(page.getByTestId('tender-take')).toBeInViewport({ ratio: 1 });
+  const pane = (await page.getByTestId('tender-pane').boundingBox())!;
+  const slot = (await page.getByTestId('tender-slot').boundingBox())!;
+  expect(pane.height).toBeLessThanOrEqual(slot.height);
+  const column = (await page.getByTestId('till-panels-start').boundingBox())!;
+  expect(pane.y + pane.height).toBeCloseTo(column.y + column.height, 0);
+});
+
 test('at 360 px the header title truncates before a closed register state and the account stays in view', async ({ page }) => {
   await closeStoreRegister();
   await signIn(page, 'Europe', false);

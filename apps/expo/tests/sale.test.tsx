@@ -398,6 +398,27 @@ describe('sale', () => {
   });
 });
 
+it.each([360, 1280])('pins Take and then Complete sale at %i px', async (width) => {
+  setWindowWidth(width);
+  saveCartSettings(localStorage, session.baseUrl, { ...DEFAULT_CART_SETTINGS, completeOnPaid: false }, session.email);
+  saveCachedSettings(localStorage, session.baseUrl, settings);
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: {} as RxCollection<PosOrder> });
+  shelf.products = [{ ...product, variants: [product.variants[0]] }];
+  try {
+    await act(async () => { render(<ProductsScreen />); });
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    if (width === 360) fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    const takeButton = screen.getByTestId('tender-take');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-take')).toBe(takeButton);
+    await act(async () => { fireEvent.click(takeButton); });
+    const complete = screen.getByTestId('tender-complete');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-complete')).toBe(complete);
+  } finally {
+    shelf.products = [];
+  }
+});
+
 describe('store settings on the POS screen', () => {
   it('renders cached settings immediately and keeps the POS, with no Offline line, when the fetch is unreachable', async () => {
     setWindowWidth(1280, 800);
