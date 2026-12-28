@@ -136,7 +136,7 @@ describe('SettingsScreen', () => {
     vi.useFakeTimers();
     await mount(<><SettingsScreen /><PortalHost /></>);
     expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Guest');
-    expect(screen.getByText('Pre-selected on every new cart.')).toBeTruthy();
+    expect(screen.getByText('Pre-selected on every new cart. Saved on this till only.')).toBeTruthy();
     expect(screen.queryByTestId('customer-picker-search')).toBeNull();
     fireEvent.click(screen.getByTestId('settings-default-customer-field'));
     expect(screen.getByTestId('settings-default-customer-dialog')).toBeTruthy();
@@ -213,6 +213,113 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('switch', { name: 'Default customer is cashier' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId('settings-default-customer-cashier-status').textContent)
       .toBe('No customer in Medusa has your email, admin@store.test. New sales start on the default customer above.');
+  });
+
+  describe('the mark beside the default customer', () => {
+    const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const mark = () => screen.queryByTestId('saved-default-customer');
+    const openPicker = async () => { fireEvent.click(screen.getByTestId('settings-default-customer-field')); await wait(250); };
+    const chooseAda = async () => { await openPicker(); fireEvent.click(screen.getByLabelText('Ada Lovelace, ada@example.com')); };
+    const chooseGuest = async () => { await openPicker(); fireEvent.click(screen.getByTestId('customer-picker-option-guest')); };
+    const toggle = () => act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Default customer is cashier' })); });
+    const expectMarkFor1200 = async () => {
+      expect(mark()?.textContent).toBe('Saved');
+      expect(mark()?.getAttribute('role')).toBe('status');
+      await wait(1199);
+      expect(mark()).toBeTruthy();
+      await wait(1);
+      expect(mark()).toBeNull();
+    };
+    // React reports an error thrown in an event handler on the window.
+    const catchErrors = () => {
+      const errors: unknown[] = [];
+      const listener = (event: ErrorEvent) => { event.preventDefault(); errors.push(event.error); };
+      window.addEventListener('error', listener);
+      onTestFinished(() => window.removeEventListener('error', listener));
+      return errors;
+    };
+    let view: ReturnType<typeof render>;
+    beforeEach(async () => {
+      params.section = 'store';
+      paging.enabled = true;
+      searchCustomersPage.mockResolvedValue({ customers: [ada] });
+      vi.useFakeTimers();
+      view = await mount(<><SettingsScreen /><PortalHost /></>);
+      expect(mark()).toBeNull();
+    });
+
+    it('says Saved for 1200 ms after a customer and after Guest', async () => {
+      await chooseAda();
+      await expectMarkFor1200();
+      await chooseGuest();
+      expect(loadDefaultCustomer(localStorage, baseUrl)).toBeNull();
+      await expectMarkFor1200();
+    });
+
+    it('says Saved for 1200 ms after the cashier switch goes on and off', async () => {
+      await toggle();
+      expect(loadDefaultCustomerIsCashier(localStorage, baseUrl)).toBe(true);
+      await expectMarkFor1200();
+      await toggle();
+      expect(loadDefaultCustomerIsCashier(localStorage, baseUrl)).toBe(false);
+      await expectMarkFor1200();
+    });
+
+    it('starts its time again on a second choice', async () => {
+      await chooseAda();
+      await wait(900);
+      await toggle();
+      await expectMarkFor1200();
+    });
+
+    it('shows no mark when the picker closes without a choice', async () => {
+      await openPicker();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await wait(0);
+      expect(screen.queryByTestId('settings-default-customer-dialog')).toBeNull();
+      expect(mark()).toBeNull();
+    });
+
+    it('shows no mark without storage', async () => {
+      vi.stubGlobal('localStorage', undefined);
+      await chooseAda();
+      expect(screen.queryByTestId('settings-default-customer-dialog')).toBeNull();
+      expect(mark()).toBeNull();
+      await toggle();
+      expect(mark()).toBeNull();
+    });
+
+    it.each([['a customer', chooseAda], ['the cashier switch', toggle]])('a refused write of %s takes away the earlier mark', async (_name, choose) => {
+      const errors = catchErrors();
+      await chooseGuest();
+      expect(mark()).toBeTruthy();
+      const blocked = new Error('blocked');
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw blocked; });
+      await choose();
+      expect(errors).toEqual([blocked]);
+      expect(mark()).toBeNull();
+      expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Guest');
+      // A refused customer leaves the picker open, as before the mark.
+      expect(!!screen.queryByTestId('settings-default-customer-dialog')).toBe(choose === chooseAda);
+      await wait(1200);
+      expect(mark()).toBeNull();
+    });
+
+    it('leaves no timer behind when Settings closes while it shows', async () => {
+      const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      await chooseAda();
+      const hold = set.mock.results[set.mock.calls.findIndex(([, ms]) => ms === 1200)].value;
+      logged.forEach((spy) => spy.mockClear());
+      view.unmount();
+      expect(clear).toHaveBeenCalledWith(hold);
+      await wait(1200);
+      for (const spy of logged) { expect(spy).not.toHaveBeenCalled(); spy.mockRestore(); }
+      clear.mockRestore();
+      set.mockRestore();
+    });
   });
 
   it('on a wide window shows section navigation and only the chosen section', async () => {

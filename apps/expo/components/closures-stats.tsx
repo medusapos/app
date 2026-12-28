@@ -9,7 +9,7 @@ export function ClosuresStats({ stats, ctx, online, phone, more }: {
 }) {
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
   const signed = (minor: number) => minor < 0 ? `−${money(-minor)}` : `+${money(minor)}`;
-  const of = (known: number) => ` · ${known} of ${stats.sessions} sessions`;
+  const of = (known: number) => ` · ${known} of ${stats.sessions} ${stats.sessions === 1 ? 'session' : 'sessions'}`;
   // v2's closure-stats.tsx colours only a complete, nonzero discrepancy online.
   const cards: { id: string; label: string; value: string; detail: string; tone?: string }[] = [
     { id: 'discrepancy', label: 'Discrepancy', value: stats.varianceMinor === 0 ? '—' : signed(stats.varianceMinor),

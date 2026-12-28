@@ -320,6 +320,18 @@ function RegisterSection({ session }: { session: Session }) {
 function DefaultCustomerSection({ session }: { session: Session }) {
   const { customer, save } = useDefaultCustomer(defaultStorage(), session.baseUrl);
   const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // The mark goes first, so a write that throws leaves none behind.
+  function writeAndMark(write: () => void) {
+    clearTimeout(timer.current);
+    setSaved(false);
+    write();
+    if (!defaultStorage()) return;
+    setSaved(true);
+    timer.current = setTimeout(() => setSaved(false), SAVED_HOLD_MS);
+  }
   const { reportUnauthorized } = useSession();
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
@@ -338,14 +350,15 @@ function DefaultCustomerSection({ session }: { session: Session }) {
   const wide = useWindowDimensions().width >= SETTINGS_SPLIT_MIN_WIDTH;
   // v2's one select-style field: the current default, opening a dialog to choose Guest or a customer.
   return <SettingsGroup divider title="Customer" testID="settings-default-customer">
-    <SettingsRow label="Default customer" description="Pre-selected on every new cart." action={
+    <SettingsRow label="Default customer" description="Pre-selected on every new cart. Saved on this till only." action={<View className={cn('flex-row items-center gap-2', wide && 'w-full')}>
       <Pressable testID="settings-default-customer-field" accessibilityRole="button" accessibilityLabel={`Default customer: ${name}`}
         disabled={locked} accessibilityState={{ disabled: locked }} onPress={() => setOpen(true)}
-        className={`min-h-11 ${wide ? 'w-full max-w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
+        className={`min-h-11 ${wide ? 'w-full max-w-72 shrink' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
         <Text testID="settings-default-customer-current" numberOfLines={1} className="shrink text-sm text-foreground">{name}</Text>
         <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
       </Pressable>
-    } />
+      {saved && <SavedMark name="default-customer" />}
+    </View>} />
     {!available && <View className="px-4 pb-4">
       <Text className="text-muted-foreground">Customers aren't available for this store.</Text>
     </View>}
@@ -360,7 +373,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
               : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(context, q)}
             {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(context, '',
               { limit: CUSTOMER_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
-            onSelect={(c) => { save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null); setOpen(false); }}
+            onSelect={(c) => { writeAndMark(() => save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null)); setOpen(false); }}
             onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') reportUnauthorized(); }} />
         </ScrollView>
       </DialogContent>
@@ -369,7 +382,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
       // TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
       // items-center would center the thumb and the "on" translate would push it past the track.
       <Switch size="sm" accessibilityLabel="Default customer is cashier" testID="settings-default-customer-is-cashier" className="flex-row"
-        checked={cashier.on} onCheckedChange={cashier.setOn} />
+        checked={cashier.on} onCheckedChange={(on) => writeAndMark(() => cashier.setOn(on))} />
     } />}
     {connector.searchCustomers && cashierStatus ? <View className="px-4 pb-4">
       <Text testID="settings-default-customer-cashier-status" className="text-sm text-muted-foreground">{cashierStatus}</Text>
