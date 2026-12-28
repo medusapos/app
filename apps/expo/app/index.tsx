@@ -121,6 +121,7 @@ import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-pro
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useIsPhoneWindow } from '../lib/use-is-phone';
+import { useWedgeScanField } from '../lib/use-wedge-scan';
 import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { usePaidHaptic } from '../lib/use-paid-haptic';
@@ -381,7 +382,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // which asks first: the open sale has no copy to restore.
   const [voidOpen, setVoidOpen] = useState(false);
   const [backRequest, setBackRequest] = useState(0);
-  const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.length === 0;
+  const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.every(leg => leg.status === 'voided' && !leg.locked && !leg.partial);
   const checkout = {
     onCheckout: () => {
       if (online) refreshRegions();
@@ -541,6 +542,23 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
+  const searchEnter = useRef<{ event: KeyboardEvent; scanned: boolean } | null>(null);
+  const onSearchKey = useWedgeScanField(scannerSettings, () => {
+    if (searchEnter.current) searchEnter.current.scanned = true;
+  });
+  const captureSearchKeys = Platform.OS === 'web' && wedgeActive && {
+    onKeyDownCapture(event: React.KeyboardEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLInputElement && event.target.closest('[data-testid="catalogue-search"]'))) return;
+      searchEnter.current = event.key === 'Enter' ? { event: event.nativeEvent, scanned: false } : null;
+      onSearchKey(event);
+    },
+  };
+  const consumeSearchScan = () => {
+    // Catalogue submits synchronously. An Enter it ignored is no longer dispatching when a tile is tapped.
+    const enter = searchEnter.current;
+    searchEnter.current = null;
+    return !!enter?.scanned && enter.event.eventPhase !== Event.NONE;
+  };
   const cameraHeight = useCameraHeight(defaultStorage(), session.baseUrl, session.email, scannerSettings.cameraHeight);
   const onTooShort = (code: string) => {
     if (counting) return scanToast.show({ kind: 'counting' });
@@ -586,7 +604,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
-    if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
+    if (!hit.sellable) { setCatalogueQuery(code); showAdded(entry, add(entry), true); return; }
     const count = countScanMatches(entries, code);
     if (count > 1) {
       playScanFeedback(scannerSettings, 'failure');
@@ -600,23 +618,28 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       scanToast.show({ kind: 'out-of-stock', name: scanName(entry), code });
       return;
     }
-    playScanFeedback(scannerSettings, 'success');
     const added = add(entry);
     if (typeof added === 'object') clearCatalogueQuery();
-    showAdded(entry, added);
+    showAdded(entry, added, true);
   };
   const scanName = (entry: Parameters<typeof add>[0]) =>
     scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1);
-  const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
+  const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>, scanned: boolean) => {
+    if (scanned) playScanFeedback(scannerSettings, typeof added === 'object' ? 'success' : 'failure');
     if (typeof added === 'object') scanToast.show({ kind: 'added', description: scanName(entry) });
+    else if (scanned && phone && !cartOpen) scanToast.show({ kind: 'add-failed', name: scanName(entry), reason: added });
     else scanToast.clear();
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
   const onCatalogueSelect = (entry: Parameters<typeof add>[0]) => {
-    if (counting) { scanToast.show({ kind: 'counting' }); return; }
+    const scanned = consumeSearchScan();
+    if (counting) {
+      if (scanned) playScanFeedback(scannerSettings, 'failure');
+      scanToast.show({ kind: 'counting' }); return;
+    }
     const added = add(entry);
     const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
-    if (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id) showAdded(entry, added);
+    if (scanned || (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id)) showAdded(entry, added, scanned);
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
@@ -870,7 +893,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
     {/* tileLayout: v2's poster tile, the picture or its initial with the words over its foot (AUDIT 3). */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
-    <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
+    <View testID="catalogue-area" {...captureSearchKeys} className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
@@ -880,9 +903,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
       onCodeMiss={(code) => {
-        if (counting) { scanToast.show({ kind: 'counting' }); return; }
+        const scanned = consumeSearchScan();
+        if (counting) {
+          if (scanned) playScanFeedback(scannerSettings, 'failure');
+          scanToast.show({ kind: 'counting' }); return;
+        }
         const hit = findScanTarget(entries, allEntries, code)?.entry;
-        if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
+        if (hit) { showAdded(hit, add(hit), scanned); clearCatalogueQuery(); return; }
+        if (scanned) playScanFeedback(scannerSettings, 'failure');
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}

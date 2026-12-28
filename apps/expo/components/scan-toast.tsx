@@ -20,6 +20,7 @@ export const SCAN_PAID_REFUSED = 'This sale is already paid. Refund it to change
 export const ADDED_TO_CART_TOAST_MS = 4_000;
 
 export type ScanToastState = { kind: 'added'; description: string } | { kind: 'not-found'; code: string }
+  | { kind: 'add-failed'; name: string; reason?: string }
   | { kind: 'unavailable'; code: string }
   | { kind: 'counting' } | { kind: 'paid' }
   | { kind: 'several'; count: number; code: string }
@@ -52,7 +53,7 @@ export function useScanToast() {
     const wait = { tapped: ADDED_TO_CART_TOAST_MS, added: SCAN_ADDED_TOAST_MS, scanned: SCAN_TOAST_MS,
       counting: SCAN_ALERT_TOAST_MS, paid: SCAN_ALERT_TOAST_MS,
       several: SCAN_ALERT_TOAST_MS,
-      unavailable: SCAN_ALERT_TOAST_MS,
+      unavailable: SCAN_ALERT_TOAST_MS, 'add-failed': SCAN_ALERT_TOAST_MS,
       'too-short': SCAN_ALERT_TOAST_MS,
       'not-found': SCAN_ALERT_TOAST_MS, 'out-of-stock': SCAN_ALERT_TOAST_MS }[next.kind];
     timer.current = setTimeout(clear, wait);
@@ -72,23 +73,26 @@ export function ScanToast({ toast, onViewStatus }: { toast: ScanToastState; onVi
   const success = toast.kind === 'tapped' || toast.kind === 'added' || (toast.kind === 'scanned' && toast.count > 0);
   const info = toast.kind === 'counting';
   const unavailable = toast.kind === 'unavailable';
+  const destructive = unavailable || toast.kind === 'add-failed';
   // An opaque surface with a tone layer on it, as the offline toast: it floats over the till, which must not show through.
   return <Toast testID="scan-toast" {...(success || info ? { accessibilityLiveRegion: 'polite' as const } : { accessibilityRole: 'alert' as const })}
-    pointerEvents={pointerEvents} className={`max-w-md gap-3 bg-background p-3 ${info ? 'border-border' : success ? 'border-success' : unavailable ? 'border-destructive' : 'border-warning'} ${toast.kind === 'tapped' ? 'pointer-events-none' : ''}`}>
-    <View pointerEvents="none" className={`absolute inset-0 ${info ? 'bg-muted' : success ? 'bg-success/15' : unavailable ? 'bg-destructive/15' : 'bg-warning/15'}`} />
+    pointerEvents={pointerEvents} className={`max-w-md gap-3 bg-background p-3 ${info ? 'border-border' : success ? 'border-success' : destructive ? 'border-destructive' : 'border-warning'} ${toast.kind === 'tapped' ? 'pointer-events-none' : ''}`}>
+    <View pointerEvents="none" className={`absolute inset-0 ${info ? 'bg-muted' : success ? 'bg-success/15' : destructive ? 'bg-destructive/15' : 'bg-warning/15'}`} />
     {success ? <View pointerEvents={pointerEvents} className="text-success"><CheckCircleIcon pointerEvents={pointerEvents} size={24} /></View>
       : info ? <View className="text-foreground"><InfoCircleIcon size={24} /></View>
-      : <View className={unavailable ? 'text-destructive' : 'text-warning'}><WarningIcon size={24} /></View>}
+      : <View className={destructive ? 'text-destructive' : 'text-warning'}><WarningIcon size={24} /></View>}
     <View pointerEvents={pointerEvents} className="flex-1">
       <ToastTitle pointerEvents={pointerEvents} className="text-foreground">{toast.kind === 'tapped' ? (toast.count <= 1 ? `${toast.name} added to cart` : `${toast.count} items added to cart`)
         : info ? COUNTING_DRAWER : toast.kind === 'paid' ? SCAN_PAID_REFUSED
         : toast.kind === 'several' ? 'Several matches'
+        : toast.kind === 'add-failed' ? "Couldn't add to cart"
         : unavailable ? 'Scanning unavailable'
         : toast.kind === 'out-of-stock' ? `${toast.name} out of stock`
         : toast.kind === 'scanned' || toast.kind === 'too-short' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
       {toast.kind !== 'tapped' && !info && toast.kind !== 'paid' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count)
         : toast.kind === 'several' ? `${PRODUCTS_SCAN_MATCHES(toast.count)} — ${toast.code}`
         : toast.kind === 'too-short' ? `Barcode must be at least ${toast.minChars} characters long`
+        : toast.kind === 'add-failed' ? (toast.reason ? `${toast.name} — ${toast.reason}` : toast.name)
         : unavailable ? `${toast.code} — Not on this device, and the store can’t be searched while offline`
         : toast.kind === 'added' ? toast.description : toast.kind === 'out-of-stock' ? toast.code : `${toast.code} — not in this store`}</ToastDescription>}
     </View>

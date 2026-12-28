@@ -701,6 +701,22 @@ function openVoidDialog() {
   fireEvent.click(within(footer.getByTestId('cart-foot-menu')).getByRole('menuitem', { name: 'Void' }));
 }
 
+it.each([
+  { locked: true, storePaymentId: 'store-leg' },
+  { partial: { status: 'authorized', chargedMinor: 50, providerRefs: {}, resolution: 'voided',
+    resolvedBy: 'admin@store.test', resolvedAt: '2026-11-24T09:00:00.000Z' } },
+])('keeps Void hidden when a resumed voided payment carries %j', async (fields) => {
+  await mount(); add(); await newSale();
+  const [draft] = await parkedDrafts();
+  const snapshot = JSON.parse(draft.data);
+  const payment = { id: 'leg', method: 'external', status: 'voided', amountMinor: 100,
+    takenAt: '2026-11-24T08:59:00.000Z', ...fields };
+  await draft.incrementalPatch({ data: JSON.stringify({ ...snapshot, payments: [payment] }) });
+  await act(async () => { fireEvent.click(await screen.findByTestId(`open-sale-tab-${draft.id}`)); });
+  fireEvent.click(within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' }));
+  expect(within(screen.getByTestId('cart-foot-menu')).queryByRole('menuitem', { name: 'Void' })).toBeNull();
+});
+
 it('Void from the ⋮ menu on a resumed tab removes its tab and leaves no draft', async () => {
   await mount(); add(); await newSale();
   const [draft] = await parkedDrafts();

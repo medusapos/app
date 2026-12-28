@@ -126,6 +126,11 @@ describe('ScanToast', () => {
     expect(screen.getByRole('alert').textContent).toBe('This sale is already paid. Refund it to change its items.');
   });
 
+  it('shows just the product name when a refused add has no reason', () => {
+    render(<ScanToast toast={{ kind: 'add-failed', name: 'Shirt' }} />);
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't add to cartShirt");
+  });
+
   it('announces the sold-out product and bare code as an alert', () => {
     render(<ScanToast toast={{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }} />);
     const toast = screen.getByRole('alert');
@@ -142,6 +147,7 @@ describe('useScanToast', () => {
     [{ kind: 'too-short', code: 'AB', minChars: 5 }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'not-found', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'unavailable', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'add-failed', name: 'Shirt' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'added', description: 'Shirt' }, SCAN_ADDED_TOAST_MS, 2_500],
   ] as const)('%j stays visible until its timeout', (toast, duration, expectedMs) => {
