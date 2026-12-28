@@ -334,6 +334,7 @@ export default class TallyRegisterModuleService extends MedusaService({
           }
           // #544: with every sale held, the session's applied refunds are the period's; the till's differing figure is kept.
           server = await p.serverRefundsTotalMinor?.()
+          if (held?.length) held = await p.recordedHeld?.(held) ?? held
         }
         let [{ counters }] = await em.execute(`${COUNTER_STATE} for update`, [p.registerId])
         // #544: the till adopts the counters raise-only, so its own base can stay high; the locked register counter is the chain.

@@ -131,7 +131,10 @@ describe('CouponsTable', () => {
     ].filter(([label]) => type || label !== 'Type');
     const heads = screen.getAllByRole('columnheader');
     expect(heads.map(head => head.textContent)).toEqual(columns.map(([label]) => label));
-    const sizes = (node: Element) => classes(node).filter(token => /^(w-|flex-|px-|items-end)/.test(token)).sort();
+    // A share is a style over TableHead's and TableCell's own flex-1.
+    const share = ({ style }: HTMLElement) => style.flexGrow === '1' ? 'flex-1' : `flex-[${style.flexGrow}]`;
+    const sizes = (node: HTMLElement) => classes(node).map(token => token === 'flex-1' ? share(node) : token)
+      .filter(token => /^(w-|flex-|px-|items-end)/.test(token)).sort();
     const expected = columns.map(([, small, wide]) => (compact ? small : wide).split(' ').sort());
     expect(heads.map(sizes)).toEqual(expected);
     for (const { code } of rows) {
