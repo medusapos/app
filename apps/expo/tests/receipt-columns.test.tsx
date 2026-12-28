@@ -78,8 +78,9 @@ async function sell(total: string, discounted = false): Promise<PosOrder> {
   await screen.findByTestId('product-tile-Shirt');
   for (const name of ['Shirt', 'Shirt', 'Mug']) await click(`product-tile-${name}`);
   if (discounted) {
-    const line = within(screen.getByRole('button', { name: 'Remove Shirt' }).parentElement!.parentElement!.parentElement!);
-    await act(async () => { fireEvent.click(line.getByText('Discount')); });
+    // The till's cart has a line's discount in its price popover.
+    await press('Edit price of Shirt');
+    await click('price-popover-action-discount');
     await press('Percent');
     fireEvent.change(screen.getByRole('textbox', { name: 'Discount value' }), { target: { value: '10' } });
     await press('Apply');
@@ -108,7 +109,7 @@ function expectColumns(pane: Pane) {
   expect(line(pane, 1)).toEqual(['Mug', '1', '€4.00']);
   expect(pane.queryByTestId('receipt-item-2')).toBeNull();
   expect(pane.queryByText(/[0-9] ×/)).toBeNull();
-  // The unit price is no longer printed; a screen reader still hears it.
+  // The unit price is no longer printed; it is still in the figures' label.
   expect(pane.queryByText(/13\.05/)).toBeNull();
   expect(figure(pane, 0)).toBe('2 × €13.05: €26.10');
   expect(figure(pane, 1)).toBe('1 × €4.00: €4.00');
