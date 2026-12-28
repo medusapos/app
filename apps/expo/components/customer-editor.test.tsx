@@ -366,6 +366,17 @@ describe('CustomerEditor shipping', () => {
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, { ...shipping, city: 'Beverley' });
   });
+  it('reports a changed shipping address as unsaved until it is as it was', async () => {
+    const report = vi.fn<(rows: readonly string[]) => void>();
+    render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report}
+      loadAddresses={loaded({ billing: stored, shipping })} />);
+    await waitFor(() => expect(input('Shipping city').value).toBe('Hull'));
+    expect(report).toHaveBeenLastCalledWith([]);
+    change('Shipping city', 'Beverley');
+    expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+    change('Shipping city', 'Hull');
+    expect(report).toHaveBeenLastCalledWith([]);
+  });
   it('keeps a shipping address equal to billing in step with a billing change', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const sameShipping = { lastName: 'Lovelace', address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' };
