@@ -395,6 +395,9 @@ function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => 
   }, [baseEdit, syncCatalogue]);
 }
 
+// Medusa's product statuses as its admin names them. Any other text shows as it is stored.
+const PRODUCT_STATUS_WORDS = new Map([['draft', 'Draft'], ['proposed', 'Proposed'], ['published', 'Published'], ['rejected', 'Rejected']]);
+
 // The copy error sits in the footer, inside the dialog, and goes when the sheet closes.
 function ProductSheet({ footer, ...props }: React.ComponentProps<typeof ProductEditSheet>) {
   const { copyText, toast } = useJsonCopy('product-edit-sheet-json-copy-error');
@@ -521,7 +524,9 @@ export default function ProductsAreaScreen() {
       sheetTraits.getName = () => variationName;
     } else if (variants && variants.length > 1) sheetTraits.getPrices = () => [];
     if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
-    return { doc, json, traits: sheetTraits };
+    // As in v2 every product has a Status row. The status is the product's own, so a variation shows none.
+    const status = openVariantId ? undefined : (productDoc as MedusaProductDocument).status;
+    return { doc, json, traits: sheetTraits, status: status ? PRODUCT_STATUS_WORDS.get(status) ?? status : undefined };
   }, [productDoc, traits, currency, openVariantId, variationName]);
   const scansActive = pathname === '/products' && !(ready && openSheet);
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
@@ -872,6 +877,7 @@ export default function ProductsAreaScreen() {
     </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductSheet doc={openSheet.doc} json={openSheet.json} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+      readOnlyStatus={openSheet.status} readOnlyVariant={openVariantId !== undefined}
       footer={ready.sync ? <>
         {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
           description="The copy on this device is unchanged. Check your connection and try again." />}
