@@ -1509,3 +1509,72 @@ describe('the header', () => {
   });
 
 });
+
+describe("the browser's Back", () => {
+  const address = () => window.location.pathname + window.location.search;
+  // Longer than the browser needs, so a step too many shows as well.
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  const back = async () => { window.history.back(); await settle(); };
+  const name = () => (screen.getByPlaceholderText('First name') as HTMLInputElement).value;
+  const press = (testID: string) => fireEvent.click(screen.getByTestId(testID));
+  const closed = () => [address(), screen.queryByTestId('customer-editor'), screen.queryByTestId('customer-discard')];
+  beforeEach(() => {
+    vi.useRealTimers(); // The browser's own moves do not wait for the fake ones.
+    window.history.pushState({ id: 'sale' }, '', '/');
+    window.history.pushState({ id: 'customers' }, '', '/customers');
+    // The router writes the address a moment after the press.
+    vi.mocked(router.setParams).mockImplementation((params) => queueMicrotask(() => {
+      const id = (params as { customerId?: string }).customerId;
+      window.history.replaceState({ id: 'customers' }, '', id ? `/customers?customerId=${id}` : '/customers');
+    }));
+    searchCustomers.mockResolvedValue([ada]);
+  });
+  afterEach(() => { cleanup(); vi.mocked(router.setParams).mockReset(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
+
+  async function open(form: 'existing' | 'new') {
+    render(<><CustomersScreen /><PortalHost /></>);
+    if (form === 'new') return press('customers-add');
+    typeQuery('ada');
+    fireEvent.click(await screen.findByTestId('customer-row-ada'));
+    await settle();
+  }
+
+  it.each([{ row: 'B8', form: 'existing', at: '/customers?customerId=ada' }, { row: 'B10', form: 'new', at: '/customers' },
+  ] as const)('$row asks over a changed $form customer and keeps the text; Discard closes for good', async ({ form, at }) => {
+    await open(form);
+    changeField('First name', 'Augusta');
+    const asks = async () => {
+      await back();
+      expect(screen.getByTestId('customer-discard').textContent).toContain('Discard changes?');
+      expect([address(), name()]).toStrictEqual([at, 'Augusta']);
+    };
+    await asks();
+    await asks();
+    press('customer-discard-cancel');
+    await asks();
+    press('customer-discard-confirm');
+    await settle();
+    expect(closed()).toStrictEqual(['/customers', null, null]);
+    await back();
+    expect(address()).toBe('/');
+  });
+
+  it('B9 a saved customer closes to the list and does not open again', async () => {
+    await open('existing');
+    changeField('First name', 'Augusta');
+    await saveCustomer();
+    await settle();
+    expect(updateCustomer).toHaveBeenCalledOnce();
+    expect(closed()).toStrictEqual(['/customers', null, null]);
+    await back();
+    expect(address()).toBe('/');
+  });
+
+  it('B11 a new customer with nothing typed gets no step', async () => {
+    const push = vi.spyOn(window.history, 'pushState');
+    await open('new');
+    await back();
+    expect(push).toHaveBeenCalledTimes(0);
+    expect([address(), screen.queryByTestId('customer-discard')]).toStrictEqual(['/', null]);
+  });
+});

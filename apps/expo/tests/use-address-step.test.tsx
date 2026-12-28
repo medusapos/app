@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CustomerAddressDialog } from '../components/customer-address-dialog';
+import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { useAddressStep, useOverlayStep } from '../lib/use-address-step';
 
 const router = vi.fn(), onStep = vi.fn(), platform = Platform.OS;
@@ -194,4 +197,112 @@ it.each([{ os: 'web', state: null }, { os: 'ios', state: { id: 'things' } }, { o
   overlay().unmount();
   await settle();
   expect([push.mock.calls.length, back.mock.calls.length]).toStrictEqual([0, 0]);
+});
+
+it('closes a record and the overlay on top of it with one move to the list', async () => {
+  const { step, show, rerender } = mount();
+  show('a');
+  const { unmount } = overlay();
+  await arrive(() => { step.close(); write('/things'); rerender(false); unmount(); });
+  await settle();
+  expect(address()).toBe('/things');
+  expect(onStep.mock.calls).toStrictEqual([[null]]);
+  expect([onBack.mock.calls.length, router.mock.calls.length]).toStrictEqual([0, 0]);
+  await arrive(() => window.history.back());
+  expect(address()).toBe('/');
+});
+
+it.each(['before', 'after'])('closes a record with one move when its overlay closed just %s', async when => {
+  const { step, show } = mount();
+  show('a');
+  const { unmount } = overlay();
+  await arrive(() => {
+    if (when === 'before') unmount();
+    step.close();
+    write('/things');
+    if (when === 'after') unmount();
+  });
+  await settle();
+  expect([address(), ...heard()]).toStrictEqual(['/things', 0, 1, 0]);
+  await arrive(() => window.history.back());
+  expect(address()).toBe('/');
+});
+
+it('does not open a record again that a link opened and that closes under an overlay', async () => {
+  write('/things?thing=a');
+  const { step, rerender } = mount();
+  rerender(true);
+  const { unmount } = overlay();
+  await arrive(() => { step.close(); write('/things'); unmount(); });
+  await settle();
+  expect([address(), ...heard()]).toStrictEqual(['/things', 0, 0, 0]);
+  await arrive(() => window.history.back());
+  expect(address()).toBe('/');
+});
+
+it.each(['list', 'link'])('leaves a record opened from the %s once, after every step is gone, with its overlay still open', async from => {
+  if (from === 'link') write('/things?thing=a');
+  const { step, show, rerender } = mount();
+  if (from === 'list') show('a'); else rerender(true);
+  overlay();
+  const seen: string[] = [];
+  await arrive(() => { step.leave(() => seen.push(address())); expect(seen).toHaveLength(0); });
+  await settle();
+  expect(seen).toStrictEqual([from === 'list' ? '/things' : '/things?thing=a']);
+  expect(heard()).toStrictEqual([0, 0, 0]);
+  await arrive(() => window.history.back());
+  expect(address()).toBe('/');
+});
+
+it.each(['before', 'after'])('answers Back and closes when `view` was written %s its step was added', async when => {
+  mount().show('a');
+  if (when === 'before') write('/things?thing=a&view=receipt');
+  const first = overlay();
+  if (when === 'after') write('/things?thing=a&view=receipt');
+  await arrive(() => window.history.back());
+  expect(heard()).toStrictEqual([1, 0, 0]);
+  first.unmount();
+  write('/things?thing=a');
+  // Opened again and closed by the app.
+  if (when === 'before') write('/things?thing=a&view=receipt');
+  const second = overlay();
+  write('/things?thing=a');
+  await arrive(second.unmount);
+  expect([address(), ...heard()]).toStrictEqual(['/things?thing=a', 1, 0, 0]);
+  await arrive(() => window.history.back());
+  expect([address(), ...heard()]).toStrictEqual(['/things', 1, 1, 0]);
+});
+
+it('does not answer Back for an address that names another record', async () => {
+  mount().show('b');
+  const { unmount } = overlay();
+  write('/things?thing=a');
+  await arrive(() => window.history.back());
+  expect(onBack).toHaveBeenCalledOnce();
+  unmount();
+  write('/things?thing=c');
+  window.history.pushState({ id: 'things' }, '', '/things?thing=a');
+  overlay();
+  await arrive(() => window.history.back());
+  expect(onBack).toHaveBeenCalledOnce();
+  expect(onStep.mock.calls).toStrictEqual([[{ thing: 'c' }]]);
+});
+
+it("adds no step for text typed in the cart's customer dialogs", async () => {
+  const ada = { id: 'ada', name: 'Ada', firstName: 'Ada', email: 'ada@example.com' };
+  const push = vi.spyOn(window.history, 'pushState'), close = vi.fn();
+  const save = { onSaved: vi.fn(), onUnauthorized: vi.fn(), update: vi.fn(async () => ada) };
+  const typeName = async () => { fireEvent.change(await screen.findByPlaceholderText('First name'), { target: { value: 'Nia' } }); };
+  render(<><NewCustomerDialog open onOpenChange={close} create={async () => ada} {...save} /><PortalHost /></>);
+  await typeName();
+  fireEvent.click(screen.getByTestId('customer-cancel'));
+  expect(screen.getByTestId('customer-discard')).toBeTruthy();
+  cleanup();
+  render(<><CustomerAddressDialog customerId="ada" onClose={close} getCustomer={async () => ada} loadAddresses={async () => ({})} {...save}
+    cartSide="right" phone={false} /><PortalHost /></>);
+  await typeName();
+  fireEvent.click(screen.getByTestId('customer-address-close'));
+  expect(screen.getByTestId('customer-discard')).toBeTruthy();
+  expect(push).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
 });

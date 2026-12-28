@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrderEdit, StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { useAddressStep } from '../lib/use-address-step';
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null }) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => null }));
 vi.mock('../lib/register-context', () => ({ useRegisterList: () => [] }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
 
 type Answer = Awaited<ReturnType<OrderEdit['update']>>;
 const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -158,5 +160,83 @@ describe.each(sheets)('closing $name with unsaved edits', ({ tab, edit: prefix, 
     press(dismiss);
     expect(question()).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // The list with its order's step in the browser's history, as the Orders screen has it.
+  async function openFromList(edit = options()) {
+    window.history.pushState({ id: 'sale' }, '', '/');
+    window.history.pushState({ id: 'orders' }, '', '/orders');
+    const write = (to: string) => window.history.replaceState({ id: 'orders' }, '', to);
+    function Orders() {
+      const [id, setId] = useState<string | null>(null);
+      const step = useAddressStep({ path: '/orders', active: true, keys: ['saleId'], open: id !== null, onStep: to => setId(to?.saleId ?? null) });
+      return <><button data-testid="row" onClick={() => { setId('order_1'); step.open(); write('/orders?saleId=order_1'); }} />
+        {draw(edit, () => { setId(null); write('/orders'); step.close(); }, id)}<PortalHost /></>;
+    }
+    render(<Orders />);
+    press('row');
+    fireEvent.click(await screen.findByTestId(`${tab}-edit`));
+    await screen.findByTestId(`${prefix}-form`);
+  }
+  const address = () => window.location.pathname + window.location.search;
+  // Longer than the browser needs, so a step too many shows as well.
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  const back = async () => { window.history.back(); await settle(); };
+  const asksOver = (value: string) => {
+    expect(question()?.textContent).toContain('Discard changes?');
+    expect(city().value).toBe(value);
+    expect(address()).toBe('/orders?saleId=order_1');
+  };
+  async function backCloses() {
+    await back();
+    expect([address(), question(), screen.queryByTestId(dismiss)]).toStrictEqual(['/orders', null, null]);
+    await back();
+    expect(address()).toBe('/');
+  }
+
+  it('B1–B4 Back asks each time and keeps the text; Discard closes to the list for good', async () => {
+    await openFromList();
+    type(city(), 'Nice');
+    await back();
+    asksOver('Nice');
+    await back();
+    asksOver('Nice');
+    press('order-edit-discard-cancel');
+    await gone();
+    await back();
+    asksOver('Nice');
+    press('order-edit-discard-confirm');
+    await settle();
+    expect([address(), question(), screen.queryByTestId(dismiss)]).toStrictEqual(['/orders', null, null]);
+    await back();
+    expect(address()).toBe('/');
+  });
+
+  it('B5 after a save the order stays open, and the next Back closes it', async () => {
+    await openFromList();
+    type(city(), 'Nice');
+    press(`${prefix}-form-billing-save`);
+    await waitFor(() => expect(input('billing-save').getAttribute('aria-busy')).not.toBe('true'));
+    await settle();
+    expect([address(), city().value]).toStrictEqual(['/orders?saleId=order_1', 'Nice']);
+    await backCloses();
+  });
+
+  it('B6 after Discard for another tab the next Back closes the order', async () => {
+    await openFromList();
+    type(city(), 'Nice');
+    press(`${tab}-json`);
+    press('order-edit-discard-confirm');
+    expect(await screen.findByTestId(json)).toBeTruthy();
+    await settle();
+    expect(address()).toBe('/orders?saleId=order_1');
+    await backCloses();
+  });
+
+  it('B7 adds no step with nothing changed, and Back closes the order', async () => {
+    await openFromList();
+    const push = vi.spyOn(window.history, 'pushState');
+    await backCloses();
+    expect(push).not.toHaveBeenCalled();
   });
 });
