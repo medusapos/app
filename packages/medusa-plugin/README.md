@@ -27,6 +27,10 @@ npx medusa db:migrate
 
 Restart the backend. Optional `options` (`salesChannelId`, `locationId`, `shippingOptionId`), till setup, and running more than one Medusa instance are covered in the [quickstart](https://github.com/medusapos/app/blob/main/docs/QUICKSTART.md).
 
+### Clocks
+
+Every Medusa server and the database server must take their time from one source, for example NTP. This is a requirement, not advice. Refunds, returns and card payments are matched by when they happened, and those times come from different machines. The plugin allows for a small difference: five minutes for a return received in Medusa Admin, one minute for a refund. Between the database and Stripe, the margins are one minute fast and two minutes slow. With a larger difference, a parked refund can be told that its goods are back when they aren't, or the other way round.
+
 ## Card readers
 
 In Medusa Admin, open the Store settings page to choose the default card reader, tick the readers tills may use (none ticked allows every reader at the location), or lock checkout to the default reader. Saving replaces the reader settings from `medusa-config` for this store; choose **Use the plugin options** to restore them.
