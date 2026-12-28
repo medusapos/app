@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { ProductEdit, ProductTraits, SyncContext, TallyConnector } from '@tallyui/core';
+import type { ProductEdit, ProductTraits, StoreSettings, SyncContext, TallyConnector } from '@tallyui/core';
 import { withStockOverlay } from '@tallyui/pos';
 import type { SyncState } from './use-replicated-products';
 
@@ -7,6 +7,8 @@ import type { SyncState } from './use-replicated-products';
 export type CatalogueSnapshot = {
   owner: 'sale' | 'products' | 'reports' | 'health'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
+  // Display only, for tax on the Products table's prices.
+  pricing?: StoreSettings;
   // Display only, for the Products sheet.
   taxClasses?: ReadonlyArray<{ id: string; label: string }>;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.

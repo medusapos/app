@@ -165,6 +165,63 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  describe('price tax tooltips', () => {
+    const columnsKey = 'medusapos.products-area-columns.https://store.test';
+    const priceCell = (id: string, price: string) =>
+      within(screen.getByTestId(`product-row-${id}`)).getByText(price).closest('[role="cell"]')!;
+    const trigger = (id: string, price: string) => priceCell(id, price).querySelector<HTMLElement>('[tabindex="0"]');
+
+    beforeEach(() => {
+      sessionState.session = session;
+      localStorage.setItem(columnsKey, JSON.stringify({ regularPrice: false, salePrice: false }));
+    });
+
+    it('shows tax on focus and keeps the single-variant price visible', () => {
+      publishCatalogue(sale({ pricing }));
+      mount();
+      const price = trigger('v1', '€10.00')!;
+      act(() => price.focus());
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €2.50 tax');
+      expect(price.textContent).toBe('€10.00');
+      fireEvent.click(price);
+      expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+    });
+
+    it('puts a trigger on each expanded variant and leaves the product range alone', () => {
+      publishCatalogue(sale({ pricing }));
+      mount();
+      press('product-variations-p4');
+      expect(trigger('p4', '€20.00 – €25.00')).toBeNull();
+      expect(trigger('v4a', '€20.00')).toBeTruthy();
+      expect(trigger('v4b', '€25.00')).toBeTruthy();
+    });
+
+    it('has no price triggers without snapshot pricing, even with cached pricing', () => {
+      saveCachedPricing(localStorage, session.baseUrl, pricing);
+      publishCatalogue(sale());
+      mount();
+      press('product-variations-p4');
+      expect(trigger('v1', '€10.00')).toBeNull();
+      expect(trigger('p4', '€20.00 – €25.00')).toBeNull();
+      expect(trigger('v4a', '€20.00')).toBeNull();
+      expect(trigger('v4b', '€25.00')).toBeNull();
+    });
+
+    it('updates the focused price when the read-only owner publishes new pricing', async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: medusaProducts, state: 'synced' }));
+      const view = await mountRead();
+      const { result } = renderHook(useCatalogueSnapshot);
+      expect(result.current).toMatchObject({ owner: 'products', pricing });
+      act(() => trigger('v1', '€10.00')!.focus());
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €2.50 tax');
+      const changed = { ...pricing, taxRatesPpm: { default: 100000 } };
+      vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: changed, refresh: () => {} });
+      view.rerender(<><ProductsAreaScreen /><PortalHost /></>);
+      expect(result.current?.pricing).toEqual(changed);
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €1.00 tax');
+    });
+  });
+
   describe('date columns', () => {
     const newer = '2021-06-02T12:05:00Z';
     const older = '2021-06-02T13:04:00+01:00';
@@ -2222,6 +2279,15 @@ describe('Products table row presses', () => {
     press(`product-row-${id}`);
     expect(within(screen.getByTestId(sheet)).getByText(title)).toBeTruthy();
     if (id === 'v4b') expect(screen.getByTestId(`${sheet}-readonly-sku`).textContent).toContain('E2E-4B');
+  });
+
+  it('pressing the price opens the variation sheet when Actions is hidden', () => {
+    publishCatalogue({ ...catalogue, pricing });
+    mount();
+    press('product-variations-p4');
+    const price = within(screen.getByTestId('product-row-v4b')).getAllByText('€25.00')[0];
+    fireEvent.click(price);
+    expect(within(screen.getByTestId(sheet)).getByText('Edit E2E product 4 · B')).toBeTruthy();
   });
 
   it('in place a press on a row opens its sheet, and a swipe from the left edge goes back with the search, filter and sort', async () => {
