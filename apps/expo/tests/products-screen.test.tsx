@@ -5025,7 +5025,7 @@ describe('ProductsScreen sale filter pills', () => {
       expect(tiles()).toEqual(all);
     });
 
-    it('names a picked category chip, and Clear filters leaves it (N5)', async () => {
+    it('names a picked category chip, and Clear filters takes it off (N5)', async () => {
       await mount();
       fireEvent.click(screen.getByTestId('category-nav-fruit'));
       type('date');
