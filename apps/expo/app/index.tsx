@@ -519,10 +519,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueSyncing = pullState === 'syncing' || pullState === 'connecting';
   const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
-    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, taxClasses,
+    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, pricing, taxClasses,
       status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, refreshStock, syncing: catalogueSyncing,
       lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, sorted, traits, pricing.currency, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
+  }, [session.baseUrl, sorted, traits, pricing, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
     lastSyncedAt, pullState, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();

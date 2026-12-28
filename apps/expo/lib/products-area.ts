@@ -1,10 +1,12 @@
-import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel } from '@tallyui/core';
-import { catalogueEntries, productCategories, sortProducts, type ProductSort, type ProductSortValue } from '@tallyui/pos';
+import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel, type StoreSettings } from '@tallyui/core';
+import { catalogueEntries, createTaxContext, productCategories, sortProducts, taxFiguresForBasket, taxProviderProps,
+  type ProductSort, type ProductSortValue, type TaxContext } from '@tallyui/pos';
 import { matchesWords } from './search-words';
 
 export type ProductAreaRow = {
   id: string; name: string; sku: string; barcode: string; price: string; stock: string;
   stockValue: number | undefined; priceValue: number | undefined;
+  priceTaxTooltip?: string;
   stockStatus: StockLevel['status']; categories: string; categoryIds: string[];
   // v2's Regular and Sale price: the price before a Medusa sale price list, and the sale price ('' without a sale).
   regularPrice: string; salePrice: string; onSale: boolean;
@@ -180,14 +182,19 @@ export function productAreaStockLine(row: Pick<ProductAreaRow, 'stock' | 'stockS
 
 /** One row per sellable variant, as the Sale's catalogue lists them; `types` maps a product type id to its value. */
 export function productAreaRows(products: readonly unknown[], traits: ProductTraits, currency: string,
-  types?: ReadonlyMap<string, string>): ProductAreaRow[] {
+  types?: ReadonlyMap<string, string>, pricing?: StoreSettings): ProductAreaRow[] {
+  let taxContext: TaxContext | undefined;
+  if (pricing) {
+    try { taxContext = createTaxContext(taxProviderProps(pricing)); }
+    catch { /* The catalogue can still display prices without a usable rate map. */ }
+  }
   return catalogueEntries([...products], traits).map(({ product, variant }) => {
     const { created_at, updated_at } = product as { created_at?: unknown; updated_at?: unknown };
     const name = traits.getName(product);
     const categories = productCategories(product, traits);
     const resolved = resolvePrice(variant.prices, currency);
     const label = (money?: Money) => (money ? formatMoney(money) : undefined) ?? '—';
-    return {
+    const row: ProductAreaRow = {
       id: variant.id,
       name: traits.getVariantCount(product) > 1 && variant.title ? `${name} · ${variant.title}` : name,
       sku: variant.sku ?? '',
@@ -210,6 +217,21 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
       type: productTypeValue(product, types),
       attributes: variantAttributes(product, variant.id),
     };
+    if (!taxContext || !resolved || row.price === '—') return row;
+    try {
+      if (traits.getTaxStatus?.(product, variant.id) === 'none') return row;
+      const ratePpm = taxContext.getTaxRatePpm(traits.getTaxClass?.(product, variant.id));
+      if (ratePpm === 0) return row;
+      const taxInclusive = resolved.current.taxInclusive ?? taxContext.pricesIncludeTax;
+      const { taxMinor } = taxFiguresForBasket(currency, taxContext.pricesIncludeTax, [{
+        unitPriceMinor: resolved.current.amount, quantity: 1, taxInclusive, taxLines: [{ ratePpm }],
+      }], taxContext.rounding);
+      if (taxMinor !== 0) {
+        const amount = formatMoney({ amount: taxMinor, currency: resolved.current.currency });
+        if (amount) row.priceTaxTooltip = `${taxInclusive ? 'incl.' : 'excl.'} ${amount} tax`;
+      }
+    } catch { /* The connector's tax rules may still be loading for this product. */ }
+    return row;
   });
 }
 

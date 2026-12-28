@@ -97,6 +97,7 @@ const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; 
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes' | 'actions', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
+const PriceRowPress = createContext<((row: ProductAreaItem) => void) | undefined>(undefined);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
@@ -149,6 +150,18 @@ function CellEditor({ children }: { children: React.ReactNode }) {
 function BarcodeCell({ row }: { row: ProductAreaItem }) {
   const render = useContext(BarcodeEditing);
   return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : <CellEditor>{render(row)}</CellEditor>;
+}
+
+function PriceCell({ row }: { row: ProductAreaItem }) {
+  const select = useContext(PriceRowPress);
+  const text = <Text className="tabular-nums">{row.price}</Text>;
+  if (!row.priceTaxTooltip) return text;
+  return <Tooltip>
+    <TooltipTrigger asChild onPress={() => select?.(row)}>
+      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+    </TooltipTrigger>
+    <TooltipContent><Text>{row.priceTaxTooltip}</Text></TooltipContent>
+  </Tooltip>;
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
@@ -318,7 +331,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'collection', header: 'Collection', flex: 1.5, render: (row) => <CollectionCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
-    render: (row) => <Text className="tabular-nums">{row.price}</Text> },
+    render: (row) => <PriceCell row={row} /> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
   { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale Price', align: 'right', flex: 1, render: (row) => {
@@ -447,7 +460,7 @@ export default function ProductsAreaScreen() {
   // Read product types from Medusa when the Type column shows or the list is sorted by Type.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
   const types = useProductTypes(session, typeIds, columns.settings.type || sort?.field === 'type');
-  const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
+  const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types, ready.pricing) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
@@ -863,12 +876,12 @@ export default function ProductsAreaScreen() {
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !syncingRows && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={listItems}
+      <PriceRowPress.Provider value={onSelect}><ProductTable testID="products-table" items={listItems}
         columns={place ? tableColumns.map((column) => ({ ...column, sortValue: undefined, resizable: false })) : tableColumns as ProductTableColumn[]}
         resizableColumns onSelect={onSelect}
         // v2 alternates between ascending and descending on the same heading.
         sort={place ? null : sort} onSortChange={place ? undefined : (next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
-        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
+        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} /></PriceRowPress.Provider>
     </Card> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
       <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
