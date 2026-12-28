@@ -36,7 +36,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   } catch {}
   return res.json({ contracts: {
     'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS,
-    'order.refund': SUPPORTED_ORDER_REFUND_VERSIONS, ...(sync ? { sync: [1] } : {}),
+    'order.refund': SUPPORTED_ORDER_REFUND_VERSIONS, ...(terminal ? { 'payment.outcomes': [1] } : {}), ...(sync ? { sync: [1] } : {}),
   }, taxRounding: TAX_ROUNDING, registerApproval: { thresholdMinor: approvalThresholdMinor(options) }, lineTax: LINE_TAX,
   // TallyUI reads capabilities.coupons to enable store-priced coupons at the till.
   coupons: true,

@@ -16,6 +16,7 @@ export const TallyTerminalPayment = model.define('tally_terminal_payment', {
   state: model.enum(['pending', 'authorized', 'declined', 'cancelled', 'recorded']).default('pending'),
   order_id: model.text().nullable(),
   capture_state: model.enum(['none', 'captured', 'failed', 'uncertain']).default('none'),
+  hold_released: model.boolean().nullable(),
   // Set once process_payment_intent was accepted (or may have reached the reader), so a retry knows whether to resend.
   processed_at: model.dateTime().nullable(),
   // set when find saw no PaymentIntent; the leg is closed for good (#1423)

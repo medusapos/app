@@ -33,7 +33,7 @@ export type ReaderAction = {
 }
 export type StripeReader = { id: string; label?: string | null; location?: string | null; status?: string | null; action?: ReaderAction | null }
 export type StripePaymentIntent = {
-  id: string; status: string; amount: number; amount_capturable?: number; currency: string
+  id: string; status: string; amount: number; amount_capturable?: number; amount_received?: number; currency: string
   last_payment_error?: { code?: string | null; decline_code?: string | null; message?: string | null } | null
 }
 export type StripeRefund = {
