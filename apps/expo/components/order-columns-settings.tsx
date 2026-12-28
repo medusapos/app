@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ORDER_COLUMNS, type useOrderColumns } from '../lib/order-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
+import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useOrderColumns>) {
@@ -40,9 +41,8 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
                     {...gripProps(unit)}>
                     <GripVerticalIcon size={16} />
                   </View>}
-                  <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]}
-                    onCheckedChange={(on) => save({ ...settings, [id]: on })} />
-                  <Label nativeID={`${testID}-label`}>{label}</Label>
+                  <LabelledSwitch testID={testID} checked={settings[id]}
+                    onCheckedChange={(on) => save({ ...settings, [id]: on })}>{label}</LabelledSwitch>
                 </View>;
               })}
             </View>;

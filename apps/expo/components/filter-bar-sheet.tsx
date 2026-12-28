@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, ListRow, Switch, TagIcon, Text, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, ListRow, Switch, TagIcon, Text, XIcon } from '@tallyui/components';
 import { FILTER_BAR_IDS, type FilterBarId, type useProductSettings } from '../lib/product-settings';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { CoinIcon, FolderIcon, StoreIcon } from './filter-chip-icons';
+import { SwitchLabel } from './labelled-switch';
 
 // v2's words for the Filter bar switches.
 const FILTER_BAR_LABELS: Record<FilterBarId, string> = { inStock: 'In Stock', onSale: 'On Sale', tag: 'Tag', collection: 'Collection' };
@@ -37,6 +38,13 @@ export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter,
         {rows.map((id) => {
           const moving = drag?.id === id;
           const Icon = FILTER_BAR_ICONS[id];
+          const testID = `product-settings-filter-bar-${id}`;
+          const checked = !hidden.includes(id);
+          const onCheckedChange = (on: boolean) => {
+            if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
+            else if (hideFilter) hideFilter(id);
+            else save({ ...settings, filterBar: { hidden: [...hidden, id] } });
+          };
           return <ListRow key={id} size="sm" className={moving ? 'bg-card' : undefined}
             style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
             onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}
@@ -49,13 +57,9 @@ export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter,
               </View>}
               <View className="text-foreground"><Icon size={16} /></View>
             </>}
-            trailing={<Switch size="sm" testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
-              checked={!hidden.includes(id)} onCheckedChange={(on) => {
-                if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
-                else if (hideFilter) hideFilter(id);
-                else save({ ...settings, filterBar: { hidden: [...hidden, id] } });
-              }} />}>
-            <Label nativeID={`product-settings-filter-bar-${id}-label`}>{FILTER_BAR_LABELS[id]}</Label>
+            trailing={<Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`}
+              checked={checked} onCheckedChange={onCheckedChange} />}>
+            <SwitchLabel testID={testID} checked={checked} onCheckedChange={onCheckedChange}>{FILTER_BAR_LABELS[id]}</SwitchLabel>
           </ListRow>;
         })}
         {addQuickFilter}
