@@ -200,6 +200,15 @@ medusaIntegrationTestRunner({
         { expected: { cash: 2500 }, held: amountMinor === 1400 ? [stated] : [x, y] })
     })
 
+    it.each([600, 1000])('HR17 one order carries the held payment twice, stated as %i', async amountMinor => {
+      const session = await openDrawer(), x = pay('cash', 1000), { id, listed } = await sell(session, [x])
+      const [entry] = (await pg()('order').where({ id }).first()).metadata.tally_payments
+      const twice = [{ ...entry, amountMinor: 600 }, { ...entry, amountMinor: 400 }]
+      await pg()('order').where({ id }).update({ metadata: pg().raw("jsonb_set(metadata, '{tally_payments}', ?::jsonb)", [JSON.stringify(twice)]) })
+      await settle(session, 2100, { ...listed, heldPayments: [{ ...x, amountMinor }] },
+        { expected: { cash: 2100 }, held: amountMinor === 1000 ? [x] : [{ ...x, amountMinor: 600 }, { ...x, amountMinor: 400 }] })
+    })
+
     it("HR9 (H16) the till's figure decides for a missing sale, and the stored list still follows the store", async () => {
       const session = await openDrawer(), x = pay('cash', 1000), { listed } = await sell(session, [x])
       const fields = { orderIds: [...listed.orderIds, randomUUID()], unsyncedCount: 1, unsyncedTotalMinor: 500, heldPayments: [pay('external', 1, x.clientPaymentId)] }
