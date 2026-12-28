@@ -228,8 +228,9 @@ test('a POS cashier sees no input in the product sheet, and the store refuses th
     for (const field of ['name', 'sku', 'categories']) {
       await expect(sheet.getByTestId(`product-edit-sheet-readonly-${field}`)).toContainText('Not editable from the till.');
     }
-    // TallyUI draws a Status row only for a login that may change it.
-    await expect(sheet.getByTestId('product-edit-sheet-row-status')).toHaveCount(0);
+    // The status withOwnProduct creates, as text: only a login that may change it gets the select.
+    await expect(sheet.getByTestId('product-edit-sheet-row-status')).toHaveCount(1);
+    await expect(sheet.getByTestId('product-edit-sheet-readonly-status')).toContainText('Published');
     await expect(inputs).toHaveCount(0);
     const login = await fetch(`${backend}/auth/user/emailpass`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cashier),
