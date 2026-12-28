@@ -17,11 +17,13 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
-// Echo the list classes because react-native-web drops className without NativeWind.
+// Echo the list and button classes because react-native-web drops className without NativeWind.
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-native')>();
   return { ...actual, ScrollView: (props: ComponentProps<typeof actual.ScrollView>) =>
-    <actual.ScrollView {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+    <actual.ScrollView {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} />,
+  Pressable: (props: ComponentProps<typeof actual.Pressable>) =>
+    <actual.Pressable {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
 });
 
 const save10 = { code: 'SAVE10', label: 'Ten off', type: 'percentage', value: 10, currency: null, endsAt: null };
@@ -890,6 +892,116 @@ describe('CouponsScreen', () => {
       fireEvent.click(screen.getByTestId(`${id}-done`));
       expect(pill.textContent).toBe('Today');
     } finally { vi.useRealTimers(); }
+  });
+
+  describe('the Expires popover', () => {
+    const id = 'coupons-filter-expires';
+    const february = { ...save10, code: 'FEB', endsAt: '2027-02-10T12:00:00' };
+    const march = { ...save10, code: 'MARCH', endsAt: '2027-03-15T12:00:00' };
+    const pill = () => screen.getByTestId(id).textContent;
+    const press = (part: string) => fireEvent.click(screen.getByTestId(`${id}-${part}`));
+    const chips = () => screen.getAllByTestId(/^coupons-filter-expires-preset-/);
+    const selected = () => chips().filter(chip => chip.getAttribute('aria-selected') === 'true').map(chip => chip.textContent);
+    const ends = () => [1, 2, 3, 8, 10, 15, 17, 20].filter(day =>
+      screen.getByTestId(`${id}-calendar-day-2027-03-${String(day).padStart(2, '0')}`).getAttribute('aria-selected') === 'true');
+    const openAt = async (width: number, height = 844) => {
+      setWindowWidth(width, height);
+      await mount(() => json(listBody([february, march])));
+      fireEvent.click(screen.getByTestId(id));
+      await screen.findByTestId(`${id}-calendar`);
+    };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2027, 2, 15, 12)); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('P1 stands the presets in a row above the calendar on a phone', async () => {
+      await openAt(390);
+      const row = screen.getByTestId(`${id}-presets`);
+      const calendar = screen.getByTestId(`${id}-calendar`);
+      expect(within(row).getAllByRole('button').map(chip => chip.textContent))
+        .toEqual(['Today', 'Yesterday', 'This Week', 'Last Week', 'This Month', 'Last Month']);
+      expect(row.contains(calendar)).toBe(false);
+      expect(row.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it.each([[767, true], [768, false]])('P2 at %i px the preset row is there: %s', async (width, narrow) => {
+      await openAt(width);
+      expect(!!screen.queryByTestId(`${id}-presets`)).toBe(narrow);
+      expect(chips()).toHaveLength(6);
+    });
+
+    it.each([390, 1024])('P3/P7 keeps a 44 px Done below the scrolling part at %i px', async (width) => {
+      await openAt(width);
+      const body = screen.getByTestId(`${id}-body`);
+      const done = screen.getByTestId(`${id}-done`);
+      expect(body.contains(screen.getByTestId(`${id}-calendar`))).toBe(true);
+      expect(chips().every(chip => body.contains(chip))).toBe(true);
+      expect(body.contains(done)).toBe(false);
+      // No scroll view of the sheet's own around both.
+      expect(body.parentElement).toBe(screen.getByTestId(`${id}-popover`));
+      expect(done.getAttribute('data-class')!.split(' ')).toContain('h-11');
+    });
+
+    it('caps the wide popover at 92% of the window height, rounded down', async () => {
+      await openAt(1024, 700.5);
+      expect(screen.getByTestId(`${id}-popover`).style.maxHeight).toBe('644px');
+    });
+
+    it('P4 Last Month shows its month and applies only on Done', async () => {
+      await openAt(390);
+      expect(screen.getByTestId(`${id}-calendar-title`).textContent).toBe('March 2027');
+      press('preset-lastMonth');
+      expect(screen.getByTestId(`${id}-calendar-title`).textContent).toBe('February 2027');
+      expect(pill()).toBe('Expires');
+      expect(rows()).toEqual(['coupon-row-FEB', 'coupon-row-MARCH']);
+      press('done');
+      expect(pill()).toBe(expiresPillLabel({ from: '2027-02-01', to: '2027-02-28' }));
+      expect(rows()).toEqual(['coupon-row-FEB']);
+    });
+
+    // Today's range equals the first tap's own, so only a fresh calendar forgets that tap.
+    it.each([['thisWeek', '03'], ['today', '15']])('P5 %s forgets a first tap on the calendar', async (preset, first) => {
+      await openAt(390);
+      press(`calendar-day-2027-03-${first}`);
+      press(`preset-${preset}`);
+      press('calendar-day-2027-03-10');
+      expect(ends()).toEqual([10]);
+      press('done');
+      expect(pill()).toBe(expiresPillLabel({ from: '2027-03-10', to: '2027-03-10' }));
+    });
+
+    it('two taps on the calendar make one range', async () => {
+      await openAt(390);
+      press('calendar-day-2027-03-08');
+      press('calendar-day-2027-03-17');
+      press('done');
+      expect(pill()).toBe(expiresPillLabel({ from: '2027-03-08', to: '2027-03-17' }));
+      expect(rows()).toEqual(['coupon-row-MARCH']);
+    });
+
+    it('P6 closing without Done keeps the applied range, or none', async () => {
+      await openAt(390);
+      const reopen = async () => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        await vi.waitFor(() => expect(screen.queryByTestId(`${id}-popover`)).toBeNull());
+        fireEvent.click(screen.getByTestId(id));
+        await screen.findByTestId(`${id}-calendar`);
+      };
+      press('preset-lastMonth');
+      expect(selected()).toEqual(['Last Month']);
+      await reopen();
+      expect(pill()).toBe('Expires');
+      expect(selected()).toEqual([]);
+      press('preset-thisMonth');
+      press('done');
+      const applied = pill();
+      await vi.waitFor(() => expect(screen.queryByTestId(`${id}-popover`)).toBeNull());
+      fireEvent.click(screen.getByTestId(id));
+      await screen.findByTestId(`${id}-calendar`);
+      press('preset-lastMonth');
+      await reopen();
+      expect(pill()).toBe(applied);
+      expect(selected()).toEqual(['This Month']);
+    });
   });
 
   it('filters to fixed codes and restores the list when the pill is cleared', async () => {
