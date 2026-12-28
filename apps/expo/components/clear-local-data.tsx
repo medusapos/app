@@ -12,6 +12,7 @@ import {
 } from '../lib/clear-local-data';
 import { useOutboxContext } from '../lib/outbox-context';
 import { readPluginContractVersion } from '../lib/plugin-contract';
+import { useReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -130,12 +131,14 @@ function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
   const closures = useLiveCount(registerContract === 0 ? collections?.closures : undefined, EVERY);
   const pending = useLiveCount(orders ?? undefined, PENDING);
   const rejected = useLiveCount(orders ?? undefined, REJECTED);
+  // Waiting and failed for good: Store health lists both, and the wipe deletes both.
+  const receiptEmails = useReceiptEmailQueue(defaultStorage(), session?.baseUrl ?? '').length;
   const risk: ClearRisk = {
     unfinished,
     sales: pending === null || rejected === null ? null : pending + rejected + savesInFlight,
     parked, tillEntries, localClosures: registerContract === 0 ? closures : 0,
     tillOpen: status === 'open' || status === 'counting',
-    registerContract,
+    registerContract, receiptEmails,
   };
   const { lines, atRisk } = clearWarnings(risk);
   const gate = clearGate(risk, { online, pluginContract, routeMissing });

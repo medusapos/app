@@ -37,13 +37,17 @@ describe('coupon filters', () => {
   it('keeps only listings whose status badge matches, and no plain store coupon', () => {
     const now = Date.parse('2026-01-01T00:00:00Z');
     const inactive: CouponListing = { ...active, usable: false, status: 'inactive' };
-    const expired = { ...active, usable: false };
-    const scheduled = { ...expired, startsAt: '2026-02-01T00:00:00Z' };
-    const coupons = [active, inactive, scheduled, expired, percentage];
+    const unavailable = { ...active, usable: false };
+    const expired = { ...unavailable, endsAt: '2025-12-31T00:00:00Z' };
+    const usedUp = { ...unavailable, usage: { used: 5, limit: 5 } };
+    const scheduled = { ...unavailable, startsAt: '2026-02-01T00:00:00Z' };
+    const coupons = [active, inactive, scheduled, expired, usedUp, unavailable, percentage];
     expect(filterCoupons(coupons, { status: 'Active' }, now)).toEqual([active]);
     expect(filterCoupons(coupons, { status: 'Inactive' }, now)).toEqual([inactive]);
     expect(filterCoupons(coupons, { status: 'Scheduled' }, now)).toEqual([scheduled]);
     expect(filterCoupons(coupons, { status: 'Expired' }, now)).toEqual([expired]);
+    expect(filterCoupons(coupons, { status: 'Used up' }, now)).toEqual([usedUp]);
+    expect(filterCoupons(coupons, { status: 'Unavailable' }, now)).toEqual([unavailable]);
   });
 
   it('requires the status and the type to match together', () => {

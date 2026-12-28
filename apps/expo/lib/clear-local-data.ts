@@ -82,6 +82,8 @@ export type ClearRisk = {
   tillOpen: boolean;
   /** session.capabilities.register, or 0 when absent. */
   registerContract: number;
+  /** Receipt emails queued for this store, waiting or failed for good; absent = 0. Named in the lines, never at risk. */
+  receiptEmails?: number;
 };
 export const CLEAR_CONFIRM_WORD = 'CLEAR';
 
@@ -90,7 +92,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 // The open server session is safe: after the wipe this device has a new id, so its open is refused and Take over
 // supersedes the old session, recording superseded_by_device. Contract 1 has no take-over, so the dialog says close first.
 export function clearWarnings(risk: ClearRisk): { lines: string[]; atRisk: boolean } {
-  const { tillOpen, registerContract } = risk;
+  const { tillOpen, registerContract, receiptEmails = 0 } = risk;
   const unknown = [risk.sales, risk.parked, risk.unfinished, risk.tillEntries, risk.localClosures].some((n) => n === null);
   const unfinished = risk.unfinished ?? 0;
   const [sales, parked, tillEntries, closures] = [risk.sales ?? 0, risk.parked ?? 0, risk.tillEntries ?? 0, risk.localClosures ?? 0];
@@ -101,8 +103,11 @@ export function clearWarnings(risk: ClearRisk): { lines: string[]; atRisk: boole
   const lines = [unknown
     ? "Can't tell yet what is unsent on this device, so treat it as lost."
     : !listed
-      ? 'Nothing is waiting to be sent, so your server already has your sales.'
+      ? receiptEmails > 0 ? 'Your server already has your sales.' : 'Nothing is waiting to be sent, so your server already has your sales.'
       : `${listed} on this device ${sales + parked + unfinished + tillEntries === 1 ? 'has' : 'have'} never reached your server and will be permanently lost.`];
+  if (receiptEmails > 0) {
+    lines.push(`${counted(receiptEmails, "receipt email hasn't", "receipt emails haven't")} been sent and will be lost.`);
+  }
   if (sales > 0) lines.push('Unsent sales may be completed sales that exist only on this device.');
   if (parked > 0) lines.push('Parked sales are kept only on this device.');
   if (unfinished > 0) lines.push('Unfinished sales are sales in progress, kept only on this device.');
