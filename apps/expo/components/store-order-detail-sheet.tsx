@@ -14,7 +14,8 @@ import { storeOrderDetailFigures, storeOrderStatus, withTaxPercents } from '../l
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
-import { EditView, useDiscardQuestion, type StoreOrderEdit } from './order-edit-view';
+import { useDiscardQuestion } from './discard-question';
+import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
@@ -60,7 +61,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
-  const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, (to: 'close' | typeof tab) => {
+  const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, 'order-edit-discard', (to: 'close' | typeof tab) => {
     if (to === 'close') onClose();
     else setTab(to);
   });

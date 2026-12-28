@@ -41,6 +41,27 @@ const matchNames = (query: string) => { change('Country search', query);
   return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=option]'), (row) => row.textContent); };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+it('reports when typing changes the unsaved state and clears it on unmount', () => {
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  const { unmount } = render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  changeForm('First name', 'A');
+  changeForm('First name', 'Ada');
+  changeForm('First name', '');
+  change('City', 'Leeds');
+  unmount();
+  expect(report.mock.calls.map(([rows]) => rows.length > 0)).toEqual([false, true, false, true, false]);
+});
+
+it('reports an unchanged form as unsaved while its save is pending', async () => {
+  const saved = Promise.withResolvers<void>();
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  render(<CustomerEditor customer={ada} save={() => saved.promise} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  await submit();
+  expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+  await act(async () => { saved.resolve(); });
+  expect(report).toHaveBeenLastCalledWith([]);
+});
+
 it('disables Save and shows Saving… until the save finishes', async () => {
   let finish!: () => void;
   const save = () => new Promise<void>((resolve) => { finish = resolve; });

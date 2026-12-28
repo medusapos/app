@@ -119,6 +119,7 @@ describe('CustomersScreen', () => {
     expect(sheetClasses).not.toContain('max-h-[90%]');
     changeField('First name', 'Nia');
     fireEvent.click(screen.getByTestId('customer-editor-x'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     fireEvent.click(screen.getByTestId('customers-add'));
     expect((screen.getByPlaceholderText('First name') as HTMLInputElement).value).toBe('');
@@ -139,8 +140,43 @@ describe('CustomersScreen', () => {
     expect(scroll.contains(screen.getByTestId('customer-save'))).toBe(false);
     expect(scroll.contains(screen.getByTestId('customer-close'))).toBe(false);
     fireEvent.click(screen.getByTestId('customer-close'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(updateCustomer).not.toHaveBeenCalled();
+  });
+
+  it('keeps the typed name on Keep editing and Escape, then reopens with the stored name after Discard', async () => {
+    await editAda();
+    changeField('First name', 'Augusta');
+    const escape = () => fireEvent.keyDown(document.body, { key: 'Escape' });
+    for (const dismiss of [() => fireEvent.click(screen.getByTestId('customer-editor-x')),
+      () => fireEvent.click(screen.getByTestId('customer-close')), escape]) {
+      dismiss();
+      expect(screen.getByTestId('customer-discard').textContent).toBe("Discard changes?What you typed isn't saved.Keep editingDiscard");
+      fireEvent.click(screen.getByTestId('customer-discard-cancel'));
+      expect(screen.queryByTestId('customer-discard')).toBeNull();
+      expect(screen.getByDisplayValue('Augusta')).toBeTruthy();
+    }
+    escape();
+    expect(screen.getByTestId('customer-discard')).toBeTruthy();
+    escape();
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(screen.getByDisplayValue('Augusta')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('customer-close'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    expect(screen.getByDisplayValue('Ada')).toBeTruthy();
+    expect(updateCustomer).not.toHaveBeenCalled();
+  });
+
+  it('closes immediately after the original name is restored', async () => {
+    await editAda();
+    changeField('First name', 'Augusta');
+    changeField('First name', 'Ada');
+    fireEvent.click(screen.getByTestId('customer-close'));
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
   });
 
   it('shows the opened customer record on JSON instead of the editor fields', async () => {
@@ -161,6 +197,7 @@ describe('CustomersScreen', () => {
     changeField('First name', 'Augusta');
     changeField('Phone number', '+44 2');
     fireEvent.click(screen.getByTestId('customer-editor-tab-json'));
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save customer' })).toBeNull();
     fireEvent.click(screen.getByTestId('customer-editor-tab-view'));
     expect(screen.getByDisplayValue('+44 2')).toBeTruthy();
@@ -325,6 +362,7 @@ describe('CustomersScreen', () => {
     fireEvent.click(screen.getByTestId('customers-add'));
     changeField('email@example.com', 'new@example.com');
     fireEvent.click(screen.getByTestId('customer-cancel'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(createCustomer).not.toHaveBeenCalled();
   });
@@ -399,6 +437,7 @@ describe('CustomersScreen', () => {
       await saveCustomer();
       expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id, { phone: '+44 2' });
       close();
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       fireEvent.click(screen.getByTestId(`customer-row-${next.id}`));
       changeField('Phone number', '+44 3');
       await act(async () => { saved.resolve({ ...ada, phone: '+44 2' }); });
@@ -422,6 +461,7 @@ describe('CustomersScreen', () => {
       await saveCustomer();
       expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { firstName: 'Anna', email: anna.email });
       close();
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       openAdd(bob);
       await act(async () => { created.resolve(anna); });
       expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, anna.id, {
@@ -449,6 +489,7 @@ describe('CustomersScreen', () => {
       openAdd(anna);
       await saveCustomer();
       close();
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       await act(async () => { created.resolve(anna); });
       expect(screen.getByLabelText('Anna, anna@example.com')).toBeTruthy();
       expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Anna saved');
