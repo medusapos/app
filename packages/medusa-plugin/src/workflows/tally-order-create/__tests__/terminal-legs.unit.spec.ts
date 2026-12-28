@@ -1,5 +1,6 @@
 import type { OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
-import { captureFailureDecision, checkTerminalLegs, pairTerminalLegs, type TerminalLeg } from '../terminal-legs'
+import { StripeTerminalError, StripeUnavailableError } from '../../../modules/tally-terminal/stripe-terminal'
+import { captureFailureDecision, checkTerminalLegs, pairTerminalLegs, receivedAsExpected, stripeFailureReason, type TerminalLeg } from '../terminal-legs'
 
 const payload = (payments: OrderCreatePayload['payments'], extra: Partial<OrderCreatePayload> = {}) =>
   ({ currency: 'EUR', totalMinor: 1000, payments, ...extra }) as OrderCreatePayload
@@ -60,6 +61,30 @@ describe('checkTerminalLegs', () => {
   })
   it('lets a pending leg through to the PaymentIntent check', () => {
     expect(check([card('a', 1000)], [row('a', 1000, { state: 'pending' })])).toBeNull()
+  })
+})
+
+describe('receivedAsExpected', () => {
+  it.each([
+    ['eur', '10', 1000, 1000, true], ['eur', '10', 1000, 600, false], ['eur', '10', 600, 600, false], ['eur', '6', 1000, 600, false],
+    ['eur', '10', 1000, undefined, false], ['jpy', '1000', 1000, 1000, true], ['jpy', '1000', 1000, 999, false],
+    ['kwd', '1.234', 1234, 1234, true], ['kwd', '1.234', 1234, 1230, false],
+  ])('%s %s in Medusa, %s on the leg, %s received: %s', (currency_code, value, amount_minor, amount_received, expected) => {
+    const warn = jest.fn()
+    const args = [{ resolve: () => ({ warn }) }, { client_payment_id: 'a', amount_minor }, { raw_amount: { value }, currency_code },
+      { id: 'pi_a', amount_received }] as unknown as Parameters<typeof receivedAsExpected>
+    expect(receivedAsExpected(...args)).toBe(expected)
+    expect(warn).toHaveBeenCalledTimes(expected ? 0 : 1)
+  })
+})
+
+describe('stripeFailureReason', () => {
+  it.each([
+    [new StripeTerminalError('api_key_expired', 401, 'Expired API Key provided: sk_test_***1234'), 'Stripe refused (api_key_expired)'],
+    [new StripeUnavailableError('Stripe GET /v1/x failed: timeout'), 'Stripe did not answer'],
+    [new Error('terminal setup: no key'), 'terminal setup: no key'],
+  ])('%s', (error, reason) => {
+    expect(stripeFailureReason(error)).toBe(reason)
   })
 })
 

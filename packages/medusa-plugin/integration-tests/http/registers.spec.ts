@@ -256,7 +256,7 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
       expect(response.data).toEqual({
-        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], sync: [1] },
+        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17], register: [1, 2, 3, 4, 5, 7], 'order.refund': [1, 2], 'payment.outcomes': [1], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         registerApproval: { thresholdMinor: 500 },
         saleChannel: { id: expect.stringMatching(/^sc_/) },
@@ -264,7 +264,7 @@ medusaIntegrationTestRunner({
         coupons: true,
         cashRounding: true,
         chargeTaxMode: true,
-        pluginContract: 37,
+        pluginContract: 38,
         pluginVersion: require('../../package.json').version,
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
