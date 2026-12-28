@@ -69,6 +69,7 @@ import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
 } from '../components/register';
 import { StripHeightContext } from '../components/store-refused';
+import { TenderBackStep } from '../components/tender-back-step';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
@@ -1271,6 +1272,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
       {parkedDiscard.panel}
+      {/* Only on the till's own path: the router must hear a Back that comes from another area. */}
+      {phoneTender && pathname === '/' && <TenderBackStep onBack={requestTenderBack} />}
       {releaseApprovalDialog}
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
