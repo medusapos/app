@@ -497,6 +497,344 @@ describe('CustomersScreen', () => {
     });
   });
 
+  describe('a save during a list read', () => {
+    const grace = { id: 'grace', name: 'Grace Hopper', firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' };
+    const nia = { id: 'nia', name: 'Nia', firstName: 'Nia', email: 'nia@example.com' };
+    const bob = { id: 'bob', name: 'Bob', firstName: 'Bob', email: 'bob@example.com' };
+    const ada2 = { ...ada, phone: '+44 2' };
+    const before = { customers: [ada, grace], total: 120 };
+    const after = { customers: [nia, ada, grace], total: 121 };
+    let reads: PromiseWithResolvers<CustomerPage>[];
+    beforeEach(() => {
+      paging.enabled = true;
+      reads = [];
+      searchCustomersPage.mockReset().mockImplementation(() => {
+        const read = Promise.withResolvers<CustomerPage>();
+        reads.push(read);
+        return read.promise;
+      });
+    });
+    afterEach(() => { paging.enabled = false; });
+
+    const answer = (read: number, page: CustomerPage) => act(async () => { reads[read].resolve(page); });
+    const fail = (read: number, error: Error) => act(async () => { reads[read].reject(error); });
+    const unauthorized = () => new ConnectorUnauthorizedError('expired', 401);
+    const rows = () => screen.queryAllByTestId(/^customer-row-/).map((row) => row.getAttribute('data-testid')!.slice('customer-row-'.length)).sort();
+    const count = () => screen.queryByTestId('customers-count')?.textContent;
+    const lastRead = (query: string, page = 1) =>
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, query, { limit: CUSTOMERS_PAGE_SIZE, page });
+    const refresh = () => fireEvent.click(screen.getByTestId('customers-refresh'));
+    const loadMore = () => act(async () => { fireEvent.click(screen.getByTestId('customers-load-more')); });
+    const adaRow = (phone: string) => screen.queryByLabelText(`Ada Lovelace, ada@example.com, ${phone}`);
+
+    /** Opens the screen with its first read sent, and answered with `page` when given. */
+    async function open(page?: CustomerPage) {
+      render(<><CustomersScreen /><PortalHost /></>);
+      await debounce();
+      if (page) await answer(0, page);
+    }
+    /** Presses Save on a new customer; the test's own promise says when the store has it. */
+    async function pressAdd(customer: typeof nia, billing = false) {
+      const created = Promise.withResolvers<Customer>();
+      createCustomer.mockReturnValueOnce(created.promise);
+      fireEvent.click(screen.getByTestId('customers-add'));
+      changeField('First name', customer.firstName);
+      changeField('email@example.com', customer.email);
+      if (billing) {
+        fireEvent.click(screen.getByTestId('customer-add-billing'));
+        fireEvent.change(screen.getByLabelText('Address line 1'), { target: { value: '1 Market St' } });
+      }
+      await saveCustomer();
+      return () => act(async () => { created.resolve(customer); });
+    }
+    const add = async (customer: typeof nia) => (await pressAdd(customer))();
+    /** Presses Save on Ada's new phone and leaves the form, with the save still on its way. */
+    async function pressEditAda() {
+      const saved = Promise.withResolvers<Customer>();
+      updateCustomer.mockReturnValueOnce(saved.promise);
+      fireEvent.click(screen.getByTestId('customer-row-ada'));
+      changeField('Phone number', ada2.phone);
+      await saveCustomer();
+      fireEvent.click(screen.getByTestId('customer-editor-x'));
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
+      return () => act(async () => { saved.resolve(ada2); });
+    }
+
+    it('R1 keeps a customer saved during the first read and asks again', async () => {
+      await open();
+      await add(nia);
+      expect(rows()).toEqual(['nia']);
+      await answer(0, before);
+      expect(rows()).toEqual(['nia']);
+      expect(screen.queryByTestId('customers-loading')).toBeNull();
+      expect(count()).toBeUndefined();
+      await debounce();
+      expect(reads).toHaveLength(2);
+      lastRead('');
+      expect(rows()).toEqual(['nia']);
+      await answer(1, after);
+      expect(rows()).toEqual(['ada', 'grace', 'nia']);
+      expect(count()).toBe('Showing 3 of 121');
+      await debounce();
+      expect(reads).toHaveLength(2);
+    });
+
+    it('R1 drops an old answer that arrives before the save is drawn', async () => {
+      await open();
+      const created = Promise.withResolvers<Customer>();
+      createCustomer.mockReturnValueOnce(created.promise);
+      fireEvent.click(screen.getByTestId('customers-add'));
+      changeField('email@example.com', nia.email);
+      await saveCustomer();
+      await act(async () => {
+        created.resolve(nia);
+        await vi.advanceTimersByTimeAsync(0);
+        reads[0].resolve(before);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(rows()).toEqual(['nia']);
+      await debounce();
+      expect(reads).toHaveLength(2);
+    });
+
+    it('R2 ignores the old answer after the new one', async () => {
+      await open();
+      await add(nia);
+      await debounce();
+      await answer(1, after);
+      await answer(0, before);
+      expect(rows()).toEqual(['ada', 'grace', 'nia']);
+      expect(count()).toBe('Showing 3 of 121');
+    });
+
+    it.each([['network', new CustomerServiceError('network', 'offline')], ['401', unauthorized()]])('R3 ignores the old request failing (%s)', async (_kind, error) => {
+      await open();
+      await add(nia);
+      await fail(0, error);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+      expect(rows()).toEqual(['nia']);
+      await debounce();
+      await answer(1, after);
+      expect(rows()).toEqual(['ada', 'grace', 'nia']);
+    });
+
+    it('treats a failure of the new read as a failed refresh', async () => {
+      await open();
+      await add(nia);
+      await debounce();
+      await fail(1, new CustomerServiceError('network', 'offline'));
+      expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+      expect(screen.getByTestId('customers-retry')).toBeTruthy();
+      expect(rows()).toEqual([]);
+    });
+
+    describe('forgets what was loaded once the rows are cleared', () => {
+      const offline = () => new CustomerServiceError('network', 'offline');
+      const search = async (text: string) => { typeQuery(text); await debounce(); };
+      const expectNothingLoaded = () => {
+        expect(rows()).toEqual([]);
+        expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+        expect(screen.getByTestId('customers-retry')).toBeTruthy();
+        expect(screen.queryByTestId('customers-refresh-failed')).toBeNull();
+      };
+
+      it('after a failed search, a save while the emptied search reads, and a failure', async () => {
+        await open(before);
+        await search('ni');
+        await fail(1, offline());
+        await search('');
+        await add(nia);
+        await debounce();
+        expect(reads).toHaveLength(4);
+        lastRead('');
+        await fail(3, offline());
+        expectNothingLoaded();
+      });
+
+      it('after Clear and refresh, a save during its read, and a failure', async () => {
+        await open(before);
+        fireEvent.contextMenu(screen.getByTestId('customers-refresh'));
+        fireEvent.click(screen.getByTestId('customers-clear-refresh'));
+        await debounce();
+        await add(nia);
+        await debounce();
+        await fail(2, offline());
+        expectNothingLoaded();
+      });
+
+      it.each([['failure', offline()], ['401', unauthorized()]])('after a %s of a search, then a save and Refresh with the search emptied', async (_kind, error) => {
+        await open(before);
+        await search('ni');
+        await fail(1, error);
+        await add(nia);
+        expect(rows()).toEqual(['nia']);
+        typeQuery('');
+        refresh();
+        await debounce();
+        expect(reads).toHaveLength(3);
+        await fail(2, offline());
+        expectNothingLoaded();
+      });
+    });
+
+    it('keeps a customer added to a list that loaded empty when the refresh fails', async () => {
+      await open({ customers: [], total: 0 });
+      refresh();
+      await debounce();
+      await add(nia);
+      await debounce();
+      expect(reads).toHaveLength(3);
+      await fail(2, new CustomerServiceError('network', 'offline'));
+      expect(rows()).toEqual(['nia']);
+      expect(screen.getByTestId('customers-refresh-failed').textContent).toContain("Couldn't refresh.");
+      expect(screen.queryByTestId('customers-retry')).toBeNull();
+    });
+
+    it('R4 keeps the new value of an edit that lands during a refresh begun after Save', async () => {
+      await open(before);
+      const land = await pressEditAda();
+      refresh();
+      await debounce();
+      expect(reads).toHaveLength(2);
+      await land();
+      expect(adaRow('+44 2')).toBeTruthy();
+      await answer(1, before);
+      expect(adaRow('+44 2')).toBeTruthy();
+      expect(rows()).toEqual(['ada', 'grace']);
+      await debounce();
+      expect(reads).toHaveLength(3);
+      expect(adaRow('+44 2')).toBeTruthy();
+      expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).toBe('true');
+      await answer(2, { customers: [ada2, grace], total: 120 });
+      expect(adaRow('+44 2')).toBeTruthy();
+      expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).not.toBe('true');
+      await debounce();
+      expect(reads).toHaveLength(3);
+    });
+
+    it('leaves the skeleton when an edit lands while no row is shown', async () => {
+      await open(before);
+      const land = await pressEditAda();
+      fireEvent.contextMenu(screen.getByTestId('customers-refresh'));
+      fireEvent.click(screen.getByTestId('customers-clear-refresh'));
+      await debounce();
+      await land();
+      await answer(1, before);
+      expect(screen.getByTestId('customers-loading')).toBeTruthy();
+      expect(rows()).toEqual([]);
+      await debounce();
+      expect(screen.getByTestId('customers-loading')).toBeTruthy();
+      await answer(2, { customers: [ada2, grace], total: 120 });
+      expect(adaRow('+44 2')).toBeTruthy();
+    });
+
+    it('R5 asks again for the same search text, and a 401 on it empties the list', async () => {
+      await open(before);
+      typeQuery('ni');
+      await debounce();
+      lastRead('ni');
+      await add(nia);
+      expect(rows()).toEqual(['ada', 'grace', 'nia']);
+      expect(screen.getByTestId('customers-searching-line')).toBeTruthy();
+      await debounce();
+      expect(reads).toHaveLength(3);
+      lastRead('ni');
+      await fail(1, unauthorized());
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+      await fail(2, unauthorized());
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+      expect(rows()).toEqual([]);
+      expect(screen.getByText(SEARCHING_TEXT)).toBeTruthy();
+      expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+    });
+
+    it('keeps the saved row on a 401 when the replaced read was not a search over kept rows', async () => {
+      await open();
+      await add(nia);
+      await debounce();
+      await fail(1, unauthorized());
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+      expect(rows()).toEqual(['nia']);
+    });
+
+    it.each(['answered', 'failed'])('R6 asks for nothing when the read has %s before the save lands', async (end) => {
+      await open();
+      const land = await pressAdd(nia);
+      if (end === 'answered') await answer(0, before);
+      else await fail(0, new Error('failed'));
+      await land();
+      await debounce();
+      expect(reads).toHaveLength(1);
+      expect(rows()).toEqual(end === 'answered' ? ['ada', 'grace', 'nia'] : ['nia']);
+      if (end === 'failed') return;
+      await (await pressEditAda())();
+      await debounce();
+      expect(reads).toHaveLength(1);
+      expect(adaRow('+44 2')).toBeTruthy();
+    });
+
+    it('R7 counts a customer that lands during Load more, and takes a smaller total without one', async () => {
+      await open(before);
+      await loadMore();
+      lastRead('', 2);
+      await add(nia);
+      expect(count()).toBe('Showing 3 of 121');
+      await answer(1, { customers: [bob, nia], total: 120 });
+      expect(rows()).toEqual(['ada', 'bob', 'grace', 'nia']);
+      expect(count()).toBe('Showing 4 of 121');
+      await debounce();
+      expect(reads).toHaveLength(2);
+      await loadMore();
+      lastRead('', 3);
+      await answer(2, { customers: [{ id: 'jo', name: 'Jo' }], total: 90 });
+      expect(count()).toBe('Showing 5 of 90');
+    });
+
+    it('R7 takes a larger total from the answer', async () => {
+      await open(before);
+      await loadMore();
+      await add(nia);
+      await answer(1, { customers: [bob], total: 125 });
+      expect(count()).toBe('Showing 4 of 125');
+    });
+
+    it('R8 shows both customers saved during one read', async () => {
+      await open();
+      await add(nia);
+      await add(bob);
+      await answer(0, before);
+      await debounce();
+      expect(reads).toHaveLength(2);
+      expect(rows()).toEqual(['bob', 'nia']);
+      await answer(1, { customers: [bob, nia, ada, grace], total: 122 });
+      expect(rows()).toEqual(['ada', 'bob', 'grace', 'nia']);
+      expect(count()).toBe('Showing 4 of 122');
+    });
+
+    it('R9 uses no answer from before the address save', async () => {
+      const address = Promise.withResolvers<Customer>();
+      updateCustomer.mockReturnValueOnce(address.promise);
+      const billed = { ...nia, phone: '+44 9', billing: { address1: '1 Market St' } };
+      const niaBilled = () => screen.queryByLabelText('Nia, nia@example.com, +44 9');
+      await open();
+      await (await pressAdd(nia, true))();
+      await debounce();
+      expect(reads).toHaveLength(2);
+      await act(async () => { address.resolve(billed); });
+      expect(niaBilled()).toBeTruthy();
+      await answer(0, before);
+      await answer(1, after);
+      expect(niaBilled()).toBeTruthy();
+      expect(rows()).toEqual(['nia']);
+      await debounce();
+      expect(reads).toHaveLength(3);
+      await answer(2, { customers: [billed, ada, grace], total: 121 });
+      expect(niaBilled()).toBeTruthy();
+      expect(count()).toBe('Showing 3 of 121');
+    });
+  });
+
   it('no message when the new customer\'s address is not saved', async () => {
     updateCustomer.mockRejectedValue(new Error('x'));
     render(<><CustomersScreen /><PortalHost /></>);
