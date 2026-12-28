@@ -89,6 +89,26 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.getByTestId('order-detail-line-price-0').textContent).toBe('€12.00');
   });
 
+  it('L10: lists each fee by name and amount, and has no Tax row on a sale without tax', async () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.addFee({ name: 'Gift wrap', amountMinor: 250 });
+    builder.addFee({ name: 'Delivery', amountMinor: 400 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    // The builder records a 0% rate for an untaxed sale; this one has no rate lines.
+    render(sheet({ ...order, taxByRate: [], syncStatus: 'applied' }));
+    const first = within(await screen.findByTestId('order-detail-fee-line-0'));
+    expect(first.getByText('Gift wrap')).toBeTruthy();
+    expect(first.getByText('€2.50')).toBeTruthy();
+    expect(screen.getByTestId('order-detail-fee-line-1').textContent).toContain('Delivery');
+    expect(screen.getByTestId('order-detail-fees').textContent).toBe('Fees€6.50');
+    expect(screen.queryByTestId('order-detail-tax')).toBeNull();
+    cleanup();
+    render(sheet(sale(undefined, 250_000)));
+    expect((await screen.findByTestId('order-detail-tax')).textContent).toBe('Tax€3.00');
+  });
+
   it('with no saved template the reprint is the Standard receipt and shows the Template and Printer pickers on web', async () => {
     const order = sale();
     render(sheet(order));

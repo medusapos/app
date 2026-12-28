@@ -314,13 +314,55 @@ jobs:
       - run: npm run test:unit
         working-directory: dev/medusa-store/apps/backend
 
-  medusa-plugin:
-    name: Medusa plugin
+  medusa-plugin-http:
+    name: Medusa plugin HTTP tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # Took 15.7–24.1 minutes across 27 runs on 2026-12-07 (main 20.1–23.2), so 25 cancelled a green run on a slow
-    # runner (run 47921419472, #1034), and the limit went to 40. By 2026-12-20 main took 37 minutes, and 40 cancelled
-    # a run that had no failed test (run 50627083652, #1504).
-    timeout-minutes: 90
+    # Three shards took 17.3, 10.4 and 11.3 minutes on 2026-12-26; on 2026-12-27 the first of them passed 33. A limit
+    # close to the usual time cancels green runs on a slow runner (#1034, #1504), so 45 leaves room.
+    timeout-minutes: 45
+    # Memory grows with every spec file one process runs: it ran out of heap at 22 http specs (2026-11-19), and again in
+    # shard 1 of 2 (2026-12-11) and shard 1 of 3 (#2028, 2026-12-27). workerIdleMemoryLimit starts a new process between
+    # two files once the last one holds more than 2 GB of the 4 GB heap.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DB_HOST: localhost
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      MEDUSA_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: app
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: app/apps/expo/package.json
+          cache: npm
+          cache-dependency-path: app/packages/medusa-plugin/package-lock.json
+      - run: npm ci
+        working-directory: app/packages/medusa-plugin
+      - run: npm run test:integration:http -- --maxWorkers=1 --workerIdleMemoryLimit=2GB --shard=${{ matrix.shard }}/4
+        working-directory: app/packages/medusa-plugin
+
+  medusa-plugin-checks:
+    name: Medusa plugin checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17
@@ -356,14 +398,6 @@ jobs:
         working-directory: app/packages/medusa-plugin
       - run: npm run test:integration:modules -- --maxWorkers=1
         working-directory: app/packages/medusa-plugin
-      # Three shards, three processes: one process ran out of heap at 22 http specs (2026-11-19),
-      # and shard 1 of 2 did again after #1131 (2026-12-11).
-      - run: npm run test:integration:http -- --maxWorkers=1 --shard=1/3
-        working-directory: app/packages/medusa-plugin
-      - run: npm run test:integration:http -- --maxWorkers=1 --shard=2/3
-        working-directory: app/packages/medusa-plugin
-      - run: npm run test:integration:http -- --maxWorkers=1 --shard=3/3
-        working-directory: app/packages/medusa-plugin
       # The rejected-order backfill as an operator runs it, through npx medusa exec (see its README).
       - run: bash integration-tests/backfill-seed/run.sh
         working-directory: app/packages/medusa-plugin
@@ -372,3 +406,21 @@ jobs:
       # The tarball must ship no compiled tests or fixtures, and every runtime file.
       - run: node scripts/check-pack.mjs
         working-directory: app/packages/medusa-plugin
+
+  # main's ruleset requires a check named "Medusa plugin", so this job stands for both parts above. Without if: always()
+  # a failed part would skip this job, and GitHub counts a skipped required job as passed.
+  medusa-plugin:
+    name: Medusa plugin
+    needs: [medusa-plugin-http, medusa-plugin-checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to have succeeded
+        env:
+          HTTP_RESULT: ${{ needs.medusa-plugin-http.result }}
+          CHECKS_RESULT: ${{ needs.medusa-plugin-checks.result }}
+        run: |
+          echo "Medusa plugin HTTP tests: $HTTP_RESULT"
+          echo "Medusa plugin checks: $CHECKS_RESULT"
+          [ "$HTTP_RESULT" = success ] && [ "$CHECKS_RESULT" = success ]

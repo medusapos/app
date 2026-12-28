@@ -12,7 +12,7 @@ import {
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, inCategory, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Order, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -54,6 +54,7 @@ import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
+import { useParkedDiscard, type SwitchRefusal } from '../components/parked-discard';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
@@ -75,6 +76,7 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
+import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -240,16 +242,23 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
-  const { parked } = useParkedSales(drafts);
+  const parkedSales = useParkedSales(drafts, orders ? { cash: { earlierCash: register.actions, orders, currency: pricing.currency } } : undefined);
+  const { parked } = parkedSales;
   const openCarts = useMemo(() => openCartCounts(parked), [parked]);
   // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
   const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
-  const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
+  const [switchRefusal, setSwitchRefusal] = useState<SwitchRefusal | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
   // app's own guard, or a sale parked mid-close is in neither the close's drafts read nor its live-sale read.
-  const switchSale = async (id: string | null) => { if (register.closing) return REGISTER_CLOSING; customerGeneration.current++; return sale.switchSale(id); };
-  const switchTo = (id: string | null) => void switchSale(id).then(setSwitchRefusal);
+  // Every switch replaces the refusal, whoever asked for it: the Discard sale button belongs to the last one.
+  const switchSale = async (id: string | null) => {
+    if (!register.closing) customerGeneration.current++;
+    const text = register.closing ? REGISTER_CLOSING : await sale.switchSale(id);
+    setSwitchRefusal(text === null ? null : { id, text, pricing });
+    return text;
+  };
+  const switchTo = (id: string | null) => void switchSale(id);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [addressCustomerId, setAddressCustomerId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -477,14 +486,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => {
     if (!reopenRequest || !entries.length || pullState === 'syncing' || pullState === 'connecting') return;
     const order = takeReopen(session.baseUrl); if (!order) return;
-    const refuse = (message: string) => { setSwitchRefusal(message); if (phone) setCartOpen(true); };
+    const refuse = (text: string) => { setSwitchRefusal({ id: null, text }); if (phone) setCartOpen(true); };
     const cart = buildReopenCart(order, (variantId) => entries.find(({ variant }) => variant.id === variantId),
       { taxIds: (sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION });
     if (typeof cart === 'string') { refuse(cart); return; }
     if (counting) { refuse(REGISTER_CLOSING); return; }
     void sale.switchSale(null).then((refused) => {
       if (refused !== null) { refuse(refused); return; }
-      setSwitchRefusal(refused);
+      setSwitchRefusal(null);
       // Two lines of one variant land on one cart line, so its quantity is their sum.
       const quantities = new Map<string, number>();
       for (const { entry, quantity } of cart.lines) {
@@ -566,7 +575,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
   } };
   const tender = useTender(tenderSale, methods);
-  const { approve: approveRelease, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
+  const { approve: approveRelease, ask: askApproval, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string, symbology?: string) => {
@@ -671,6 +680,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
   const clock = getCalendars()[0]?.uses24hourClock;
   const hour12 = clock == null ? undefined : !clock;
+  const parkedDiscard = useParkedDiscard({ refusal: switchRefusal, setRefusal: setSwitchRefusal, drafts, sales: parkedSales, sale, register, ask: askApproval,
+    online: networkOnline && online, pluginContract: session.capabilities?.pluginContract ?? 0, switchSale, pricing, hour12 });
   // The order store may still be opening when a sale reaches tender (ADR 0015's backstop can take up to 10 s):
   // Complete would have nothing to save to, so the tender pane waits for it, live, instead. Cart and the
   // catalogue don't need a store to add lines, so only this pane is gated.
@@ -789,6 +800,22 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onViewStateChange({ ...viewState, categoryId: next.categoryId, sort: nextSort });
     }
   };
+  // Clear all, and the empty list's Clear filters. In Stock is set back even when it looks unchanged here: Catalogue's own
+  // clear, just before this runs, may have switched it off.
+  const clearAllFilters = () => {
+    onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
+    setInStock(initialInStock.current);
+  };
+  // v2's sentence for a search or filters that find nothing (AUDIT 3). An open category tile is the place, not a filter.
+  const emptyPlace = productSettings.browse === 'tiles' && labels.category !== null ? viewState.categoryId : null;
+  const placeCount = useMemo(() => emptyPlace === null ? sorted.length
+    : sorted.filter((doc) => inCategory(doc, emptyPlace, catalogueTraits)).length, [sorted, emptyPlace, catalogueTraits]);
+  const noResults = sorted.length > 0 && (catalogueQuery.trim() !== '' || activeFilterCount > 0) ? {
+    title: catalogueEmptyTitle({ query: catalogueQuery, category: productSettings.browse === 'chips' ? labels.category : null, onSale,
+      inStock: filters.inStock && !initialInStock.current, tag: labels.tag, collection: labels.collection,
+      place: emptyPlace === null ? null : labels.category, count: placeCount }),
+    onClear: clearAllFilters,
+  } : undefined;
   // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
   // the panel starts.
   const [settingsSheet, setSettingsSheet] = useState<ProductSettingsSheet>('closed');
@@ -848,7 +875,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
-      pullError={error}
+      pullError={error} noResults={noResults}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
@@ -872,10 +899,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       }} termPills={termPills} termPicks={termPicks}
       filterBarAccessory={<>
         {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
-        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={() => {
-          onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
-          if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
-        }}><UiText>Clear all</UiText></Button>}
+        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={clearAllFilters}><UiText>Clear all</UiText></Button>}
         <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames} query={catalogueQuery}
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
@@ -989,7 +1013,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     openToast={registerOpenToast}
     pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
-    {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal}</Text> : null}
+    {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal.text}</Text> : null}
+    {parkedDiscard.button}
     {voidOpen && <AlertDialog open onOpenChange={(next) => { if (!next) setVoidOpen(false); }}>
       <AlertDialogContent testID="cart-void-dialog">
         <AlertDialogHeader><AlertDialogTitle>Void this sale?</AlertDialogTitle></AlertDialogHeader>
@@ -1214,6 +1239,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View>;
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
+      {parkedDiscard.panel}
       {releaseApprovalDialog}
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on

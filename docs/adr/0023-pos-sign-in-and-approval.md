@@ -200,7 +200,7 @@ An open session counts payments from any counted order when the payment names th
 
 The approval gate and the stored `expected` still take every order of the session. A late sale that reaches the store before its closure is therefore counted there, although `orderIds` leaves it out: a known limit, older than this amendment and removed on 2026-12-26 (next amendment).
 
-In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply. Once a closure has claimed a held payment, another closure can count it from neither source.
+In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply (since 2026-12-28 only when they cover what the store recorded: see the last amendment). Once a closure has claimed a held payment, another closure can count it from neither source.
 
 ## Amendment to closure figures (2026-12-26)
 
@@ -223,3 +223,31 @@ A second limit: a refund that was finished before the resume, but whose cash was
 Besides these, the stored figure and a later reading can differ when a listed sale arrives after the close, or while the close is being stored, when the store refuses, after the close, a sale the closure counted, and when a later closure claims a held payment that this closure counted through its listed sale.
 
 A sale finished as its register closed is in no closure: not in the one that closed, and not in the next session's. Once the closure is stored, its cash is not in any expected figure. If it was in the drawer when the drawer was counted, it shows as a surplus there; if it stays in the drawer, it is part of the float counted at the next opening. The till's Orders list marks the sale.
+
+## Amendment to closure figures: card payments left out (2026-12-27)
+
+From register version 8 a closure can carry two lists, `leftOut` and `latePayments`. The contract is TallyUI's `payment-outcomes-v1.md`.
+
+**What a closure leaves out.** A card payment on the store's reader can be failed or unconfirmed at the close. The till names it in `leftOut.paymentIds`, and that closure then doesn't count it, neither at the close nor in a later reading. The store accepts only a payment that isn't cash and that a sale recorded as a payment on the store's own reader; a lookup or a failed attempt on the reader isn't enough. Any other id is ignored and its payment still counts, so the difference shows as a variance when the till counts that method. Without that rule a till could name a cash payment and lower the cash it must account for.
+
+An order in `leftOut.orderIds` leaves only the sales count. It stays in the closure's `orderIds`, so its cash still counts, and so does a payment of it that isn't left out.
+
+**Lists that contradict each other.** The store doesn't look at another closure's `leftOut`. When one closure leaves a payment out and another names it in `heldPayments`, the other one counts it. So does a closure that lists the order of a payment without a session of its own, when the closure that left the payment out didn't list that order. The store can't tell which of two such lists is right, and no till sends them, so it compares nothing.
+
+**What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
+
+**What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.
+
+## Amendment to closure figures: a held payment the store has recorded (2026-12-28)
+
+This replaces “the closure’s method and amount apply” (2026-12-25). A closure states a held payment as the till saw it. When the store has recorded that payment, a wrong or changed statement would change the expected cash: 0.01 stated for a cash payment of 10.00 took 9.99 off it and hid the shortage.
+
+At the close the store looks up each held payment on the orders it has:
+
+- Nothing is recorded: the stated method and amount stand.
+- The recorded payment has the same method and isn't larger: the stated amount stands. The drawer held that money before the sale was finished for less, and the change was given later.
+- Otherwise the recorded payment counts, with its own method and amount. When two orders carry the same payment id, each one counts.
+
+An order the store refused, that is a draft or that the store has not finished creating, records nothing: the till's amount then stands. The result is stored with the closure in place of what the till stated. The figures at the close, a later reading and a reopened register use it. When the till's own figures decide the close, the stored `expected` is the till's, and only the stored list follows the store. A recount compares with the stored `expected`, so it then differs from a later reading. `leftOut` is applied to the result, so cash is never left out.
+
+The lookup happens once, at the close. A sale that reaches the store afterwards isn't compared, and it never changes the closure. A closure stored earlier keeps what it stated. A stated amount above the recorded one can make the expected cash too high, which asks for a manager too early but hides nothing. Lists of two closures that contradict each other are still not compared.

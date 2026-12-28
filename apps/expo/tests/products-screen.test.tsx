@@ -4972,7 +4972,7 @@ describe('ProductsScreen sale filter pills', () => {
 
   it('says no product matches the picked filters while the picks leave nothing and the search is empty', async () => {
     await mount();
-    const note = 'No products match the picked filters.';
+    const note = 'None of the 5 products match On Sale, Seasonal';
     expect(screen.queryByText(note)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-chip-onSale'));
     pick('filter-chip-group-tag', 'ptag_seasonal');
@@ -4984,6 +4984,135 @@ describe('ProductsScreen sale filter pills', () => {
     fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(screen.queryByText(note)).toBeNull();
     expect(tiles()).toEqual(['Apple']);
+  });
+
+  // AUDIT 3: v2's sentence and its one Clear filters button.
+  describe('a search or filter that finds nothing', () => {
+    const inStockKey = 'medusapos.sale-in-stock.https://store.test';
+    const viewKey = 'medusapos.catalogue.https://store.test';
+    const title = () => screen.queryByTestId('catalogue-empty-title')?.textContent ?? null;
+    const clear = () => fireEvent.click(screen.getByTestId('catalogue-clear-filters'));
+    const inStock = () => screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed');
+
+    it('names the search and the count, and Clear filters empties the focused search (N1, N2)', async () => {
+      products(catalogue.slice(0, 3));
+      await mount();
+      type('missing');
+      expect(title()).toBe('None of the 3 products match “missing”');
+      expect(within(screen.getByTestId('catalogue-empty')).getAllByRole('button').map((el) => el.textContent)).toEqual(['Clear filters']);
+      expect(screen.queryByTestId('catalogue-clear-search')).toBeNull();
+      search().blur();
+      clear();
+      expect(search().value).toBe('');
+      expect(document.activeElement).toBe(search());
+      expect(tiles()).toEqual(['Apple', 'Banana', 'Cherry']);
+      expect(title()).toBeNull();
+    });
+
+    it('names search, On Sale, tag and collection in order, and Clear filters takes all off (N3, N4)', async () => {
+      stubCollections();
+      await mount();
+      await screen.findByTestId('filter-chip-group-collection');
+      fireEvent.click(screen.getByTestId('filter-chip-onSale'));
+      pick('filter-chip-group-tag', 'ptag_organic');
+      type('zzz');
+      expect(title()).toBe('None of the 5 products match “zzz”, On Sale, Organic');
+      pick('filter-chip-group-collection', 'pcol_featured');
+      expect(title()).toBe('None of the 5 products match “zzz”, On Sale, Organic, Featured');
+      clear();
+      expect(search().value).toBe('');
+      expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
+      expect(tiles()).toEqual(all);
+    });
+
+    it('names a picked category chip, and Clear filters takes it off (N5)', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('category-nav-fruit'));
+      type('date');
+      expect(title()).toBe('None of the 5 products match “date”, Fruit');
+      clear();
+      expect(search().value).toBe('');
+      expect(tiles()).toEqual(all);
+    });
+
+    // Typing leaves an open category tile; a saved button that sets both keeps it open.
+    it('counts an open category tile as the place, and Clear filters keeps it open (N6)', async () => {
+      localStorage.setItem('medusapos.product-settings.https://store.test', '{"browse":"tiles"}');
+      localStorage.setItem('medusapos.saved-filter-buttons.https://store.test', JSON.stringify([
+        { id: 'one', name: 'Fruit zzz', filters: { categoryId: 'fruit' }, search: 'zzz' }]));
+      await mount();
+      fireEvent.click(screen.getByTestId('saved-filter-0'));
+      expect(title()).toBe('None of the 2 products in Fruit match “zzz”');
+      clear();
+      expect(search().value).toBe('');
+      expect(tiles()).toEqual(['Apple', 'Cherry']);
+      expect(JSON.parse(localStorage.getItem(viewKey)!).categoryId).toBe('fruit');
+    });
+
+    it('names In Stock when the cashier switched it on, and Clear filters switches it off (N7)', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-inStock'));
+      type('banana');
+      expect(title()).toBe('None of the 5 products match “banana”, In Stock');
+      clear();
+      expect(inStock()).toBe('false');
+      expect(tiles()).toEqual(all);
+    });
+
+    it("leaves the setting's In Stock unnamed and on (N8)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      await mount();
+      type('banana');
+      expect(title()).toBe('None of the 5 products match “banana”');
+      clear();
+      expect(inStock()).toBe('true');
+      expect(tiles()).toEqual(['Apple', 'Cherry', 'Date', 'Elder']);
+    });
+
+    it('uses the singular for one product (N9)', async () => {
+      products(catalogue.slice(0, 1));
+      await mount();
+      type('zzz');
+      expect(title()).toBe("The only product doesn't match “zzz”");
+    });
+
+    it.each(['synced', 'connecting'] as const)("keeps today's text for a search with no products while %s (N10)", async (state) => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products: [] }));
+      await mount();
+      type('zzz');
+      expect(title()).toBe('No products match "zzz".');
+      expect(screen.getByTestId('catalogue-clear-search')).toBeTruthy();
+    });
+
+    it("keeps today's text when only the setting's In Stock hides everything (N11)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      products(catalogue.slice(1, 2));
+      await mount();
+      expect(title()).toMatch(/^No products in stock/);
+    });
+
+    it("does not name picks no product carries, and Clear filters leaves the setting's In Stock on (N12)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      localStorage.setItem(key, JSON.stringify({ onSale: true, tag: 'ptag_gone', collection: 'pcol_gone' }));
+      localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'gone' }));
+      products(catalogue.slice(1, 2));
+      await mount();
+      expect(title()).toBe('Nothing here matches the filters');
+      type('zzz');
+      expect(title()).toBe("The only product doesn't match “zzz”");
+      type('');
+      clear();
+      expect(inStock()).toBe('true');
+      expect(title()).toMatch(/^No products in stock/);
+    });
+
+    it('keeps the scan notice for a code that finds nothing (N13)', async () => {
+      await mount();
+      type('NOPE1');
+      fireEvent.keyDown(search(), { key: 'Enter' });
+      expect(screen.getByTestId('scan-toast').textContent).toContain('NOPE1 — not in this store');
+      expect(title()).toBe('None of the 5 products match “NOPE1”');
+    });
   });
 
   // Catalogue's box goes with it when it unmounts; the picked list must not stay searched by a text no longer shown.
