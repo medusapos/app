@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { cartLine } from './tender-pane';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { formatDayYear } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -350,7 +351,8 @@ it('shows Percentage discount only for percentage coupons without a campaign nam
   fireEvent.click(screen.getByTestId('add-discount-kind-coupon'));
   fireEvent.click(screen.getByTestId('add-coupon-combobox'));
   expect(screen.getByTestId('add-coupon-option-SAVE10').textContent).toContain('Percentage discount');
-  expect(screen.getByTestId('add-coupon-option-SAVE20').textContent).toContain('Percentage discount · Ends');
+  expect(screen.getByTestId('add-coupon-option-SAVE10').textContent).not.toContain('Ends');
+  expect(screen.getByTestId('add-coupon-option-SAVE20').textContent).toContain(`Percentage discount · Ends ${formatDayYear('2030-12-31T23:59:59Z')}`);
   expect(screen.getByTestId('add-coupon-option-SAVE30').textContent).toContain('Winter');
   expect(screen.getByTestId('add-coupon-option-SAVE30').textContent).not.toContain('Percentage discount');
   expect(screen.getByTestId('add-coupon-option-FIVE').textContent).not.toContain('Percentage discount');

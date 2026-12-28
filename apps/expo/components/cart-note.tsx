@@ -53,13 +53,24 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   function add() {
-    if (!draft || !customFields) return;
+    if (!draft || !customFields || customFields.readOnly) return false;
     const key = draft.key.trim();
+    if (!key) return false;
     if (customFields.entries.some((entry) => !entry.key.startsWith('_') && entry.key === key)) {
       setDraftError(`This sale already has a custom field named "${key}".`);
+      return false;
+    }
+    if (!customFields.onSet(draft.key, draft.value)) return false;
+    setDraft(null);
+    return true;
+  }
+  function close() {
+    if (draft?.key.trim() && customFields && !customFields.readOnly && !add()) {
+      setReceipt(false);
+      setTab('form');
       return;
     }
-    if (customFields.onSet(draft.key, draft.value)) setDraft(null);
+    onOpenChange(false);
   }
   // Each opening starts on Form, not the receipt or JSON.
   useEffect(() => { if (!open) { setTab('form'); setReceipt(false); setDraft(null); setDraftError(null); } }, [open]);
@@ -75,7 +86,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   </Button> : null;
   const voidButton = onVoid && !receipt ? <Button variant="outline" testID="cart-note-void" className={phone ? 'w-full border-destructive' : 'border-destructive'}
     onPress={() => { onOpenChange(false); onVoid(); }}><Text className="text-destructive">Void</Text></Button> : null;
-  return <Dialog open={open} onOpenChange={onOpenChange}>
+  return <Dialog open={open} onOpenChange={(next) => next ? onOpenChange(true) : close()}>
     <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge, rail)}>
       <View className="flex-row items-center justify-between">
         <View className="min-w-0 flex-1">
@@ -84,7 +95,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
             Not paid · {formatMoney({ amount: order.balanceDueMinor, currency: order.currency })} due
           </Text> : null}
         </View>
-        <IconButton testID="cart-note-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => onOpenChange(false)}>
+        <IconButton testID="cart-note-x" accessibilityLabel="Close" className="h-11 w-11" onPress={close}>
           <View className="text-foreground"><XIcon size={24} /></View>
         </IconButton>
       </View>
@@ -124,9 +135,9 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
                 {customFields.readOnly ? <Text testID="order-custom-fields-read-only" className="text-sm text-muted-foreground">Custom fields can't change once payment has started.</Text>
                 : draft !== null ? <View className="gap-2" testID="order-custom-field-new">
                   <Input><Input.Field testID="order-custom-field-new-key" accessibilityLabel="New field key" placeholder="Key" maxLength={ORDER_META_KEY_MAX}
-                    value={draft.key} onChangeText={(key) => { setDraft({ ...draft, key }); setDraftError(null); }} /></Input>
+                    value={draft.key} onSubmitEditing={add} onChangeText={(key) => { setDraft({ ...draft, key }); setDraftError(null); }} /></Input>
                   <Input><Input.Field testID="order-custom-field-new-value" accessibilityLabel="New field value" placeholder="Value" maxLength={ORDER_NOTE_MAX}
-                    value={draft.value} onChangeText={(value) => setDraft({ ...draft, value })} /></Input>
+                    value={draft.value} onSubmitEditing={add} onChangeText={(value) => setDraft({ ...draft, value })} /></Input>
                   {draftError !== null ? <Text accessibilityRole="alert" testID="order-custom-field-new-error" className="text-sm text-destructive">{draftError}</Text> : null}
                   <View className="flex-row gap-2">
                     <Button variant="outline" testID="order-custom-field-new-cancel" onPress={() => { setDraft(null); setDraftError(null); customFields.onDismissError?.(); }}><Text>Cancel</Text></Button>
@@ -151,7 +162,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
       </Tabs>}
       <View testID="cart-note-footer" dataSet={{ layout: phone ? 'stacked' : 'row' }} className={phone ? 'flex-col gap-2' : 'flex-row gap-2 border-t border-border pt-4'}>
         {phone ? printButton : voidButton}
-        <Button variant="outline" testID="cart-note-close" className={phone ? 'w-full' : 'ml-auto'} onPress={() => onOpenChange(false)}><Text>Close</Text></Button>
+        <Button variant="outline" testID="cart-note-close" className={phone ? 'w-full' : 'ml-auto'} onPress={close}><Text>Close</Text></Button>
         {phone ? voidButton : printButton}
       </View>
     </DialogContent>
