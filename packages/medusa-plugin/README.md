@@ -56,6 +56,8 @@ HTTP integration tests boot the apps in `integration-tests/app` and `integration
 and create/drop their own temporary databases; they do not use the dev store.
 For `npm run test:integration:http`, CI uses random ports; outside CI each checkout gets its own block of 4 ports (in 40000–47999, one per jest worker, so at most 4 workers), printed at the start of the run, and setting `PORT` overrides it. A port held on 127.0.0.1, ::1, 0.0.0.0 or :: stops the run before any test, naming the port and each busy address. Running `jest <spec>` directly (without the npm script, so without `TEST_TYPE`) skips the port block and this check.
 The HTTP test script builds the plugin first so `plugin-app` loads its published output.
+Medusa runs every migration it has not run yet, in the order of their names and not by when they were written.
+A new migration dated before `Migration20270105150000` therefore must not use `left_out` or `late_payments` of `tally_register_closure`: on a new store it runs before the columns exist.
 
 ## Running more than one Medusa instance
 
