@@ -142,6 +142,30 @@ test('Orders keeps the headings visible and sortable at the bottom of the list',
   await expect(status.getByTestId('orders-sort-status-asc')).toBeVisible();
 });
 
+test('dragging the edge of Customer widens the column without sorting', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await createStoreOnlyOrder(token, 'E2E-3', `resize-${crypto.randomUUID()}@example.com`);
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const table = page.getByTestId('orders-table');
+  const head = table.getByRole('columnheader', { name: 'Customer', exact: true });
+  const cell = table.getByTestId(/^orders-row-.*-customer$/).first();
+  await expect(cell).toBeVisible();
+  const width = async (node: typeof head) => (await node.boundingBox())!.width;
+  const sorts = () => table.getByRole('columnheader').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-sort')));
+  const [headBefore, cellBefore, sortsBefore] = [await width(head), await width(cell), await sorts()];
+  expect(sortsBefore).toContain('descending');
+  const edge = (await table.getByTestId('orders-resize-customer').boundingBox())!;
+  const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs(await width(head) - headBefore - 60)).toBeLessThanOrEqual(2);
+  expect(Math.abs(await width(cell) - cellBefore - 60)).toBeLessThanOrEqual(2);
+  expect(await sorts()).toEqual(sortsBefore);
+});
+
 test('scrolling to the end of Orders loads the next page without a press', async ({ page }) => {
   for (let i = 0; i < 6; i += 1) await createStoreOnlyOrder(token, 'E2E-3', `page-${crypto.randomUUID()}@example.com`);
   // The till asks for 25 orders a page; three a page here, so six orders make two pages.
