@@ -969,10 +969,12 @@ describe('CouponsScreen', () => {
       expect(pill()).toBe(expiresPillLabel({ from: '2027-03-10', to: '2027-03-10' }));
     });
 
-    it('two taps on the calendar make one range', async () => {
+    it('two taps on the calendar make one range, applied by Done', async () => {
       await openAt(390);
       press('calendar-day-2027-03-08');
       press('calendar-day-2027-03-17');
+      expect(pill()).toBe('Expires');
+      expect(rows()).toEqual(['coupon-row-FEB', 'coupon-row-MARCH']);
       press('done');
       expect(pill()).toBe(expiresPillLabel({ from: '2027-03-08', to: '2027-03-17' }));
       expect(rows()).toEqual(['coupon-row-MARCH']);
