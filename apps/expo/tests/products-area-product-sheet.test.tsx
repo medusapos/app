@@ -247,11 +247,21 @@ const openSheet = async (id: string) => {
   await act(async () => { press(id); });
   return within(screen.getByTestId(sheetId));
 };
-const savePrice = async (sheet: Awaited<ReturnType<typeof openSheet>>, text: string) => {
-  const input = sheet.getByTestId('product-edit-basePrice');
-  fireEvent.change(input, { target: { value: text } });
-  await act(async () => { fireEvent.blur(input); });
+// On the web the price is a button that opens a keypad above the sheet, outside its dialog.
+const priceId = 'product-edit-basePrice';
+const openPrice = () => act(async () => { press(priceId); });
+const keyPrice = (text: string) => {
+  for (const key of text) press(`${priceId}-keypad-key-${key === '.' ? 'decimal' : key}`);
 };
+const keyedPrice = () => screen.getByTestId(`${priceId}-value`).textContent;
+const donePrice = () => act(async () => { press(`${priceId}-done`); });
+const savePrice = async (text: string) => {
+  await openPrice();
+  keyPrice(text);
+  expect(keyedPrice()).toBe(text);
+  await donePrice();
+};
+const priceButton = (sheet: Awaited<ReturnType<typeof openSheet>>) => sheet.getByRole('button', { name: /^Regular price/ });
 
 it('edits the regular price of a product with one variant, and shows its other rows and its JSON', async () => {
   const { productEdit, syncContext, catalogue } = editable();
@@ -264,18 +274,25 @@ it('edits the regular price of a product with one variant, and shows its other r
     expect(sheet.getByTestId(`${sheetId}-readonly-${field}`).textContent).toContain('Not editable from the till.');
   }
   expect(sheet.queryByTestId(`${sheetId}-row-salePrice`)).toBeNull();
-  // The price is the one text field: below the contract that edits stock, the count is text.
-  const input = sheet.getByTestId('product-edit-basePrice') as HTMLInputElement;
-  expect(sheet.getAllByRole('textbox')).toEqual([input]);
-  // A sync redraws the screen while the cashier types.
-  fireEvent.change(input, { target: { value: '12.50' } });
-  act(() => publishCatalogue({ ...catalogue, products: [...products] }));
-  expect(input.value).toBe('12.50');
+  // The price is the one field to edit: below the contract that edits stock, the count is text.
+  const button = priceButton(sheet);
+  expect(button).toBe(sheet.getByTestId(priceId));
+  expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(sheet.queryByTestId('product-edit-stockOnHand')).toBeNull();
   expect(productEdit.read.mock.calls).toEqual([[syncContext, target]]);
-  await act(async () => { fireEvent.blur(input); });
+  // A sync redraws the screen while the cashier types. Opening the keypad has read the price again.
+  await openPrice();
+  keyPrice('12.5');
+  act(() => publishCatalogue({ ...catalogue, products: [...products] }));
+  expect(keyedPrice()).toBe('12.5');
+  keyPrice('0');
+  expect(keyedPrice()).toBe('12.50');
+  expect(productEdit.read.mock.calls).toEqual([[syncContext, target], [syncContext, target]]);
+  expect(productEdit.update).not.toHaveBeenCalled();
+  await donePrice();
   expect(productEdit.update.mock.calls).toEqual([[syncContext, target,
     { field: 'basePrice', from: 1000, to: 1250, basis: { currency: 'EUR', taxInclusive: false } }]]);
-  expect(input.value).toBe('12.50');
+  expect(button.textContent).toBe('€12.50');
   fireEvent.click(sheet.getByTestId(`${sheetId}-tabs-tab-json`));
   expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
 });
@@ -325,7 +342,7 @@ it('saves name, status, categories, SKU and price one by one, each on its own ta
   await pressIn('save-categories');
   type(sheet, 'sku', 'SHOE-1');
   await pressIn('save-sku');
-  await savePrice(sheet, '12.50');
+  await savePrice('12.50');
   expect(productEdit.update.mock.calls).toEqual([
     [syncContext, product('p1'), { field: 'name', from: 'E2E product 1', to: 'Canvas shoe' }],
     [syncContext, product('p1'), { field: 'status', from: 'published', to: 'draft' }],
@@ -336,7 +353,7 @@ it('saves name, status, categories, SKU and price one by one, each on its own ta
   expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
   expect(field(sheet, 'sku')!.value).toBe('SHOE-1');
   expect(sheet.getByTestId(`${sheetId}-status-select`).textContent).toBe('Draft');
-  expect((sheet.getByTestId('product-edit-basePrice') as HTMLInputElement).value).toBe('12.50');
+  expect(priceButton(sheet).textContent).toBe('€12.50');
 });
 
 it('keeps an SKU and a price typed before the name is saved', async () => {
@@ -345,17 +362,16 @@ it('keeps an SKU and a price typed before the name is saved', async () => {
   productEdit.update.mockImplementationOnce((...call) => new Promise((resolve) => { answer = () => resolve(save(...call)); }));
   mount(catalogue);
   const sheet = await openSheet('product-open-v1');
-  const amount = sheet.getByTestId('product-edit-basePrice') as HTMLInputElement;
-  await act(async () => { amount.focus(); });
   type(sheet, 'name', 'Canvas shoe');
   await pressIn('save-name');
   type(sheet, 'sku', 'SHOE-1');
-  fireEvent.change(amount, { target: { value: '12.50' } });
+  await openPrice();
+  keyPrice('12.50');
   await act(async () => { answer(); });
   expect(field(sheet, 'name')!.value).toBe('Canvas shoe');
   expect(field(sheet, 'sku')!.value).toBe('SHOE-1');
-  expect(amount.value).toBe('12.50');
-  await act(async () => { amount.blur(); });
+  expect(keyedPrice()).toBe('12.50');
+  await donePrice();
   await pressIn('save-sku');
   expect(productEdit.update.mock.calls.map(([, , change]) => [change.field, change.to]))
     .toEqual([['name', 'Canvas shoe'], ['basePrice', 1250], ['sku', 'SHOE-1']]);
@@ -366,6 +382,7 @@ it('edits only name, status and categories of a product with several variants', 
   mount(catalogue);
   const sheet = await openSheet('product-open-p4');
   expect(sheet.getAllByRole('textbox')).toEqual([field(sheet, 'name')]);
+  expect(sheet.queryByTestId(priceId)).toBeNull();
   expect(sheet.getByTestId(`${sheetId}-status-select`)).toBeTruthy();
   expect(sheet.getByTestId(`${sheetId}-category-c1`)).toBeTruthy();
   expect(sheet.getByTestId(`${sheetId}-readonly-sku`).textContent).toContain('Not editable from the till.');
@@ -384,21 +401,24 @@ it('edits the SKU and price of an opened variation, without Name, Categories or 
   for (const row of ['name', 'categories', 'status']) expect(sheet.queryByTestId(`${sheetId}-row-${row}`)).toBeNull();
   type(sheet, 'sku', 'SHIRT-B');
   await pressIn('save-sku');
-  await savePrice(sheet, '26');
   expect(reads()).toEqual([target, target]);
+  await savePrice('26');
+  expect(reads()).toEqual([target, target, target]); // the keypad reads as it opens
   expect(productEdit.update.mock.calls.map(([, saved, change]) => [saved, change.field, change.to]))
     .toEqual([[target, 'sku', 'SHIRT-B'], [target, 'basePrice', 2600]]);
 });
 
 it.each([
-  ['editProducts', ['product-edit-basePrice'], variant],
+  ['editProducts', [], variant],
   ['editVariants', [`${sheetId}-input-sku`], variant],
   ['editProductDetails', [`${sheetId}-input-name`], product('p1')],
 ] as const)('with only %s allowed shows only its own fields and reads only its own target', async (right, inputs, target) => {
   const { catalogue, reads } = keeping({ editProducts: 'denied', editVariants: 'unknown', editProductDetails: 'denied', [right]: 'allowed' });
   mount(catalogue);
   const sheet = await openSheet('product-open-v1');
-  expect(sheet.getAllByRole('textbox').map((input) => input.getAttribute('data-testid'))).toEqual(inputs);
+  expect(sheet.queryAllByRole('textbox').map((input) => input.getAttribute('data-testid'))).toEqual(inputs);
+  expect(!!sheet.queryByRole('button', { name: /^Regular price/ })).toBe(right === 'editProducts');
+  expect(!!sheet.queryByTestId(priceId)).toBe(right === 'editProducts');
   expect(!!sheet.queryByTestId(`${sheetId}-status-select`)).toBe(right === 'editProductDetails');
   expect(!!sheet.queryByTestId(`${sheetId}-category-c1`)).toBe(right === 'editProductDetails');
   expect(reads()).toEqual([target]);
@@ -413,7 +433,8 @@ it('leaves price and SKU editable when the product cannot be read, and reads it 
   });
   mount(catalogue);
   const sheet = await openSheet('product-open-v1');
-  expect(sheet.getAllByRole('textbox')).toEqual([sheet.getByTestId('product-edit-basePrice'), field(sheet, 'sku')]);
+  expect(sheet.getAllByRole('textbox')).toEqual([field(sheet, 'sku')]);
+  expect(priceButton(sheet)).toBe(sheet.getByTestId(priceId));
   expect(within(sheet.getByTestId(`${sheetId}-row-name`)).getByTestId(`${sheetId}-notice-name`)).toBeTruthy();
   productEdit.read.mockClear().mockImplementation(read);
   await pressIn('notice-name-dismiss');
@@ -439,14 +460,18 @@ it.each(['name', 'sku', 'basePrice'] as const)('keeps the other draft and reread
   type(sheet, dirty, 'Unsaved');
   if (part === 'basePrice') {
     productEdit.read.mockRejectedValueOnce(new Error('down'));
-    await act(async () => { fireEvent.focus(sheet.getByTestId('product-edit-basePrice')); });
+    await openPrice();
+    // The unread price is no longer editable, so its keypad goes with it.
+    expect(screen.queryByTestId(`${priceId}-dialog`)).toBeNull();
+    expect(sheet.queryByTestId(priceId)).toBeNull();
   }
   productEdit.read.mockClear();
   const row = within(sheet.getByTestId(`${sheetId}-row-${part}`));
   await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Dismiss' })); });
   expect(field(sheet, dirty)!.value).toBe('Unsaved');
   expect(reads()).toEqual([part === 'name' ? product('p1') : variant]);
-  if (part !== 'basePrice') expect(field(sheet, part)!.value).toBe(part === 'name' ? 'E2E product 1' : 'NEW-SKU');
+  if (part === 'basePrice') expect(priceButton(sheet)).toBe(sheet.getByTestId(priceId));
+  else expect(field(sheet, part)!.value).toBe(part === 'name' ? 'E2E product 1' : 'NEW-SKU');
 });
 
 it('reads only the price target when opening a table price with the sheet closed', async () => {
@@ -468,7 +493,8 @@ it('shows one message when nothing can be read, and Read again reads everything'
   await pressIn('read-again');
   expect(reads()).toEqual([variant, variant, product('p1')]);
   expect(sheet.queryByTestId(`${sheetId}-read-notice`)).toBeNull();
-  expect(sheet.getAllByRole('textbox')).toHaveLength(3);
+  expect(sheet.getAllByRole('textbox')).toEqual([field(sheet, 'name'), field(sheet, 'sku')]);
+  expect(priceButton(sheet)).toBe(sheet.getByTestId(priceId));
 });
 
 it('shows each refusal beside its own field, and dismissing one leaves the other', async () => {
@@ -509,6 +535,7 @@ it('edits and reads nothing while the store is out of reach, whatever the login 
   const sheet = await openSheet('product-open-v1');
   expect(sheet.getByTestId(`${sheetId}-row-name`)).toBeTruthy();
   expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(sheet.queryByTestId(priceId)).toBeNull();
   expect(productEdit.read).not.toHaveBeenCalled();
 });
 
@@ -561,8 +588,10 @@ it('edits an open variation, without a Name row', async () => {
   press('product-variations-p4');
   const sheet = await openSheet('product-open-v4b');
   expect(sheet.queryByTestId(`${sheetId}-row-name`)).toBeNull();
-  await savePrice(sheet, '26');
-  expect(productEdit.read.mock.calls).toEqual([[syncContext, { productId: 'p4', variantId: 'v4b' }]]);
+  const read = [syncContext, { productId: 'p4', variantId: 'v4b' }];
+  expect(productEdit.read.mock.calls).toEqual([read]);
+  await savePrice('26');
+  expect(productEdit.read.mock.calls).toEqual([read, read]); // the keypad reads as it opens
   expect(productEdit.update).toHaveBeenCalledExactlyOnceWith(syncContext, { productId: 'p4', variantId: 'v4b' },
     expect.objectContaining({ field: 'basePrice', from: 2500, to: 2600 }));
 });
@@ -572,9 +601,9 @@ it('shows why the store refused a price in the sheet', async () => {
   productEdit.update.mockResolvedValue({ status: 'refused', code: 'invalid', message: 'Too high for this store.' });
   mount(catalogue);
   const sheet = await openSheet('product-open-v1');
-  await savePrice(sheet, '99');
+  await savePrice('99');
   expect(sheet.getByTestId('product-edit-notice').textContent).toContain('Too high for this store.');
-  expect((sheet.getByTestId('product-edit-basePrice') as HTMLInputElement).value).toBe('10.00');
+  expect(priceButton(sheet).textContent).toBe('€10.00');
   fireEvent.click(sheet.getByRole('button', { name: 'Dismiss' }));
   expect(sheet.queryByTestId('product-edit-notice')).toBeNull();
 });
@@ -587,6 +616,7 @@ it.each([['a product with several variants', 'p4', {}, 'allowed'], ['a user with
   const sheet = await openSheet(`product-open-${id}`);
   expect(sheet.getByTestId(`${sheetId}-row-basePrice`)).toBeTruthy();
   expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(sheet.queryByTestId(priceId)).toBeNull();
   expect(productEdit.read).not.toHaveBeenCalled();
 });
 

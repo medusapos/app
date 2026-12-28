@@ -3,6 +3,7 @@ import { Platform, View } from 'react-native';
 import type { MangoQuerySelector, RxCollection } from 'rxdb';
 import { map, of, startWith, switchMap } from 'rxjs';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { discardedRecord } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, requestDeviceClearApproval } from '../lib/approval';
 import {
   CLEAR_APPROVE_CONTEXT, CLEAR_APPROVE_OFFLINE, CLEAR_BODY, CLEAR_CONFIRM_WORD, CLEAR_FLAG_KEY, CLEAR_OFFLINE, CLEAR_UPDATE_NEEDED,
@@ -93,7 +94,8 @@ function useDraftRisk(drafts: RxCollection | undefined, orders: RxCollection | n
   const [result, setResult] = useState<{ drafts: RxCollection; orders: typeof orders; counts: Pick<ClearRisk, 'parked' | 'unfinished'> }>();
   useEffect(() => {
     if (!drafts) return;
-    const subscription = drafts.find().$.pipe(switchMap((docs) => {
+    // A discarded sale stays on the device for the register's report; it is no longer a parked one.
+    const subscription = drafts.find().$.pipe(map((docs) => docs.filter((doc) => !discardedRecord(doc.data))), switchMap((docs) => {
       const ids = docs.filter((doc) => {
         try { return Object.hasOwn(JSON.parse(doc.data), 'live'); } catch { return false; }
       }).map((doc) => doc.id);

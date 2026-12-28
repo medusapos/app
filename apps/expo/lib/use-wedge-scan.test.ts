@@ -2,6 +2,7 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeSyntheticEvent, TextInputKeyPressEventData } from 'react-native';
+import { wedgeRule } from '@tallyui/pos';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, type ScannerSettings } from './scanner-settings';
 import { stripScanAffixes, useWedgeScan, useWedgeScanField } from './use-wedge-scan';
 
@@ -306,7 +307,7 @@ describe('useWedgeScan', () => {
 
   it.each(['inactive', 'unmount'])('W9: removes the listener and cancels pending delivery on %s', teardown => {
     const onScan = vi.fn();
-    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
     const { rerender, unmount } = renderHook(({ active }) => useWedgeScan(active, DEFAULT_SCANNER_SETTINGS, onScan), { initialProps: { active: true } });
     type(Array.from('ABC'), 5, 500);
     if (teardown === 'unmount') unmount(); else rerender({ active: false });
@@ -341,6 +342,75 @@ describe('useWedgeScan', () => {
     expect(onScan).not.toHaveBeenCalled();
     vi.advanceTimersByTime(250);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
+  });
+});
+
+describe('useWedgeScan on window, with the TallyUI wedge rule', () => {
+  const settings: ScannerSettings = { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 40, minChars: 4 };
+  const rule = { threshold: 40, gapRule: 'every', minChars: 4 };
+  const mount = (active = true) => {
+    const onScan = vi.fn();
+    const hook = renderHook((props: { active: boolean; settings: ScannerSettings }) => useWedgeScan(props.active, props.settings, onScan),
+      { initialProps: { active, settings } });
+    return { onScan, ...hook };
+  };
+  const scan = (target?: EventTarget) => {
+    type([...Array.from('E2E-2'), 'Enter'], 10, 1_000, target);
+    vi.advanceTimersByTime(150);
+  };
+
+  it('spec W1: takes the Enter of a scan before a focused row that stops its own Enter', () => {
+    const row = document.createElement('div'), rowKeys = vi.fn();
+    row.tabIndex = 0;
+    row.addEventListener('keydown', event => { rowKeys(event.key); if (event.key === 'Enter') event.stopPropagation(); });
+    document.body.appendChild(row);
+    try {
+      row.focus();
+      const { onScan } = mount();
+      scan(row);
+      expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
+      expect(rowKeys).toHaveBeenCalledWith('E');
+      expect(rowKeys).not.toHaveBeenCalledWith('Enter');
+    } finally { row.remove(); }
+  });
+
+  it('spec W2: hears a scan that an earlier capture listener on document stops', () => {
+    const stop = vi.fn((event: Event) => event.stopImmediatePropagation());
+    document.addEventListener('keydown', stop, true);
+    try {
+      const { onScan } = mount();
+      scan();
+      expect(stop).toHaveBeenCalled();
+      expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
+    } finally { document.removeEventListener('keydown', stop, true); }
+  });
+
+  it('spec W3: states its settings as the wedge rule', () => {
+    mount();
+    expect(wedgeRule()).toEqual(rule);
+  });
+
+  it('spec W4: keeps the rule while inactive, without reporting a scan', () => {
+    const { onScan, rerender } = mount(false);
+    expect(wedgeRule()).toEqual(rule);
+    scan();
+    expect(onScan).not.toHaveBeenCalled();
+    rerender({ active: true, settings });
+    rerender({ active: false, settings });
+    expect(wedgeRule()).toEqual(rule);
+  });
+
+  it('spec W5: a changed minChars counts at once', () => {
+    const { rerender } = mount();
+    rerender({ active: true, settings: { ...settings, minChars: 6 } });
+    expect(wedgeRule()).toEqual({ ...rule, minChars: 6 });
+  });
+
+  it('spec W6: leaves the TallyUI defaults after unmount', () => {
+    const { unmount } = mount();
+    expect(wedgeRule()).toEqual(rule);
+    unmount();
+    expect(wedgeRule()).toEqual({ threshold: 24, gapRule: undefined, minChars: 8 });
   });
 });
 
