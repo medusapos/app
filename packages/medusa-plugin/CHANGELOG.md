@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Upgrading from 0.9.0
+
+- **Known limit of the register closure:** when a closure names a payment in `heldPayments` for an order the store has refused or not finished creating, the expected figures take the amount the till states. The store has nothing to compare it with yet, and it doesn't compare again when the sale is finished later. The till sends the amount it took, so its closures are right. If you send closures from a client of your own, send the full amount: too small an amount hides a shortage in the drawer.
+
 ### Added
 
 - **A held payment the store has recorded counts as recorded.** When a closure names a payment in `heldPayments` with another method, or with less than the store recorded, the recorded payment counts in the expected figures and is stored with the closure. Before, the closure's own amount counted, and too small an amount hid a shortage. An amount above the recorded one still stands.
