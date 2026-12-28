@@ -46,12 +46,15 @@ npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts
 |---|---|
 | The order was marked as paid in Medusa Admin for this card payment | `end` |
 | The customer paid by card and again another way, and Stripe has the money | Refund the card payment in Stripe yourself, then `end` |
-| The customer paid another way, and Stripe only holds the card payment | `end`; the hold runs out by itself |
+| The customer paid another way, and Stripe only holds the card payment | `end`. The hold runs out by itself. If Stripe takes the money later after all, it is recorded and the log says so |
 | The card payment belongs on the order as well | `record`; when Stripe only holds it, this charges the card |
 
 - `end` changes nothing in Medusa. When Stripe has the money, the till counts the payment as captured. When Stripe only holds it, the till counts it as failed.
-- `end` is refused when the order has room for the payment again: the next check records it.
-- After `end`, a till refund can't send that card payment back, because Medusa has no captured payment for it. Refund it in Stripe.
+- `end` is refused when the order has room for the payment again, or has it already: the next check then settles it by itself.
+- `record` changes nothing when Stripe received another amount than the order expects. Compare the two in Stripe and Medusa first.
+- `record` can end with "not recorded yet", for example while Medusa's own record is younger than 10 minutes. The next check tries again. Run it again only when the log asks for a person again.
+- Run `end` before anybody refunds the order's other payment. The order then has room for the card payment, and the next check would record it.
+- After `end`, refund the card payment in Stripe only. The till can't refund this order while the payment waits or after `end`: Medusa's figures and the till's no longer agree, so it says that an administrator must do it. Medusa may still show the payment as partly captured. Its Refund button would send the money back at Stripe although the order never got the payment.
 - A payment marked as failed never waits here. If Stripe took it after all, it is recorded even when the customer paid again, and the log says to check for that.
 
 ## Develop
