@@ -69,8 +69,8 @@ medusaIntegrationTestRunner({
     const stopBeforeTransaction = () => jest.spyOn(Object.getPrototypeOf(container.resolve(Modules.ORDER)), 'addOrderTransactions')
       .mockImplementationOnce(async () => { throw new Error('the store stopped') })
 
-    type Stop = 'received' | 'received, transaction missing' | 'held'
-    /** A 10.00 sale whose card payment is uncertain: taken by Stripe, or only held by it. */
+    type Stop = 'received' | 'received, transaction missing' | 'held' | 'recorded'
+    /** A 10.00 sale whose card payment is uncertain: taken by Stripe, or only held by it. `recorded`: nothing went wrong. */
     async function sell(stop: Stop): Promise<Sale> {
       const id = randomUUID(), clientOrderId = randomUUID(), createdAt = new Date().toISOString()
       const { paymentIntentId: pi } = await post('/tally/v1/terminal/collect', { clientPaymentId: id, amountMinor: 1000, currency: 'eur', readerId: 'tmr_A' })
@@ -78,7 +78,7 @@ medusaIntegrationTestRunner({
       await api.get(`/tally/v1/terminal/status?${new URLSearchParams({ clientPaymentId: id, paymentIntentId: pi })}`, { headers })
       if (stop === 'held') fakeStripe.failNextCapture({ kind: 'network' })
       else if (stop === 'received') stopAfterStripe()
-      else stopBeforeTransaction()
+      else if (stop !== 'recorded') stopBeforeTransaction()
       const { results: [result] } = await post('/tally/v1/commands', { commands: [{
         id: randomUUID(), type: 'order.create', version: 1, createdAt, deviceId: 'test-register', attempt: 1,
         payload: { clientOrderId, createdAt, currency: 'EUR', pricesIncludeTax: true,
@@ -167,13 +167,13 @@ medusaIntegrationTestRunner({
       expect(await books(sale)).toMatchObject({ paid: 20, transactions: [10, 10], captures: [{}] })
     })
 
-    it('C2 record checks the amount Stripe received', async () => {
-      const { sale } = await settled('received'), before = await books(sale), lines = printed()
+    it('C2 F17 record checks the amount Stripe received', async () => {
+      const { sale } = await settled('received'), before = [await rowOf(sale), await books(sale)], lines = printed()
       fakeStripe.setAmountReceived(sale.pi, 600)
-      await run(sale.id, 'record', 'Sam', 'Till')
-      expect(await ended(sale)).toEqual(['uncertain', null, null])
-      expect(await books(sale)).toEqual(before)
-      expect(lines()).toEqual([line(sale, 'record', 'uncertain')])
+      await refused(`Stripe received another amount for card payment ${sale.id} than the order expects; compare both records; nothing changed`, sale.id, 'record', 'Sam')
+      expect([await rowOf(sale), await books(sale)]).toEqual(before)
+      expect(await ended(sale)).toEqual(['uncertain', 'received', null])
+      expect(lines()).toEqual([])
     })
 
     it('C3 end follows a hold until Stripe has released it', async () => {
@@ -267,6 +267,105 @@ medusaIntegrationTestRunner({
       expect(early).toBe(false)
       expect(await ended(sale)).toEqual(['captured', null, null])
       expect(await books(sale)).toEqual(before)
+    })
+
+    it('F16 record takes a held payment whose old capture never reached Stripe', async () => {
+      const { sale } = await settled('held')
+      await (container.resolve(Modules.PAYMENT) as any).createCaptures({ payment: (await paymentOf(sale)).id, amount: 10 })
+      await age(sale)
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', 'held', null])
+      const [old] = (await books(sale)).captures, warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+      await run(sale.id, 'record', 'Sam', 'Till')
+      await sweep()
+      expect(await ended(sale)).toEqual(['captured', null, null])
+      const after = await books(sale)
+      expect(after).toMatchObject({ paid: 20, transactions: [10, 10], captures: [{}], stripe: { captures: 1, refunds: 0, intentCancels: 0 } })
+      expect(after.captures[0].id).not.toBe(old.id)
+      expect(warn).toHaveBeenCalledWith(`tally terminal: ${sale.pi}: Medusa did not finish a capture that never reached Stripe. The payment is captured again.`)
+    })
+
+    it.each(['received', 'held'] as Stop[])('F18 record that could not finish is no success (%s)', async stop => {
+      const { sale } = await settled(stop), lines = printed()
+      if (stop === 'held') fakeStripe.failNextCapture({ kind: 'network' })
+      else jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment').mockRejectedValueOnce(new Error('the store stopped'))
+      await refused(`Card payment ${sale.id} is not recorded yet: the store tries again at its next check. If it waits for a person again after that, run this command again`, sale.id, 'record', 'Sam')
+      expect(await ended(sale)).toEqual(['uncertain', null, null])
+      expect(await books(sale)).toMatchObject({ paid: 10, transactions: [10] })
+      expect(lines()).toEqual([])
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', stop, null])
+      await run(sale.id, 'record', 'Sam', 'Till')
+      expect(await books(sale)).toMatchObject({ paid: 20, transactions: [10, 10], captures: [{}], stripe: { captures: 1 } })
+      expect(lines()).toEqual([line(sale, 'record', 'captured')])
+    })
+
+    it.each(['has room', 'has the payment'])('F19 end says why it is refused when the order %s', async kind => {
+      const { sale, refund } = await settled(kind === 'has room' ? 'received' : 'held')
+      if (kind === 'has room') await refund()
+      else await post(`/admin/payments/${(await paymentOf(sale)).id}/capture`)
+      const before = [await rowOf(sale), await books(sale)], lines = printed()
+      await refused(kind === 'has room'
+        ? `Order ${sale.orderId} has room for card payment ${sale.id} by now: the store records it by itself at the next check; nothing changed`
+        : `Order ${sale.orderId} has card payment ${sale.id} already: the store marks it as captured by itself at the next check; nothing changed`, sale.id, 'end', 'Sam')
+      expect([await rowOf(sale), await books(sale)]).toEqual(before)
+      expect(lines()).toEqual([])
+      await sweep()
+      expect(await ended(sale)).toEqual(['captured', null, null])
+      expect((await books(sale)).transactions).toEqual(kind === 'has room' ? [10, -10, 10] : [10, 10])
+    })
+
+    /** Refunds the whole card payment in the Stripe dashboard an hour ago; the refund check leaves refunds of the last minutes alone. */
+    const refundAtStripe = ({ pi }: Sale) => fakeStripe.addDashboardRefund(pi, 1000, { created: Math.floor(Date.now() / 1000) - 3600 }).id
+    const applyStripe = (id: string) =>
+      require('../../.medusa/server/src/scripts/tally-refunds').default({ container, args: ['apply-stripe', id] }) as Promise<void>
+    /** What the refund check left about the order: its notes, its lines from here on, and the till's open checks. */
+    const refundCheck = () => {
+      const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+      return async ({ orderId }: Sale) => {
+        const { metadata } = await pg()('order').where({ id: orderId }).first('metadata')
+        const { data: { checks } } = await api.get('/tally/v1/refund-checks', { headers })
+        return { notes: (metadata.tally_refund_mismatches ?? []).map((note: any) => [note.kind, note.stripeMinor, note.medusaMinor]),
+          markers: (await pg()('tally_refund').where({ order_id: orderId }).whereNotNull('stripe_mismatch_at')).length,
+          lines: warn.mock.calls.filter(([message]) => String(message).startsWith('tally refund sweep') && String(message).includes(orderId)).length,
+          checks: checks.filter((check: any) => check.orderId === orderId).length }
+      }
+    }
+    const nothing = { notes: [], markers: 0, lines: 0, checks: 0 }
+
+    it.each(['received', 'received, transaction missing'] as Stop[])('F20 F21 F23 a refund of money the order never got is not missing from it (%s)', async stop => {
+      const { sale } = await settled(stop), before = await books(sale), found = refundCheck(), id = refundAtStripe(sale)
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', 'received', null])
+      expect(await found(sale)).toEqual(nothing)
+      await run(sale.id, 'end', 'Sam', 'Till')
+      await sweep()
+      expect(await found(sale)).toEqual(nothing)
+      const { id: paymentId } = await paymentOf(sale)
+      expect(await applyStripe(id).then(() => 'no refusal', (error: Error) => error.message))
+        .toBe(`Stripe refund ${id}: the order never got card payment ${paymentId}, so there is nothing to refund on it; nothing written`)
+      expect(await pg()('refund').where({ payment_id: paymentId })).toEqual([])
+      expect(await pg()('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
+      expect(await books(sale)).toEqual(before)
+    })
+
+    it('F22 a refund of a recorded payment is noted and can be applied', async () => {
+      const sale = await sell('recorded'), found = refundCheck(), id = refundAtStripe(sale)
+      await sweep()
+      expect(await found(sale)).toEqual({ notes: [['stripe_more', 1000, 0]], markers: 0, lines: 1, checks: 1 })
+      await applyStripe(id)
+      expect(await books(sale)).toMatchObject({ paid: 10, transactions: [10, -10] })
+      expect((await pg()('refund').where({ payment_id: (await paymentOf(sale)).id })).map((refund: any) => Number(refund.amount))).toEqual([10])
+      expect((await found(sale)).checks).toBe(0)
+    })
+
+    it('F22 a refund of a payment without any capture row is still noted', async () => {
+      const { sale } = await settled('held'), found = refundCheck()
+      fakeStripe.setIntentStatus(sale.pi, 'succeeded')
+      refundAtStripe(sale)
+      await sweep()
+      expect((await books(sale)).captures).toEqual([])
+      expect(await found(sale)).toEqual({ notes: [['stripe_more', 1000, 0]], markers: 0, lines: 1, checks: 1 })
     })
   },
 })

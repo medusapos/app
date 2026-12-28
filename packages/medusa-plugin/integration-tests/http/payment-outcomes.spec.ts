@@ -10,6 +10,7 @@ import { TALLY_LEDGER_MODULE } from '../../src/modules/tally-ledger'
 import { TALLY_TERMINAL_MODULE } from '../../src/modules/tally-terminal'
 import { withTerminalLegLocks } from '../../src/modules/tally-terminal/leg-lock'
 import type TallyTerminalModuleService from '../../src/modules/tally-terminal/service'
+import { medusaRecord } from '../../src/workflows/tally-order-create/terminal-legs'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -69,7 +70,7 @@ medusaIntegrationTestRunner({
     type Mode = 'captured' | 'open' | 'released' | 'none' | 'uncertain' | 'cash' | 'external'
     const send = (command: CommandEnvelope<OrderCreatePayload>) =>
       api.post('/tally/v1/commands', { commands: [command] }, { headers, validateStatus: () => true })
-    type SaleOptions = { loseAnswer?: boolean; cashMinor?: number; lines?: number[]; currency?: string; prepare?: (payload: OrderCreatePayload) => void }
+    type SaleOptions = { loseAnswer?: boolean; cashMinor?: number; lines?: number[]; currency?: string; prepare?: (payload: OrderCreatePayload, command: CommandEnvelope<OrderCreatePayload>) => void }
     /** A sale of all its payments together, one payment per amount; `pi` and `entry` are the first one's. */
     async function sell(mode: Mode = 'captured', amounts = [1000], { loseAnswer = false, cashMinor = 0, lines, currency = 'EUR', prepare }: SaleOptions = {}) {
       const totalMinor = amounts.reduce((sum, amount) => sum + amount, cashMinor), subtotalMinor = Math.round(totalMinor / 1.19)
@@ -103,7 +104,7 @@ medusaIntegrationTestRunner({
             ...(mode === 'cash' ? {} : { reference: pi || 'outside-reader' }) })) },
       }
       if (cashMinor) command.payload.payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: cashMinor })
-      prepare?.(command.payload)
+      prepare?.(command.payload, command)
       if (loseAnswer) {
         jest.spyOn(container.resolve<any>(TALLY_LEDGER_MODULE), 'complete').mockRejectedValueOnce(new Error('crash after capture'))
       }
@@ -895,18 +896,14 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.counters).toMatchObject({ captures: 1, refunds: 1, intentCancels: 0 })
     })
 
-    it('IC4 leaves the capture row alone when Stripe received another amount, nothing, or does not answer', async () => {
+    it('IC4 leaves the capture row alone when Stripe took another amount or nothing, or does not answer', async () => {
       const logged = warnings(), lines = linesAbout()
-      for (const received of [600, 0, 'open', 'no answer'] as const) {
+      for (const received of [600, 0, 'no answer'] as const) {
         stopAfterStripe()
         const { entry, pi } = await sell()
         const ids = await captureIds(entry), counters = fakeStripe.counters
         await age(entry)
         if (typeof received === 'number') fakeStripe.setAmountReceived(pi, received)
-        if (received === 'open') {
-          fakeStripe.setIntentStatus(pi, 'requires_capture')
-          fakeStripe.setAmountReceived(pi, 0)
-        }
         for (const looks of [1, 2]) {
           if (received === 'no answer') fakeStripe.failNext('/v1/payment_intents/' + pi, 'network')
           await sweep()
@@ -1128,10 +1125,10 @@ medusaIntegrationTestRunner({
         ? `Stripe has taken the card payment ${clientPaymentId} (${pi}), but the order already has its full amount, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${command} end <your name>\`; if it belongs on the order as well, run \`${command} record <your name>\`.`
         : `Stripe holds the card payment ${clientPaymentId} (${pi}) but has not taken it, and the order already has its full amount, so nothing is captured. A person must check: if the customer paid another way, run \`${command} end <your name>\`, the hold then runs out by itself; to take this money as well, run \`${command} record <your name>\`, which charges the customer's card.`)
     }
-    /** Runs `fn` with the test region selling in yen. */
-    const inYen = async (fn: () => Promise<void>) => {
+    /** Runs `fn` with the test region selling in another currency. */
+    const inCurrency = async (currency_code: string, fn: () => Promise<void>) => {
       const regions = container.resolve(Modules.REGION)
-      await regions.updateRegions(data.regionId, { currency_code: 'jpy' })
+      await regions.updateRegions(data.regionId, { currency_code })
       try { await fn() } finally { await regions.updateRegions(data.regionId, { currency_code: 'eur' }) }
     }
 
@@ -1325,7 +1322,7 @@ medusaIntegrationTestRunner({
         expect(await money(entry)).toEqual({ ...before, row: 'captured' })
       })
 
-    it('S15 compares amounts of a currency without decimals', () => inYen(async () => {
+    it('S15 compares amounts of a currency without decimals', () => inCurrency('jpy', async () => {
       stopAfterStripe()
       const settled = (await sell('captured', [1000], { currency: 'JPY' })).entry
       await payByHand(settled, 1000)
@@ -1351,6 +1348,200 @@ medusaIntegrationTestRunner({
         expect(await picture(entry)).toEqual(recorded)
         expect(ids).not.toContain((await captureIds(entry))[0])
       }
+    })
+
+    // The order's full amount: the larger of the till's exact total and Medusa's own from its second version on (#2012).
+    /** A sale of 20.00 with a coupon of 10.00, paid with a card of 10.00. */
+    async function sellWithCoupon(mode: Mode, options: SaleOptions = {}) {
+      const promotion = await container.resolve(Modules.PROMOTION).createPromotions({
+        code: `half-${randomUUID()}`, type: 'standard', status: 'active', is_tax_inclusive: true, limit: 5,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 10, currency_code: 'eur' },
+      })
+      return sell(mode, [1000], { ...options, lines: [2000], prepare: (payload, command) => {
+        command.version = 6
+        Object.assign(payload, { customer: null, coupons: [{ code: promotion.code, couponId: promotion.id, discountMinor: 840, discountTaxMinor: 160 }],
+          taxByRate: [{ ratePpm: 190000, netMinor: 840, taxMinor: 160, grossMinor: 1000 }],
+          display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 2000, discountMinor: 1000, taxMinor: 160, totalMinor: 1000, orderDiscountMinor: 0,
+            lines: [{ clientLineId: payload.lines[0].clientLineId, amountMinor: 2000, discounts: [] }], coupons: [{ code: promotion.code, amountMinor: 1000 }] } })
+      } })
+    }
+    /** Makes it a sale priced without tax, with these lines. */
+    const withoutTax = (subtotalMinor: number, taxMinor: number) => (payload: OrderCreatePayload) =>
+      void Object.assign(payload, { pricesIncludeTax: false, subtotalMinor, taxMinor, totalMinor: subtotalMinor + taxMinor })
+    /** Three times 0.99 without tax at 19 %: 3.54 at the till, 3.5343 in Medusa. */
+    const threeLines = (mode: Mode, options: SaleOptions = {}) => sell(mode, [354], { ...options, lines: [99, 99, 99], prepare: withoutTax(297, 57) })
+    type Sold = Awaited<ReturnType<typeof sell>>
+    const look = (how: Look, { command }: Sold) => how === 'sweep' ? sweep() : resend(command)
+    /** Two looks leave the settled order's card payment to a person and change nothing else. */
+    async function leftToPerson(sale: Sold, needs: 'received' | 'held', how: Look = 'sweep') {
+      const { entry, pi } = sale, lines = linesAbout()
+      await age(entry)
+      const before = await picture(entry), ids = await captureIds(entry), counters = fakeStripe.counters
+      expect(before.row).toBe('uncertain')
+      for (const looks of [1, 2]) {
+        await look(looks === 1 ? how : 'sweep', sale)
+        expect(await picture(entry)).toEqual(before)
+        expect(await captureIds(entry)).toEqual(ids)
+        expect((await leg(entry).first()).needs_person).toBe(needs)
+        expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi, needs)))
+        expect(fakeStripe.counters).toEqual(counters)
+      }
+    }
+    /** A look records the card payment, and the next one changes nothing. */
+    async function recordedOnce(sale: Sold, amount: number, how: Look = 'sweep', others: number[] = []) {
+      await age(sale.entry)
+      for (const again of [how, 'sweep'] as Look[]) {
+        await look(again, sale)
+        expect(await money(sale.entry)).toMatchObject({ captures: [amount], transactions: [...others, amount].sort((a, b) => a - b).map(capture), row: 'captured', needs: null })
+      }
+      expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0, refunds: 0 })
+    }
+
+    it.each([['F1', 'A', 'sweep'], ['F1', 'A', 'resend'], ['F2', 'B', 'sweep'], ['F2', 'B', 'resend'], ['F3', 'held', 'sweep'], ['F3', 'held', 'resend']] as Array<[string, string, Look]>)(
+      '%s leaves the card payment of a coupon sale to a person when the order was marked as paid (stop %s, %s)', async (_row, stop, how) => {
+        if (stop === 'A') stopAfterStripe()
+        if (stop === 'B') stopBeforeTransaction()
+        const sale = await sellWithCoupon(stop === 'held' ? 'uncertain' : 'captured', { loseAnswer: how === 'resend' })
+        await payByHand(sale.entry, 10)
+        await leftToPerson(sale, stop === 'held' ? 'held' : 'received', how)
+        expect(await picture(sale.entry)).toMatchObject({ transactions: [capture(10)], paid: 10, pending: 0 })
+        expect(fakeStripe.counters.captures).toBe(stop === 'held' ? 0 : 1)
+      })
+
+    it('F4 records the card payment of a coupon sale that nobody settled', async () => {
+      stopAfterStripe()
+      const sale = await sellWithCoupon('captured')
+      await recordedOnce(sale, 10)
+      await checkRecorded(sale.entry)
+    })
+
+    it.each([['3.54 against 3.5343', 'sweep'], ['3.54 against 3.5343', 'resend'], ['10.01 against 10.00', 'sweep'], ['10.01 against 10.00', 'resend']] as Array<[string, Look]>)(
+      "F5 records the card payment when the till's total is above Medusa's (%s, %s)", async (kind, how) => {
+        stopAfterStripe()
+        const loseAnswer = how === 'resend', three = kind.startsWith('3.54')
+        const sale = three ? await threeLines('captured', { loseAnswer }) : await sell('captured', [1001], { loseAnswer, lines: [1000] })
+        expect((await money(sale.entry)).pending).toBeCloseTo(three ? 3.5343 : 10, 6)
+        await recordedOnce(sale, three ? 3.54 : 10.01, how)
+      })
+
+    it("F6 captures a held payment once when the till's total is above Medusa's", async () => {
+      const sale = await threeLines('uncertain')
+      expect(fakeStripe.counters.captures).toBe(0)
+      await recordedOnce(sale, 3.54)
+    })
+
+    it("F7 records nothing when the till's total is above Medusa's and the order was marked as paid", async () => {
+      stopAfterStripe()
+      const sale = await threeLines('captured')
+      await payByHand(sale.entry, (await money(sale.entry)).pending)
+      await leftToPerson(sale, 'received')
+    })
+
+    it.each([false, true])('F8 counts the tax of a sale priced without tax (marked as paid: %s)', async paid => {
+      stopAfterStripe()
+      const sale = await sell('captured', [1190], { lines: [1000], prepare: withoutTax(1000, 190) })
+      if (!paid) return recordedOnce(sale, 11.9)
+      await payByHand(sale.entry, 11.9)
+      await leftToPerson(sale, 'received')
+    })
+
+    it.each([[2, 1498, 0], [2, 1498, 10], [2, 1498, 0.02], [-2, 1502, 0], [-2, 1502, 10]])(
+      'F9 leaves the cash rounding of %i out of the full amount (%i, %d paid by hand)', async (minor, exact, byHand) => {
+        const regions = container.resolve(Modules.REGION)
+        await regions.updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
+        stopAfterStripe()
+        const sale = await sell('captured', [1000], { cashMinor: 500, lines: [exact], prepare: payload => {
+          payload.subtotalMinor = Math.round(exact / 1.19)
+          payload.taxMinor = exact - payload.subtotalMinor
+          payload.cashRoundings = [{ paymentId: payload.payments[1].clientPaymentId, minor }]
+        } })
+        await regions.updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '' } })
+        if (!byHand) return recordedOnce(sale, 10, 'sweep', [(exact - 1000) / 100])
+        await payByHand(sale.entry, byHand)
+        await leftToPerson(sale, 'received')
+      })
+
+    it('F10 does not count the total of an order edit that was undone', async () => {
+      stopAfterStripe()
+      const sale = await sell('captured', [500]), { orderId } = sale.entry
+      await addItem(sale.entry)
+      await (container.resolve(Modules.ORDER) as any).revertLastVersion(orderId)
+      const versions = await pg()('order_summary').where({ order_id: orderId }).orderBy('version')
+      expect(versions.map(({ version, totals, deleted_at }: any) => [version, totals.current_order_total, !!deleted_at])).toEqual([[1, 5, false], [2, 5, false], [3, 10.95, true]])
+      await payByHand(sale.entry, 5)
+      await leftToPerson(sale, 'received')
+    })
+
+    it.each([0, 10, 0.001])('F11 compares amounts of a currency with three decimals (%d paid by hand)', byHand => inCurrency('kwd', async () => {
+      stopAfterStripe()
+      const sale = await sell('captured', [10000], { currency: 'KWD' })
+      if (!byHand) return recordedOnce(sale, 10)
+      await payByHand(sale.entry, byHand)
+      await leftToPerson(sale, 'received')
+    }))
+
+    /** Changes the till's figures in the order's metadata; without `totals` they are removed. */
+    const setTillTotals = async ({ orderId }: Entry, totals?: object) => {
+      const { metadata: { tally_pos_totals: _, ...metadata } } = await pg()('order').where({ id: orderId }).first('metadata')
+      await pg()('order').where({ id: orderId }).update({ metadata: { ...metadata, ...(totals && { tally_pos_totals: totals }) } })
+    }
+    it.each([['no figures', undefined], ['a broken figure', { settlement: { totalMinor: '2000' } }]])("F12 goes by Medusa's total when the till left %s", async (_kind, totals) => {
+      for (const paid of [false, true]) {
+        fakeStripe.reset()
+        fakeStripe.addReader('tmr_A', { location: 'tml_test' })
+        stopAfterStripe()
+        const sale = await sell()
+        await setTillTotals(sale.entry, totals)
+        if (paid) {
+          await payByHand(sale.entry, 10)
+          await leftToPerson(sale, 'received')
+        } else await recordedOnce(sale, 10)
+      }
+    })
+
+    it('F12 finds nothing on top when neither the till nor Medusa has a total', async () => {
+      stopAfterStripe()
+      const { entry } = await sell(), { id } = await paymentOf(entry)
+      await payByHand(entry, 10)
+      expect(await medusaRecord(container, entry.orderId, id)).toMatchObject({ onTop: true, booked: false })
+      await setTillTotals(entry)
+      await pg()('order_summary').where({ order_id: entry.orderId }).where('version', '>', 1).update({ deleted_at: new Date() })
+      expect(await medusaRecord(container, entry.orderId, id)).toMatchObject({ onTop: false, booked: false })
+    })
+
+    const UNREACHED = 'Medusa did not finish a capture that never reached Stripe. The payment is captured again.'
+    /** A sale that stopped after Medusa saved its capture row and before Stripe was asked: Stripe still holds the money. */
+    async function stoppedBeforeStripe(options?: SaleOptions) {
+      const sale = await sell('uncertain', [1000], options)
+      await (container.resolve(Modules.PAYMENT) as any).createCaptures({ payment: (await paymentOf(sale.entry)).id, amount: 10 })
+      expect(await picture(sale.entry)).toEqual(stoppedA)
+      expect(fakeStripe.intent(sale.pi)).toMatchObject({ status: 'requires_capture', amount_received: 0 })
+      return sale
+    }
+
+    it.each(['sweep', 'resend'] as Look[])('F13 F14 captures a payment whose old capture never reached Stripe, once and after ten minutes (%s)', async how => {
+      const lines = linesAbout(), sale = await stoppedBeforeStripe({ loseAnswer: how === 'resend' }), { entry, pi } = sale
+      const ids = await captureIds(entry)
+      await age(entry, 9)
+      // A resend answers the sale, so only one look can be a resend.
+      if (how === 'sweep') await sweep()
+      expect(await picture(entry)).toEqual(stoppedA)
+      expect(await captureIds(entry)).toEqual(ids)
+      expect(lines(pi, UNREACHED)).toEqual([])
+      expect(fakeStripe.counters.captures).toBe(0)
+      await recordedOnce(sale, 10, how)
+      await checkRecorded(entry)
+      expect(await captureIds(entry)).not.toEqual(ids)
+      expect(lines(pi, UNREACHED)).toEqual([`tally terminal: ${pi}: ${UNREACHED}`])
+      expect(lines(pi, AGAIN)).toEqual([])
+    })
+
+    it('F15 leaves a capture that never reached Stripe to a person when the order was marked as paid', async () => {
+      const lines = linesAbout(), sale = await stoppedBeforeStripe()
+      await payByHand(sale.entry, 10)
+      await leftToPerson(sale, 'held')
+      expect(fakeStripe.counters.captures).toBe(0)
+      expect(lines(sale.pi, UNREACHED)).toEqual([])
     })
   },
 })

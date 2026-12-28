@@ -11,7 +11,7 @@ import type { TallyTerminalPaymentRecord } from '../../modules/tally-terminal/se
 import { StripeTerminalError, StripeUnavailableError, stripeTerminal, type StripePaymentIntent, type StripeTerminal } from '../../modules/tally-terminal/stripe-terminal'
 import { medusaSumMinor } from '../tally-order-refund/price'
 import { exactTotalMinor } from './cash-rounding'
-import { currencyDecimals } from './money'
+import { currencyDecimals, minorToMajor } from './money'
 
 // order.create's card legs on a Stripe smart reader (ADR 0027 section 4). A payment is a terminal leg when its
 // clientPaymentId has a tally_terminal_payment row; every other payment is untouched.
@@ -195,25 +195,32 @@ const isYoung = (capture: { created_at?: unknown }) => Date.now() - new Date(cap
 
 /**
  * What Medusa has of a card payment, read afresh. `young`: one of its capture rows without an order transaction may belong
- * to a capture that is still running. `onTop`: none of it is booked, and with it the order would get more than its full
- * amount. That is the highest total of all the order's versions: the present one is too low after a return, and Medusa's
- * `original_order_total` is only the total before the latest change.
+ * to a capture that is still running. `booked`: at least one has its order transaction. `onTop`: none of it is booked, and
+ * with it the order would get more than its full amount. That is the larger of two figures: the till's own exact total,
+ * without its cash rounding, and the highest `current_order_total` of the order's versions from the second on (the present
+ * one is too low after a return). The first version doesn't count: it holds the price before a coupon, and lacks the tax
+ * of a sale priced without tax. Nor does `original_order_total`: it is only the total before the latest change, which in
+ * the second version is that first price again. Without either figure nothing is on top.
  */
 export async function medusaRecord(container: MedusaContainer, orderId: string, paymentId: string) {
   // The order's money is read first: a capture that ends between these reads is then seen as booked, not as money on top.
-  const versions = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('order_summary')
-    .where({ order_id: orderId }).whereNull('deleted_at').orderBy('version', 'desc').pluck('totals')
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const versions: { version: number; totals: Record<string, any> }[] = await knex('order_summary')
+    .where({ order_id: orderId }).whereNull('deleted_at').orderBy('version', 'desc').select('version', 'totals')
+  const settlement = (await knex('order').where({ id: orderId }).first('metadata'))?.metadata?.tally_pos_totals?.settlement
   const payment = await container.resolve<IPaymentModuleService>(Modules.PAYMENT).retrievePayment(paymentId, { relations: ['captures'] })
   const captures = payment.captures ?? []
   const booked = captures.length ? await container.resolve(Modules.ORDER).listOrderTransactions(
     { reference: 'capture', reference_id: captures.map(capture => capture.id) }, { take: null }) : []
   const missing = captures.filter(capture => !booked.some(transaction => transaction.reference_id === capture.id))
   const money = (totals: Record<string, any>, key: string) => totals[`raw_${key}`]?.value ?? totals[key] ?? 0
-  const highest = MathBN.max(0, ...versions.flatMap(totals => [money(totals, 'current_order_total'), money(totals, 'original_order_total')]))
-  const after = MathBN.add(versions.length ? money(versions[0], 'transaction_total') : 0, (payment as { raw_amount?: any }).raw_amount.value)
-  const halfUnit = MathBN.convert(`0.5e-${currencyDecimals(payment.currency_code)}`)
-  return { captured: !!payment.captured_at, young: missing.some(isYoung),
-    onTop: versions.length > 0 && !booked.length && MathBN.gt(after, MathBN.add(highest, halfUnit)) }
+  const decimals = currencyDecimals(payment.currency_code)
+  const figures = versions.filter(({ version }) => version > 1).map(({ totals }) => money(totals, 'current_order_total'))
+  const till = [settlement?.totalMinor, settlement?.cashRoundingMinor ?? 0]
+  if (till.every(Number.isSafeInteger)) figures.push(minorToMajor(till[0] - till[1], decimals))
+  const after = MathBN.add(versions.length ? money(versions[0].totals, 'transaction_total') : 0, (payment as { raw_amount?: any }).raw_amount.value)
+  return { captured: !!payment.captured_at, young: missing.some(isYoung), booked: booked.length > 0,
+    onTop: figures.length > 0 && !booked.length && MathBN.gt(after, MathBN.add(MathBN.max(...figures), MathBN.convert(`0.5e-${decimals}`))) }
 }
 
 /** The log line for a payment that would come on top of the order's full amount. */
@@ -224,8 +231,8 @@ function needsPersonLine(row: Row, needs: 'received' | 'held'): string {
     : `Stripe holds ${subject} but has not taken it, and the order already has its full amount, so nothing is captured. A person must check: if the customer paid another way, run \`${cmd} end <your name>\`, the hold then runs out by itself; to take this money as well, run \`${cmd} record <your name>\`, which charges the customer's card.`)
 }
 
-/** Removes the payment's capture rows when every one was left over by an interrupted capture; otherwise removes none. */
-async function clearInterruptedCaptures(container: MedusaContainer, paymentId: string, paymentIntentId: string) {
+/** Removes the payment's capture rows when every one was left over by an interrupted capture, and logs `what`; otherwise removes none. */
+async function clearInterruptedCaptures(container: MedusaContainer, paymentId: string, paymentIntentId: string, what: string) {
   const service = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
   const payment = await service.retrievePayment(paymentId, { relations: ['captures'] })
   const captures = payment.captures ?? []
@@ -235,7 +242,7 @@ async function clearInterruptedCaptures(container: MedusaContainer, paymentId: s
   const booked = await container.resolve(Modules.ORDER).listOrderTransactions({ reference: 'capture', reference_id: ids })
   if (booked.length) return
   await service.deleteCaptures(ids)
-  container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal: ${paymentIntentId}: Medusa did not finish recording a capture that Stripe received. The interrupted capture is recorded again.`)
+  container.resolve(ContainerRegistrationKeys.LOGGER).warn(`tally terminal: ${paymentIntentId}: ${what}`)
 }
 
 /**
@@ -245,7 +252,8 @@ async function clearInterruptedCaptures(container: MedusaContainer, paymentId: s
  */
 export async function recordReceivedPayment(container: MedusaContainer, paymentId: string, paymentIntentId: string): Promise<void> {
   try {
-    await clearInterruptedCaptures(container, paymentId, paymentIntentId)
+    await clearInterruptedCaptures(container, paymentId, paymentIntentId,
+      'Medusa did not finish recording a capture that Stripe received. The interrupted capture is recorded again.')
     await capturePaymentWorkflow(container).run({ input: { payment_id: paymentId } })
   } catch (error) {
     const reason = String((error as Error)?.message ?? error).replace(/\.$/, '')
@@ -262,8 +270,9 @@ export async function recordReceivedPayment(container: MedusaContainer, paymentI
  * A second look (`secondLook`, or an uncertain row) at the other legs reads the PaymentIntent first, also when Medusa already has the
  * capture: Medusa's provider answers a payment Stripe already took as captured in full, whatever was received. A first
  * capture sends no such read.
- * A second look never adds a payment on top of the order's full amount (`medusaRecord`): the row stays uncertain with
- * `needs_person` set, and a person decides with tally-terminal-resolve. It also leaves a payment alone that Medusa has as
+ * A second look compares the order's money with its full amount (`medusaRecord`) before it records a payment. A payment
+ * that would come on top is not recorded: the row stays uncertain with `needs_person` set, and a person decides with
+ * tally-terminal-resolve. Money that is booked after that comparison isn't seen. A second look also leaves a payment alone that Medusa has as
  * captured without its order transaction, until INTERRUPTED_CAPTURE_MS has passed: a capture in Medusa Admin takes no leg
  * lock and may be about to add that transaction itself.
  * `confirmed` is the PaymentIntent, just read, of the one payment a person chose to record: it is not read again, and may
@@ -287,7 +296,7 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, needs_person, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
-    let received = false
+    let received = false, held = false
     if (secondLook || row.capture_state === 'uncertain') {
       let pi: StripePaymentIntent | null = confirmed ?? null
       try {
@@ -301,8 +310,9 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
         continue
       }
       received = pi.status === 'succeeded'
+      held = pi.status === 'requires_capture'
       const { captured, young, onTop } = await medusaRecord(container, orderId, found.id)
-      const needs = received ? 'received' : pi.status === 'requires_capture' ? 'held' : null
+      const needs = received ? 'received' : held ? 'held' : null
       if (onTop && needs && !confirmed) {
         await set('uncertain', undefined, needs)
         container.resolve(ContainerRegistrationKeys.LOGGER).warn(needsPersonLine(row, needs))
@@ -317,7 +327,12 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
     }
     try {
       if (received) await recordReceivedPayment(container, found.id, row.payment_intent_id!)
-      else if (!found.captured_at) await capturePaymentWorkflow(container).run({ input: { payment_id: found.id } })
+      else if (!found.captured_at) {
+        // Medusa counts a leftover capture row as captured and would refuse the payment at every look.
+        if (held) await clearInterruptedCaptures(container, found.id, row.payment_intent_id!,
+          'Medusa did not finish a capture that never reached Stripe. The payment is captured again.')
+        await capturePaymentWorkflow(container).run({ input: { payment_id: found.id } })
+      }
       await set('captured')
       continue
     } catch (error) {

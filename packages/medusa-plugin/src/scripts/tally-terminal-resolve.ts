@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { TALLY_TERMINAL_MODULE } from '../modules/tally-terminal'
 import { withTerminalLegLocks } from '../modules/tally-terminal/leg-lock'
 import type TallyTerminalModuleService from '../modules/tally-terminal/service'
-import { captureTerminalLegs, medusaRecord, stripeFailureReason, stripeFor } from '../workflows/tally-order-create/terminal-legs'
+import { captureTerminalLegs, medusaRecord, receivedAsExpected, stripeFailureReason, stripeFor } from '../workflows/tally-order-create/terminal-legs'
 
 // npx medusa exec <built path>/tally-terminal-resolve.js <clientPaymentId> record <your name>   (books the card payment on the order as well; takes the money first when Stripe only holds it)
 // npx medusa exec <built path>/tally-terminal-resolve.js <clientPaymentId> end <your name>   (leaves the order as it is; refunds and cancels nothing at Stripe)
@@ -26,14 +26,17 @@ export default async function tallyTerminalResolve({ container, args }: ExecArgs
     const pi = await stripeFor(container).retrievePaymentIntent(row.payment_intent_id!).catch((error: unknown) => {
       throw new Error(`Card payment ${id} could not be checked: ${stripeFailureReason(error)}; nothing changed`)
     })
+    const [payment] = await container.resolve(Modules.PAYMENT).listPayments({ payment_session_id: row.payment_session_id! })
+    if (!payment) throw new Error(`Card payment ${id} has no payment in Medusa; nothing changed`)
     if (action === 'record') {
+      if ((payment.captured_at || pi.status === 'succeeded') && !receivedAsExpected(container, row, payment, pi)) {
+        throw new Error(`Stripe received another amount for card payment ${id} than the order expects; compare both records; nothing changed`)
+      }
       await captureTerminalLegs(container, row.order_id, [row.id], true, pi)
     } else {
-      const [payment] = await container.resolve(Modules.PAYMENT).listPayments({ payment_session_id: row.payment_session_id! })
-      if (!payment) throw new Error(`Card payment ${id} has no payment in Medusa; nothing changed`)
-      if (!(await medusaRecord(container, row.order_id, payment.id)).onTop) {
-        throw new Error(`Order ${row.order_id} has room for card payment ${id} by now, or has it already: the store records it by itself at the next check; nothing changed`)
-      }
+      const { onTop, booked } = await medusaRecord(container, row.order_id, payment.id)
+      if (booked) throw new Error(`Order ${row.order_id} has card payment ${id} already: the store marks it as captured by itself at the next check; nothing changed`)
+      if (!onTop) throw new Error(`Order ${row.order_id} has room for card payment ${id} by now: the store records it by itself at the next check; nothing changed`)
       const ended = pi.status === 'succeeded' ? { capture_state: 'captured' as const }
         : pi.status === 'requires_capture' ? { capture_state: 'failed' as const, hold_released: false }
         : pi.status === 'canceled' ? { capture_state: 'failed' as const, hold_released: true } : null
@@ -43,6 +46,9 @@ export default async function tallyTerminalResolve({ container, args }: ExecArgs
     const after = await read()
     if (after.needs_person) {
       throw new Error(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
+    }
+    if (action === 'record' && after.capture_state === 'uncertain') {
+      throw new Error(`Card payment ${id} is not recorded yet: the store tries again at its next check. If it waits for a person again after that, run this command again`)
     }
     const hold = after.capture_state !== 'failed' ? '' : after.hold_released ? ', the hold is released' : ', the hold is not released yet'
     logger.info(`tally_terminal_resolve: order ${row.order_id}, card payment ${id} (${row.payment_intent_id}), ${action} by ${who}: ${after.capture_state}${hold}`)
