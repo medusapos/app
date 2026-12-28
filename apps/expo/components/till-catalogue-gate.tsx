@@ -197,7 +197,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
       <StoreSettingsChoiceScreen choices={choices} initial={store.initial} title={null}
       onSubmit={(choice) => store.choose({ ...choice, country })} /></>;
   }
-  if (store.state === 'unsupported' && !held) return hidden ? null : <SettingsMessage text="This backend can't supply store settings" actions={{ Retry: again }} />;
+  if (store.state === 'unsupported' && !held) return hidden ? null : <SettingsMessage text="This store can't supply its settings to the till" actions={{ Retry: again }} />;
   const pos = shown.current;
   if (store.state === 'error' && !pos) return hidden ? null : <SettingsMessage text={store.nextRetryAt !== undefined ? SETTINGS_RETRYING
     : store.error instanceof Error ? store.error.message : String(store.error)} actions={{ Retry: store.retry }} />;

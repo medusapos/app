@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { CheckIcon, ChevronDownIcon, DateRangeMenu, Popover, PopoverContent, PopoverTrigger, XIcon } from '@tallyui/components';
 import { TextClassContext } from '@tallyui/primitives';
@@ -19,11 +19,10 @@ export function FilterMenuChip({ value, defaultValue, options, onChange, icon: I
   icon: typeof UserStarIcon; triggerLabel?: string;
   ids: { trigger: string; menu: string; row: (value: string) => string; clear: string };
 }) {
-  const [open, setOpen] = useState(false);
   const chosen = options.find((option) => option.value === value);
   const active = value !== defaultValue;
   const color = active ? 'text-primary' : 'text-foreground';
-  return <Popover open={open} onOpenChange={setOpen}>
+  return <OptionMenu value={value} options={options} onChange={onChange} ids={ids}>
     <View className={`min-h-11 flex-row items-center rounded-full border ${active ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
       <PopoverTrigger testID={ids.trigger} accessibilityLabel={triggerLabel}
         className={`min-h-11 flex-row items-center gap-1.5 pl-3 ${active ? 'pr-[3px]' : 'pr-3'}`}>
@@ -35,7 +34,17 @@ export function FilterMenuChip({ value, defaultValue, options, onChange, icon: I
         <XIcon size={14} />
       </Pressable>}
     </View>
-    <PopoverContent testID={ids.menu} align="start" className="p-1">
+  </OptionMenu>;
+}
+
+function OptionMenu({ value, options, onChange, ids, children, anchored = false }: {
+  value: string; options: Option[]; onChange: (value: string) => void; children: ReactNode; anchored?: boolean;
+  ids: { menu: string; row: (value: string) => string };
+}) {
+  const [open, setOpen] = useState(false);
+  return <Popover open={open} onOpenChange={setOpen}>
+    {children}
+    <PopoverContent testID={ids.menu} align="start" sheet={!anchored} overlay={anchored && Platform.OS !== 'web'} className="p-1">
       <ScrollView className="max-h-96">
         {options.map((option) => {
           const checked = option.value === value;
@@ -51,25 +60,17 @@ export function FilterMenuChip({ value, defaultValue, options, onChange, icon: I
   </Popover>;
 }
 
-/** v2's Closures header: the store · register as the view's title, a ⌄ after it, and an inline list. */
+/** v2's Closures header: the store · register as the view's title, with a scope menu. */
 export function ClosureRegisterSelect({ value, options, onChange }: { value: string; options: Option[]; onChange: (registerId: string) => void }) {
-  const [open, setOpen] = useState(false);
   const chosen = options.find((option) => option.value === value);
-  return <View className="shrink gap-1">
-    <Pressable testID="closures-register" accessibilityRole="button" onPress={() => setOpen(!open)}
+  return <View className="shrink gap-1"><OptionMenu value={value} options={options} onChange={onChange} anchored
+    ids={{ menu: 'closures-register-menu', row: value => `closures-register-option-${value}` }}>
+    <PopoverTrigger testID="closures-register"
       className="min-h-11 flex-row items-center gap-1">
       <Text numberOfLines={1} className="text-lg font-semibold text-foreground">{chosen?.label ?? value}</Text>
       <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
-    </Pressable>
-    {open ? <View className="rounded-md border border-border bg-card py-1">
-      {options.map((option) => <Pressable key={option.value} testID={`closures-register-option-${option.value}`} accessibilityRole="radio"
-        accessibilityState={{ checked: option.value === value }}
-        className={option.value === value ? 'px-3 py-2 bg-muted' : 'px-3 py-2'}
-        onPress={() => { setOpen(false); onChange(option.value); }}>
-        <Text className="text-sm text-foreground">{option.label}</Text>
-      </Pressable>)}
-    </View> : null}
-  </View>;
+    </PopoverTrigger>
+  </OptionMenu></View>;
 }
 
 /** v2's Closures filter row: period, cashier, and Export CSV (the trailing element) at its right end. */

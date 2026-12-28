@@ -124,7 +124,7 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
     let response: Response;
     try {
       response = await fetchImpl(`${session.baseUrl}${path}`, { headers: authHeaders(session.token) });
-    } catch { throw new StoreSettingsError('unreachable', 'Could not reach the backend.'); }
+    } catch { throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }
     if (response.status === 401) throw new StoreSettingsError('unauthorized', 'Please sign in again.');
     if (response.status === 403) throw new StoreSettingsError('forbidden', NO_POS_ACCESS_MESSAGE);
     if (!response.ok) throw new StoreSettingsError('unreachable', 'Could not read store settings.');

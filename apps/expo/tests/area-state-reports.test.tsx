@@ -75,7 +75,7 @@ function chooseSales() {
 
 async function chooseClosures() {
   press('closures-register');
-  press('closures-register-option-two');
+  fireEvent.click(await screen.findByTestId('closures-register-option-two'));
   press('closures-period');
   press('closures-period-yesterday');
   press('closures-cashier');

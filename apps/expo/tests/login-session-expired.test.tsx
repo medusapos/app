@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import LoginScreen from '../app/login';
 import { storeConfig } from '../lib/config';
+import { LOGIN_ERROR_MESSAGES } from '../lib/login-errors';
 import { LoginError, SESSION_EXPIRED_MESSAGE } from '../lib/session';
 
 const { useSession } = vi.hoisted(() => ({ useSession: vi.fn() }));
@@ -16,13 +17,26 @@ it('shows the expiry notice and prefills only the ended backend URL and email', 
   const signedOutAs = { baseUrl: 'https://ended.test', email: 'cashier@ended.test' };
   useSession.mockReturnValue({ session: null, signOutNotice: SESSION_EXPIRED_MESSAGE, signedOutAs });
   render(<LoginScreen />);
-  expect(screen.getByText('Session expired — sign in to reconnect to the store.')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe('Session expired — sign in to reconnect to the store.');
   expect(screen.getByLabelText<HTMLInputElement>("Your store's address").value).toBe(signedOutAs.baseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(document.activeElement).toBe(screen.getByLabelText('Password'));
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
   expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeTruthy();
+});
+
+it('announces an unreachable store on sign-in', async () => {
+  const signIn = vi.fn().mockRejectedValue(new LoginError('unreachable', 'Network error'));
+  useSession.mockReturnValue({ signIn, signedOutAs: { baseUrl: 'https://store.test', email: 'cashier@store.test' } });
+  render(<LoginScreen />);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not reach the store. Check its address and your connection.');
+});
+
+it('uses cashier-facing wording for every sign-in error', () => {
+  for (const message of Object.values(LOGIN_ERROR_MESSAGES)) expect(message).not.toMatch(/\bbackend\b/i);
 });
 
 it('uses the default fields and shows no expiry notice without an ended identity', () => {
