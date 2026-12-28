@@ -249,6 +249,20 @@ describe('ClearLocalDataRow', () => {
     await lockedUntilClear();
   });
 
+  const discarded = { at, sessionId: 's1', approvedBy: 'mgr' };
+  it.each([
+    ['D14: a discarded sale is not counted', [{ discarded }], undefined],
+    ['D14: nor is one that was live', [{ discarded, live: { sessionId: 's1', at } }], undefined],
+    ['D15: beside a parked sale only that one counts', [{ discarded }, {}], '1 parked sale'],
+    ["D16: a draft whose data can't be parsed counts as parked", ['{'], '1 parked sale'],
+  ])('%s', async (_name, saved, counted) => {
+    await draftsCollection(store!.orders)!.bulkInsert(saved.map((data, i) => (
+      { id: `draft-${i}`, data: typeof data === 'string' ? data : JSON.stringify(data), itemCount: 1, total: 250, parkedAt: at })));
+    await section();
+    expect(warning()).toBe(counted ? `${counted} on this device has never reached your server and will be permanently lost.`
+      : 'Nothing is waiting to be sent, so your server already has your sales.');
+  });
+
   it('a live sale already stored is not counted again', async () => {
     await draftsCollection(store!.orders)!.insert({ id: 'sale-1', data: JSON.stringify({ live: { sessionId: 's1', at } }),
       itemCount: 1, total: 100, parkedAt: at });

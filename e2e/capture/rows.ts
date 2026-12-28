@@ -72,6 +72,25 @@ async function clearReceiptTemplate(page: Page) {
     .forEach(key => localStorage.removeItem(key)));
 }
 
+// The till keeps the store's price mode: a load reads it, and the next one starts with it.
+const pricePreferences = '**/admin/price-preferences*';
+async function loadPriceMode(page: Page) {
+  const read = page.waitForResponse(response => response.url().includes('/admin/price-preferences'));
+  await page.reload();
+  await (await read).finished();
+  await expect(page.getByText(/Up to date · \d+ products/)).toBeVisible({ timeout: 60_000 });
+}
+// From here on the store answers with its other price mode, so a fee parked before has other figures.
+async function flipPriceMode(page: Page) {
+  await page.route(pricePreferences, async route => {
+    const response = await route.fetch();
+    const body = await response.json() as { price_preferences: { is_tax_inclusive: boolean }[] };
+    await route.fulfill({ response, json: { ...body, price_preferences: body.price_preferences.map(entry => ({ ...entry, is_tax_inclusive: !entry.is_tax_inclusive })) } });
+  });
+  await loadPriceMode(page);
+  await loadPriceMode(page);
+}
+
 // Signs out from the user sheet, past "Sign out anyway" while the register is open; ends on the Sign in screen.
 async function signOut(page: Page) {
   await page.getByTestId('user-menu').click();
@@ -1344,6 +1363,42 @@ export const rows: CaptureRow[] = [
     await tab.click();
     await expect(list).toHaveCount(0);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
+  } },
+  { id: '08.6', title: 'Discard a parked sale', state: 'A parked sale with €10.00 cash that no longer opens after a tax setting changed: the refusal with its Discard sale button, and the panel over it asking about the cash', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Fee', exact: true }).click();
+    const form = page.getByTestId('charge-form');
+    await form.getByLabel('Fee Name', { exact: true }).fill('Gift wrap');
+    await form.getByLabel('Amount', { exact: true }).fill('20.00');
+    await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
+    await page.getByTestId('cart-checkout').click();
+    await keypad(page, '10.00');
+    await page.getByTestId('tender-take').click();
+    await expect(page.getByTestId('tender-headline')).toHaveText(/^Remaining/);
+    // A phone's Back out of a part-paid tender asks to void the payment; a wide screen's keeps it on the sale.
+    const viewport = page.viewportSize()!;
+    if (phone(size)) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(page.getByTestId('till-panels')).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('tender-pane')).toHaveCount(0);
+    await page.setViewportSize(viewport);
+    await cart(page, size);
+    await page.getByTestId('new-sale-tab').click();
+    await expect(page.getByTestId('cart-empty')).toBeVisible();
+    await flipPriceMode(page);
+    await cart(page, size);
+    await page.getByTestId(/^open-sale-tab-.*-who$/).click();
+    await page.getByTestId('open-sale-discard').click();
+    await page.getByTestId(/^parked-discard-(?!confirm|cancel)/).click();
+    await expect(page.getByTestId(/^parked-discard-confirm-/)).toBeDisabled();
+  }, after: async (page) => {
+    // The reload reads the store's own setting again; the next row's load starts with it.
+    await page.unroute(pricePreferences);
+    await loadPriceMode(page);
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
@@ -2652,14 +2707,14 @@ export const rows: CaptureRow[] = [
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
   } },
-  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with its Regular price and its Stock quantity open for edit, the store's count read (v2 p1-2)", reach: async (page) => {
+  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with the keypad of its Stock quantity open, the store's count read (v2 p1-2)", reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
     await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
-    const sheet = page.getByTestId('product-edit-sheet'), count = sheet.getByTestId('product-edit-stockOnHand');
-    await count.click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    await sheet.getByTestId('product-edit-stockOnHand').click();
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
-    await expect(count).toHaveValue(/^\d+$/);
+    await expect(page.getByTestId('product-edit-stockOnHand-value')).toHaveText(/^\d+$/);
   } },
   { id: '12.50', title: 'Product sheet, name and categories', state: "E2E product 1's sheet with a new name typed and not saved: its Save beside it, then SKU, Status and the categories to tick (v2 product form)", reach: async (page) => {
     await openArea(page, 'Products');
