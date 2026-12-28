@@ -5,6 +5,7 @@ import { ConnectorUnauthorizedError, type Customer } from '@tallyui/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CustomersScreen from '../app/customers';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
+import { useAddressStep } from '../lib/use-address-step';
 import { setWindowWidth } from './window-width';
 
 const { params, setParams, getCustomer, searchCustomersPage, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
@@ -23,6 +24,12 @@ vi.mock('../lib/session-context', () => ({ useSession: () => ({
   session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' }, reportUnauthorized,
 }) }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
+vi.mock('../lib/use-address-step', () => ({ useAddressStep: vi.fn() }));
+const step = { open: vi.fn(), close: vi.fn(), leave: vi.fn() };
+const stepOptions = () => vi.mocked(useAddressStep).mock.lastCall![0];
+const reportStep = (customerId?: string) => act(async () => {
+  stepOptions().onStep(customerId ? { customerId } : null);
+});
 
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
 const nia = { id: 'c9', name: 'Nia', firstName: 'Nia', email: 'nia@example.com' };
@@ -30,6 +37,7 @@ const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers:
 beforeEach(() => {
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
+  vi.mocked(useAddressStep).mockReturnValue(step);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ customer: { addresses: [] } }) })));
   setParams.mockImplementation((next) => Object.assign(params, next));
   searchCustomersPage.mockResolvedValue({ customers: [ada], total: 1 });
@@ -50,9 +58,13 @@ describe('Customers reload', () => {
     await loadList();
     await act(async () => { fireEvent.click(screen.getByTestId('customer-row-ada')); });
     expect(setParams).toHaveBeenCalledExactlyOnceWith({ customerId: 'ada' });
+    expect(step.open).toHaveBeenCalledOnce();
+    expect(step.open.mock.invocationCallOrder[0]).toBeLessThan(setParams.mock.invocationCallOrder[0]);
     expect(getCustomer).not.toHaveBeenCalled();
     close();
     expect(setParams.mock.calls).toStrictEqual([[{ customerId: 'ada' }], [{ customerId: undefined }]]);
+    expect(step.close).toHaveBeenCalledOnce();
+    expect(step.close.mock.invocationCallOrder[0]).toBeGreaterThan(setParams.mock.invocationCallOrder[1]);
     expect(screen.queryByTestId('customer-editor')).toBeNull();
   });
 
@@ -64,6 +76,7 @@ describe('Customers reload', () => {
     fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '+44 2' } });
     await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
     expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, 'ada', { phone: '+44 2' });
+    expect(step.close).toHaveBeenCalledOnce();
     expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
@@ -73,9 +86,85 @@ describe('Customers reload', () => {
   it('leaves the address alone when opening and closing Add Customer', () => {
     mount();
     fireEvent.click(screen.getByTestId('customers-add'));
+    expect(stepOptions().open).toBe(false);
     close();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(setParams).not.toHaveBeenCalled();
+    expect(step.open).not.toHaveBeenCalled();
+    expect(step.close).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('Back ends a pending save’s opening (Grace opened afterwards: %s)', async (openGrace) => {
+    const grace = { id: 'grace', name: 'Grace Hopper', firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' };
+    const saved = Promise.withResolvers<Customer>();
+    searchCustomersPage.mockResolvedValue({ customers: [ada, grace], total: 2 });
+    updateCustomer.mockReturnValueOnce(saved.promise);
+    mount();
+    await loadList();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '+44 2' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id, { phone: '+44 2' });
+    await reportStep();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    if (openGrace) {
+      fireEvent.click(screen.getByTestId('customer-row-grace'));
+      fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '+44 3' } });
+    }
+    await act(async () => { saved.resolve({ ...ada, phone: '+44 2' }); });
+    expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
+    expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+    expect(step.close).not.toHaveBeenCalled();
+    expect(setParams).toHaveBeenCalledTimes(openGrace ? 2 : 1);
+    if (openGrace) {
+      const editor = within(screen.getByTestId('customer-editor'));
+      expect(editor.getByDisplayValue(grace.email)).toBeTruthy();
+      expect(editor.getByDisplayValue('+44 3')).toBeTruthy();
+    }
+  });
+
+  it('Back drops the pending restore, even when its address was reported twice', async () => {
+    const read = Promise.withResolvers<Customer>();
+    getCustomer.mockReturnValue(read.promise);
+    mount('ada');
+    expect(stepOptions().open).toBe(true);
+    await reportStep('ada');
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id);
+    await reportStep();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    await act(async () => { read.resolve(ada); });
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(step.close).not.toHaveBeenCalled();
+    expect(setParams).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsaved text when the address names the customer already open', async () => {
+    mount();
+    await loadList();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    expect(stepOptions()).toMatchObject({ open: true, path: '/customers', active: true, keys: ['customerId'] });
+    fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Augusta' } });
+    await reportStep('ada');
+    expect(screen.getByDisplayValue('Augusta')).toBeTruthy();
+    expect(getCustomer).not.toHaveBeenCalled();
+  });
+
+  it('Forward replaces Add Customer with a fresh read of Ada and keeps the loaded list', async () => {
+    getCustomer.mockResolvedValue({ ...ada, phone: '+44 2' });
+    mount();
+    await loadList();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    await reportStep();
+    fireEvent.click(screen.getByTestId('customers-add'));
+    fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Draft' } });
+    await reportStep('ada');
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id);
+    expect(screen.getByRole('heading', { name: 'Edit Ada Lovelace' })).toBeTruthy();
+    expect(screen.getByDisplayValue('+44 2')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Draft')).toBeNull();
+    await loadList();
+    expect(searchCustomersPage).toHaveBeenCalledOnce();
+    expect(setParams).toHaveBeenCalledExactlyOnceWith({ customerId: ada.id });
   });
 
   it('loads the initial customer independently of the list, then shows the editor and loads addresses', async () => {

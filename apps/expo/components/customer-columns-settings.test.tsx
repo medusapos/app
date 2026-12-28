@@ -7,7 +7,7 @@ import { setWindowWidth } from '../tests/window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
+  useLocalSearchParams: () => ({}), usePathname: () => '/customers', router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers, createCustomer: vi.fn(), updateCustomer: vi.fn() }) }));

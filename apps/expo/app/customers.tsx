@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Path } from 'react-native-svg';
 import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
@@ -28,6 +28,7 @@ import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
+import { useAddressStep } from '../lib/use-address-step';
 
 export const SEARCH_HINT = 'Search by name, email or phone.';
 // The connector's own cap.
@@ -72,6 +73,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const { customerId } = useLocalSearchParams();
+  const pathname = usePathname();
   const [restoreId, setRestoreId] = useState(() =>
     typeof customerId === 'string' && customerId && connector.getCustomer && connector.updateCustomer ? customerId : null);
   const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
@@ -87,6 +89,20 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
   const toast = useCustomerSavedToast();
+  const openCustomerId = restoreId ?? (editing && editing !== 'new' ? editing.id : null);
+  const step = useAddressStep({ path: '/customers', active: pathname === '/customers', keys: ['customerId'],
+    open: !!openCustomerId, onStep: params => {
+      const id = params?.customerId;
+      if (!id) {
+        if (openCustomerId) endEditor();
+      } else if (id !== openCustomerId && connector.getCustomer && connector.updateCustomer) {
+        editorSession.current = { current: null };
+        setEditing(null);
+        setTab('view');
+        setRestoreMessage(CUSTOMER_LOADING);
+        setRestoreId(id);
+      }
+    } });
 
   useEffect(() => {
     if (!restoreId || !connector.getCustomer) return;
@@ -174,11 +190,18 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     }
   }
 
-  function closeEditor() {
-    if (restoreId || (editing && editing !== 'new')) router.setParams({ customerId: undefined });
+  function endEditor() {
     setRestoreId(null);
     editorSession.current = null;
     setEditing(null);
+  }
+
+  function closeEditor() {
+    if (openCustomerId) {
+      router.setParams({ customerId: undefined });
+      step.close();
+    }
+    endEditor();
   }
 
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
@@ -238,6 +261,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setRestoreId(null);
         setTab('view');
         setEditing(customer);
+        step.open();
         router.setParams({ customerId: customer.id });
       } : undefined} />
       {(hasMore || !!pageError) && <View className="gap-2 px-4 py-3">
