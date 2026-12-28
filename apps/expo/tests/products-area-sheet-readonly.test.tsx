@@ -53,7 +53,7 @@ const expectWord = (sheet: Sheet, word: string) => {
   expect(sheet.queryByTestId(`${sheetId}-status-select`)).toBeNull();
 };
 /** What this sheet lets the cashier change. On the web a price is a button that opens a keypad, so the text fields alone don't tell. */
-const editable = (sheet: Sheet) => [...sheet.queryAllByRole('textbox'), ...sheet.queryAllByTestId(/^product-edit-[A-Za-z]+$/)];
+const editable = (sheet: Sheet) => [...sheet.queryAllByRole('textbox'), ...sheet.queryAllByTestId(/^product-edit-[A-Za-z]+$/).filter((part) => part.tagName === 'BUTTON')];
 /** The rows of the product itself are gone, and the variation's own are there. */
 const expectVariationRows = (sheet: Sheet) => {
   for (const row of ['name', 'categories', 'variations', 'status']) expect(sheet.queryByTestId(`${sheetId}-row-${row}`), row).toBeNull();
