@@ -17,7 +17,7 @@ export type Unlisted = {
 }
 type ClosedInput = FiguresInput & { closure: NonNullable<FiguresInput['closure']> }
 type OrderRow = FigureOrder & { id: string; display_id: number | null; created_at: Date; included: boolean; own: boolean; finished: boolean }
-type StoredRefund = { key: string; session: string | null; held: boolean; order_id: string; status: string; by_method: Record<string, number>; created_at: Date }
+type StoredRefund = { key: string; session: string | null; held: boolean; counted: boolean; order_id: string; status: string; by_method: Record<string, number>; created_at: Date }
 
 // The totals cover this many of the newest rows, and the lists hold this many. One row more is read, to say that there are more.
 const TOTALLED = 1000, SHOWN = 50
@@ -96,15 +96,17 @@ async function unlistedSales(knex: Knex, input: ClosedInput) {
 }
 
 async function unlistedRefunds(knex: Knex, input: ClosedInput) {
-  const read: StoredRefund[] = await sessionRefunds(knex, input).whereRaw("(r.status <> 'applied' or (?) is not true)", [refundInExpected(knex, input)])
+  // This closure counts the refund, or will once it is finished.
+  const counted = refundInExpected(knex, input)
+  const read: StoredRefund[] = await sessionRefunds(knex, input).whereRaw("(r.status <> 'applied' or (?) is not true)", [counted])
     // The till's own figures hold every refund the closure names, finished in the store or not.
     .whereRaw("(r.status = 'applied' or r.client_refund_id <> all(?))", [input.closure.storeFigures ? [] : input.closure.refundIds ?? []])
-    .select('r.client_refund_id as key', 'r.session_id as session', 'r.order_id', 'r.status', 'r.by_method', 'r.created_at',
+    .select('r.client_refund_id as key', 'r.session_id as session', 'r.order_id', 'r.status', 'r.by_method', 'r.created_at', { counted },
       knex.raw(`(r.created_at < ${heldUntil('r.session_id')}) is true as held`, [input.sessionIds[0]]))
     .orderBy([{ column: 'r.created_at', order: 'desc' }, { column: 'r.client_refund_id', order: 'desc' }]).limit(TOTALLED + 1)
   const refunds = read.slice(0, TOTALLED), counting = await countedIn(knex, 'refund_ids', input.sessionIds[0], refunds)
   return totalled(refunds.map((refund): Found<RefundRow> => {
-    const finished = refund.status === 'applied', closureNumber = finished ? counting.get(refund.key) : undefined
+    const finished = refund.status === 'applied', closureNumber = refund.counted ? undefined : counting.get(refund.key)
     return { payments: Object.entries(refund.by_method ?? {}).map(([method, amountMinor]) => ({ method, amountMinor })).filter(line => line.amountMinor >= 0),
       row: { clientRefundId: refund.key, orderId: refund.order_id, createdAt: refund.created_at.toISOString(),
         state: !finished ? 'unfinished' : closureNumber !== undefined ? 'counted_elsewhere' : 'not_listed', closureNumber } }

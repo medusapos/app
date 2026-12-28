@@ -386,5 +386,73 @@ medusaIntegrationTestRunner({
       await shut(other, { heldPayments: [{ clientPaymentId: held.paymentIds[0], method: 'cash', amountMinor: 1000 }] }, 2100, 2)
       expect(await list(closureId)).toEqual({ ...nothing, sales: { count: 1, byMethod: {}, rows: [sold(empty, 'not_listed', {})] } })
     })
+
+    /** The refunds list with one row, which is in the totals unless another closure's number is on it. */
+    const onlyBack = (back: { id: string; orderId: string }, state: string, closureNumber?: number) => ({ ...nothing, refunds: {
+      ...(closureNumber ? none : { count: 1, byMethod: { cash: 1000 } }), rows: [paidBack(back, state, closureNumber ? { closureNumber } : {})] } })
+    /** A register's second session with a sale that its closure lists and an unfinished refund of it, and the first session of another register. */
+    async function unfinishedRefund() {
+      const other = await openDrawer(), session = await secondDrawer(), sale = await sell(session)
+      const back = await refund(session, sale, 'needs_admin')
+      return { other, session, back, close: (refundIds: string[] = [], on = session) => shut(on, { orderIds: [sale.id], refundIds }, 2100, 2) }
+    }
+
+    it.each([true, false])('UL23 totals an unfinished refund only in the closure that names it (it is stored first: %s; R1, R2, R7)', async namedFirst => {
+      const { other, session, back, close } = await unfinishedRefund()
+      const early = namedFirst ? null : await close()
+      const first = await shut(other, { refundIds: [back.id] }), second = early ?? await close()
+      expect(await list(first)).toEqual(onlyBack(back, 'unfinished'))
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished', 1))
+      await pg()('tally_refund').where({ client_refund_id: back.id }).update({ status: 'applied' })
+      expect(await list(first)).toEqual(nothing)
+      expect(await list(second)).toEqual(onlyBack(back, 'counted_elsewhere', 1))
+      expect((await loadSessionFigures(container, other.sessionId))!.expected).toEqual({ cash: 100 })
+      expect((await loadSessionFigures(container, session.sessionId))!.expected).toEqual({ cash: 2100 })
+    })
+
+    it('UL24 totals an unfinished refund that was moved in the closure that named it first (R3)', async () => {
+      const other = await openDrawer(), session = await secondDrawer(), sale = await sell(session), back = await refund(other, sale, 'needs_admin')
+      const first = await shut(other, { refundIds: [back.id] })
+      await pg()('tally_refund').where({ client_refund_id: back.id }).update({ session_id: session.sessionId })
+      const second = await shut(session, { orderIds: [sale.id], refundIds: [back.id] }, 2100, 2)
+      // The store keeps a refund only in the first closure that names it.
+      expect((await pg()('tally_register_closure').where({ id: second }).first('refund_ids')).refund_ids).toEqual([])
+      expect(await list(first)).toEqual(onlyBack(back, 'unfinished'))
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished', 1))
+    })
+
+    it.each([true, false])('UL25 totals an unfinished refund that no other closure names (its own does: %s; R4, R5)', async named => {
+      const { other, back, close } = await unfinishedRefund()
+      const first = await shut(other), second = await close(named ? [back.id] : [])
+      expect(await list(first)).toEqual(nothing)
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished'))
+    })
+
+    it('UL26 totals an unfinished refund made before a reopening in that session, also when a later closure names it (R6)', async () => {
+      const { other, session, back, close } = await unfinishedRefund()
+      const second = await close([], await resume(session))
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished'))
+      const later = await shut(other, { refundIds: [back.id] })
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished'))
+      expect(await list(later)).toEqual(onlyBack(back, 'unfinished', 2))
+    })
+
+    it("UL27 totals no unfinished refund that another till's own stored figures hold (R8)", async () => {
+      const { other, back, close } = await unfinishedRefund()
+      const unsynced = await sell(other, [{ method: 'external', amountMinor: 1000 }])
+      await change(unsynced, draft)
+      const first = await shut(other, { orderIds: [unsynced.id], refundIds: [back.id], unsyncedCount: 1 }, 100), second = await close()
+      expect(await stored(first)).toEqual({ cash: 100 })
+      expect(await list(first)).toEqual(nothing)
+      expect(await list(second)).toEqual(onlyBack(back, 'unfinished', 1))
+    })
+
+    it('UL28 totals of two unfinished refunds only the one that no other closure names (R1, R5)', async () => {
+      const { other, session, back } = await unfinishedRefund(), sale = await sell(session), unnamed = await refund(session, sale, 'needs_admin')
+      await shut(other, { refundIds: [back.id] })
+      const { refunds } = await list(await shut(session, { refundIds: [] }, 1100, 2))
+      expect(refunds).toEqual({ count: 1, byMethod: { cash: 1000 },
+        rows: [paidBack(unnamed, 'unfinished'), paidBack(back, 'unfinished', { closureNumber: 1 })] })
+    })
   },
 })
