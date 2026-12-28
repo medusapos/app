@@ -30,6 +30,7 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
   phone: boolean;
 }) {
   const [loaded, setLoaded] = useState<{ id: string; customer: Customer | null | 'failed' } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const currentId = useRef(customerId); // the save outlives its render, so it reads the dialog's customer now
   currentId.current = customerId;
   useEffect(() => {
@@ -42,7 +43,7 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
     });
     return () => { live = false; };
-  }, [customerId]);
+  }, [customerId, attempt]);
   const customer = loaded && loaded.id === customerId ? loaded.customer : undefined;
   const edge = sheetEdge(cartSide, phone);
   const rail = useFrameRail();
@@ -66,7 +67,10 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
       </View>
       {customer === undefined ? parts({ form: <Text className="p-4 text-sm text-muted-foreground">{CUSTOMER_LOADING}</Text> })
         : customer === null ? parts({ form: <Text className="p-4 text-sm text-muted-foreground">{CUSTOMER_GONE}</Text> })
-          : customer === 'failed' ? parts({ form: <Text accessibilityRole="alert" className="p-4 text-sm text-destructive">{CUSTOMER_LOAD_FAILED}</Text> })
+          : customer === 'failed' ? parts({ form: <>
+            <Text accessibilityRole="alert" className="p-4 text-sm text-destructive">{CUSTOMER_LOAD_FAILED}</Text>
+            <Button variant="outline" testID="customer-address-retry" onPress={() => setAttempt(attempt + 1)}><Text>Retry</Text></Button>
+          </> })
             : <CustomerEditor key={customer.id} customer={customer} onUnauthorized={onUnauthorized} layout={parts} taxIds={taxIds}
               loadAddresses={() => loadAddresses(customer.id)} save={async (values, billing, shipping) => {
                 const updated = await saveCustomerEdits(update, customer, values, billing, shipping);

@@ -192,6 +192,7 @@ describe('Customers reload', () => {
     mount('c9');
     await act(async () => {});
     expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-load-retry')).toBeNull();
     expect(screen.queryByTestId('customer-save')).toBeNull();
     close();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
@@ -208,6 +209,40 @@ describe('Customers reload', () => {
     close();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+  });
+
+  it.each([nia, null])('retries a failed customer read through a 401 and loads the store answer %j', async (answer) => {
+    let resolve!: (customer: Customer | null) => void;
+    getCustomer.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new ConnectorUnauthorizedError('expired', 401))
+      .mockImplementationOnce(() => new Promise<Customer | null>((done) => { resolve = done; }));
+    mount('c9');
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-load-retry')); });
+    expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
+    expect(reportUnauthorized).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId('customer-load-retry'));
+    expect(screen.getByText(CUSTOMER_LOADING)).toBeTruthy();
+    expect(screen.queryByTestId('customer-load-retry')).toBeNull();
+    expect(getCustomer.mock.calls).toEqual([[context, 'c9'], [context, 'c9'], [context, 'c9']]);
+    await act(async () => { resolve(answer); });
+    if (answer) expect(screen.getByDisplayValue(answer.email)).toBeTruthy();
+    else expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-load-retry')).toBeNull();
+  });
+
+  it.each([undefined, 'ada'])('ignores a late retry 401 after moving to %s', async (id) => {
+    let reject!: (error: Error) => void;
+    getCustomer.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }))
+      .mockResolvedValue(ada);
+    mount('c9');
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('customer-load-retry'));
+    if (id) await reportStep(id);
+    else close();
+    await act(async () => { reject(new ConnectorUnauthorizedError('expired', 401)); });
+    expect(reportUnauthorized).not.toHaveBeenCalled();
+    if (id) expect(screen.getByDisplayValue(ada.email)).toBeTruthy();
+    else expect(screen.queryByTestId('customer-editor')).toBeNull();
   });
 
   it('ignores a customer returned after closing the loading sheet', async () => {

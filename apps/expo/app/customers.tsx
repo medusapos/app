@@ -77,6 +77,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [restoreId, setRestoreId] = useState(() =>
     typeof customerId === 'string' && customerId && connector.getCustomer && connector.updateCustomer ? customerId : null);
   const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
@@ -106,6 +107,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   useEffect(() => {
     if (!restoreId || !connector.getCustomer) return;
+    setRestoreMessage(CUSTOMER_LOADING);
     let live = true;
     connector.getCustomer(context, restoreId).then((customer) => {
       if (!live) return;
@@ -121,7 +123,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
     });
     return () => { live = false; };
-  }, [restoreId]);
+  }, [restoreId, restoreAttempt]);
 
   useEffect(() => {
     const current = ++request.current;
@@ -214,7 +216,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         keepListOnRead.current = !message && (text.trim() || connector.searchCustomersPage) ? 'search' : null;
         setQuery(text);
       }} placeholder="Search customers"
-        accessibilityLabel="Search customers" testID="customers-search" autoFocus />
+        accessibilityLabel="Search customers" testID="customers-search" />
       {connector.createCustomer && <Tooltip>
         <TooltipTrigger asChild>
           <IconButton testID="customers-add" accessibilityLabel="Add customer"
@@ -294,9 +296,12 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        {restoreId ? <Text accessibilityRole={restoreMessage === CUSTOMER_LOAD_FAILED ? 'alert' : undefined}
+        {restoreId ? <><Text accessibilityRole={restoreMessage === CUSTOMER_LOAD_FAILED ? 'alert' : undefined}
           className={restoreMessage === CUSTOMER_LOAD_FAILED ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-          {restoreMessage}</Text> : <Tabs value={tab} onValueChange={setTab}>
+          {restoreMessage}</Text>
+          {restoreMessage === CUSTOMER_LOAD_FAILED && <Button variant="outline" testID="customer-load-retry"
+            onPress={() => setRestoreAttempt(restoreAttempt + 1)}><ButtonText>Retry</ButtonText></Button>}
+        </> : <Tabs value={tab} onValueChange={setTab}>
         {editing && editing !== 'new' && <View className="flex-row">
           <TabsList className="flex-1 flex-row">
             <TabsTrigger value="view" testID="customer-editor-tab-view" className="flex-1"><ButtonText>View</ButtonText></TabsTrigger>
@@ -305,8 +310,14 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         </View>}
         {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
           layout={editing === 'new' ? (parts) => <CustomerAddLayout {...parts} onCancel={closeEditor} />
-            : ({ form, message, save }) => <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" role="tabpanel"
-              style={tab === 'json' ? { display: 'none' } : undefined}>{form}{message}{save}</ScrollView>}
+            : ({ form, message, save }) => <View role="tabpanel" className="flex-1 gap-4" style={tab === 'json' ? { display: 'none' } : undefined}>
+              <ScrollView testID="customer-form-scroll" className="flex-1" keyboardShouldPersistTaps="handled">{form}</ScrollView>
+              {message}
+              <View className="flex-row justify-end gap-2">
+                <Button variant="outline" testID="customer-close" onPress={closeEditor}><ButtonText>Close</ButtonText></Button>
+                {save}
+              </View>
+            </View>}
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
