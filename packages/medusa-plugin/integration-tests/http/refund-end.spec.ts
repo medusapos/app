@@ -200,6 +200,32 @@ medusaIntegrationTestRunner({
       await refunds(sale, 3)
     })
 
+    /** An Admin return that received a unit an hour ago. */
+    async function oldReturn(sale: Sale) {
+      const id = await adminReturn(sale)
+      expect(await db()('order_change').where({ return_id: id }).update({ confirmed_at: db().raw("confirmed_at - interval '1 hour'") })).toBeGreaterThan(0)
+      return id
+    }
+
+    it('E3 (#2008): Medusa Admin paid it and had its goods before it began, so `end` names `same`', async () => {
+      const sale = await cashSale(), start = await stock(), back = await oldReturn(sale), item = await stop(sale)
+      const money = await adminRefund(sale, 10, sale.system), run = `tally-ledger-resolve ${item.id}`
+      await refused(sale, item, new RegExp(`record it: run ${run} receive, or run ${run} return <returnId> same when a return in Medusa already has them, then run ${run} apply <medusaRefundId>\\. If it is not,`))
+      await resolve(item.id, 'return', back, 'same')
+      await resolve(item.id, 'apply', money)
+      expect(await row(item.id)).toMatchObject({ status: 'applied', return_id: back, received_at: expect.any(Date) })
+      expect(await result(item)).toMatchObject({ status: 'duplicate' })
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[back, 'received', false]], money: [[money, 10]], stripe: [] })
+    })
+
+    it('E4 (#2008): the same for a refund without goods names `apply` alone', async () => {
+      const sale = await cashSale()
+      await oldReturn(sale)
+      const item = await amountOnly(sale), run = `tally-ledger-resolve ${item.id}`
+      await adminRefund(sale, 5, sale.system)
+      await refused(sale, item, new RegExp(`in exactly its amount on that payment, record it: run ${run} apply <medusaRefundId>\\. If it is not, run .* other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
+    })
+
     it('E2 (row 3): cancels its own requested return, and all three units can be refunded', async () => {
       const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale)
       await ended(sale, item, [own])
@@ -325,7 +351,15 @@ medusaIntegrationTestRunner({
       await receive(own, sale.lineId, 1)
       if (state === 'deleted') await deleteReturn(own)
       await refused(sale, item, goodsBack(own, '1 of its 2 units'))
-      await refused(sale, item, state === 'deleted' ? /leave this refund parked and settle the rest in Medusa Admin/ : /Receive the rest in Medusa Admin, then run .* resume/)
+      await refused(sale, item, state === 'deleted' ? /leave this refund parked and settle the rest in Medusa Admin/ : /Receive the rest in Medusa Admin, then run .* resume\. If the rest does not come back, leave this refund parked/)
+    })
+
+    it('Z12: refuses end after both units came back on separate receipts', async () => {
+      const sale = await cashSale(), start = await stock(), { item, own } = await requested(sale, refund(sale, 2, 2000))
+      await receive(own, sale.lineId, 1)
+      await receive(own, sale.lineId, 1)
+      await refused(sale, item, new RegExp(`its own return ${own} brought back 2 of its 2 units\\. Run tally-ledger-resolve ${item.id} resume: it pays`))
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received', false]], money: [], stripe: [] })
     })
 
     it('E4 (row 10): refuses after the Admin return was recorded with same', async () => {
@@ -377,10 +411,18 @@ medusaIntegrationTestRunner({
         own = (await row(item.id)).return_id
       }
       const run = `tally-ledger-resolve ${item.id}`
-      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, in exactly its amount on that payment, record it: run ${run} receive, then ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
+      await refused(sale, item, new RegExp(`Medusa shows 10\\.00 refunded on payment ${sale.system} that no till refund or baseline records\\. If that is this refund's money, in exactly its amount on that payment, and its goods came back, record it: run ${run} receive, or run ${run} return <returnId> same when a return in Medusa already has them, then run ${run} apply <medusaRefundId>\\. If it is not, run tally-refunds baseline ${sale.orderId} <medusaRefundId> hand-made <reason>, then ${run} end <who> other-money <reason>\\. If it is this refund's money in another amount, its goods did not come back, or neither command can record the goods, leave this refund parked\\. Nothing written\\.$`))
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '10.00')], [own!])).not.toContain('Medusa shows')
       expect(await paid(sale)).toBe(10)
+    })
+
+    it('E6: unrecorded money of a refund without goods is recorded by `apply` alone', async () => {
+      const sale = await cashSale(), item = await never(sale, false, goodwill(sale, 500, 'cash')), { medusa_refunds: plan } = await row(item.id)
+      await setRow(item, { money_started_at: null, medusa_refunds: JSON.stringify(plan.map(part => ({ ...part, startedAt: null }))) })
+      await adminRefund(sale, 5, sale.system)
+      const run = `tally-ledger-resolve ${item.id}`
+      await refused(sale, item, new RegExp(`in exactly its amount on that payment, record it: run ${run} apply <medusaRefundId>\\. If it is not, run .* other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`))
     })
 
     async function webSale() {
@@ -719,7 +761,7 @@ medusaIntegrationTestRunner({
       const payment = order!.payments[kind === 'web' ? 0 : 1].id
       const money = await adminRefund(sale, 1, payment)
       for (const words of [[WHO, WHY], [WHO, 'other-money', WHY]]) {
-        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If it is this refund's money in another amount, or receive can't record the goods, leave this refund parked\\. Nothing written\\.$`), words)
+        await refused(sale, item, new RegExp(`Medusa shows 1\\.00 refunded on payment ${payment}.*end <who> other-money <reason>\\. If it is this refund's money in another amount, its goods did not come back, or neither command can record the goods, leave this refund parked\\. Nothing written\\.$`), words)
       }
       await baseline(sale.orderId, money, 'hand-made')
       expect(await reviewMoney(sale, item, [baselineMoney(money, '1.00')], [own])).not.toContain(baselineAdvice(sale))
@@ -744,7 +786,7 @@ medusaIntegrationTestRunner({
       if (state === 'received') await returns(sale).where({ id: own }).update({ status: state })
       const run = `tally-ledger-resolve ${item.id}`
       const next = state === 'received' ? `Run ${run} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`
-        : state === 'one back' ? `If units of it are still missing, receive them in Medusa and run ${run} resume. If all of its units are already back in stock, receive nothing more: leave this refund parked and settle the rest in Medusa Admin.`
+        : state === 'one back' ? `1 of its 2 units are back. If the customer brings the rest, receive it in Medusa and run ${run} resume. If not, leave this refund parked and settle the rest in Medusa Admin.`
         : `If the customer brought its units, receive them in Medusa and run ${run} resume. If not, run ${run} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       const status = state === 'received' ? 'was finished in Medusa with fewer units than this refund has' : 'is partly received in Medusa'
       expect(await goodsParked(item, state === 'one back' ? 'resume' : 'end <who> <reason>')).toBe(`Return ${own} of this refund ${status}. This run moved no money and no stock. ${next}`)
