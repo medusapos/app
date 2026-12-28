@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
 import { ConnectorUnauthorizedError } from '@tallyui/core';
@@ -69,11 +69,15 @@ function CouponsList({ session }: { session: Session }) {
   const [pageQuery, setPageQuery] = useState('');
   const [unauthorizedQuery, setUnauthorizedQuery] = useState<string | null>(null);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
+  const requestedFor = useRef<CouponListing[] | null>(null);
+  const lastScrollY = useRef(0);
+  const resetScrollPosition = useCallback(() => { lastScrollY.current = 0; }, []);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
 
   useEffect(() => { setStoreTotal(null); }, [session]);
+  useEffect(() => { requestedFor.current = null; }, [needle, reads, filters]);
 
   useEffect(() => {
     if (contract !== null) return;
@@ -128,8 +132,10 @@ function CouponsList({ session }: { session: Session }) {
   const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
   const loaded = list.state === 'ready' ? list.coupons : [];
   const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;
+  const canLoadMore = hasMore && more !== 'loading' && !refreshing && pageQuery === needle && list.query === needle;
   const loadMore = async () => {
     if (!paged || list.state !== 'ready') return;
+    requestedFor.current = loaded;
     const current = ++request.current;
     setMore('loading');
     let page;
@@ -175,14 +181,22 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
-  const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}>
+  const scroller = <ScrollView ref={resetScrollPosition} testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
+    scrollEventThrottle={16}
+    onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+      const previousY = lastScrollY.current;
+      lastScrollY.current = Math.max(0, contentOffset.y);
+      if (contentOffset.y <= previousY || !canLoadMore || more === 'error' || requestedFor.current === loaded) return;
+      const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
+      if (remaining < layoutMeasurement.height * 0.1) void loadMore();
+    }}>
     <CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
       order={columns.order}
       onFilterType={type => setFilters(current => ({ ...current, type }))}
       onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
       <Button variant="outline" testID="coupons-load-more" onPress={loadMore}
-        disabled={more === 'loading' || refreshing || pageQuery !== needle || list.query !== needle}>
+        disabled={!canLoadMore}>
         <ButtonText>{more === 'loading' ? 'Loading…' : 'Load more'}</ButtonText>
       </Button>
       {more === 'error' && <Text testID="coupons-load-more-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>}

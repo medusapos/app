@@ -142,6 +142,144 @@ describe('CouponsScreen', () => {
     beforeEach(() => { sessionState.session!.capabilities!.pluginContract = 33; });
     afterEach(() => { vi.useRealTimers(); });
 
+    describe('loading on scroll', () => {
+      const start = () => page([coupons[0]], 3);
+      const second = () => page([coupons[1]], 3, 1);
+      const third = () => page([coupons[2]], 3, 2);
+      const sizeList = (height: number) => {
+        Object.defineProperties(screen.getByTestId('coupons-list'), {
+          offsetHeight: { configurable: true, value: 400 },
+          scrollHeight: { configurable: true, value: height },
+        });
+      };
+      const scrollTo = (scrollTop: number) => {
+        vi.advanceTimersByTime(16);
+        fireEvent.scroll(screen.getByTestId('coupons-list'), { target: { scrollTop } });
+      };
+
+      it('D1 reads once per displayed page and appends the next rows', async () => {
+        let finish!: (response: Response) => void;
+        await mount(start, () => new Promise(resolve => { finish = resolve; }), third);
+        vi.useFakeTimers();
+        sizeList(1000);
+        act(() => {
+          scrollTo(561);
+          scrollTo(570);
+        });
+        scrollTo(600);
+        expect(urls()).toEqual([url + '0', url + '1']);
+        await act(async () => { finish(second()); });
+        expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+        sizeList(1500);
+        await act(async () => { scrollTo(1100); });
+        expect(urls()).toEqual([url + '0', url + '1', url + '2']);
+        expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1', 'coupon-row-CODE2']);
+      });
+
+      it('D2 ignores distant, upward and top-reset scrolls', async () => {
+        await mount(start);
+        vi.useFakeTimers();
+        sizeList(1500);
+        scrollTo(600);
+        scrollTo(1050);
+        expect(urls()).toEqual([url + '0']);
+        sizeList(1000);
+        scrollTo(580);
+        sizeList(400);
+        scrollTo(0);
+        expect(urls()).toEqual([url + '0']);
+      });
+
+      it('D3 waits for a button retry after a page error, then resumes on scroll', async () => {
+        await mount(start, () => json({}, 503), second, third);
+        vi.useFakeTimers();
+        sizeList(1000);
+        await act(async () => { scrollTo(561); });
+        expect(screen.getByTestId('coupons-load-more-error').textContent).toBe(COUPONS_ERROR_TEXT);
+        fireEvent.click(screen.getByTestId('coupons-filter-status'));
+        fireEvent.click(screen.getByTestId('coupons-filter-status-inactive'));
+        scrollTo(580);
+        expect(urls()).toEqual([url + '0', url + '1']);
+        await act(async () => { fireEvent.click(more()); });
+        expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+        expect(screen.queryByTestId('coupons-load-more-error')).toBeNull();
+        sizeList(1500);
+        await act(async () => { scrollTo(1100); });
+        expect(urls()).toEqual([url + '0', url + '1', url + '1', url + '2']);
+      });
+
+      it('D4 waits for refresh and for the typed search to answer', async () => {
+        let finish!: (response: Response) => void;
+        const held = () => new Promise<Response>(resolve => { finish = resolve; });
+        await mount(start, held, held, second);
+        vi.useFakeTimers();
+        sizeList(1000);
+        fireEvent.click(screen.getByTestId('coupons-refresh'));
+        scrollTo(561);
+        expect(urls()).toEqual([url + '0', url + '0']);
+        await act(async () => { finish(start()); });
+        search('code');
+        scrollTo(570);
+        expect(urls()).toEqual([url + '0', url + '0']);
+        await advance(300);
+        scrollTo(580);
+        expect(urls()).toEqual([url + '0', url + '0', url + '0&q=code']);
+        await act(async () => { finish(start()); });
+        await act(async () => { scrollTo(590); });
+        expect(urls()).toEqual([url + '0', url + '0', url + '0&q=code', url + '1&q=code']);
+      });
+
+      it('D5 ignores the end when the last page is showing', async () => {
+        await mount(() => page([coupons[0]]));
+        vi.useFakeTimers();
+        sizeList(1000);
+        scrollTo(600);
+        expect(urls()).toEqual([url + '0']);
+      });
+
+      it('D6 waits for input when the first page is short or filters hide every row', async () => {
+        let finish!: (response: Response) => void;
+        await mount(() => new Promise(resolve => { finish = resolve; }));
+        sizeList(200);
+        vi.useFakeTimers();
+        await act(async () => { finish(start()); });
+        await advance(300);
+        expect(rows()).toEqual(['coupon-row-CODE0']);
+        expect(urls()).toEqual([url + '0']);
+        fireEvent.click(screen.getByTestId('coupons-filter-status'));
+        fireEvent.click(screen.getByTestId('coupons-filter-status-active'));
+        await advance(300);
+        expect(rows()).toEqual([]);
+        expect(more().textContent).toBe('Load more');
+        expect(urls()).toEqual([url + '0']);
+      });
+
+      it('D7 reports a scroll 401 once and keeps the displayed rows', async () => {
+        await mount(start, () => json({}, 401));
+        vi.useFakeTimers();
+        sizeList(1000);
+        await act(async () => { scrollTo(561); });
+        scrollTo(580);
+        expect(urls()).toEqual([url + '0', url + '1']);
+        expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
+        expect(rows()).toEqual(['coupon-row-CODE0']);
+        expect(more().textContent).toBe('Load more');
+      });
+
+      it('D8 loads on scroll again after a Refresh answered with 401 replaced a page read', async () => {
+        await mount(start, () => new Promise<Response>(() => {}), () => json({}, 401), second);
+        vi.useFakeTimers();
+        sizeList(1000);
+        await act(async () => { scrollTo(561); });
+        expect(more().textContent).toBe('Loading…');
+        await act(async () => { fireEvent.click(screen.getByTestId('coupons-refresh')); });
+        expect(rows()).toEqual(['coupon-row-CODE0']);
+        await act(async () => { scrollTo(580); });
+        expect(urls()).toEqual([url + '0', url + '1', url + '0', url + '1']);
+        expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+      });
+    });
+
     it('S1 loads 100 then appends the remaining 50 on demand', async () => {
       await mount(first, () => page(coupons.slice(100), 150, 100));
       expect(urls()).toEqual([url + '0']);
