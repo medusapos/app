@@ -79,6 +79,7 @@ medusaIntegrationTestRunner({
       expect(preview.status).toBe(403)
       expect(preview.data).toMatchObject({ type: 'forbidden', message: 'Forbidden' })
       for (const [method, url, body] of [
+        ['post', '/tally/v1/payment-outcomes', {}],
         ['post', '/tally/v1/display-devices', { deviceId: 'till-x' }], ['post', '/tally/v1/display-codes', {}],
         ['post', '/tally/v1/display-pairings/c1/confirm', {}], ['post', '/tally/v1/display-pairings/c1/decline', {}],
         ['delete', '/tally/v1/displays/d1', undefined], ['post', '/tally/v1/displays/d1/signals', { type: 'offer', payload: 'o' }],
@@ -168,7 +169,7 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(37)
+      expect(response.data.pluginContract).toBe(38)
     })
 
     it.each([
