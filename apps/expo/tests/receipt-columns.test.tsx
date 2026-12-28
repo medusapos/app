@@ -118,7 +118,7 @@ function expectTotals(pane: Pane, rows: string[]) {
   for (const row of rows) expect(pane.getByLabelText(row).textContent).toBe(row.replace(': ', ''));
 }
 const PLAIN = ['Subtotal: €30.10', 'Tax 25%: €7.53', 'Total: €37.63'];
-const DISCOUNTED = ['10% off: −€2.61', 'Subtotal: €30.10', 'Line discounts: −€2.61', 'Tax 25%: €6.87', 'Total: €34.36'];
+const DISCOUNTED = ['Subtotal: €30.10', 'Line discounts: −€2.61', 'Tax 25%: €6.87', 'Total: €34.36'];
 
 it('C1, C4: the paid screen lists its lines under Item, Qty and Total', async () => {
   await sell('37.63');
@@ -134,15 +134,16 @@ it('C2, C4: the same receipt from Orders lists the same rows', async () => {
 
 it("C3: a line's own discount stays under its row, which shows the total before it", async () => {
   const order = await sell('34.36', true);
-  const check = (pane: Pane) => {
+  const check = (pane: Pane, discount: string) => {
     expectColumns(pane);
-    expectTotals(pane, DISCOUNTED);
+    expectTotals(pane, [discount, ...DISCOUNTED]);
     const row = pane.getByTestId('receipt-item-0');
-    expect(row.parentElement!.contains(pane.getByLabelText('10% off: −€2.61'))).toBe(true);
+    expect(row.parentElement!.contains(pane.getByLabelText(discount))).toBe(true);
     expect(row.parentElement!.contains(pane.getByTestId('receipt-item-1'))).toBe(false);
   };
-  check(paid());
-  check(reprint(order));
+  check(paid(), '10% off: −€2.61');
+  // A stored sale keeps the discount's amount, not its percentage (TallyUI).
+  check(reprint(order), 'Discount off: −€2.61');
 }, 20_000);
 
 it("a line's options and savings stay under its name", async () => {
