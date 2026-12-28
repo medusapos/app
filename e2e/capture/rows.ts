@@ -2707,14 +2707,14 @@ export const rows: CaptureRow[] = [
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
   } },
-  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with its Regular price and its Stock quantity open for edit, the store's count read (v2 p1-2)", reach: async (page) => {
+  { id: '12.48', title: 'Product sheet, stock edit', state: "E2E product 1's sheet with the keypad of its Stock quantity open, the store's count read (v2 p1-2)", reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
     await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
-    const sheet = page.getByTestId('product-edit-sheet'), count = sheet.getByTestId('product-edit-stockOnHand');
-    await count.click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    await sheet.getByTestId('product-edit-stockOnHand').click();
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
-    await expect(count).toHaveValue(/^\d+$/);
+    await expect(page.getByTestId('product-edit-stockOnHand-value')).toHaveText(/^\d+$/);
   } },
   { id: '12.50', title: 'Product sheet, name and categories', state: "E2E product 1's sheet with a new name typed and not saved: its Save beside it, then SKU, Status and the categories to tick (v2 product form)", reach: async (page) => {
     await openArea(page, 'Products');
