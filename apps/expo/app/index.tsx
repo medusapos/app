@@ -40,7 +40,7 @@ import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offl
 import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
-import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { ScanToast, scanAddedDescription, scanMiss, useScanToast } from '../components/scan-toast';
 import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
 import { useReleaseApproval } from '../components/release-approval';
 import { countScanMatches, findScanTarget } from '../lib/scan-code';
@@ -601,7 +601,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code, symbology);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show(scanMiss(pullState, code)); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
     if (!hit.sellable) { setCatalogueQuery(code); showAdded(entry, add(entry), true); return; }
@@ -911,7 +911,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         const hit = findScanTarget(entries, allEntries, code)?.entry;
         if (hit) { showAdded(hit, add(hit), scanned); clearCatalogueQuery(); return; }
         if (scanned) playScanFeedback(scannerSettings, 'failure');
-        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
+        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show(scanMiss(pullState, code));
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
