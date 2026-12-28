@@ -120,7 +120,7 @@ describe('sale', () => {
       status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
     }));
     await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
-    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    fireEvent.click(await screen.findByTestId('cart-add-menu'));
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
     expect(read).toHaveBeenCalledTimes(1);
     expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
