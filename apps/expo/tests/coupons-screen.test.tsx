@@ -142,6 +142,85 @@ describe('CouponsScreen', () => {
     beforeEach(() => { sessionState.session!.capabilities!.pluginContract = 33; });
     afterEach(() => { vi.useRealTimers(); });
 
+    it.each(['503', 'rejected fetch'])('keeps both pages on %s and continues from their offset', async failure => {
+      const failed = () => failure === '503' ? json({}, 503) : Promise.reject(new Error('offline'));
+      await mount(() => page([coupons[0]], 1234, 0, true), () => page([coupons[1]], 1234, 1, true),
+        failed, () => page([coupons[2]], 1234, 2), () => page([inactive]));
+      fireEvent.click(more());
+      await settle();
+      screen.getByTestId('coupons-list').scrollTop = 500;
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await settle();
+      const toast = within(screen.getByTestId('coupons-refresh-failed'));
+      expect(toast.getByText("Couldn't refresh.")).toBeTruthy();
+      expect(toast.getByText('The list is unchanged. Check your connection and try again.')).toBeTruthy();
+      expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+      expect(footer()).toBe(`Showing 2 of ${(1234).toLocaleString()}+`);
+      expect(screen.getByTestId('coupons-list').scrollTop).toBe(500);
+      fireEvent.click(more());
+      await settle();
+      expect(urls()).toEqual([url + '0', url + '1', url + '0', url + '2']);
+      expect(rows()).toContain('coupon-row-CODE2');
+      expect(screen.getByTestId('coupons-refresh-failed')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      expect(screen.queryByTestId('coupons-refresh-failed')).toBeNull();
+      await settle();
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+
+    it.each(['new search', 'empty refresh'])('offers Retry with no rows or toast on a failed %s', async action => {
+      await mount(() => page(action === 'new search' ? [inactive] : []), () => json({}, 503));
+      vi.useFakeTimers();
+      if (action === 'new search') search('new');
+      else fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await advance(300);
+      expect(screen.getByTestId('coupons-retry')).toBeTruthy();
+      expect(rows()).toEqual([]);
+      expect(screen.queryByTestId('coupons-refresh-failed')).toBeNull();
+    });
+
+    it.each(['', 'sale'])('treats Clear and Refresh as a refresh only for empty text (query "%s")', async query => {
+      await mount(() => page([inactive]));
+      if (query) {
+        promotions.push(() => page([inactive]));
+        vi.useFakeTimers();
+        search(query);
+        await advance(300);
+        vi.useRealTimers();
+      }
+      promotions.push(() => json({}, 503));
+      fireEvent.contextMenu(screen.getByTestId('coupons-refresh'));
+      fireEvent.click(screen.getByTestId('coupons-clear-refresh'));
+      await settle();
+      expect(rows()).toEqual(query ? [] : ['coupon-row-SAVE10']);
+      expect(!!screen.queryByTestId('coupons-retry')).toBe(!!query);
+      expect(!!screen.queryByTestId('coupons-refresh-failed')).toBe(!query);
+    });
+
+    it('keeps the filtered no-match view and shows the failed refresh over it', async () => {
+      await mount(() => page([inactive]), () => json({}, 503));
+      fireEvent.click(screen.getByTestId('coupons-filter-status'));
+      fireEvent.click(screen.getByTestId('coupons-filter-status-active'));
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await settle();
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_FILTER_MATCH_TEXT);
+      expect(footer()).toBe('Showing 0 of 1');
+      expect(screen.getByTestId('coupons-refresh-failed')).toBeTruthy();
+    });
+
+    it('ignores a refresh failure after new text is typed, even during the debounce', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => new Promise(resolve => { finish = resolve; }), () => page([coupons[0]]));
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      search('code');
+      await act(async () => { finish(json({}, 503)); });
+      expect(screen.queryByTestId('coupons-refresh-failed')).toBeNull();
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await advance(300);
+      expect(rows()).toEqual(['coupon-row-CODE0']);
+    });
+
     describe('loading on scroll', () => {
       const start = () => page([coupons[0]], 3);
       const second = () => page([coupons[1]], 3, 1);
@@ -277,6 +356,19 @@ describe('CouponsScreen', () => {
         await act(async () => { scrollTo(580); });
         expect(urls()).toEqual([url + '0', url + '1', url + '0', url + '1']);
         expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+      });
+
+      it('retries the interrupted scroll offset after a failed refresh', async () => {
+        await mount(start, () => new Promise<Response>(() => {}), () => json({}, 503), second);
+        vi.useFakeTimers();
+        sizeList(1000);
+        scrollTo(561);
+        await act(async () => { fireEvent.click(screen.getByTestId('coupons-refresh')); });
+        expect(rows()).toEqual(['coupon-row-CODE0']);
+        await act(async () => { scrollTo(580); });
+        expect(urls()).toEqual([url + '0', url + '1', url + '0', url + '1']);
+        expect(rows()).toEqual(['coupon-row-CODE0', 'coupon-row-CODE1']);
+        expect(screen.getByTestId('coupons-refresh-failed')).toBeTruthy();
       });
     });
 
@@ -562,6 +654,7 @@ describe('CouponsScreen', () => {
       expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(1);
       expect(rows()).toEqual(['coupon-row-SAVE10']);
       expect(screen.getByTestId('coupons-refresh').getAttribute('aria-busy')).not.toBe('true');
+      expect(screen.queryByTestId('coupons-refresh-failed')).toBeNull();
     });
 
     it('C5 reports a search 401 and keeps the previous rows without a pending search', async () => {

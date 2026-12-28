@@ -154,6 +154,6 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
       {fill ? <ScrollView testID="settings-health-logs-rows" className="flex-1 min-h-0">{rows}</ScrollView> : rows}
     </View>}
     {/* v2 (logs/ledger.tsx footer, docs support/logs.mdx) counts loaded of matching entries; this list shows every match. */}
-    {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length} of {filtered.length}</Text>}
+    {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length.toLocaleString()} of {filtered.length.toLocaleString()}</Text>}
   </View>;
 }
