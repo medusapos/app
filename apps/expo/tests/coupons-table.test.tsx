@@ -140,9 +140,9 @@ describe('CouponsTable', () => {
     const rows = listings.slice(1);
     render(<CouponsTable coupons={rows} columns={{ ...DEFAULT_COUPON_COLUMNS, type }} onOpen={vi.fn()} />);
     const table = classes(screen.getByTestId('coupons-table'));
-    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[640px]' : 'min-w-[840px]']);
+    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[656px]' : 'min-w-[856px]']);
     const columns = [
-      ['Active', 'w-[92px] flex-none px-2', 'w-28 flex-none px-4'],
+      ['Active', 'w-[108px] flex-none px-2', 'w-32 flex-none px-4'],
       ['Code', 'flex-[3] px-2', 'flex-1 px-4'],
       ['Amount', 'w-[76px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
       ['Type', 'w-[120px] flex-none px-2', 'flex-1 px-4'],
