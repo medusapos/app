@@ -41,6 +41,7 @@ const CLOSURE_V5_FIELDS = fields<RegisterClosureSubmitV5Payload>({ closureId: tr
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
   movementIds: true, approval: true, openingFloat: true, countNote: true })
 const CLOSURE_V7_FIELDS = [...CLOSURE_V5_FIELDS, 'heldPayments', 'refundIds']
+const CLOSURE_V8_FIELDS = [...CLOSURE_V7_FIELDS, 'leftOut', 'latePayments']
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -55,6 +56,7 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
   if (!object(payload)) return ['payload: expected an object']
   for (const key of Object.keys(payload)) {
     const known = (type === 'register.session.open' && version >= 2 ? OPEN_V2_FIELDS
+      : type === 'register.closure.submit' && version >= 8 ? CLOSURE_V8_FIELDS
       : type === 'register.closure.submit' && version >= 7 ? CLOSURE_V7_FIELDS
       : type === 'register.closure.submit' && version >= 5 ? CLOSURE_V5_FIELDS
       : type === 'register.closure.submit' && version >= 4 ? CLOSURE_V4_FIELDS
@@ -77,6 +79,15 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
       check(PAYMENT_METHODS.includes(key), `${field}.${key}`,'a payment method (cash or external)')
       check(Number.isSafeInteger(amount), `${field}.${key}`, 'a safe integer')
     }
+  }
+  const known = (value: Record<string, unknown>, field: string, keys: string[]) => {
+    for (const key of Object.keys(value)) if (!keys.includes(key) && errors.length < MAX_PAYLOAD_ERRORS)
+      errors.push(`payload.${field}.${key}: unknown field for ${type} version ${version}`)
+  }
+  const id = (value: unknown, field: string, seen?: Set<unknown>) => {
+    check(typeof value === 'string' && value.length > 0 && value.length <= 64 && !value.includes('\0') && !seen?.has(value),
+      field, `a ${seen ? 'unique ' : ''}string of 1 to 64 characters without NUL`)
+    seen?.add(value)
   }
   string('sessionId')
   switch (type) {
@@ -169,6 +180,46 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
         if (Array.isArray(payload.refundIds)) payload.refundIds.forEach((id, index) =>
           check(typeof id === 'string' && id.length > 0 && id.length <= 64 && !id.includes('\0'),
             `refundIds[${index}]`, 'a string of 1 to 64 characters without NUL'))
+      }
+      if (version >= 8 && payload.leftOut !== undefined) {
+        const leftOut = payload.leftOut
+        check(object(leftOut), 'leftOut', 'an object')
+        if (object(leftOut)) {
+          known(leftOut, 'leftOut', ['orderIds', 'paymentIds'])
+          for (const key of ['orderIds', 'paymentIds']) {
+            const list = leftOut[key], seen = new Set<unknown>()
+            check(Array.isArray(list), `leftOut.${key}`, 'an array of ids')
+            if (Array.isArray(list)) list.forEach((value, index) => id(value, `leftOut.${key}[${index}]`, seen))
+          }
+        }
+      }
+      if (version >= 8 && payload.latePayments !== undefined) {
+        check(Array.isArray(payload.latePayments), 'latePayments', 'an array')
+        const seen = new Set<unknown>()
+        if (Array.isArray(payload.latePayments)) for (const [index, late] of payload.latePayments.entries()) {
+          const field = `latePayments[${index}]`
+          check(object(late), field, 'an object')
+          if (!object(late)) continue
+          known(late, field, ['clientOrderId', 'clientPaymentId', 'sessionId', 'state', 'amountMinor', 'saleCount', 'taxRates'])
+          id(late.clientOrderId, `${field}.clientOrderId`)
+          id(late.clientPaymentId, `${field}.clientPaymentId`, seen)
+          id(late.sessionId, `${field}.sessionId`)
+          check(late.state === 'captured' || late.state === 'failed', `${field}.state`, 'captured or failed')
+          check(Number.isSafeInteger(late.amountMinor), `${field}.amountMinor`, 'a safe integer')
+          if (late.saleCount === undefined && late.taxRates === undefined) continue
+          check(late.saleCount === 1 || late.saleCount === -1, `${field}.saleCount`, '1 or -1 together with taxRates')
+          check(Array.isArray(late.taxRates), `${field}.taxRates`, 'an array together with saleCount')
+          if (Array.isArray(late.taxRates)) for (const [n, rate] of late.taxRates.entries()) {
+            const path = `${field}.taxRates[${n}]`
+            check(object(rate), path, 'an object')
+            if (!object(rate)) continue
+            known(rate, path, ['ratePpm', 'code', 'netMinor', 'taxMinor'])
+            check(Number.isSafeInteger(rate.ratePpm) && (rate.ratePpm as number) >= 0, `${path}.ratePpm`, 'a safe integer >= 0')
+            if (rate.code !== undefined) check(typeof rate.code === 'string' && rate.code.length > 0 && !rate.code.includes('\0'),
+              `${path}.code`, 'a non-empty string without NUL')
+            for (const key of ['netMinor', 'taxMinor']) check(Number.isSafeInteger(rate[key]), `${path}.${key}`, 'a safe integer')
+          }
+        }
       }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]

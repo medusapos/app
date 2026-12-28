@@ -297,7 +297,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const cart = <>{pinnedTop}{showOpenCard ? <ScrollView testID="register-closed-cart" className="min-h-0 flex-1"
     contentContainerClassName="grow [&>:last-child]:flex-[1_0_auto]" keyboardShouldPersistTaps="handled">{children}</ScrollView> : children}{pinnedBottom}</>;
   return <View ref={gate} className="flex-1">
-    {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
+    {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} switchHint={registers.length > 1} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
       openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
