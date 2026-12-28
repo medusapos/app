@@ -118,6 +118,20 @@ describe('the count over the threshold', () => {
     expect(JSON.parse(localStorage.getItem(`medusapos.approvers.${baseUrl}`)!)).toEqual({ user_store: 'Sam Store' });
   });
 
+  it("store-verified: the route's refusal leaves the cursor in the emptied Password", async () => {
+    signIn(STORE_CAPABILITIES);
+    const fetch = stubStore();
+    fetch.mockImplementation(async () => json({ code: 'approval_invalid_credentials', message: 'Refused' }, 401));
+    await mountCount(true);
+    await approve('mia@store.test', 'wrong');
+    const dialog = within(screen.getByTestId('approval-dialog'));
+    expect(calls(fetch, '/tally/v1/register-approvals')).toHaveLength(1);
+    expect(dialog.getByTestId('approval-error').textContent).toBe("That email and password didn't work.");
+    expect(dialog.getByTestId<HTMLInputElement>('approval-password').value).toBe('');
+    expect(document.activeElement).toBe(dialog.getByTestId('approval-password'));
+    expect(context.close.run).not.toHaveBeenCalled();
+  });
+
   it('store-verified: Cancel closes nothing and says approval was not granted', async () => {
     signIn(STORE_CAPABILITIES);
     const fetch = stubStore();

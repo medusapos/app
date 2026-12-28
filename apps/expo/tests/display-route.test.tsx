@@ -76,6 +76,7 @@ it('DR-3: without a store link the configured address is prefilled', () => {
 it('DR-4: public HTTP and invalid URLs are refused; LAN and normalized HTTPS are saved', async () => {
   render(<DisplayRoute />);
   await connect('http://shop.example.com');
+  expect(screen.getByTestId('display-store-error').getAttribute('role')).toBe('alert');
   expect(screen.getByTestId('display-store-error').textContent).toBe('Use https://. Plain http:// is only allowed for localhost and private network addresses.');
   expect(localStorage.setItem).not.toHaveBeenCalled();
   await connect('ftp://x');

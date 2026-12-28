@@ -324,12 +324,16 @@ describe('Settings › Printing on a native till', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(native.print.mock.calls[0][0]).toContain('<title>Receipt</title>');
-    expect((await screen.findByTestId('settings-receipt-template-thermal-58mm-print-status')).textContent).toBe('Sent to Print dialog');
+    const status = await screen.findByTestId('settings-receipt-template-thermal-58mm-print-status');
+    expect(status.textContent).toBe('Sent to Print dialog');
+    expect(status.getAttribute('role')).toBeNull();
   });
   it('a refused template Test print says so', async () => {
     native.print.mockRejectedValue(new Error('cancelled'));
     render(wrap(<ReceiptTemplatesGroup session={session()} />));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
-    expect((await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status')).textContent).toBe("Couldn't print. Try again.");
+    const status = await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status');
+    expect(status.textContent).toBe("Couldn't print. Try again.");
+    expect(status.getAttribute('role')).toBe('alert');
   });
 });
