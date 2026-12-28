@@ -80,7 +80,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
-  const createdCustomer = useRef<Customer | null>(null);
+  const editorSession = useRef<{ current: Customer | null } | null>(restoreId ? { current: null } : null);
   const columns = useCustomerColumns(defaultStorage(), session.baseUrl, session.email);
   const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -177,7 +177,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   function closeEditor() {
     if (restoreId || (editing && editing !== 'new')) router.setParams({ customerId: undefined });
     setRestoreId(null);
-    createdCustomer.current = null;
+    editorSession.current = null;
     setEditing(null);
   }
 
@@ -195,7 +195,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       {connector.createCustomer && <Tooltip>
         <TooltipTrigger asChild>
           <IconButton testID="customers-add" accessibilityLabel="Add customer"
-            onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
+            onPress={() => { editorSession.current = { current: null }; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
         </TooltipTrigger>
         <TooltipContent><ButtonText>Add new customer</ButtonText></TooltipContent>
       </Tooltip>}
@@ -234,7 +234,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         loadMore();
       }}>
       <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => {
-        createdCustomer.current = null;
+        editorSession.current = { current: null };
         setRestoreId(null);
         setTab('view');
         setEditing(customer);
@@ -286,10 +286,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
+            const created = editorSession.current!;
             if (editing === 'new') {
               const added = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
                 update: connector.updateCustomer && ((id, patch) => connector.updateCustomer!(context, id, patch)) },
-                values, billing, shipping, createdCustomer, (saved) => {
+                values, billing, shipping, created, (saved) => {
                 setList((list) => list.customers.some((customer) => customer.id === saved.id)
                   ? { ...list, customers: list.customers.map((customer) => customer.id === saved.id ? saved : customer) }
                   : { customers: [saved, ...list.customers], total: list.total === undefined ? undefined : list.total + 1 });
@@ -305,7 +306,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
                 toast.show(updated.name);
               }
             }
-            closeEditor();
+            if (editorSession.current === created) closeEditor();
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
           <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
