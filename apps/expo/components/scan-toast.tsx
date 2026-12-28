@@ -5,6 +5,7 @@ import { Circle, Path } from 'react-native-svg';
 import { Button, createSvgIcon, InfoCircleIcon, Text, Toast, ToastDescription, ToastTitle } from '@tallyui/components';
 import type { VariantSummary } from '@tallyui/core';
 import { PRODUCTS_SCAN_MATCHES } from '../lib/products-area';
+import type { SyncState } from '../lib/use-replicated-products';
 import { WarningIcon } from './offline-toast';
 import { COUNTING_DRAWER } from './price-check-banner';
 
@@ -21,13 +22,17 @@ export const ADDED_TO_CART_TOAST_MS = 4_000;
 
 export type ScanToastState = { kind: 'added'; description: string } | { kind: 'not-found'; code: string }
   | { kind: 'add-failed'; name: string; reason?: string }
-  | { kind: 'unavailable'; code: string }
+  | { kind: 'unavailable' | 'loading' | 'update-failed'; code: string }
   | { kind: 'counting' } | { kind: 'paid' }
   | { kind: 'several'; count: number; code: string }
   | { kind: 'out-of-stock'; name: string; code: string }
   | { kind: 'tapped'; name: string; count: number }
   | { kind: 'too-short'; code: string; minChars: number }
   | { kind: 'scanned'; code: string; count: number };
+
+// What the Sale can say about a code it didn't find, by the state of its product updates.
+const SCAN_MISS_KIND = { synced: 'not-found', offline: 'unavailable', connecting: 'loading', syncing: 'loading', error: 'update-failed' } as const;
+export const scanMiss = (pullState: SyncState, code: string): ScanToastState => ({ kind: SCAN_MISS_KIND[pullState], code });
 
 /**
  * The added toast's second line: the product name, then " · " and the variant's label when it has one — its option
@@ -53,7 +58,7 @@ export function useScanToast() {
     const wait = { tapped: ADDED_TO_CART_TOAST_MS, added: SCAN_ADDED_TOAST_MS, scanned: SCAN_TOAST_MS,
       counting: SCAN_ALERT_TOAST_MS, paid: SCAN_ALERT_TOAST_MS,
       several: SCAN_ALERT_TOAST_MS,
-      unavailable: SCAN_ALERT_TOAST_MS, 'add-failed': SCAN_ALERT_TOAST_MS,
+      unavailable: SCAN_ALERT_TOAST_MS, loading: SCAN_ALERT_TOAST_MS, 'update-failed': SCAN_ALERT_TOAST_MS, 'add-failed': SCAN_ALERT_TOAST_MS,
       'too-short': SCAN_ALERT_TOAST_MS,
       'not-found': SCAN_ALERT_TOAST_MS, 'out-of-stock': SCAN_ALERT_TOAST_MS }[next.kind];
     timer.current = setTimeout(clear, wait);
@@ -72,7 +77,7 @@ export function ScanToast({ toast, onViewStatus }: { toast: ScanToastState; onVi
   const pointerEvents = toast.kind === 'tapped' ? 'none' : undefined;
   const success = toast.kind === 'tapped' || toast.kind === 'added' || (toast.kind === 'scanned' && toast.count > 0);
   const info = toast.kind === 'counting';
-  const unavailable = toast.kind === 'unavailable';
+  const unavailable = toast.kind === 'unavailable' || toast.kind === 'update-failed';
   const destructive = unavailable || toast.kind === 'add-failed';
   // An opaque surface with a tone layer on it, as the offline toast: it floats over the till, which must not show through.
   return <Toast testID="scan-toast" {...(success || info ? { accessibilityLiveRegion: 'polite' as const } : { accessibilityRole: 'alert' as const })}
@@ -87,12 +92,15 @@ export function ScanToast({ toast, onViewStatus }: { toast: ScanToastState; onVi
         : toast.kind === 'several' ? 'Several matches'
         : toast.kind === 'add-failed' ? "Couldn't add to cart"
         : unavailable ? 'Scanning unavailable'
+        : toast.kind === 'loading' ? 'Products are still loading'
         : toast.kind === 'out-of-stock' ? `${toast.name} out of stock`
         : toast.kind === 'scanned' || toast.kind === 'too-short' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
       {toast.kind !== 'tapped' && !info && toast.kind !== 'paid' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count)
         : toast.kind === 'several' ? `${PRODUCTS_SCAN_MATCHES(toast.count)} — ${toast.code}`
         : toast.kind === 'too-short' ? `Barcode must be at least ${toast.minChars} characters long`
         : toast.kind === 'add-failed' ? (toast.reason ? `${toast.name} — ${toast.reason}` : toast.name)
+        : toast.kind === 'loading' ? `${toast.code} — not on this device yet. Scan it again in a moment`
+        : toast.kind === 'update-failed' ? `${toast.code} — Not on this device, and the last product update failed`
         : unavailable ? `${toast.code} — Not on this device, and the store can’t be searched while offline`
         : toast.kind === 'added' ? toast.description : toast.kind === 'out-of-stock' ? toast.code : `${toast.code} — not in this store`}</ToastDescription>}
     </View>

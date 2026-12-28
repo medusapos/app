@@ -3435,6 +3435,21 @@ describe('ProductsScreen search code miss', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
+  it.each([
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('Enter on an unknown code while %s says so and keeps the search', async (state, text) => {
+    const { products } = vi.mocked(useReplicatedProducts).mock.results.at(-1)!.value as Replicated;
+    cleanup();
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products }));
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NOPE1' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+    expect(search.value).toBe('NOPE1');
+  });
+
   it('Enter on a product name shows no toast and keeps the search', () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     for (const term of ['Shirt', 'shir']) {
@@ -4412,6 +4427,36 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     });
 
     it('still adds a known wedge code to the cart', () => {
+      wedgeScan('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    });
+  });
+
+  describe.each([
+    ['connecting', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('while the product pull is %s', (state, text) => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      blurSearch();
+    });
+
+    it('says what it knows about an unknown code, keeps it in search and leaves the cart empty', () => {
+      const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+      try {
+        wedgeScan('NOPE1');
+        expect(feedback.mock.calls.map(([, outcome]) => outcome)).toEqual(['failure']);
+      } finally { feedback.mockRestore(); }
+      expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('NOPE1');
+      noShirtLine();
+    });
+
+    it('still adds a known code to the cart', () => {
       wedgeScan('AB123');
       expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
       expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
