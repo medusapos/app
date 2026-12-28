@@ -1019,7 +1019,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
           cartSide={cartSettings.settings.cartSide} phone={phone} online={online}
-          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} storeBaseUrl={session.baseUrl} />
+          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency).catch(error => {
+            if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+            return null;
+          })} storeBaseUrl={session.baseUrl} />
         <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
     </View>

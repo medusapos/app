@@ -13,8 +13,17 @@ it('does not request a list on plugin contract 7', async () => {
   expect(fetchImpl).not.toHaveBeenCalled();
 });
 
-it.each([404, 500])('returns null on HTTP %i', async status => {
+it.each([403, 404, 500])('returns null on HTTP %i', async status => {
   expect(await readStoreCoupons(session, 8, 'EUR', reply(body, status))).toBeNull();
+  expect(await readCouponListing(session, 17, reply(body, status))).toBeNull();
+  expect(await readCouponPage(session, 33, firstPage, reply(body, status))).toBeNull();
+});
+
+it('rejects all three coupon reads when the session has ended', async () => {
+  const error = { name: 'ConnectorUnauthorizedError', code: 'unauthorized', status: 401 };
+  await expect(readStoreCoupons(session, 8, 'EUR', reply(body, 401))).rejects.toMatchObject(error);
+  await expect(readCouponListing(session, 17, reply(body, 401))).rejects.toMatchObject(error);
+  await expect(readCouponPage(session, 33, firstPage, reply(body, 401))).rejects.toMatchObject(error);
 });
 
 it('returns null on a network error', async () => {
@@ -22,12 +31,15 @@ it('returns null on a network error', async () => {
 });
 
 it('aborts the fetch and returns null on timeout', async () => {
-  const pending = vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {}));
+  let finish!: (response: Response) => void;
+  const pending = vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(resolve => { finish = resolve; }));
   const result = readStoreCoupons(session, 8, 'EUR', pending, 20);
   const signal = pending.mock.calls[0]?.[1]?.signal;
   expect(signal?.aborted).toBe(false);
   expect(await result).toBeNull();
   expect(signal?.aborted).toBe(true);
+  finish(new Response(null, { status: 401 }));
+  expect(await result).toBeNull();
 });
 
 it('requests the currency with staff auth and returns the coupons and truncation flag', async () => {
