@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Platform, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
+import { Platform } from 'react-native';
 import { analyzeScanTrace, createWedgeDetector, stripBoundary, useWedgeRule, WEDGE_END_OF_SCAN_MS, type TraceKey } from '@tallyui/pos';
 import type { ScannerSettings } from './scanner-settings';
 
@@ -84,12 +84,12 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'C
 // stripped code when Enter ends a buffer that counts as a scan. Any other named key (Backspace, arrows, Tab…)
 // empties the buffer, so an edit can never leave a stale one behind.
 export function useWedgeScanField(settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void):
-  (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => void {
+  (event: { nativeEvent: { key: string; timeStamp?: number } }) => void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
   const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const trace = useRef<TraceKey[]>([]);
-  return useCallback((event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
+  return useCallback((event: { nativeEvent: { key: string; timeStamp?: number } }) => {
     const key = event.nativeEvent.key;
     if (MODIFIER_KEYS.has(key)) return;
     if (key === 'Enter') {
