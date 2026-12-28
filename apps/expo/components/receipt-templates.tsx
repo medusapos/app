@@ -168,7 +168,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
         </View>
         <View className="gap-3 border-t border-border p-4">
           {status === 'sent' ? <Text testID="receipt-template-print-status" className="text-sm text-muted-foreground">Sent to Print dialog</Text>
-            : status === 'failed' ? <Text testID="receipt-template-print-status" className="text-sm text-destructive">Couldn't print. Try again.</Text>
+            : status === 'failed' ? <Text role="alert" testID="receipt-template-print-status" className="text-sm text-destructive">Couldn't print. Try again.</Text>
               : null}
           <View className="flex-row flex-wrap gap-2">
             <Button testID="receipt-template-test-print" disabled={status === 'printing'} onPress={() => testPrint(preview.page)}>

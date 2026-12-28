@@ -177,6 +177,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     ? { accessibilityRole: 'button' as const, focusable: true,
         className: `${className ?? ''} web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2` }
     : { accessibilityRole: Platform.OS === 'web' ? undefined : 'button' as const, focusable: Platform.OS === 'web' ? false : undefined, className };
+  const receiptButtonProps = chipProps();
   // A plain View then: react-native-web's Pressable stops Enter on the row, and v2 still opens the focused row on Enter.
   const RowPress = (chevronOpens ? View : Pressable) as typeof Pressable;
   const loading = items.length === 0 && loadingLabel !== undefined;
@@ -239,7 +240,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
     const without = reopensWithoutCoupons(order);
     const notices = <OrderSyncNotices order={order} stuck={stuck}>
-    {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
+    {state?.failed && <TableText role="alert" testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
     {onResume && order.reopenedAt !== undefined && <>
       <TableText testID={`${row}-reopened`}>Reopened as a parked sale.</TableText>
       <Button size="sm" className="self-start" testID={`${row}-resume`} disabled={state?.busy} onPress={() => run(() => onResume(order))}>
@@ -452,8 +453,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={cellClass(id)}>
                 {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Tooltip delayDuration={150}>
                   <TooltipTrigger asChild>
-                    <Pressable testID={`${row}-receipt-button`} role={undefined}
-                      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                    <Pressable testID={`${row}-receipt-button`} role={undefined} {...receiptButtonProps}
+                      tabIndex={receiptButtonProps.focusable === false ? -1 : undefined}
                       accessibilityLabel={`Print receipt for order ${cells.number}`}
                       onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
                       <ReceiptIcon size={18} className="text-muted-foreground" />

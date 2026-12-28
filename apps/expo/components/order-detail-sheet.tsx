@@ -238,7 +238,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         customerSlot={<View testID="order-detail-notices" className="gap-1">
           {/* The notices OrdersList showed under each sale. */}
           <OrderSyncNotices order={order} stuck={stuck} retryLabel="Sync">
-            {terminalRefusalText(order) ? <Text testID="order-detail-terminal-refusal" className="text-destructive">
+            {terminalRefusalText(order) ? <Text role="alert" testID="order-detail-terminal-refusal" className="text-destructive">
               {terminalRefusalText(order)}</Text> : null}
           </OrderSyncNotices>
         </View>}

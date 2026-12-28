@@ -884,7 +884,7 @@ export default function ProductsAreaScreen() {
         sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} /></PriceRowPress.Provider>
     </Card> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
-      <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
+      <Text role="alert" className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
       {loaded.retry ? <Button variant="outline" testID="products-retry" onPress={loaded.retry}><Text>Retry</Text></Button> : null}
     </View> : null}
     </EdgeSwipeBack>

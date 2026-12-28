@@ -131,6 +131,7 @@ describe('order detail Sync (row 10.3)', () => {
     expect(actions.getByTestId('order-detail-close')).toBeTruthy();
     expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.getByTestId('order-detail-terminal-refusal').textContent).toBe(TERMINAL_REFUSAL_TEXT);
+    expect(screen.getByTestId('order-detail-terminal-refusal').getAttribute('role')).toBe('alert');
   });
 
   it('a sale refused invalid_quantity shows no Sync and explains the refused lines', async () => {

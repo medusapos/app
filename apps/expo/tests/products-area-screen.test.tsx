@@ -549,6 +549,7 @@ describe('ProductsAreaScreen', () => {
     });
     await mountRead();
     expect(screen.getByTestId('products-error').textContent).toBe('Medusa API error: 500');
+    expect(screen.getByTestId('products-error').getAttribute('role')).toBe('alert');
     expect(reads.size).toBe(1);
     await act(async () => { fireEvent.click(screen.getByTestId('products-retry')); });
     expect(reads.size).toBe(2);
@@ -3973,6 +3974,7 @@ describe('the Regular price edit', () => {
     const input = await openInput(productEdit);
     await typeAndBlur(input, '12.50');
     const notice = await screen.findByTestId('product-edit-notice-v1');
+    expect(notice.getAttribute('role')).toBe('alert');
     expect(notice.textContent).toContain('This store does not let you edit products.');
     expect(input.value).toBe('10.00');
     expect(sync).not.toHaveBeenCalled();
@@ -3998,6 +4000,7 @@ describe('the Regular price edit', () => {
     await mountRead();
     await typeAndBlur(await openInput(productEdit), 'abc');
     expect(screen.getByTestId('product-edit-error-v1').textContent).toBe('Enter a number.');
+    expect(screen.getByTestId('product-edit-error-v1').getAttribute('role')).toBe('alert');
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
@@ -4074,6 +4077,24 @@ describe('the Stock count edit', () => {
     fireEvent.change(input, { target: { value: text } });
     await act(async () => { fireEvent.blur(input); });
   };
+
+  it('names editable prices and stock counts with the product and its variant attributes', async () => {
+    const { catalogue } = setUp();
+    const shirt = { ...products[1], title: 'Shirt', options: [{ id: 'size', title: 'Size', values: [{ value: 'M' }, { value: 'L' }] }],
+      variants: products[1].variants.map((variant, index) => {
+        const size = index === 0 ? 'M' : 'L';
+        return { ...variant, title: size, stock: { status: 'in_stock', quantity: 2 }, options: [{ option_id: 'size', value: size }] };
+      }) };
+    publishCatalogue({ ...catalogue, products: [shirt] });
+    await mountRead();
+    fireEvent.click(screen.getByTestId('product-variations-p4'));
+    for (const [id, size] of [['v4a', 'M'], ['v4b', 'L']]) {
+      expect(screen.getByRole('textbox', { name: `Regular price of Shirt · ${size} (Size: ${size})` }))
+        .toBe(screen.getByTestId(`product-edit-basePrice-${id}`));
+      expect(screen.getByRole('textbox', { name: `Stock of Shirt · ${size} (Size: ${size})` }))
+        .toBe(screen.getByTestId(`product-edit-stockOnHand-${id}`));
+    }
+  });
 
   it('S1: a tracked variant row has a stock input, an untracked one and a product row none', async () => {
     setUp();
@@ -4179,6 +4200,7 @@ describe('the Stock count edit', () => {
     store.quantity = 7;
     await typeAndBlur(input, '9');
     const notice = await screen.findByTestId('product-edit-stock-notice-v1');
+    expect(notice.getAttribute('role')).toBe('alert');
     expect(notice.textContent).toContain('The store has changed this to 7. Nothing was saved.');
     expect(input.value).toBe('7');
     expect(sync).not.toHaveBeenCalled();
@@ -4215,6 +4237,7 @@ describe('the Stock count edit', () => {
     for (const invalid of ['-1', '1.5', '9007199254740992']) {
       await typeAndBlur(input, invalid);
       expect(screen.getByTestId('product-edit-stock-error-v1').textContent).toBe('Enter a whole number of 0 or more.');
+      expect(screen.getByTestId('product-edit-stock-error-v1').getAttribute('role')).toBe('alert');
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();
