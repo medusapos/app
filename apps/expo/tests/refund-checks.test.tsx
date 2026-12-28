@@ -39,6 +39,8 @@ it('shows only outstanding checks and opens the pressed check', () => {
   expect(container.firstChild).toBeNull();
   rerender(<RefundChecksBlock checks={[check]} {...props} />);
   const row = screen.getByTestId('refund-check-row');
+  expect(screen.queryByTestId('refund-check-loader')).toBeNull();
+  expect(screen.queryByTestId('refund-check-error')).toBeNull();
   expect(REFUND_CHECK_KIND_TEXT).toEqual({
     stripe_more: 'Stripe refunded more than the store recorded',
     stripe_less: 'Stripe refunded less than the store recorded',
