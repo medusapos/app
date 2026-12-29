@@ -9,6 +9,7 @@ import { ClearLocalDataGate, ClearLocalDataRow } from '../components/clear-local
 import { CLEAR_FLAG_KEY, CLEAR_OFFLINE, CLEAR_UPDATE_NEEDED, clearAllLocalData, reloadPage } from '../lib/clear-local-data';
 import { draftsCollection, openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
+import { loadReceiptEmailQueue, receiptEmailQueueKey, removeQueuedReceiptEmail } from '../lib/receipt-email-queue';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { SettingsFlatContext, SettingsStackedContext } from '../lib/settings-layout';
@@ -326,6 +327,31 @@ describe('ClearLocalDataRow', () => {
     expect(screen.getByTestId('clear-local-data-refused').textContent).toBe(CLEAR_UPDATE_NEEDED);
     await confirm();
     expect(stored.has(CLEAR_FLAG_KEY)).toBe(false);
+  });
+
+  const queueEmails = (baseUrl: string, ...statuses: ('pending' | 'failed')[]) => stored.set(receiptEmailQueueKey(baseUrl), JSON.stringify(
+    statuses.map((status, i) => ({ saleId: `sale-${i}`, email: 'ana@test.com', queuedAt: i, attempts: 1, nextAttemptAt: 0, status }))));
+
+  it('names waiting and failed receipt emails, live, and keeps the two-step confirm', async () => {
+    queueEmails('https://store.test', 'pending', 'failed');
+    queueEmails('https://other.test', 'pending');
+    await section();
+    expect(warning()).toBe('Your server already has your sales.');
+    expect(line(1)).toBe("2 receipt emails haven't been sent and will be lost.");
+    const [first] = loadReceiptEmailQueue(localStorage, 'https://store.test');
+    act(() => { removeQueuedReceiptEmail(localStorage, 'https://store.test', first); });
+    expect(line(1)).toBe("1 receipt email hasn't been sent and will be lost.");
+    expect(screen.queryByTestId('clear-local-data-word')).toBeNull();
+    expect(screen.queryByTestId('clear-local-data-approve')).toBeNull();
+    await confirm();
+    expect(stored.get(CLEAR_FLAG_KEY)).toBe('1');
+  });
+
+  it("does not count another store's receipt emails", async () => {
+    queueEmails('https://other.test', 'pending');
+    await section();
+    expect(warning()).toBe('Nothing is waiting to be sent, so your server already has your sales.');
+    expect(line(1)).toBeUndefined();
   });
 
   it('an open till warns and needs the typed word', async () => {
