@@ -27,7 +27,7 @@ import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { filterChipIcon, filterGroupIcon } from '../components/filter-chip-icons';
-import { SavedFilterBar } from '../components/saved-filter-buttons';
+import { SavedFilterArea, SavedFilterBar } from '../components/saved-filter-buttons';
 import { AddQuickFilter } from '../components/add-quick-filter';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
@@ -77,6 +77,7 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
+import { heldSettings } from '../lib/held-settings';
 import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
@@ -427,8 +428,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl),
   })));
-  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(defaultStorage(), session.baseUrl);
-  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(defaultStorage(), session.baseUrl);
+  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(heldSettings, session.baseUrl);
+  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(heldSettings, session.baseUrl);
   const onViewStateError = (error: unknown) => console.warn('Could not load or save the catalogue view:', error);
   const onViewStateChange = (change: CatalogueViewState) => {
     const next = withCatalogueSort(change);
@@ -595,8 +596,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
+  const printing = usePrintingSettings(heldSettings, session.baseUrl, session.email);
+  const cartSettings = useCartSettings(heldSettings, session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
@@ -808,7 +809,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   }), [catalogueTraits, traitContext, productSettings.tableColumns, pricing.currency]);
   const anyOnSale = useMemo(() => sorted.some((doc) => isOnSale(doc, traits, pricing.currency)), [sorted, traits, pricing.currency]);
   const onSale = anyOnSale && saleFilters.onSale;
-  const savedButtons = useSavedFilterButtons(defaultStorage(), session.baseUrl);
+  const savedButtons = useSavedFilterButtons(heldSettings, session.baseUrl);
   const current = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, onSale, tag: saleFilters.tag, collection: saleFilters.collection }),
     [viewState.categoryId, onSale, saleFilters.tag, saleFilters.collection]);
   // The bar lights from stored picks and drops picks no product carries.
@@ -915,7 +916,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
     {/* tileLayout: v2's poster tile, the picture or its initial with the words over its foot (AUDIT 3). */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
-    <View testID="catalogue-area" {...captureSearchKeys} className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
+    <SavedFilterArea testID="catalogue-area" {...captureSearchKeys} className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
@@ -964,7 +965,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         readiness: !online ? 'Offline — only products already on this device will scan.'
           : catalogueState === 'loading' ? 'Sync is still starting — some products may not be found yet.' : undefined,
         scanCount: camera.scanCount, height: cameraHeight.height, onHeightChange: cameraHeight.save }} />
-    </View>
+    </SavedFilterArea>
     {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
     {quiet ? <View testID="sync-status-quiet" />
       : <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />}

@@ -238,6 +238,14 @@ An order in `leftOut.orderIds` leaves only the sales count. It stays in the clos
 
 **What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.
 
+### What a closure doesn't count (2026-12-27, medusapos/app#1986)
+
+`GET /tally/v1/closures/{id}` answers with `unlisted`: the session's sales, refunds and cash movements that its closure doesn't count (plugin contract 40). Before, the only sign was a warning in the store's log.
+
+The list is worked out when it is read, with the same rules that choose what a closure counts. Nothing is stored, and no figure, close or refusal changes. So a sale that arrives after the close appears in it, and one that the closure would count now leaves it: a sale that was unfinished at the close and is finished later, when the closure names it or it was received before a reopening, and a named sale that arrives late. The stored figures keep the amount they had. When they are the store's own, they lack that sale while the list no longer shows it. The till's own figures have a sale the closure names already.
+
+A sale or refund that another closure names, or received before a reopening, is shown with that closure's number (when several do, the one stored first has it), but not added to the totals: its money belongs to that closure, so no sale is totalled in two lists. A payment that names a session stays with that session. A closure that stored the till's own figures has the unfinished sales and refunds it names in them, so those aren't listed. (An unfinished sale or refund that an earlier closure names too is still totalled in that closure's list.) For a reopened session such figures start from the cash counted at the reopening, while the list takes everything received before it as counted; there it is only a hint. Lists that contradict each other aren't sorted out here either (see above): a payment that another closure both holds and leaves out appears in no list. The read is bounded: at most the newest 1,000 of each kind are totalled and 50 are shown. A failure while reading the list never hides the closure.
+
 ## Amendment to closure figures: a held payment the store has recorded (2026-12-28)
 
 This replaces “the closure’s method and amount apply” (2026-12-25). A closure states a held payment as the till saw it. When the store has recorded that payment, a wrong or changed statement would change the expected cash: 0.01 stated for a cash payment of 10.00 took 9.99 off it and hid the shortage.

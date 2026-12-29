@@ -21,6 +21,8 @@ async function start(page: Page) {
   // Two loads give the till page a page of the till before it.
   await page.goto('/orders');
   await expect(page.getByPlaceholder('Search Orders', { exact: true })).toBeVisible();
+  // Orders still writes its address just after it appears. A load that starts right then can leave that entry with the next page's address.
+  await settle(page);
   await page.goto('/');
   await expect(page.getByText(/Up to date · /)).toBeVisible();
   await addE2E1(page);

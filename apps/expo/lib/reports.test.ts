@@ -79,6 +79,17 @@ describe('closureTableRow', () => {
     expect(closureTableRow(closure({ breakdowns: { register_name: '', closed_by_name: '' } }), {}))
       .toMatchObject({ registerName: 'register', cashierName: '—' });
   });
+  it.each([
+    ['ana@store.test', { 'ana@store.test': 'Ana Diaz' }, 'Ana Diaz'],
+    ['ana@store.test', { 'ben@store.test': 'Ben' }, 'ana@store.test'],
+    ['ana@store.test', undefined, 'ana@store.test'],
+    ['Ana (stored)', { 'ana@store.test': 'Ana Diaz' }, 'Ana (stored)'],
+    [undefined, { 'ana@store.test': 'Ana Diaz' }, '—'],
+    ['', { 'ana@store.test': 'Ana Diaz', '': 'Nobody' }, '—'],
+  ])('names the closer stored as %j with known names %j: %s', (stored, names, expected) => {
+    const row = closure({ closed_by: 'ana@store.test', breakdowns: stored === undefined ? {} : { closed_by_name: stored } });
+    expect(closureTableRow(row, {}, names).cashierName).toBe(expected);
+  });
   it('falls back to the local day of the closed time when the business day is absent', () => {
     const row = closure({ business_day: undefined, closed_at: new Date(2026, 10, 8, 23, 30).toISOString() });
     expect(closureTableRow(row, {}).day).toBe('2026-11-08');

@@ -28,6 +28,7 @@ import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { heldSettings } from '../lib/held-settings';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useAddressStep } from '../lib/use-address-step';
@@ -96,8 +97,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
   const editorSession = useRef<{ current: Customer | null } | null>(restoreId ? { current: null } : null);
-  const columns = useCustomerColumns(defaultStorage(), session.baseUrl, session.email);
-  const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
+  const columns = useCustomerColumns(heldSettings, session.baseUrl, session.email);
+  const [sort, setSort] = useAreaSort(heldSettings, session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
