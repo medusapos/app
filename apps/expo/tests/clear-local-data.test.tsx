@@ -448,7 +448,7 @@ describe('ClearLocalDataRow', () => {
       vi.mocked(useNetworkOnline).mockReturnValue(false);
       await sales('pending');
       await section();
-      scrolls('warning', 'refused');
+      scrolls('warning', 'warning-1', 'refused');
     });
   });
 });
