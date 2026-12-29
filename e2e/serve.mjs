@@ -6,10 +6,13 @@ const port = Number(process.env.E2E_APP_PORT ?? 8099);
 const appRoot = process.env.E2E_APP_ROOT ?? 'apps/expo';
 const root = resolve(appRoot, 'dist');
 const config = JSON.parse(await readFile(resolve(appRoot, 'vercel.json'), 'utf8'));
-const headers = config.routes.find(({ src, headers }) => src === '/(.*)' && headers).headers;
-// A code file that isn't there: the same 404 as on Vercel, never the app's HTML.
-const missing = config.routes.find(({ status }) => status === 404);
-const missingPath = new RegExp(`^${missing.src}$`);
+// Releases up to v0.2.0, which the carry-over test serves, list `headers` instead of `routes`.
+const headers = config.routes
+  ? config.routes.find(({ src, headers }) => src === '/(.*)' && headers).headers
+  : Object.fromEntries(config.headers.find(({ source }) => source === '/(.*)').headers.map(({ key, value }) => [key, value]));
+// A code file that isn't there: the same 404 as on Vercel, never the app's HTML. Those older releases have no such rule.
+const missing = config.routes?.find(({ status }) => status === 404);
+const missingPath = missing && new RegExp(`^${missing.src}$`);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
@@ -27,7 +30,7 @@ createServer(async (req, res) => {
       return;
     }
     if (!(await stat(file).catch(() => null))?.isFile()) {
-      if (missingPath.test(path)) {
+      if (missingPath?.test(path)) {
         res.writeHead(404, missing.headers).end();
         return;
       }
