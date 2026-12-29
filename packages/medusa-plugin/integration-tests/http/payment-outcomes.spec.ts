@@ -1350,6 +1350,47 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it('S19 adds the missing transactions of two parts only when both are old', async () => {
+      const { entry } = await sell('uncertain')
+      for (const amount of [4, 6]) {
+        stopBeforeTransaction()
+        expect(await adminPost(entry, 'capture', { amount })).toBeGreaterThanOrEqual(400)
+      }
+      const ids = await captureIds(entry), parts = { ...stoppedB, captures: [4, 6] }
+      expect(await picture(entry)).toEqual(parts)
+      for (const young of [4, 6]) {
+        await age(entry)
+        await pg()('capture').where({ payment_id: (await paymentOf(entry)).id, amount: young }).update({ created_at: new Date() })
+        await sweep()
+        expect(await picture(entry)).toEqual(parts)
+      }
+      await age(entry)
+      for (const _ of [1, 2]) {
+        await sweep()
+        expect(await picture(entry)).toEqual({ ...recorded, captures: [4, 6], transactions: [['capture', 4], ['capture', 6]] })
+        expect((await transactionsOf(entry)).map((found: any) => found.reference_id).sort()).toEqual(ids)
+      }
+    })
+
+    it.each(['first', 'second'])('S20 adds only the transaction that is missing when the %s of two parts was interrupted', async stopped => {
+      const { entry } = await sell('uncertain')
+      for (const [part, amount] of [['first', 4], ['second', 6]] as const) {
+        if (part === stopped) stopBeforeTransaction()
+        const status = await adminPost(entry, 'capture', { amount })
+        if (part === stopped) expect(status).toBeGreaterThanOrEqual(400)
+        else expect(status).toBe(200)
+      }
+      const ids = await captureIds(entry)
+      expect((await transactionsOf(entry)).map(({ amount }: any) => amount)).toEqual([stopped === 'first' ? 6 : 4])
+      await age(entry)
+      for (const _ of [1, 2]) {
+        await sweep()
+        expect(await picture(entry)).toEqual({ ...recorded, captures: [4, 6], transactions: [['capture', 4], ['capture', 6]] })
+        expect((await transactionsOf(entry)).map((found: any) => found.reference_id).sort()).toEqual(ids)
+        expect((await leg(entry).first()).needs_person).toBeNull()
+      }
+    })
+
     // The order's full amount: the larger of the till's exact total and Medusa's own from its second version on (#2012).
     /** A sale of 20.00 with a coupon of 10.00, paid with a card of 10.00. */
     async function sellWithCoupon(mode: Mode, options: SaleOptions = {}) {
@@ -1507,6 +1548,19 @@ medusaIntegrationTestRunner({
       await setTillTotals(entry)
       await pg()('order_summary').where({ order_id: entry.orderId }).where('version', '>', 1).update({ deleted_at: new Date() })
       expect(await medusaRecord(container, entry.orderId, id)).toMatchObject({ onTop: false, booked: false })
+    })
+
+    it("F12 leaves room for Medusa's fractions of a minor unit, and for no more", async () => {
+      stopAfterStripe()
+      const { entry } = await sell(), { id } = await paymentOf(entry)
+      await setTillTotals(entry)
+      for (const [total, onTop] of [['9.9963', false], ['9.994', true]] as const) {
+        for (const { id: summary, totals } of await pg()('order_summary').where({ order_id: entry.orderId }).where('version', '>', 1))
+          await pg()('order_summary').where({ id: summary }).update({ totals: {
+            ...totals, current_order_total: Number(total), raw_current_order_total: { value: total, precision: 20 },
+          } })
+        expect(await medusaRecord(container, entry.orderId, id)).toMatchObject({ onTop, booked: false })
+      }
     })
 
     const UNREACHED = 'Medusa did not finish a capture that never reached Stripe. The payment is captured again.'

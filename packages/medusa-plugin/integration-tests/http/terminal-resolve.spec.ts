@@ -415,6 +415,21 @@ medusaIntegrationTestRunner({
       expect((await found(sale)).checks).toBe(0)
     })
 
+    it('F28 a refund larger than the part on the order is refused', async () => {
+      const sale = await sell('held'), { id: paymentId } = await paymentOf(sale)
+      await post(`/admin/payments/${paymentId}/capture`, { amount: 4 })
+      stopAfterStripe()
+      expect((await api.post(`/admin/payments/${paymentId}/capture`, { amount: 6 }, { headers, validateStatus: () => true })).status).toBe(500)
+      await age(sale)
+      await payByHand(sale, 6)
+      const before = await books(sale), id = refundAtStripe(sale, 500)
+      expect(before).toMatchObject({ paid: 10, transactions: [4, 6], captures: [{}, {}] })
+      expect(await applyStripe(id).then(() => 'no refusal', (error: Error) => error.message))
+        .toContain(`Stripe refund ${id} of 500 does not fit: Medusa refunded 0, Stripe counted 500, captured 400`)
+      expect(await pg()('refund').where({ payment_id: paymentId })).toEqual([])
+      expect(await books(sale)).toEqual(before)
+    })
+
     it('F22 a refund of a recorded payment is noted and can be applied', async () => {
       const sale = await sell('recorded'), found = refundCheck(), id = refundAtStripe(sale)
       await sweep()
@@ -428,10 +443,11 @@ medusaIntegrationTestRunner({
     it('F22 a refund of a payment without any capture row is still noted', async () => {
       const { sale } = await settled('held'), found = refundCheck()
       fakeStripe.setIntentStatus(sale.pi, 'succeeded')
-      refundAtStripe(sale)
+      const id = refundAtStripe(sale)
       await sweep()
       expect((await books(sale)).captures).toEqual([])
       expect(await found(sale)).toEqual({ notes: [['stripe_more', 1000, 0]], markers: 0, lines: 1, checks: 1 })
+      expect(await applyStripe(id).then(() => 'no refusal', (error: Error) => error.message)).toContain('does not fit: Medusa refunded 0, Stripe counted 1000, captured 0')
     })
   },
 })
