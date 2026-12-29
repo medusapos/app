@@ -67,19 +67,34 @@ describe('fetchStoreSettings', () => {
     expect((await fetchStoreSettings(session, fetchImpl)).location).toEqual(settings.location);
   });
   it.each([
-    [undefined, 'No stock location on the default sales channel.'],
-    [Response.json({ saleChannel: { id: 'sc_plugin' } }), "No stock location on the plugin's sales channel."],
+    [undefined, 'The default sales channel has no stock location. Connect one in Medusa Admin under Settings, Locations & Shipping.'],
+    [Response.json({ saleChannel: { id: 'sc_plugin' } }), "The plugin's sales channel has no stock location. Connect one in Medusa Admin under Settings, Locations & Shipping."],
   ] as const)('reports the channel missing a stock location: %s → %s', async (info, message) => {
     const bodies = resources();
     bodies[1] = { sales_channel: { stock_locations: [] } };
     await expect(fetchStoreSettings(session, fetcher(bodies, info))).rejects.toMatchObject({
-      code: 'misconfigured', message,
+      code: 'misconfigured', message, page: 'locations',
     });
+  });
+  it.each<[string, number, Record<string, unknown>, string, string]>([
+    ['default currency', 0, { stores: [{ name: 'Shop', default_sales_channel_id: 'sc_1', supported_currencies: [{ currency_code: 'usd', is_default: false }] }] },
+      'The store has no default currency. Set one in Medusa Admin under Settings, Store.', 'store'],
+    ['default sales channel', 0, { stores: [{ name: 'Shop', default_sales_channel_id: null, supported_currencies: [{ currency_code: 'eur', is_default: true }] }] },
+      'The store has no default sales channel. Set one in Medusa Admin under Settings, Store.', 'store'],
+    ['name', 0, { stores: [{ name: null, default_sales_channel_id: 'sc_1', supported_currencies: [{ currency_code: 'eur', is_default: true }] }] },
+      'The store has no name. Set one in Medusa Admin under Settings, Store.', 'store'],
+    ['country at its stock location', 1, { sales_channel: { stock_locations: [{ id: 'loc_1', name: 'European Warehouse', address: null }] } },
+      'The stock location has no country. Set its address in Medusa Admin under Settings, Locations & Shipping.', 'locations'],
+  ])('a store without a %s says what to set, and where', async (_missing, index, body, message, page) => {
+    const bodies = resources();
+    bodies[index] = body;
+    await expect(fetchStoreSettings(session, fetcher(bodies))).rejects.toMatchObject({ code: 'misconfigured', message, page });
   });
   it('rejects an advertised location outside the channel', async () => {
     const fetchImpl = fetcher(resources(), Response.json({ saleChannel: { id: 'sc_1', stockLocationId: 'loc_9' } }));
     await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({
-      code: 'misconfigured', message: "The plugin's stock location is not on its sales channel.",
+      code: 'misconfigured', page: 'locations',
+      message: "The plugin's stock location is not connected to its sales channel. Connect it in Medusa Admin under Settings, Locations & Shipping.",
     });
   });
   it('uses the default channel and first location when /info answers 500', async () => {
@@ -96,7 +111,7 @@ describe('fetchStoreSettings', () => {
   });
   it('still maps a 500 to unreachable', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 500 }));
-    await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({ code: 'unreachable', page: undefined });
   });
   it('reads the store name, default currency, first location, sales channel, region names and tax rate names for display, with no price-preference reads', async () => {
     const fetchImpl = fetcher([...resources(), { tax_regions: [
@@ -177,7 +192,7 @@ describe('fetchStoreSettings', () => {
       vi.fn<() => Promise<Response>>().mockResolvedValue(new Response(null, { status: 503 })),
     ]) {
       await expect(fetchStoreSettings(session, fetchImpl)).rejects.toBeInstanceOf(StoreSettingsError);
-      await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({ code: 'unreachable' });
+      await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({ code: 'unreachable', page: undefined });
     }
   });
   it.each([
