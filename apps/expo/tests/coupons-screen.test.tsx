@@ -818,11 +818,13 @@ describe('CouponsScreen', () => {
     expect(screen.queryByTestId('coupons-filter-clear-all')).toBeNull();
   });
 
-  it('on contract 17 the area asks for all=true and lists inactive and expired codes with their status and usage', async () => {
+  it('on contract 17 the area asks for all=true and lists inactive, used-up and expired codes with their status and usage', async () => {
     contract17();
-    await mount(() => json(listBody([inactive, { ...inactive, code: 'ENDED', id: 'promo_2', status: 'active', usage: { used: 5, limit: 5 } }])));
+    const usedUp = { ...inactive, code: 'USEDUP', id: 'promo_2', status: 'active', usage: { used: 5, limit: 5 } };
+    await mount(() => json(listBody([inactive, usedUp, { ...usedUp, code: 'ENDED', id: 'promo_3', endsAt: '2020-01-01T00:00:00.000Z' }])));
     expect(fetchStub).toHaveBeenCalledWith('https://store.test/tally/v1/promotions?all=true', expect.anything());
     expect([cell('SAVE10', 'active'), cell('SAVE10', 'usage')]).toEqual(['Inactive', '1 / 100']);
+    expect([cell('USEDUP', 'active'), cell('USEDUP', 'usage')]).toEqual(['Used up', '5 / 5']);
     expect([cell('ENDED', 'active'), cell('ENDED', 'usage')]).toEqual(['Expired', '5 / 5']);
   });
 
