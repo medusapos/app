@@ -23,6 +23,7 @@ import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_PAGE_PLUGIN_CONTRACT, COUPON_STATUS
 import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { useNetworkOnline } from '../lib/use-network-online';
 import type { Session } from '../lib/session';
 import { readCouponListing, readCouponPage, type CouponListing } from '../lib/store-coupons';
 
@@ -148,6 +149,14 @@ function CouponsList({ session }: { session: Session }) {
     setPageQuery(paged ? q.trim() : '');
     setReads((count) => count + 1);
   };
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // When the network comes back, press Retry for a list that couldn't load. After a refused sign-in, signing in reads it.
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned && list.state === 'error' && unauthorizedQuery === null) readAgain();
+  }, [online]);
   const loaded = list.state === 'ready' ? list.coupons : [];
   const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;
   const canLoadMore = hasMore && more !== 'loading' && !refreshing && pageQuery === needle && list.query === needle;
