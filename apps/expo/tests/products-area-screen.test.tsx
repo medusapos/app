@@ -413,6 +413,11 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“hat”']))).toBeTruthy();
   });
 
+  it.each([[1, "The only product doesn't match “hat”, In Stock"], [2, 'None of the 2 products match “hat”, In Stock'],
+    [12345, 'None of the 12,345 products match “hat”, In Stock']])('words an empty list of %i products', (total, sentence) => {
+    expect(PRODUCTS_NONE_MATCH(total, ['“hat”', 'In Stock'])).toBe(sentence);
+  });
+
   it('Clear filters empties the search and turns In stock and On sale off', () => {
     sessionState.session = session;
     publishCatalogue(sale());

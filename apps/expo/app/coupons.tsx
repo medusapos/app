@@ -33,6 +33,7 @@ export const NO_STORE_COUPONS_TEXT = 'No coupons yet';
 export const NO_COUPONS_DESCRIPTION = 'Coupons you create in Medusa Admin will appear here.';
 export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
 export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
+export const NO_MATCH_YET_TEXT = 'No matches so far. There are more coupons to load.';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
@@ -188,14 +189,14 @@ function CouponsList({ session }: { session: Session }) {
     <Button variant="outline" testID="coupons-retry" onPress={() => readAgain()}><ButtonText>Retry</ButtonText></Button>
   </>);
   else if (pendingSearch && shown.length === 0) body = centred(<Text testID="coupons-searching" className="text-sm text-muted-foreground">Searching…</Text>);
-  else if (loaded.length === 0 && !serverQuery) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
+  else if (loaded.length === 0 && !serverQuery && !hasMore) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
-    <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
-    <Button variant="ghost" size="sm" testID={filtered ? 'coupons-clear-filters' : 'coupons-clear-search'}
+    <Text testID="coupons-no-match" className="text-sm text-foreground">{hasMore ? NO_MATCH_YET_TEXT : filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
+    {(filtered || needle !== '') && <Button variant="ghost" size="sm" testID={filtered ? 'coupons-clear-filters' : 'coupons-clear-search'}
       onPress={() => { setQuery(''); if (filtered) setFilters({}); }}>
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
-    </Button>
+    </Button>}
   </>);
   const scroller = <ScrollView ref={resetScrollPosition} testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
     scrollEventThrottle={16}

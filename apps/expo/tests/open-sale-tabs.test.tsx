@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { resetCardReaderStoreForTests } from '../lib/card-reader';
+import * as scanFeedback from '../lib/scan-feedback';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -212,6 +213,31 @@ it('shows the current sale on the till after the two parked sales', async () => 
   expect(within(current!).getByTestId(/-age$/).textContent).toBe('now');
   for (const id of ids) expect(list.getByTestId(`open-orders-row-${id}-state`).textContent).toBe('Parked');
 });
+
+it.each([[1280, 'tap'], [1280, 'scan'], [390, 'scan']] as const)(
+  'at %i px a %s the sale refuses behind the Open orders list gives its reason in a toast', async (width, source) => {
+    overflowTabs();
+    const [first] = await parkTwo();
+    const draft = (await parkedDrafts()).find(({ id }) => id === first)!;
+    const payment = { id: 'leg', method: 'external', status: 'captured', amountMinor: 100, takenAt: '2026-12-29T09:00:00.000Z' };
+    await draft.incrementalPatch({ data: JSON.stringify({ ...JSON.parse(draft.data), payments: [payment] }) });
+    await act(async () => { fireEvent.click(await screen.findByTestId(`open-sale-tab-${first}`)); });
+    await waitFor(() => expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true'));
+    if (width === 390) {
+      act(() => setWindowWidth(width, 844));
+      fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
+    }
+    fireEvent.click(await screen.findByTestId('open-orders-count'));
+    expect(await screen.findByTestId('open-orders-list')).toBeTruthy();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      if (source === 'tap') add();
+      else for (const key of ['B', 'L', 'U', 'E', 'Enter']) fireEvent.keyDown(document.body, { key });
+      await waitFor(() => expect(screen.getByTestId('scan-toast').textContent)
+        .toBe("Couldn't add to cartShirt — A payment was taken on this sale. Cancel the payment before changing the sale."));
+      expect(feedback.mock.calls.map(([, outcome]) => outcome)).toEqual(source === 'tap' ? [] : ['failure']);
+    } finally { feedback.mockRestore(); }
+  });
 
 it('a row switches to its sale and closes the list', async () => {
   overflowTabs();
