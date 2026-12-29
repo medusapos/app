@@ -19,6 +19,7 @@ import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
+import { loadCashierNames } from '../lib/cashiers';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
 import { closureStats } from '../lib/closure-stats';
@@ -26,7 +27,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closureCashierOptions, closureDays, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -126,9 +127,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const chosenRegister = closureFilters.registerId ?? boundRegisterId ?? registers[0]?.id ?? null;
   const ownRegister = !!boundRegisterId && chosenRegister === boundRegisterId;
   const showsToday = showsTodayClosures(range, today, ownRegister);
-  const cashierNames = loadApprovers(defaultStorage(), session.baseUrl);
-  const names = { ...cashierNames, ...Object.fromEntries(rows.flatMap((row) => row.closed_by
-    && typeof row.breakdowns.closed_by_name === 'string' ? [[row.closed_by, row.breakdowns.closed_by_name]] : [])) };
+  // Approvers are known by their Medusa user id, the till's own cashiers by the email they signed in with.
+  const cashierNames = { ...loadCashierNames(defaultStorage(), session.baseUrl), ...loadApprovers(defaultStorage(), session.baseUrl) };
+  const names = { ...cashierNames, ...Object.fromEntries(rows.flatMap((row) => {
+    const name = closedByName(row, (id) => cashierNames[id]);
+    return row.closed_by && name ? [[row.closed_by, name]] : [];
+  })) };
   const cashierOptions = closureCashierOptions([...rows.flatMap((row) => row.closed_by ? [row.closed_by] : []), ...historyCashiers], names);
   const shownRows = byCashier(rows, cashierId, (row) => row.closed_by);
   // v2's open session heads Today: the register strip's own session, kept to the chosen cashier like the closures.
@@ -146,7 +150,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
     closures: listedOwn, earlier: listedEarlier, local: closures });
   function ownTableRow(row: Closure) {
-    const tableRow = closureTableRow(row, registerNames);
+    const tableRow = closureTableRow(row, registerNames, cashierNames);
     const storeId = storeIdOf(row);
     if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
     else tableRow.unsynced = true;

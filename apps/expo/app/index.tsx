@@ -77,6 +77,7 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
+import { heldSettings } from '../lib/held-settings';
 import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
@@ -427,8 +428,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl),
   })));
-  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(defaultStorage(), session.baseUrl);
-  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(defaultStorage(), session.baseUrl);
+  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(heldSettings, session.baseUrl);
+  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(heldSettings, session.baseUrl);
   const onViewStateError = (error: unknown) => console.warn('Could not load or save the catalogue view:', error);
   const onViewStateChange = (change: CatalogueViewState) => {
     const next = withCatalogueSort(change);
@@ -595,8 +596,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
+  const printing = usePrintingSettings(heldSettings, session.baseUrl, session.email);
+  const cartSettings = useCartSettings(heldSettings, session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);

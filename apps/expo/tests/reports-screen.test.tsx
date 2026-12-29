@@ -178,6 +178,18 @@ describe('register strip', () => {
         .toBe(`Closed ${formatClosureDate(lastClosure.closed_at, ctx).time} · ${name}`);
     });
 
+    it.each([
+      ['ana@store.test', 'Ana Diaz'], ['ben@store.test', 'ben@store.test'], ['Ana (stored)', 'Ana (stored)'], [undefined, 'Cashier'],
+    ])('names the closer of a closed register, stored as %s: %s', (stored, name) => {
+      rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Diaz');
+      const lastClosure = closure({ closed_at: yesterday, closed_by: stored?.includes('@') ? stored : 'ana@store.test',
+        breakdowns: stored ? { closed_by_name: stored } : {} });
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, lastClosure } });
+      mount();
+      expect(screen.getByTestId('register-strip-since').textContent).toMatch(/^Closed /);
+      expect(screen.getByTestId('register-strip-since').textContent?.split(' · ')[1]).toBe(name);
+    });
+
     it('omits the closed line without a last closure', () => {
       render(<RegisterStrip register={useRegister().register} ctx={ctx} />);
       expect(screen.queryByTestId('register-strip-since')).toBeNull();
