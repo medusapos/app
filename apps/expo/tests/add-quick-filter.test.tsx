@@ -110,6 +110,19 @@ it('waits for a category even with On sale set and saves the named conditions on
   expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
 });
 
+it('keeps the preview of a long name inside the dialog, on one line', () => {
+  mount(); open(); click('quick-filter-start-scratch');
+  const long = 'n'.repeat(80);
+  typeName(long);
+  const preview = get('add-quick-filter-preview');
+  const text = preview.firstElementChild!;
+  const { whiteSpace, textOverflow, overflowX } = getComputedStyle(text);
+  expect(preview.textContent).toBe(long);
+  expect([whiteSpace, textOverflow, overflowX]).toEqual(['nowrap', 'ellipsis', 'hidden']);
+  expect(preview.className.split(' ')).toContain('max-w-full');
+  expect(text.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
+});
+
 it('adds Low stock with only a stock sort and disables it in the usual order', () => {
   mount(); open(); click('quick-filter-starter-low-stock');
   expect((get('add-quick-filter-name') as HTMLInputElement).value).toBe('Low stock');
