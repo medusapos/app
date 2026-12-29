@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { AlertCircleIcon, CheckIcon } from '@tallyui/components';
+import type { ReceiptTemplateId } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { AppText as Text } from './app-text';
 
@@ -21,7 +22,7 @@ export function useSavedMark(): { mark: MarkOutcome | null; show: (stored: boole
 }
 
 /** v2's mark beside a setting: "Saved", or "Not saved" when this device refused to store the choice. */
-export function SavedMark({ name, outcome = 'saved' }: { name: 'theme' | 'scale' | 'icons' | 'fonts' | 'till-name' | 'default-customer'; outcome?: MarkOutcome }) {
+export function SavedMark({ name, outcome = 'saved' }: { name: 'theme' | 'scale' | 'icons' | 'fonts' | 'till-name' | 'default-customer' | 'receipt-template' | `receipt-printer-${ReceiptTemplateId}`; outcome?: MarkOutcome }) {
   const failed = outcome === 'failed', Icon = failed ? AlertCircleIcon : CheckIcon, color = failed ? 'text-destructive' : 'text-success';
   // The key mounts a new element when the outcome changes, so a screen reader announces the alert.
   return <View key={outcome} testID={`${outcome}-${name}`} role={failed ? 'alert' : 'status'} className="flex-row items-center gap-1">

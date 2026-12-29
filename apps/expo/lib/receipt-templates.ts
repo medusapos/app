@@ -35,11 +35,17 @@ export function loadReceiptTemplate(storage: SessionStorage | null, baseUrl: str
   } catch { return 'standard'; }
 }
 
-export function saveReceiptTemplate(storage: SessionStorage | null, baseUrl: string, id: ReceiptTemplateId): void {
-  // Gift follows the v2 rule "The pick lasts for that sale only."
-  if (id === 'gift') return;
-  storage?.setItem(PREFIX + baseUrl, JSON.stringify(id));
+/** Whether the device stored it. After a refused write the listeners hear nothing: the choice stays what the device holds. */
+function store(storage: SessionStorage | null, key: string, value: unknown): boolean {
+  if (!storage) return false;
+  try { storage.setItem(key, JSON.stringify(value)); } catch { return false; }
   listeners.forEach((listener) => listener());
+  return true;
+}
+
+export function saveReceiptTemplate(storage: SessionStorage | null, baseUrl: string, id: ReceiptTemplateId): boolean {
+  // Gift follows the v2 rule "The pick lasts for that sale only."
+  return id !== 'gift' && store(storage, PREFIX + baseUrl, id);
 }
 
 // The template a document shows: the till's saved default until one is picked. v2: "The pick lasts for that sale only."
@@ -65,11 +71,9 @@ export function loadReceiptPrinter(storage: SessionStorage | null, baseUrl: stri
   return typeof id === 'string' && id ? id : null;
 }
 
-export function saveReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, printerId: string | null): void {
-  if (!storage) return;
+export function saveReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId, printerId: string | null): boolean {
   const { [templateId]: _replaced, ...others } = receiptPrinters(storage, baseUrl);
-  storage.setItem(PRINTER_PREFIX + baseUrl, JSON.stringify(printerId === null ? others : { ...others, [templateId]: printerId }));
-  listeners.forEach((listener) => listener());
+  return store(storage, PRINTER_PREFIX + baseUrl, printerId === null ? others : { ...others, [templateId]: printerId });
 }
 
 export function useReceiptPrinter(storage: SessionStorage | null, baseUrl: string, templateId: ReceiptTemplateId) {

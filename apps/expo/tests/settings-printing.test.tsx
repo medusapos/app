@@ -101,6 +101,21 @@ function classes(node: Element): string[] {
   return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
 }
 
+const marks = () => screen.queryAllByTestId(/^(saved|failed)-/).map((mark) => [mark.dataset.testid, mark.getAttribute('role'), mark.textContent]);
+/** The device refuses every write from here on. */
+const refuseWrites = () => { localStorage.setItem = () => { throw new Error('denied'); }; };
+/** Picks an option of a select and returns what its handler threw. */
+async function pick(select: string, option: string) {
+  const thrown: unknown[] = [];
+  const listen = (event: ErrorEvent) => { event.preventDefault(); thrown.push(event.error); };
+  window.addEventListener('error', listen);
+  try {
+    fireEvent.click(screen.getByTestId(select));
+    fireEvent.click(await screen.findByTestId(`${select}-option-${option}`));
+  } finally { window.removeEventListener('error', listen); }
+  return thrown;
+}
+
 describe('Settings › Printing', () => {
   it('on a wide window lists Printing between Tax and Card readers and shows its section', async () => {
     setWindowWidth(1280, 800);
@@ -243,6 +258,45 @@ describe('Settings › Printing › Receipt templates', () => {
     fireEvent.click(option);
     expect(screen.getByTestId('settings-receipt-default-template').textContent).toBe('Thermal Receipt (58mm)');
     expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-58mm');
+  });
+
+  it.each([1280, 390])('at %i px another default template shows Saved after its select, and the current one writes nothing', async (width) => {
+    setWindowWidth(width, 844);
+    params.section = 'printing';
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    const select = 'settings-receipt-default-template';
+    const write = vi.spyOn(localStorage, 'setItem');
+    await pick(select, 'standard');
+    expect(write).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
+    await pick(select, 'thermal-80mm');
+    expect(marks()).toEqual([['saved-receipt-template', 'status', 'Saved']]);
+    expect(screen.getByTestId(select).parentElement!.nextElementSibling).toBe(screen.getByTestId('saved-receipt-template'));
+    expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-80mm');
+  });
+
+  it('a refused default template shows Not saved and stays on the stored one', async () => {
+    saveReceiptTemplate(localStorage, baseUrl, 'thermal-80mm');
+    setWindowWidth(1280, 800);
+    params.section = 'printing';
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    refuseWrites();
+    expect(await pick('settings-receipt-default-template', 'thermal-58mm')).toEqual([]);
+    expect(marks()).toEqual([['failed-receipt-template', 'alert', 'Not saved']]);
+    expect(screen.getByTestId('settings-receipt-default-template').textContent).toBe('Thermal Receipt (80mm)');
+    expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-80mm');
+  });
+
+  it('saving answers whether the device stored the choice, and never stores Gift', () => {
+    expect(saveReceiptTemplate(localStorage, baseUrl, 'thermal-80mm')).toBe(true);
+    expect(saveReceiptTemplate(localStorage, baseUrl, 'gift')).toBe(false);
+    expect(loadReceiptTemplate(localStorage, baseUrl)).toBe('thermal-80mm');
+    expect(saveReceiptPrinter(localStorage, baseUrl, 'gift', 'counter')).toBe(true);
+    expect(saveReceiptTemplate(null, baseUrl, 'standard')).toBe(false);
+    expect(saveReceiptPrinter(null, baseUrl, 'gift', 'counter')).toBe(false);
+    refuseWrites();
+    expect(saveReceiptTemplate(localStorage, baseUrl, 'standard')).toBe(false);
+    expect(saveReceiptPrinter(localStorage, baseUrl, 'gift', null)).toBe(false);
   });
 
   it('a till that cannot print has no default template row', async () => {
@@ -720,6 +774,48 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(screen.getByTestId(thermal));
     fireEvent.click(await screen.findByTestId(`${thermal}-option-counter`));
     expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-58mm')).toBe('counter');
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBeNull();
+  });
+
+  it.each([1280, 390])("at %i px a template's printer shows Saved at that template only, after its buttons, and the current one writes nothing", async (width) => {
+    await printers.insert(counter);
+    setWindowWidth(width, 844);
+    params.section = 'printing';
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    const thermal = 'settings-receipt-template-thermal-80mm-printer';
+    await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Counter'));
+    const write = vi.spyOn(localStorage, 'setItem');
+    await pick(thermal, 'auto');
+    expect(write).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
+    await pick(thermal, 'counter');
+    expect(marks()).toEqual([['saved-receipt-printer-thermal-80mm', 'status', 'Saved']]);
+    // Last in the row, so a full row wraps the mark and no button.
+    const mark = screen.getByTestId('saved-receipt-printer-thermal-80mm');
+    expect(mark.previousElementSibling).toBe(screen.getByTestId('settings-receipt-template-thermal-80mm-preview'));
+    expect(mark.parentElement!.contains(screen.getByTestId(thermal))).toBe(true);
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBe('counter');
+  });
+
+  it("a refused printer shows Not saved and the template keeps the stored one", async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    const thermal = 'settings-receipt-template-thermal-80mm-printer';
+    await waitFor(() => expect(screen.getByTestId(thermal).textContent).toBe('Auto — Counter'));
+    refuseWrites();
+    expect(await pick(thermal, 'counter')).toEqual([]);
+    expect(marks()).toEqual([['failed-receipt-printer-thermal-80mm', 'alert', 'Not saved']]);
+    expect(screen.getByTestId(thermal).textContent).toBe('Auto — Counter');
+    expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBeNull();
+  });
+
+  it('Auto over a stored printer that is no longer listed removes it and shows Saved', async () => {
+    saveReceiptPrinter(localStorage, baseUrl, 'thermal-80mm', 'gone');
+    await openPrinting();
+    const thermal = 'settings-receipt-template-thermal-80mm-printer';
+    expect(screen.getByTestId(thermal).textContent).toBe('Auto — Print dialog');
+    await pick(thermal, 'auto');
+    expect(marks()).toEqual([['saved-receipt-printer-thermal-80mm', 'status', 'Saved']]);
     expect(loadReceiptPrinter(localStorage, baseUrl, 'thermal-80mm')).toBeNull();
   });
 
