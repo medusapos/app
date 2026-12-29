@@ -53,6 +53,7 @@ npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts
 | The customer paid by card and again another way, both payments still stand, and Stripe has the money | Refund the card payment in Stripe yourself, then `end` |
 | The customer paid another way, that payment still stands, and Stripe only holds the card payment | `end`. The hold runs out by itself. If Stripe takes the whole amount after all within 30 days, it is recorded and the log says so |
 | The other payment, or the mark as paid, was given back since, and the customer kept the goods | `record`: the card payment is then the only one for the goods. When Stripe only holds it, this charges the card. Medusa's figure for money owed is wrong afterwards, see below |
+| Stripe shows the payment as incomplete: it has not taken the money and doesn't hold it | `record`: it charges nothing then and closes the payment as failed. If the order was marked as paid for this card payment, the customer still owes the money |
 | The card payment belongs on the order as well | `record`; when Stripe only holds it, this charges the card |
 
 - `end` changes nothing in Medusa. When Stripe has the money, the till counts the payment as captured. When Stripe only holds it, the till counts it as failed.
