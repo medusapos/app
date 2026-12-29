@@ -37,6 +37,7 @@ it.each([
   'app/_layout.tsx', 'app/login.tsx',
   ...['account-button', 'about-dialog', 'app-frame', 'app-scale', 'app-text', 'clear-local-data', 'font-choice', 'gate-screen',
     'icon-choice', 'live-tab-gate', 'register-close', 'saved-mark', 'shortcuts-sheet', 'sign-in-again', 'later-screen',
+    'setting-not-saved-toast', 'offline-toast', 'customer-saved-toast',
   ].map((name) => `components/${name}.tsx`),
   'lib/icon-choice.ts', 'lib/settings-layout.tsx',
 ])('%s takes no value from @tallyui/components', (file) => {

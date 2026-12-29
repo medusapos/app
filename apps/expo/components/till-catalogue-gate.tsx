@@ -13,10 +13,11 @@ import { EarlierSaleNote } from './earlier-sale-note';
 import { UpdateRequired, usePluginContract } from './update-required';
 import { demoTillChoice, isDemoAccount } from '../lib/demo';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { defaultStorage, type Session } from '../lib/session';
 import {
   clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice, saveCachedPricing,
-  saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings,
+  saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, type StoreSetupPage,
 } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 
@@ -26,6 +27,7 @@ const SETTINGS_RETRYING = "Can't reach the store's settings yet. Retrying…";
 const TILL_SETUP_TITLE = 'Set up this till';
 // The settings reads have no time limit of their own, so a loading message this old offers Sign out.
 const SLOW_LOADING_MS = 5000;
+const SETUP_PAGE_NAMES: Record<StoreSetupPage, string> = { store: 'Store', locations: 'Locations', regions: 'Regions' };
 const MENU_HEADER = { headerLeft: () => <FrameMenuButton /> };
 // The router keeps a message's header options after it is gone, so the demo message clears the loading one's menu button.
 const DEMO_HEADER = { headerLeft: () => null };
@@ -72,7 +74,7 @@ export function StoreSettingsGate(props: GateProps) {
       });
     }).catch(() => {});
   }
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const online = useNetworkOnline();
@@ -96,7 +98,7 @@ export function StoreSettingsGate(props: GateProps) {
       if (error instanceof StoreSettingsError && error.code === 'unauthorized') onUnauthorized();
       else if (error instanceof StoreSettingsError && error.code === 'forbidden') onNoPosAccess();
       else {
-        setError(error.message);
+        setError(error);
         setOffline(error instanceof StoreSettingsError && error.code === 'unreachable');
       }
     });
@@ -105,9 +107,10 @@ export function StoreSettingsGate(props: GateProps) {
   // Only a conclusive too-old plugin replaces the POS; a pending or inconclusive read renders as before.
   if (plugin.latched) return props.hidden ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
-  if (!settings) return props.hidden ? null : <SettingsMessage kind={error === null ? 'loading' : 'failed'} text={error ?? 'Loading store settings…'}
+  if (!settings) return props.hidden ? null : <SettingsMessage kind={error === null ? 'loading' : 'failed'} text={error?.message ?? 'Loading store settings…'}
+    adminLink={error instanceof StoreSettingsError && error.page ? { baseUrl: session.baseUrl, page: error.page } : undefined}
     actions={error === null ? {} : { Retry: () => setAttempt(attempt + 1) }} signOut={props.signOut} />;
-  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? null : error}
+  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline || !error ? null : error.message}
     retrySettings={error !== null ? () => setAttempt((n) => n + 1) : undefined} />;
 }
 
@@ -125,13 +128,20 @@ function SlowSignOut({ signOut }: { signOut: () => void }) {
   return slow ? <SignOutButton signOut={signOut} /> : null;
 }
 
-function SettingsMessage({ kind, text, actions = {}, signOut }: { kind: 'loading' | 'failed' | 'demo'; text: string; actions?: Record<string, () => void>; signOut: () => void }) {
+function MessageButton({ role = 'button', label, onPress }: { role?: 'button' | 'link'; label: string; onPress: () => void }) {
+  return <Pressable accessibilityRole={role} onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>;
+}
+
+function SettingsMessage({ kind, text, actions = {}, adminLink, signOut }: { kind: 'loading' | 'failed' | 'demo'; text: string; actions?: Record<string, () => void>;
+  adminLink?: { baseUrl: string; page: StoreSetupPage }; signOut: () => void }) {
   return <>
     <Stack.Screen options={kind === 'demo' ? DEMO_HEADER : MENU_HEADER} />
     <EarlierSaleNote />
-    <View dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4">
-      <Text role={kind === 'failed' ? 'alert' : undefined} className={kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{text}</Text>
-      {Object.entries(actions).map(([label, onPress]) => <Pressable key={label} accessibilityRole="button" onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>)}
+    <View dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4 px-6">
+      <Text role={kind === 'failed' ? 'alert' : undefined} className={`text-center ${kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>{text}</Text>
+      {Object.entries(actions).map(([label, onPress]) => <MessageButton key={label} label={label} onPress={onPress} />)}
+      {adminLink ? <MessageButton role="link" label={`Open ${SETUP_PAGE_NAMES[adminLink.page]} in Medusa Admin`}
+        onPress={() => openMedusaAdmin(medusaAdminUrl(adminLink.baseUrl, adminLink.page))} /> : null}
       {kind === 'failed' ? <SignOutButton signOut={signOut} /> : null}
       {kind === 'loading' ? <SlowSignOut signOut={signOut} /> : null}
     </View>
@@ -213,6 +223,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
       // No region in the choice: Medusa's default region, which wins again after any pick, so only Retry.
       const region = store.initial?.region;
       return <SettingsMessage kind="failed" signOut={signOut} text={`Stock location ${settings.location.name} is in ${country.toUpperCase()}, which ${region ? `region ${regionNames.current.get(region) ?? region}` : 'the store\'s default region'} does not cover.`}
+        adminLink={{ baseUrl: session.baseUrl, page: 'regions' }}
         actions={region ? { Retry: again, 'Choose another region': () => { clearSettingsRegion(defaultStorage(), session.baseUrl); again(); } } : { Retry: again }} />;
     }
     if (autoChooseDemo) return <SettingsMessage kind="demo" signOut={signOut} text="Setting up the demo till…" />;

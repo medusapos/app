@@ -46,6 +46,7 @@ import {
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
+import { heldSettings } from '../lib/held-settings';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { useProductPermissions } from '../lib/product-edit-permission';
@@ -633,7 +634,7 @@ export default function ProductsAreaScreen() {
   [rows, products, activeCategoryIds, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
   const items = useMemo(() => filterProductAreaRows(chipRows, search), [chipRows, search]);
   // v2's Variations choice is the Sale's own setting: 'list' opens a product in place, 'popover' is Expanded rows here.
-  const { settings: productSettings, save: saveProductSettings } = useProductSettings(defaultStorage(), session?.baseUrl ?? '');
+  const { settings: productSettings, save: saveProductSettings } = useProductSettings(heldSettings, session?.baseUrl ?? '');
   const inPlace = productSettings.variations === 'list';
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);

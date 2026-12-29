@@ -1,6 +1,7 @@
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
+import type { MedusaAdminPage } from './medusa-admin';
 import { NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
 
@@ -103,8 +104,12 @@ export function withTaxNames(order: PosOrder, labels: Record<number, string>): P
   return order.taxByRate ? { ...order, taxByRate: order.taxByRate.map((row) => labels[row.ratePpm] ? { ...row, label: labels[row.ratePpm] } : row) } : order;
 }
 
+/** The Medusa Admin pages where a store that isn't set up for the till is put right. */
+export type StoreSetupPage = Extract<MedusaAdminPage, 'store' | 'locations' | 'regions'>;
+
 export class StoreSettingsError extends Error {
-  constructor(readonly code: 'unauthorized' | 'forbidden' | 'unreachable' | 'misconfigured', message: string) { super(message); }
+  /** `page`: where in Medusa Admin the missing setting is set; only a 'misconfigured' store has one. */
+  constructor(readonly code: 'unauthorized' | 'forbidden' | 'unreachable' | 'misconfigured', message: string, readonly page?: StoreSetupPage) { super(message); }
 }
 const CACHE_PREFIX = 'medusapos.settings.';
 // Per store, like the settings cache; signing out clears neither.
@@ -138,12 +143,14 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   const currencies = isRecord(store) && Array.isArray(store.supported_currencies) ? store.supported_currencies : [];
   const defaultCurrency = currencies.filter(isRecord).find((entry) => entry.is_default === true);
   if (!defaultCurrency || typeof defaultCurrency.currency_code !== 'string' || !defaultCurrency.currency_code) {
-    throw new StoreSettingsError('misconfigured', 'No default currency configured.');
+    throw new StoreSettingsError('misconfigured', 'The store has no default currency. Set one in Medusa Admin under Settings, Store.', 'store');
   }
   if (!isRecord(store) || typeof store.default_sales_channel_id !== 'string' || !store.default_sales_channel_id) {
-    throw new StoreSettingsError('misconfigured', 'No default sales channel configured.');
+    throw new StoreSettingsError('misconfigured', 'The store has no default sales channel. Set one in Medusa Admin under Settings, Store.', 'store');
   }
-  if (typeof store.name !== 'string') throw new StoreSettingsError('misconfigured', 'No store name configured.');
+  if (typeof store.name !== 'string') {
+    throw new StoreSettingsError('misconfigured', 'The store has no name. Set one in Medusa Admin under Settings, Store.', 'store');
+  }
   const currency = defaultCurrency.currency_code.toUpperCase();
   let channelId = store.default_sales_channel_id;
   let channelFromPlugin = false;
@@ -162,16 +169,18 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
     ? locations.find((entry) => isRecord(entry) && entry.id === stockLocationId)
     : locations[0];
   if (stockLocationId && !location) {
-    throw new StoreSettingsError('misconfigured', "The plugin's stock location is not on its sales channel.");
+    throw new StoreSettingsError('misconfigured',
+      "The plugin's stock location is not connected to its sales channel. Connect it in Medusa Admin under Settings, Locations & Shipping.", 'locations');
   }
   if (!isRecord(location) || typeof location.id !== 'string' || typeof location.name !== 'string') {
     throw new StoreSettingsError('misconfigured', channelFromPlugin
-      ? "No stock location on the plugin's sales channel."
-      : 'No stock location on the default sales channel.');
+      ? "The plugin's sales channel has no stock location. Connect one in Medusa Admin under Settings, Locations & Shipping."
+      : 'The default sales channel has no stock location. Connect one in Medusa Admin under Settings, Locations & Shipping.', 'locations');
   }
   const address = location.address;
   if (!isRecord(address) || typeof address.country_code !== 'string' || !address.country_code) {
-    throw new StoreSettingsError('misconfigured', 'The stock location has no country code.');
+    throw new StoreSettingsError('misconfigured',
+      'The stock location has no country. Set its address in Medusa Admin under Settings, Locations & Shipping.', 'locations');
   }
   const countryCode = address.country_code.toLowerCase();
   const addressLine = [address.address_1, address.city].filter((part) => typeof part === 'string' && part).join(', ') || undefined;

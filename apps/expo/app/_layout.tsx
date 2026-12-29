@@ -18,6 +18,7 @@ import { DeviceScannerProvider } from '../components/device-scanner';
 import { AppFontProvider } from '../components/font-choice';
 import { AppIconSetProvider } from '../components/icon-choice';
 import { LiveTabGate } from '../components/live-tab-gate';
+import { SettingNotSavedToast } from '../components/setting-not-saved-toast';
 import { StorageHealth } from '../components/storage-health';
 import { installLogSinks } from '../lib/logging';
 import { installRequestMetering } from '../lib/request-metrics';
@@ -66,7 +67,7 @@ function GatedApp() {
 
 export default function RootLayout() {
   // Phone sheets end above the device's home indicator.
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   // Runs after the first screen shows, so the till, printing, payments and refunds are in memory before anyone needs
   // them, also when the network goes.
   useEffect(startLaterScreens, []);
@@ -84,6 +85,7 @@ export default function RootLayout() {
       {/* One root host, after navigation and outside every gate (TallyUI's integration doc at 451a0ca): the
           register panel and movement sheet (Dialog) render here, above the screen's header. */}
       <PortalHost />
+      <SettingNotSavedToast top={top} />
     </SessionProvider></SheetInsetProvider></ClearLocalDataGate></AppIconSetProvider></AppFontProvider></AppScale>
   );
 }

@@ -22,6 +22,35 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A search that finds nothing says what it looked for.** The sale screen names the search, the filters and how many products it looked through, for example “None of the 312 products match “xyz”, On Sale”. One **Clear filters** button empties them all.
 - **Closing an order with unsaved edits asks first.** When you typed in the Edit tab of an order and then close the sheet, press beside it or go to another tab, the app asks “Discard changes?”. **Keep editing** leaves everything as it was. The browser’s own Back button still closes the sheet without asking.
 - **Columns in Orders, Customers and Coupons can be resized.** Drag the right edge of a column's head, or focus it and press the arrow keys. The last column takes the space that is left. The widths go back when you leave the page.
+- **Try again instead of closing.** The Edit tab of an order and the refunds in Reports offer Try again when they couldn't be read. Closures keeps its rows while it reads again after the connection returns.
+- **Reports left open overnight move on.** Today, This Week and the other named periods in Reports and Closures follow the date at midnight; a custom range stays.
+- **Store health keeps the last known versions.** When the store stops answering, the plugin and Medusa versions stay on screen with "(last known)", and Copy debug info says the store isn't answering and when it was last reached.
+- **Settings say when a choice wasn't saved.** Theme, Scale and the default customer show "Not saved" when this device refuses to store them. Close at checks the time when you leave the field, not at every key.
+- **An order with a fee can be re-opened.** Its products go into the new sale, and a line above the cart names the fee that stayed behind.
+- **"Clear all local data" fits a low window.** Its text scrolls, and the title and both buttons stay in view.
+- **Icons and Fonts say "Saved".** They show "Not saved" when this device refuses to store the choice. The cashier's own customer is also used for the session when the device can't store it.
+- **Customers: Back and deleted customers.** Back closes an empty Add Customer form and stays on Customers. Saving a customer who was deleted in the store says so, and the row leaves the list.
+- **An order whose store copy can't be read says so.** The order offers "Try again"; until then its refunds and some actions are missing.
+- **Receipt choices say "Saved".** The receipt template and each template's printer show "Saved", or "Not saved" when this device refuses to store the choice.
+- **Re-open says what it is doing.** An order re-opened while the products are still loading says it waits for them, and a re-opened order says when its discount or shipping isn't on the new sale.
+- **The store's address stays after signing out.** The next cashier finds the address of the store that was left, can change it, and starts in Email. After a wrong password the cursor goes to Password.
+- **A refused product says why.** When the cart is out of sight, a tapped product that can't be added shows the reason, as a scanned one did. A coupon search that found nothing yet says that more can be loaded.
+- **Dialogs fit a low window.** The manager approval, a refund that was sent before, and the list of refused updates scroll when the window is low, with their buttons always in view.
+- **The browser's Back asks first.** With unsaved text in an open customer or order, Back asks whether to discard it. On an order's receipt, Back returns to the order.
+- **Health on a phone.** Under Health, Database shows each kind of record on two lines, so its count and its bar fit a phone. A reload keeps the page of Health you were on.
+- **Small things in a sale.** A custom field that has a name is kept when you close its window. Tags and collections can be searched when you add a quick filter. The coupons offered in a sale show their end date in your language's order.
+- **Customers and Coupons keep their rows when a refresh fails.** The list stays as it was and a message says that it couldn't be refreshed. Before, the rows gave way to an error.
+- **Sign out when the till can't open.** The message shown when the store's settings can't be read, and the screen that sets up a till, offer Sign out. Settings, Card readers now says when it is still loading and when it couldn't be read, with Retry.
+- **Press the words to turn a switch.** In the settings windows of the cart and the tables, the words beside a switch turn it, not only the switch itself.
+- **Orders says when it couldn't load more.** When the next page can't be read, the end of the list says so and offers Try again. An order that can't be opened, and a refund check that can't be repeated, say so too.
+- **Export any period of closures.** On the Closures tab of Reports, Export CSV writes every closure in the list, for any period and register, and says when more can be loaded or when a closure without figures was left out.
+- **Manager approval works from the keyboard.** Enter in Email goes on to Password, and after a refused password the cursor is back in Password. More errors are read out by a screen reader.
+- **The Expires filter fits a phone.** In Coupons the calendar scrolls and Done stays in view at the bottom of the sheet.
+- **Small things in Reports and Settings.** Running total stays chosen when you leave Reports and come back. Choosing the default customer shows Saved.
+- **A new customer stays in the list.** A customer saved while the Customers list was still loading no longer goes missing until the next refresh.
+- **Back in the Checkout on a phone.** The browser's Back goes from the Checkout back to the cart. With a payment already entered it asks first, as ✕ does.
+- **A scan while the products load says so.** A barcode that isn't on the device yet no longer reads "not found": the till says that the products are still loading, or that the last product update failed.
+- **Coupons say why a code no longer works.** A coupon at its limit reads "Used up" and one the store refuses for another reason "Unavailable"; "Expired" is only for a passed end date. Clear local data names receipt emails that haven't been sent, and a lost connection no longer empties the password when you sign in again.
 - **Take stays in view on a phone.** With Split open on a small screen, the Take button lay below the edge and you had to scroll before each payment. The payment screen now scrolls above it, and **Take** and **Complete sale** stay at the bottom, on every screen size.
 - **The Products table tells the tax in a price.** Point at a price, or move to it with the Tab key: it shows “incl. €2.00 tax” or “excl. €2.00 tax”. A price range shows none; open the product to see it for each variant.
 - **A slow save no longer closes the next customer's form.** If you close a customer before the store has answered and open another, the late answer updates the list and leaves the open form and its text alone.
