@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { OrderStatus } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderPage, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
 import { receiptDetailFigures } from './order-detail';
@@ -87,6 +87,31 @@ const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, add
 const rowDetailReads = (context: SyncContext) =>
   ({ context, live: true, sent: 0, applied: new Map<string, number>(), noteSaved: new Map<string, number>() });
 
+// `pages`: the whole pages read from the top of the store's list; Load more asks for the next one.
+type StoreOrdersList = { orders: StoreOrder[]; hasMore: boolean; total?: number; unreadable: number; pages: number };
+
+// A full page that shares no order with the list: orders nobody read may lie between the two.
+const leavesGap = (list: StoreOrdersList, read: StoreOrderPage) => list.orders.length > 0 &&
+  read.orders.length + (read.unreadable ?? 0) >= STORE_ORDERS_PER_PAGE &&
+  !read.orders.some(order => list.orders.some(listed => listed.id === order.id));
+
+// The list after its first `pages` pages were read again: listed orders keep their place, new ones take the answer's.
+function withPagesReread(list: StoreOrdersList, read: StoreOrderPage, pages: number): StoreOrdersList {
+  const answer = { orders: read.orders, hasMore: read.hasMore, total: read.total, unreadable: read.unreadable ?? 0, pages };
+  if (leavesGap(list, read)) return answer;
+  const byId = new Map(read.orders.map(order => [order.id, order]));
+  const orders = list.orders.map(order => byId.get(order.id) ?? order);
+  read.orders.forEach((order, index) => {
+    if (orders.some(listed => listed.id === order.id)) return;
+    const later = new Set(read.orders.slice(index + 1).map(({ id }) => id));
+    const next = orders.findIndex(({ id }) => later.has(id));
+    // With no listed order after it: right after the one before it, or on top when it is the answer's first.
+    orders.splice(next >= 0 ? next : orders.findIndex(({ id }) => id === read.orders[index - 1]?.id) + 1, 0, order);
+  });
+  const covered = pages >= list.pages && orders.length + answer.unreadable <= pages * STORE_ORDERS_PER_PAGE;
+  return covered ? { ...answer, orders } : { ...list, orders, total: read.total };
+}
+
 // The store's orders, page by page, for the search and filters on screen. A newer request drops an older answer,
 // and a change of search, filters or applied count starts again at page 1.
 export function useStoreOrders(session: Session, search: string, filters: OrderFilterValue, appliedCount: number,
@@ -109,7 +134,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const [paging, setPaging] = useState({ query, page: 1, attempt: 0 });
   const page = paging.query === query ? paging.page : 1;
   const attempt = paging.attempt;
-  const [result, setResult] = useState<{ orders: StoreOrder[]; hasMore: boolean; total?: number; unreadable: number } | null>(null);
+  const [result, setResult] = useState<StoreOrdersList | null>(null);
   const [unfiltered, setUnfiltered] = useState<{ context: SyncContext; total?: number }>();
   const [loading, setLoading] = useState(true);
   // A refused list read stays distinct from a list failure until a later read succeeds.
@@ -117,8 +142,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const [failure, setFailure] = useState<StoreOrdersFailure | null>(null);
   const [moreFailed, setMoreFailed] = useState(false);
   const request = useRef(0);
-  const listed = useRef<StoreOrder[]>([]);
-  useEffect(() => { listed.current = result?.orders ?? []; }, [result]);
+  const listed = useRef(result);
+  useEffect(() => { listed.current = result; }, [result]);
   const pass = useRef<(() => void) | null>(null);
   const refreshing = useRef(false);
   const unauthorized = useRef(onUnauthorized);
@@ -226,21 +251,22 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       ? registerContext : context, {
       page, perPage, ...(debounced ? { search: debounced } : {}),
       ...filterQuery });
+    const wholeStore = !debounced && Object.keys(filterQuery).length === 0;
     readPage(page, STORE_ORDERS_PER_PAGE).then((answer) => {
       if (current !== request.current) return;
-      if (!debounced && Object.keys(filterQuery).length === 0) setUnfiltered({ context, total: answer.total });
+      if (wholeStore) setUnfiltered({ context, total: answer.total });
       setResult((before) => page === 1 || !before
-        ? { orders: answer.orders, hasMore: answer.hasMore, total: answer.total, unreadable: answer.unreadable ?? 0 }
+        ? { orders: answer.orders, hasMore: answer.hasMore, total: answer.total, unreadable: answer.unreadable ?? 0, pages: page }
         // A sale between offset reads can push a listed order onto the next page.
         : { orders: [...before.orders, ...answer.orders.filter((order) => !before.orders.some((listed) => listed.id === order.id))],
           hasMore: answer.hasMore, total: answer.total,
-          unreadable: before.unreadable + (answer.unreadable ?? 0) });
+          unreadable: before.unreadable + (answer.unreadable ?? 0), pages: page });
       setRefused(false);
       setFailure(null);
       setLoading(false);
       readBilling(answer.orders.map((order) => order.id));
 
-      resumePass(page);
+      resumePass();
     }, (error: unknown) => {
       if (current !== request.current) return;
       setLoading(false);
@@ -251,29 +277,31 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       }
       if (page > 1) {
         setMoreFailed(true);
-        resumePass(page - 1);
+        resumePass();
         return;
       }
       setFailure(error instanceof CustomerServiceError && error.code === 'network' ? 'network' : 'other');
     });
 
-    function resumePass(loadedPages: number) {
+    function resumePass() {
       const refusePass = () => {
         if (current !== request.current || !pass.current) return;
         pass.current = null;
         unauthorized.current();
       };
       pass.current = async () => {
-        if (!listed.current.length || refreshing.current) return;
+        const list = listed.current;
+        if (!list || refreshing.current) return;
         refreshing.current = true;
         try {
-          const fresh = await readPage(1, Math.min(100, loadedPages * STORE_ORDERS_PER_PAGE));
+          const pages = Math.min(4, // listOrders reads 100 orders at most.
+            Math.max(list.pages, Math.ceil((list.orders.length + list.unreadable) / STORE_ORDERS_PER_PAGE)));
+          const fresh = await readPage(1, pages * STORE_ORDERS_PER_PAGE);
           if (current !== request.current || !pass.current) return;
-          const byId = new Map(fresh.orders.map(order => [order.id, order]));
-          const ids = listed.current.filter(order => byId.has(order.id)).map(order => order.id);
-          if (!ids.length) return;
-          setResult(before => before && { ...before, orders: before.orders.map(order => byId.get(order.id) ?? order) });
-          readBilling(ids, refusePass);
+          if (wholeStore) setUnfiltered({ context, total: fresh.total });
+          if (leavesGap(list, fresh)) setMoreFailed(false);
+          setResult(before => before && withPagesReread(before, fresh, pages));
+          readBilling(fresh.orders.map(order => order.id), refusePass);
         } catch (error) {
           if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') refusePass();
         } finally {
@@ -309,8 +337,9 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     return () => { clearInterval(timer); listener.remove(); };
   }, [active]);
 
-  const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
-  const retryMore = useCallback(() => setPaging({ query, page, attempt: attempt + 1 }), [query, page, attempt]);
+  // A repeated read can move the next page either way, so a new attempt asks even when its number is the last one's.
+  const nextPage = (result?.pages ?? 0) + 1;
+  const loadMore = useCallback(() => setPaging({ query, page: nextPage, attempt: attempt + 1 }), [query, nextPage, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
   // The list and its filters can change while Sync waits for the order.
   const currentList = useRef({ result, status: filters.status, retry });
@@ -350,7 +379,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     loadingMore: loading && page > 1 && (result?.orders.length ?? 0) > 0,
     searchPending: search.trim() !== '' && result !== null && page === 1 && result.orders.length === 0 &&
       (search.trim() !== debounced || loading),
-    unreadable: result?.unreadable ?? 0, loading, failure, moreFailed, loadMore, retryMore, retry, filterFields,
+    unreadable: result?.unreadable ?? 0, loading, failure, moreFailed, loadMore, retryMore: loadMore, retry, filterFields,
     billing: billing.context === context ? billing.byId : NO_BILLING,
     addresses: billing.context === context ? billing.addresses : NO_ADDRESSES,
     editable: billing.context === context ? billing.editable : NO_EDITABLE,
