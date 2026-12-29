@@ -442,6 +442,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     vi.stubGlobal('fetch', terminalStore(null));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.getByTestId('settings-card-readers-failed').getAttribute('role')).toBe('alert');
     expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
     expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();

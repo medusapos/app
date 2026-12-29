@@ -195,7 +195,7 @@ describe('CustomerEditor billing', () => {
       const save = vi.fn().mockResolvedValue(undefined);
       const onUnauthorized = vi.fn();
       render(<CustomerEditor customer={ada} save={save} onUnauthorized={onUnauthorized} loadAddresses={async () => { throw error; }} />);
-      expect(await screen.findByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect((await screen.findByText(BILLING_LOAD_FAILED)).getAttribute('role')).toBe('alert');
       expect(input('Address line 1').readOnly).toBe(true);
       changeForm('Phone number', '123');
       await submit();

@@ -56,8 +56,10 @@ beforeEach(() => {
   updateCustomer.mockReset().mockImplementation(async (_context, _id, patch) => ({ ...ada, ...patch }));
   createCustomer.mockReset().mockResolvedValue({ id: 'nia', name: 'Nia', firstName: 'Nia', email: 'new@example.com' });
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
+  // The editor reads the addresses; a failed read would add an alert of its own.
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ customer: { addresses: [] } }) })));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 const typeQuery = (value: string) => fireEvent.change(screen.getByTestId('customers-search'), { target: { value } });
 const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });

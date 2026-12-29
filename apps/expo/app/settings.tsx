@@ -495,7 +495,7 @@ function StoreReadersGroup({ store, choice, onChoose, onRetry, methodName }: { s
             : null}
       </View>;
     }) : <View className="items-start gap-2 px-4 pb-4">
-      <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
+      <Text testID="settings-card-readers-failed" role="alert" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
       <Button variant="ghost" className="min-h-11" testID="settings-card-readers-retry" disabled={retrying}
         onPress={() => { setRetrying(true); void onRetry().finally(() => setRetrying(false)); }}>
         <TallyText>Retry</TallyText>
