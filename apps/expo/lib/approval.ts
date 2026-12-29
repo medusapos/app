@@ -71,7 +71,7 @@ export function requestDeviceClearApproval(baseUrl: string, token: string, { ema
   options: ApprovalOptions = {}): Promise<Approval & { expiresAt?: string }> {
   return settleApproval(async (fetchWith) => {
     const answer = await postApproval(fetchWith, baseUrl, 'device-clear-approvals', token, { email, password }, DEVICE_CLEAR_REFUSALS,
-      "This store's MedusaPOS plugin can't approve clearing a device yet.");
+      "This store's MedusaPOS plugin can't approve clearing a device yet. Update the plugin on the store.");
     const { approvedBy, approvedByName, expiresAt } = answer;
     if (typeof approvedBy !== 'string' || !approvedBy) throw new ApprovalError('failed', APPROVE_FAILED);
     return { approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : email,
@@ -83,7 +83,7 @@ export function requestReleaseApproval(baseUrl: string, token: string, { email, 
   options: ApprovalOptions = {}): Promise<Approval> {
   return settleApproval(async (fetchWith) => {
     const { approvedBy, approvedByName } = await postApproval(fetchWith, baseUrl, 'release-approvals', token,
-      { email, password }, DEVICE_CLEAR_REFUSALS, "This store's MedusaPOS plugin can't approve a release yet.");
+      { email, password }, DEVICE_CLEAR_REFUSALS, "This store's MedusaPOS plugin can't approve a release yet. Update the plugin on the store.");
     if (typeof approvedBy !== 'string' || !approvedBy) throw new ApprovalError('failed', APPROVE_FAILED);
     return { approvedBy, approvedByName: typeof approvedByName === 'string' && approvedByName ? approvedByName : email };
   }, options);
@@ -146,7 +146,7 @@ async function approve(baseUrl: string, email: string, password: string, fetchIm
       throw new ApprovalError('invalid', "That email and password didn't work.");
     }
     if (error instanceof TypeError) throw new ApprovalError('offline', 'Could not reach the backend.');
-    throw new ApprovalError('failed', error instanceof LoginError ? error.message : "Couldn't check the approval. Try again.");
+    throw new ApprovalError('failed', APPROVE_FAILED);
   }
   let response: Response;
   try {

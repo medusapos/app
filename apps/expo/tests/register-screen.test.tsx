@@ -1248,6 +1248,15 @@ describe('closing the register', () => {
     expect(await closures()).toHaveLength(1);
   });
 
+  it.each(['invalid_session_transition:closed->closed', ''])('a count close that fails with %j says to press Finish closing', async (message) => {
+    registerCollections(store.orders).closures.preInsert(() => { throw new Error(message); }, false);
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await closeWith(await startCount(), '100.00');
+    await screen.findByTestId('register-column-finish-close');
+    expect(screen.getByTestId('close-error').textContent).toBe("The close didn't finish. Press Finish closing.");
+  });
+
   /** Signs out, then in to `target`: another store bound to the same register (so it sees the same session and
    *  closures), or the same store again; RegisterProvider stays mounted, as on native. */
   async function switchStore(target: 'another store' | 'the same store') {
