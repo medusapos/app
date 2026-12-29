@@ -8,7 +8,7 @@ import { version as appVersion } from '../package.json';
 import { storeConfig } from '../lib/config';
 import { feedbackUrl, openFeedbackUrl } from '../lib/feedback-url';
 import { loginErrorMessage } from '../lib/login-errors';
-import type { LoginStage } from '../lib/session';
+import { LoginError, type LoginStage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 export default function LoginScreen() {
@@ -35,6 +35,8 @@ export default function LoginScreen() {
       router.replace('/');
     } catch (err) {
       setError(loginErrorMessage(err));
+      // The cashier types the password again at once, unless they are already correcting the email.
+      if (err instanceof LoginError && err.code === 'invalid_credentials' && !emailRef.current?.isFocused()) passwordRef.current?.focus();
     } finally {
       setStage(null);
       setSigningIn(false);
