@@ -29,6 +29,7 @@ import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
 import { formatOrderDate } from '../lib/format-date';
+import { heldSettings } from '../lib/held-settings';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
@@ -83,8 +84,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const storeOnline = !useStoreOffline();
   const editOrders = useEditOrders(session);
   const [orderEdits, setOrderEdits] = useState(0);
-  const columns = useOrderColumns(defaultStorage(), session.baseUrl, session.email);
-  const [sort, setSort] = useOrderSort(defaultStorage(), session.baseUrl);
+  const columns = useOrderColumns(heldSettings, session.baseUrl, session.email);
+  const [sort, setSort] = useOrderSort(heldSettings, session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
   const outstanding = useOutstandingSales();

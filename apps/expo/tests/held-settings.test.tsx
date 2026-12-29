@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 // Settings the device can't save hold until the app closes, and a toast says so (AUDIT 2, 3, 5, 22).
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import RootLayout from '../app/_layout';
+import CouponsScreen from '../components/coupons-screen';
+import CustomersScreen from '../components/customers-screen';
 import ProductsScreen from '../components/sale-screen';
+import OrdersScreen from '../components/orders-screen';
 import ProductsAreaScreen from '../components/products-screen';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { SettingNotSavedToast } from '../components/setting-not-saved-toast';
@@ -14,6 +17,7 @@ import { heldSettings, resetHeldSettingsForTests } from '../lib/held-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
+import type { Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
@@ -35,7 +39,7 @@ vi.mock('../components/app-frame', async (original) => ({
   ...await original<typeof import('../components/app-frame')>(), AppFrame: () => null,
 }));
 vi.mock('../lib/session-context', async () => ({ useSession: vi.fn(), SessionProvider: (await import('react')).Fragment }));
-vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), OutboxProvider: () => null }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: () => null, OutboxProvider: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/register-context', async (original) => ({
   ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
@@ -160,6 +164,47 @@ it('the layout shows the toast under the status bar, with presses reaching the s
 
 const products = [{ id: 'shirt', title: 'Shirt', status: 'published', tags: [{ id: 'tag', value: 'New' }],
   variants: ['Blue', 'Red'].map((title) => ({ id: title, title, sku: title, prices: [{ amount: 19.2, currency_code: 'eur' }] })) }];
+// Each area's sort press with the mark it leaves, and another column its settings can hide. Coupons has no sort of its own.
+it.each([
+  ['products', ProductsAreaScreen, 'product-table-sort-price', 'products-settings-column-category'],
+  ['orders', OrdersScreen, 'orders-sort-total', 'orders-settings-column-payment'],
+  ['customers', CustomersScreen, 'customers-sort-email', 'customers-settings-column-billing'],
+  ['coupons', CouponsScreen, null, 'coupons-settings-column-usage'],
+] as const)('%s: a refused sort order and hidden column stay when the screen is left and opened again', async (area, Area, sort, column) => {
+  setWindowWidth(1280);
+  const baseUrl = `https://${area}-${crypto.randomUUID()}.test`;
+  vi.mocked(useSession).mockReturnValue(sessionFixture({ baseUrl, email: 'admin@store.test', token: 'jwt',
+    capabilities: { orderCreate: 9, pluginContract: 8 } as Session['capabilities'] }));
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: null, recent: [], state: { pending: 0, sending: false },
+    savesInFlight: 0 } as unknown as ReturnType<typeof useOutboxContext>);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+  publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', products, traits: medusaProductTraits });
+  const mount = () => act(async () => { render(<><Area /><PortalHost /><SettingNotSavedToast top={0} /></>); });
+  try {
+    await mount();
+    refusing = true;
+    if (sort) {
+      press(sort);
+      expect(screen.getByTestId(`${sort}-asc`)).toBeTruthy();
+      press('setting-not-saved-close');
+    }
+    press(`${area}-settings-button`);
+    expect(screen.getByTestId(column).getAttribute('aria-checked')).toBe('true');
+    press(column);
+    expect(screen.getByTestId(column).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getAllByTestId(TOAST)).toHaveLength(1);
+    cleanup();
+    await mount();
+    if (sort) expect(screen.getByTestId(`${sort}-asc`)).toBeTruthy();
+    press(`${area}-settings-button`);
+    expect(screen.getByTestId(column).getAttribute('aria-checked')).toBe('false');
+    expect([...data.keys()].filter((key) => key.includes(baseUrl) && /sort|column/.test(key))).toEqual([]);
+  } finally {
+    cleanup();
+    withdrawCatalogue('sale');
+  }
+});
+
 it('on the Sale, refused Cart, printing, Product and filter bar settings stay as pressed, and Products follows', async () => {
   setWindowWidth(1280);
   const baseUrl = `https://held-${crypto.randomUUID()}.test`;
@@ -194,6 +239,18 @@ it('on the Sale, refused Cart, printing, Product and filter bar settings stay as
     expect(before).toEqual(['true', 'false']);
     expect(switches.map((id) => screen.getByTestId(id).getAttribute('aria-checked'))).toEqual(['false', 'true']);
     press('cart-settings-close');
+    press('setting-not-saved-close');
+    // A quick filter is on the bar at once, and brings the toast.
+    fireEvent.change(screen.getByTestId('catalogue-search').querySelector('input')!, { target: { value: 'shirt' } });
+    fireEvent.click(await screen.findByTestId('save-as-button'));
+    fireEvent.change(screen.getByTestId('save-as-name'), { target: { value: 'Shirts' } });
+    press('save-as-row-search');
+    // react-native-web hands Add its press only after the paint that turns it on.
+    await waitFor(() => {
+      if (screen.queryByTestId('save-as-add')) press('save-as-add');
+      expect(screen.getByTestId('saved-filter-0').textContent).toBe('Shirts');
+    });
+    expect(screen.getAllByTestId(TOAST)).toHaveLength(1);
     press('setting-not-saved-close');
     // Restore defaults writes the settings and the bar's order: one toast.
     press('product-settings-button');

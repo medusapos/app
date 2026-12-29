@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SavedFilterBar, type MatchNames } from '../components/saved-filter-buttons';
+import { SavedFilterArea, SavedFilterBar, type MatchNames } from '../components/saved-filter-buttons';
 import { NO_SAVED_FILTERS, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
 import type { ProductSort } from '@tallyui/pos';
 
@@ -23,6 +23,14 @@ const bar = (picks: SavedFilters = current, buttons: SavedFilterButton[] = [], o
     matchNames={matchNames}
     onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} onCustomise={onCustomise} /><PortalHost /></>;
 const mount = (...args: Parameters<typeof bar>) => render(bar(...args));
+
+// react-native-web drops className without the styling plugin, so read it off the component that was given it.
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber?.memoizedProps?.className?.split(/\s+/) ?? [];
+}
 
 async function longPress(element: HTMLElement) {
   fireEvent.mouseDown(element, { button: 0, buttons: 1 });
@@ -377,4 +385,37 @@ it('Edit quick filter scrolls its fields and keeps the title row and the foot ou
   await openEditor();
   for (const id of ['edit-quick-filter-name', 'edit-quick-filter-matches']) expect(inBody('edit-quick-filter-body', id), id).toBe(true);
   for (const id of ['edit-quick-filter-close', 'edit-quick-filter-done']) expect(inBody('edit-quick-filter-body', id), id).toBe(false);
+});
+
+// react-native-web's numberOfLines={1}: one line that ends in an ellipsis.
+const oneLine = (id: string) => {
+  const { whiteSpace, textOverflow, overflowX } = getComputedStyle(get(id).firstElementChild!);
+  return [whiteSpace, textOverflow, overflowX];
+};
+
+it('keeps an 80-character name on one line no wider than the bar, and says the whole name', async () => {
+  const long = 'Sale drinks '.repeat(7).slice(0, 80);
+  let measure = () => {};
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private notify: (entries: { target: Element }[]) => void) {}
+    observe(target: Element) { if (target === get('area')) measure = () => this.notify([{ target }]); }
+    unobserve() {}
+  });
+  try {
+    render(<SavedFilterArea testID="area">{bar(current, [{ ...button, name: long }])}</SavedFilterArea>);
+    expect(get('saved-filter-0').style.maxWidth).toBe('');
+    // The catalogue's width less TallyUI's header padding, as the split leaves it.
+    for (const [width, max] of [[360, '336px'], [500, '476px']] as const) {
+      Object.defineProperties(get('area'), { offsetWidth: { value: width, configurable: true }, offsetHeight: { value: 600, configurable: true } });
+      await act(async () => { measure(); await new Promise((done) => setTimeout(done, 0)); });
+      expect(get('saved-filter-0').style.maxWidth).toBe(max);
+    }
+    expect(oneLine('saved-filter-0')).toEqual(['nowrap', 'ellipsis', 'hidden']);
+    expect(screen.getByRole('button', { name: long })).toBe(get('saved-filter-0'));
+    click('save-as-button'); typeName(long);
+    expect(get('save-as-preview').textContent).toBe(long);
+    expect(oneLine('save-as-preview')).toEqual(['nowrap', 'ellipsis', 'hidden']);
+    expect(classes(get('save-as-preview'))).toContain('max-w-full');
+    for (const id of ['saved-filter-0', 'save-as-preview']) expect(classes(get(id).firstElementChild!)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
+  } finally { vi.unstubAllGlobals(); }
 });
