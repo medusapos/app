@@ -1184,6 +1184,48 @@ describe('with searchCustomersPage', () => {
     expect(screen.getByTestId('customers-retry')).toBeTruthy();
   });
 
+  describe('when the network returns', () => {
+    async function network(view: ReturnType<typeof render>, online: boolean) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<CustomersScreen />);
+      await debounce();
+    }
+
+    it.each([['opened offline', ''], ['lost its connection while open', 'ada']])('reads a failed list again once: %s', async (_, query) => {
+      if (!query) vi.mocked(useNetworkOnline).mockReturnValue(false);
+      searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      const view = render(<CustomersScreen />);
+      if (query) typeQuery(query);
+      await debounce();
+      await network(view, false);
+      expect(screen.getByTestId('customers-retry')).toBeTruthy();
+      expect(searchCustomersPage).toHaveBeenCalledOnce();
+      searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('customers-retry')).toBeTruthy();
+      await network(view, false);
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(3);
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, query, { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
+      expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    });
+
+    it.each([null, 'customers-refresh', 'customers-load-more'])('leaves a loaded list alone (failed after it: %s)', async (button) => {
+      const view = render(<CustomersScreen />);
+      await debounce();
+      if (button) {
+        searchCustomersPage.mockRejectedValueOnce(new Error('offline'));
+        fireEvent.click(screen.getByTestId(button));
+        await debounce();
+      }
+      await network(view, false);
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(button ? 2 : 1);
+      expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    });
+  });
+
   it('does not offer Retry for an empty store', async () => {
     searchCustomersPage.mockResolvedValue({ customers: [] });
     render(<CustomersScreen />);

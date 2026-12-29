@@ -34,6 +34,7 @@ import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { SALE_DONE_TOAST_MS, SaleDoneToast, useSaleDoneToast } from '../components/sale-done-toast';
 import { PrintFailedToast, useFailedPrint } from '../components/print-failed-toast';
+import { DrawerFailedToast, useFailedDrawer } from '../components/drawer-failed-toast';
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offline-toast';
@@ -232,10 +233,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const attentionCount = needsAttention(mergeSales(recent, outstanding), { stuckCommandIds: outboxState.stuck?.commandIds }).length;
   const refundChecks = useRefundChecks(session);
   useFrameBadge('orders', attentionCount + refundChecks.length);
+  const failedDrawer = useFailedDrawer();
   // The session's capability, not the held sync context's: a sale checks what the store accepts now (ADR-062).
   // isStored: after a failed save (TallyUI #149), or every 5 s while a save hangs (#161), the tender offers Continue once
   // the outbox confirms the order is stored; that yes also opens the cash drawer, as Continue never reaches the receipt.
-  const drawerIsStored = useMemo(() => isStoredOpensDrawer(isStored, orders), [isStored, orders]);
+  const drawerIsStored = useMemo(() => isStoredOpensDrawer(isStored, orders, failedDrawer.onKick), [isStored, orders, failedDrawer.onKick]);
   // `session`: complete() stamps the sale with the register session (ADR 0017). The Cart's tender start
   // (useGatedSale) refuses until one is open; useSale pins the session in force at tender start (TallyUI #170), so a
   // close during the tender still reaches the stamp, which then makes the sale late.
@@ -618,7 +620,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tender = useTender(tenderSale, methods);
   const { approve: approveRelease, ask: askApproval, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
-  useCashDrawerOnSale(sale.stage, orders);
+  useCashDrawerOnSale(sale.stage, orders, failedDrawer.onKick);
   const onScan = (code: string, symbology?: string) => {
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
@@ -1274,6 +1276,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
   const printFailedShown = failedPrint.text !== null && sale.stage.kind === 'cart';
+  // One toast in both hosts: the drawer is kicked as the receipt appears, or behind Continue, which goes back to the cart.
+  const drawerFailed = failedDrawer.reason !== null && (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt')
+    ? <DrawerFailedToast reason={failedDrawer.reason} close={failedDrawer.close} /> : null;
   // As v2's Reprint: the sale's receipt in Orders, where another printer or template can be picked. The sale stays under it.
   const openFailedReceipt = () => {
     const { method, href } = frameStep('sale', 'orders')!;
@@ -1373,7 +1378,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
               v2's "Device went offline" and "Connection restored" toasts show over the products only, the register-open and scan toasts
               and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
-          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown || drawerFailed) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
@@ -1385,15 +1390,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
             {printFailedShown && <PrintFailedToast text={failedPrint.text!} retry={{ onPress: openFailedReceipt }} close={failedPrint.close} />}
+            {drawerFailed}
           </View>}
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
         </View>}
-      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown || emailQueuedShown) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown || emailQueuedShown || drawerFailed) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
         {scanToastShown && <ScanToast toast={scanToast.toast!} />}
         {emailSentShown && <SaleDoneToast testID="email-sent-toast" text="Email sent" />}
         {emailQueuedShown && <SaleDoneToast testID="email-queued-toast" text="Receipt email queued"
           detail="It will send as soon as this device can reach your store." />}
+        {drawerFailed}
       </View>}
     </ConnectorProvider>
   );

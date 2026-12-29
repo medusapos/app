@@ -57,18 +57,23 @@ const drawerFailureText = (error: unknown) => {
   return text === NETWORK_PRINT_FAILED ? "Check the printer's address and that it is on." : text;
 };
 
+/** Told that a sale's kick starts; what it returns is told why the kick failed, if it does. */
+export type OnDrawerKick = () => (reason: string) => void;
+
 /**
  * Kicks the drawer of this till's drawer printer, read from storage at call time. Without one it sends nothing. A failed
  * kick warns with the original error and rejects with a sentence for the cashier: a No sale is for the drawer, so its
  * sheet waits and offers another try, while a sale must never wait or fail on it and uses `openCashDrawer`.
+ * `onStart` runs just before the printer is asked, so not on a till without a drawer printer.
  */
-export async function openCashDrawerOrThrow(orders: RxCollection<PosOrder> | null): Promise<void> {
+export async function openCashDrawerOrThrow(orders: RxCollection<PosOrder> | null, onStart?: () => void): Promise<void> {
   try {
     const collection = orders ? printerProfilesOf(orders) : undefined;
     if (!collection) return;
     const profiles = (await collection.find().exec()).map((doc) => doc.toJSON() as PrinterProfile)
       .sort((a, b) => a.name.localeCompare(b.name));
     const profile = drawerPrinter(profiles);
+    if (profile) onStart?.();
     if (profile) await printToNetwork(profile, openDrawerJob(profile, `drawer-${++jobCount}`));
   } catch (error) {
     console.warn('Could not open the cash drawer:', error);
@@ -76,9 +81,11 @@ export async function openCashDrawerOrThrow(orders: RxCollection<PosOrder> | nul
   }
 }
 
-/** `openCashDrawerOrThrow` for a sale: a failure is only the warning it already logged, so this never rejects. */
-export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<void> {
-  return openCashDrawerOrThrow(orders).catch(() => {});
+/** `openCashDrawerOrThrow` for a sale: a failure goes to `onKick`, beside the warning it already logged, so this never rejects. */
+export function openCashDrawer(orders: RxCollection<PosOrder> | null, onKick?: OnDrawerKick): Promise<void> {
+  let failed: ReturnType<OnDrawerKick> | undefined;
+  // Reading the printers can fail before any kick starts.
+  return openCashDrawerOrThrow(orders, () => { failed = onKick?.(); }).catch((error: Error) => { (failed ?? onKick?.())?.(error.message); });
 }
 
 /** Opens this printer's drawer without printing and rejects if the kick fails. */
@@ -116,25 +123,25 @@ const tookCash = (order: PosOrder) => order.payments.some((payment) =>
 const seenSaleIds = new Set<string>();
 
 /** Opens the drawer once per finished sale (`posOrder.id`) that took cash into this till's drawer. Never waits or throws. */
-export function openCashDrawerForSale(posOrder: PosOrder, orders: RxCollection<PosOrder> | null): void {
+export function openCashDrawerForSale(posOrder: PosOrder, orders: RxCollection<PosOrder> | null, onKick?: OnDrawerKick): void {
   if (seenSaleIds.has(posOrder.id)) return;
   seenSaleIds.add(posOrder.id);
-  if (tookCash(posOrder)) void openCashDrawer(orders);
+  if (tookCash(posOrder)) void openCashDrawer(orders, onKick);
 }
 
 /** The outbox's `isStored`, answering as it does; a yes also opens the drawer, as Continue never reaches the receipt. */
-export function isStoredOpensDrawer(isStored: (posOrder: PosOrder) => Promise<boolean>, orders: RxCollection<PosOrder> | null) {
+export function isStoredOpensDrawer(isStored: (posOrder: PosOrder) => Promise<boolean>, orders: RxCollection<PosOrder> | null, onKick?: OnDrawerKick) {
   return async (posOrder: PosOrder): Promise<boolean> => {
     const stored = await isStored(posOrder);
-    if (stored === true) openCashDrawerForSale(posOrder, orders);
+    if (stored === true) openCashDrawerForSale(posOrder, orders, onKick);
     return stored;
   };
 }
 
 /** Opens the drawer once for each finished sale that took cash into this till's drawer. */
-export function useCashDrawerOnSale(stage: SaleStage, orders: RxCollection<PosOrder> | null): void {
+export function useCashDrawerOnSale(stage: SaleStage, orders: RxCollection<PosOrder> | null, onKick?: OnDrawerKick): void {
   const posOrder = stage.kind === 'receipt' ? stage.posOrder : undefined;
   useEffect(() => {
-    if (posOrder) openCashDrawerForSale(posOrder, orders);
-  }, [posOrder, orders]);
+    if (posOrder) openCashDrawerForSale(posOrder, orders, onKick);
+  }, [posOrder, orders, onKick]);
 }
