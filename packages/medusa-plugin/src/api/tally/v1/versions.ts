@@ -67,8 +67,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 37 adds POST /tally/v1/release-approvals for parked refunds and reader payments
 // Contract 38 adds POST /tally/v1/payment-outcomes for card payments taken on the store reader
 // Contract 39 adds leftOut and latePayments on each GET /tally/v1/registers/{id}/closures row and on GET /tally/v1/closures/{id} (register 8)
+// Contract 40 adds unlisted on GET /tally/v1/closures/{id}: the session's sales, refunds and cash movements the closure did not count (#1986)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 39
+export const PLUGIN_CONTRACT = 40
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {
