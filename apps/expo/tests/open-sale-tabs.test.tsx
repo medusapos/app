@@ -541,6 +541,101 @@ it('a reopen waits for the catalogue pull before taking the request', async () =
   expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
 });
 
+const reopenLines = ['reopen-waiting', 'reopen-left-out', 'open-sale-refusal'];
+const shownLines = () => reopenLines.filter((id) => screen.queryByTestId(id));
+const withExtras = (order: StoreOrder): StoreOrder => ({ ...order, discountMinor: 100, shipping: [{ name: 'Post', totalMinor: 500, taxMinor: 0 }] });
+const LEFT_OUT = "Order #1007 had a discount and shipping. They aren't on this new sale.";
+
+it.each(['syncing', 'connecting', 'no products'] as const)('a waiting reopen says so until it is taken: %s', async (wait) => {
+  const replicated = (useReplicatedProducts as unknown as () => ReturnType<typeof useReplicatedProducts>)();
+  const view = await mount();
+  const rerender = () => act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+  await act(async () => { reopen(storeOrder([['Old scarf', 'gone', 1]])); });
+  expect(shownLines()).toEqual(['open-sale-refusal']);
+  vi.mocked(useReplicatedProducts).mockReturnValue(wait === 'no products' ? { ...replicated, products: [] } : { ...replicated, state: wait });
+  await rerender();
+  await act(async () => { reopen(storeOrder([['Shirt', 'blue', 2]])); });
+  expect(shownLines()).toEqual(['reopen-waiting']);
+  expect(screen.getByTestId('reopen-waiting').textContent).toBe('Order #1007 opens here once the products have loaded.');
+  expect(screen.getByTestId('reopen-waiting').getAttribute('role')).toBe('status');
+  await newSale();
+  expect(shownLines()).toEqual(['reopen-waiting']);
+  vi.mocked(useReplicatedProducts).mockReturnValue(replicated);
+  await rerender();
+  expect(shownLines()).toEqual([]);
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+});
+
+it('a waiting reopen opens the cart on a phone once per request', async () => {
+  setWindowWidth(390);
+  const replicated = (useReplicatedProducts as unknown as () => ReturnType<typeof useReplicatedProducts>)();
+  const view = await mount();
+  const pull = async (state: typeof replicated.state) => {
+    vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, products: [...replicated.products], state });
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+  };
+  await pull('connecting');
+  const order = storeOrder([['Shirt', 'blue', 1]]);
+  for (let press = 0; press < 2; press++) { // The same order asked for again is a new request.
+    await act(async () => { reopen(order); });
+    expect(shownLines()).toEqual(['reopen-waiting']);
+    fireEvent.click(screen.getByRole('tab', { name: 'Products' }));
+    await pull('syncing');
+    expect(screen.queryByTestId('cart-header')).toBeNull();
+  }
+  await pull('synced');
+  expect(screen.getByTestId('cart-header')).toBeTruthy();
+  expect(shownLines()).toEqual([]);
+});
+
+it("another store's reopen request shows no line and opens no cart", async () => {
+  setWindowWidth(390);
+  const replicated = (useReplicatedProducts as unknown as () => ReturnType<typeof useReplicatedProducts>)();
+  vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, state: 'syncing' });
+  await mount();
+  await act(async () => { requestReopen(storeOrder([['Shirt', 'blue', 1]]), 'https://other.test'); });
+  expect(screen.queryByTestId('cart-header')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: /^Cart/ }));
+  expect(screen.getByTestId('cart-header')).toBeTruthy();
+  expect(shownLines()).toEqual([]);
+});
+
+it.each(['another tab', 'New', 'Void', 'another reopen'])('a reopened sale says what it left behind until %s', async (next) => {
+  await mount(); add();
+  const other = saleTabs().getByRole('tab').getAttribute('data-testid')!;
+  await act(async () => { reopen(withExtras(storeOrder([['Shirt', 'blue', 2]]))); });
+  expect(shownLines()).toEqual(['reopen-left-out']);
+  expect(screen.getByTestId('reopen-left-out').textContent).toBe(LEFT_OUT);
+  expect(screen.getByTestId('reopen-left-out').getAttribute('role')).toBe('status');
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+  const reopened = saleTabs().getByRole('tab', { selected: true }).getAttribute('data-testid')!;
+  const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+  add(); await press(reopened); // Its own tab, and a change to the sale, keep the line.
+  expect(shownLines()).toEqual(['reopen-left-out']);
+  if (next === 'another tab') await press(other);
+  else if (next === 'New') await newSale();
+  else if (next === 'Void') { openVoidDialog(); await press('cart-void-confirm'); }
+  else await act(async () => { reopen(storeOrder([['Shirt', 'blue', 1]])); });
+  expect(shownLines()).toEqual([]);
+  if (next === 'Void') return;
+  await press(reopened);
+  expect(cartLineCells('Shirt')[0]).toBe('3');
+  expect(shownLines()).toEqual([]);
+});
+
+it.each([['gone', 'Can\'t reopen: "Cap" is no longer for sale.'], ['cap-std', 'Reopened only part of order #1007: Not for sale at this till']])(
+  'a reopen that fails on %s shows its refusal only', async (variant, text) => {
+  const replicated = (useReplicatedProducts as unknown as () => ReturnType<typeof useReplicatedProducts>)();
+  vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, products: [...replicated.products, { id: 'cap', title: 'Cap',
+    status: 'published', variants: [{ id: 'cap-std', title: 'Std', sku: 'CAP', prices: [{ amount: 5, currency_code: 'usd' }] }] }] });
+  await mount();
+  await act(async () => { reopen(withExtras(storeOrder([['Shirt', 'blue', 2]]))); });
+  expect(shownLines()).toEqual(['reopen-left-out']);
+  await act(async () => { reopen(withExtras(storeOrder([['Shirt', 'blue', 2], ['Cap', variant, 1]]))); });
+  expect(shownLines()).toEqual(['open-sale-refusal']);
+  expect(screen.getByTestId('open-sale-refusal').textContent).toBe(text);
+});
+
 it("a guest order reopens as a guest, not the tab's default customer", async () => {
   saveDefaultCustomer(defaultStorage(), useSession().session!.baseUrl, { id: 'grace', name: 'Grace Hopper' });
   await mount(); add();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
-import { buildReopenCart, requestReopen, takeReopen } from './reopen-order';
+import { buildReopenCart, reopenLeftOut, requestReopen, takeReopen } from './reopen-order';
 
 const line = (name: string, quantity: number, variantId?: string): StoreOrderLine =>
   ({ id: `line_${name}`, name, quantity, variantId, subtotalMinor: 0, subtotalTaxMinor: 0, totalMinor: 0, taxMinor: 0 });
@@ -21,6 +21,20 @@ it('drops a reopen taken by another store and returns a matching request only on
   requestReopen(placed, 'https://a.test');
   expect(takeReopen('https://a.test')).toBe(placed);
   expect(takeReopen('https://a.test')).toBeNull();
+});
+
+const coupon = (code: string) => ({ code, discountMinor: 100, discountTaxMinor: 0 });
+const shipping = (totalMinor: number) => [{ name: 'Post', totalMinor, taxMinor: 0 }];
+it.each<[string, Partial<StoreOrder>, string | null]>([
+  ['no extras', {}, null],
+  ['a discount without a coupon', { discountMinor: 100 }, "Order #1001 had a discount. It isn't on this new sale."],
+  ['one coupon', { discountMinor: 100, coupons: [coupon('SAVE10')] }, "Order #1001 had a discount (SAVE10). It isn't on this new sale."],
+  ['two coupons and no discount amount', { coupons: [coupon('SAVE10'), coupon('SPRING')] }, "Order #1001 had a discount (SAVE10, SPRING). It isn't on this new sale."],
+  ['free shipping', { shipping: shipping(0) }, null],
+  ['shipping', { shipping: shipping(500) }, "Order #1001 had shipping. It isn't on this new sale."],
+  ['a discount and shipping', { discountMinor: 100, shipping: shipping(500) }, "Order #1001 had a discount and shipping. They aren't on this new sale."],
+])('says what a reopened sale leaves behind: %s', (_name, extras, text) => {
+  expect(reopenLeftOut({ ...order([]), ...extras })).toBe(text);
 });
 
 describe('buildReopenCart', () => {
