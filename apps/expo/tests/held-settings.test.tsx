@@ -164,11 +164,11 @@ it('the layout shows the toast under the status bar, with presses reaching the s
 
 const products = [{ id: 'shirt', title: 'Shirt', status: 'published', tags: [{ id: 'tag', value: 'New' }],
   variants: ['Blue', 'Red'].map((title) => ({ id: title, title, sku: title, prices: [{ amount: 19.2, currency_code: 'eur' }] })) }];
-// Each area's sort press with the mark it leaves, and a column its settings can hide. Coupons has no sort of its own.
+// Each area's sort press with the mark it leaves, and another column its settings can hide. Coupons has no sort of its own.
 it.each([
   ['products', ProductsAreaScreen, 'product-table-sort-price', 'products-settings-column-category'],
   ['orders', OrdersScreen, 'orders-sort-total', 'orders-settings-column-payment'],
-  ['customers', CustomersScreen, 'customers-sort-email', 'customers-settings-column-email'],
+  ['customers', CustomersScreen, 'customers-sort-email', 'customers-settings-column-billing'],
   ['coupons', CouponsScreen, null, 'coupons-settings-column-usage'],
 ] as const)('%s: a refused sort order and hidden column stay when the screen is left and opened again', async (area, Area, sort, column) => {
   setWindowWidth(1280);
