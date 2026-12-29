@@ -97,7 +97,7 @@ it('shows the sync outcome or a dash', () => {
 describe('debugInfo', () => {
   const input = {
     generatedAt: '2026-04-05T12:00:00.000Z', appVersion: '1.2.0', platform: 'ios 18.2',
-    medusaVersion: '2.1', pluginVersion: '0.3.0', pluginContract: 5, online: true,
+    medusaVersion: '2.1', pluginVersion: '0.3.0', pluginContract: 5, online: true, storeAnswering: true, lastStoreCheck: new Date('2026-04-05T11:58:30.000Z'),
     eventsToday: 2, errorsToday: 1, stuckRecords: 3, waiting: 4, lines: ['first', 'second'],
   };
 
@@ -109,6 +109,7 @@ Medusa: 2.1
 Plugin: 0.3.0
 Plugin contract: 5
 Connectivity: online
+Last store check: 2026-04-05T11:58:30.000Z
 Events today: 2
 Errors today: 1
 Stuck records: 3
@@ -134,6 +135,13 @@ second`);
   it('reports unknown versions and contract and offline connectivity', () => {
     expect(debugInfo({ ...input, medusaVersion: null, pluginVersion: null, pluginContract: null, online: false }))
       .toContain('Medusa: unknown\nPlugin: unknown\nPlugin contract: unknown\nConnectivity: offline');
+  });
+
+  it.each([
+    [true, false, 'online, store not answering'], [false, false, 'offline'], [false, true, 'offline'],
+  ])('device online %s and store answering %s reads "%s"', (online, storeAnswering, connectivity) => {
+    expect(debugInfo({ ...input, online, storeAnswering, lastStoreCheck: null }))
+      .toContain(`\nConnectivity: ${connectivity}\nLast store check: none yet\nEvents today: 2\n`);
   });
 
   it('marks an empty log explicitly', () => {
