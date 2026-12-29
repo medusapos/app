@@ -24,6 +24,7 @@ vi.mock('react-native', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-native')>(),
   useWindowDimensions: () => ({ width: windowWidth, height: 768, scale: 1, fontScale: 1 }),
 }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router',() => ({ Redirect: () => null, usePathname: () => '/products', Stack: { Screen: () => null },
   useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
