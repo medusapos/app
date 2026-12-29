@@ -232,7 +232,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }
 
   const { ask, question, onUnsavedChange } = useDiscardQuestion(editing === 'new' ? 'new' : openCustomerId ?? undefined,
-    'customer-discard', finishEditor, false);
+    'customer-discard', finishEditor, false, 'close');
   const closeEditor = () => ask('close');
   function finishEditor() {
     if (openCustomerId) {
