@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, View, type ViewProps } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   Button, Checkbox, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -17,6 +17,18 @@ type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null;
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 export type MatchNames = (filters: SavedFilters, search?: string, sort?: ProductSort | null) => string[];
 export const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
+
+// TallyUI's catalogue header stands 12 px (px-3) in from the catalogue on each side.
+const HEADER_GUTTERS = 24;
+const RowWidth = createContext<number | undefined>(undefined);
+/** The box around the catalogue, measured so that no saved button is wider than the bar. The bar scrolls sideways, so a
+ * share of its own width caps nothing. Only the buttons draw again on a new width, not the Sale, as the split is dragged. */
+export function SavedFilterArea(props: ViewProps) {
+  const [width, setWidth] = useState<number>();
+  return <RowWidth.Provider value={width ? width - HEADER_GUTTERS : undefined}>
+    <View {...props} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} />
+  </RowWidth.Provider>;
+}
 
 // v2's preview under a quick filter's conditions: how many products it would show (v2 stops at 200+), and the first five.
 export function QuickFilterMatches({ testID, matchNames, filters, search, sort }: {
@@ -46,6 +58,7 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
 }) {
   const [open, setOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const maxWidth = useContext(RowWidth);
   const trigger = useRef<View & { open?: () => void }>(null);
   const opening = useRef(false);
   const openMenu = () => {
@@ -58,8 +71,8 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
     <DropdownMenuTrigger ref={trigger} asChild onPress={onApply}>
       <Pressable role="button" testID={`saved-filter-${index}`} accessibilityLabel={button.name} aria-pressed={lit}
         accessibilityHint="Press and hold for more options" delayLongPress={400} onLongPress={openMenu} {...contextMenu}
-        className={`${chip} ${lit ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
-        <Text className={`text-sm ${lit ? 'text-primary' : 'text-foreground'}`}>{button.name}</Text>
+        style={{ maxWidth }} className={`${chip} ${lit ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
+        <Text numberOfLines={1} className={`min-w-0 shrink text-sm ${lit ? 'text-primary' : 'text-foreground'}`}>{button.name}</Text>
       </Pressable>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
@@ -198,8 +211,8 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
         <View className="items-start">
           <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the bar</Text>
           <View className="self-stretch rounded-md bg-muted p-3 items-start">
-            <View testID="save-as-preview" className={`${chip} border-dashed border-muted-foreground/40 bg-card`}>
-              <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || namePlaceholder}</Text>
+            <View testID="save-as-preview" className={`${chip} max-w-full border-dashed border-muted-foreground/40 bg-card`}>
+              <Text numberOfLines={1} className={`min-w-0 shrink text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || namePlaceholder}</Text>
             </View>
           </View>
         </View>

@@ -446,7 +446,7 @@ export default function ProductsAreaScreen() {
   const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
   const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
   const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
-  const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
+  const columns = useProductsAreaColumns(heldSettings, session?.baseUrl ?? '', session?.email ?? '');
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
   const retry = useCallback(() => setRead((count) => count + 1), []);
@@ -457,7 +457,7 @@ export default function ProductsAreaScreen() {
     settings: loadCachedSettings(defaultStorage(), ready.baseUrl),
     pricing: loadCachedPricing(defaultStorage(), ready.baseUrl),
   }), [ready]);
-  const [savedSort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
+  const [savedSort, setSort] = useAreaSort(heldSettings, session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const sort = savedSort ?? NAME_SORT;
   // Read product types from Medusa when the Type column shows or the list is sorted by Type.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
