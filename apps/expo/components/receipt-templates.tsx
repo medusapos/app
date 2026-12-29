@@ -1,4 +1,4 @@
-import { Fragment, useContext, useRef, useState } from 'react';
+import { Fragment, useContext, useRef, useState, type ReactNode } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import {
   Badge, Button, Dialog, DialogContent, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text,
@@ -14,6 +14,7 @@ import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { PanelClose } from './panel-close';
 import { FittedReceiptFrame, printerLabel, resolveReceiptPrinter } from './receipt-pickers';
+import { SavedMark, useSavedMark } from './saved-mark';
 
 type Template = (typeof RECEIPT_TEMPLATES)[number];
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
@@ -21,14 +22,18 @@ type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 // Name, format, printer and Preview need about 630 px on one line. In a narrower window the actions go under the name.
 const STACK_BREAKPOINT = 1024;
 
-function TemplatePrinterSelect({ session, template, printers, stacked }: { session: Session; template: Template; printers: PrinterProfile[]; stacked: boolean }) {
+// The row's buttons come as children: the mark goes after them, so in a full row it is the mark that wraps, not a button.
+function TemplatePrinterSelect({ session, template, printers, stacked, children }: { session: Session; template: Template; printers: PrinterProfile[]; stacked: boolean; children?: ReactNode }) {
   const { printerId, save } = useReceiptPrinter(defaultStorage(), session.baseUrl, template.id);
+  const { mark, show } = useSavedMark();
   const { listed, printer: fits } = resolveReceiptPrinter(template.id, printers);
   const auto = `Auto — ${printerLabel(fits)}`;
   const chosen = listed.find((profile) => profile.id === printerId);
   const testID = `settings-receipt-template-${template.id}-printer`;
-  return <View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
-    <Select value={{ value: chosen?.id ?? '', label: chosen ? printerLabel(chosen) : auto }} onValueChange={(option) => { if (option) save(option.value || null); }}>
+  // Against the stored id, not the shown one: Auto over a printer no longer listed still clears it.
+  const choose = (id: string | null) => { if (id !== printerId) show(save(id)); };
+  return <><View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
+    <Select value={{ value: chosen?.id ?? '', label: chosen ? printerLabel(chosen) : auto }} onValueChange={(option) => { if (option) choose(option.value || null); }}>
       <SelectTrigger testID={testID} accessibilityLabel={`Printer for ${template.name}`}><SelectValue placeholder="Printer" /></SelectTrigger>
       <SelectContent>
         <SelectItem testID={`${testID}-option-auto`} value="" label={auto}><Text>{auto}</Text></SelectItem>
@@ -37,7 +42,7 @@ function TemplatePrinterSelect({ session, template, printers, stacked }: { sessi
         </SelectItem>)}
       </SelectContent>
     </Select>
-  </View>;
+  </View>{children}{mark && <SavedMark name={`receipt-printer-${template.id}`} outcome={mark} />}</>;
 }
 
 // The till's own template. Gift is not offered: it is only ever picked for one sale.
@@ -45,16 +50,18 @@ const DEFAULT_TEMPLATES = RECEIPT_TEMPLATES.filter((template) => template.id !==
 
 function DefaultTemplateRow({ session, stacked }: { session: Session; stacked: boolean }) {
   const { templateId } = useReceiptTemplate(defaultStorage(), session.baseUrl);
+  const { mark, show } = useSavedMark();
+  const choose = (id: ReceiptTemplateId) => { if (id !== templateId) show(saveReceiptTemplate(defaultStorage(), session.baseUrl, id)); };
   const testID = 'settings-receipt-default-template';
-  const select = <View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
+  const select = <><View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
     <Select value={{ value: templateId, label: DEFAULT_TEMPLATES.find((template) => template.id === templateId)!.name }}
-      onValueChange={(option) => { if (option) saveReceiptTemplate(defaultStorage(), session.baseUrl, option.value as ReceiptTemplateId); }}>
+      onValueChange={(option) => { if (option) choose(option.value as ReceiptTemplateId); }}>
       <SelectTrigger testID={testID} accessibilityLabel="Default template"><SelectValue placeholder="Template" /></SelectTrigger>
       <SelectContent>
         {DEFAULT_TEMPLATES.map(({ id, name }) => <SelectItem key={id} testID={`${testID}-option-${id}`} value={id} label={name}><Text>{name}</Text></SelectItem>)}
       </SelectContent>
     </Select>
-  </View>;
+  </View>{mark && <SavedMark name="receipt-template" outcome={mark} />}</>;
   return <>
     <View testID={`${testID}-row`} className="flex-row items-center gap-3 px-4 py-3">
       <View className="min-w-40 flex-1 gap-0.5">
@@ -121,12 +128,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     {RECEIPT_TEMPLATES.map((template, index) => {
       const ruled = printable || index > 0;
       const badge = <Badge testID={`settings-receipt-template-${template.id}-format`} className="max-w-full" variant="secondary" label={template.tag} />;
-      const actions = <>
-        {stacked ? null : badge}
-        {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} stacked={stacked} /> :
-          <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
-            Not available on this device
-          </Text>}
+      const buttons = <>
         {web && template.page ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-preview`}
           accessibilityLabel={`Preview ${template.name}`} onPress={() => open(template)}>
           <Text>Preview</Text>
@@ -135,6 +137,13 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
           accessibilityLabel={`Test print ${template.name}`} disabled={rowStatus[template.id] === 'printing'} onPress={() => rowTestPrint(template)}>
           <Text>Test print</Text>
         </Button> : null}
+      </>;
+      const actions = <>
+        {stacked ? null : badge}
+        {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} stacked={stacked}>{buttons}</TemplatePrinterSelect> :
+          <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
+            Not available on this device
+          </Text>}
       </>;
       const printed = rowStatus[template.id];
       return <Fragment key={template.id}>
