@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
 import { formatMoney, useFormatMoney } from '@tallyui/core';
@@ -62,9 +62,32 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   }, [open, session.baseUrl, session.email]);
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string; printError?: string } | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
+  const [switchFailed, setSwitchFailed] = useState(false);
+  const switching = useRef(false);
+  // Counts the sheet's closings: a refused switch shows only in the opening it was pressed in.
+  const closings = useRef(0);
   useEffect(() => {
-    if (!open) setCountError(null);
+    if (open) return;
+    closings.current += 1;
+    setCountError(null);
+    setSwitchFailed(false);
   }, [open]);
+  const switchRegister = () => {
+    if (switchBlocked || switching.current) return;
+    switching.current = true;
+    setSwitchFailed(false);
+    const pressedIn = closings.current;
+    unbind().then(() => {
+      switching.current = false;
+      onOpenChange(false);
+      // Also when the cashier closed the sheet meanwhile: the till has no register now.
+      onChooseRegister();
+    }, (error) => {
+      switching.current = false;
+      console.warn('Could not unbind the register:', error);
+      if (closings.current === pressedIn) setSwitchFailed(true);
+    });
+  };
   const handTo = (targetName: string) => {
     if (signOutLocked || paying || drawerStatus === 'counting') return;
     setConfirm({ kind: 'cashier', targetName });
@@ -138,17 +161,14 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
       store={storeName ? { name: storeName } : undefined}
       register={boundRegisterId && severalRegisters ? {
         name: registerName ?? boundRegisterId, heldReason: switchBlocked,
-        onSwitch: () => {
-          if (switchBlocked) return;
-          onOpenChange(false);
-          unbind().then(onChooseRegister, (error) => console.warn('Could not unbind the register:', error));
-        },
+        onSwitch: switchRegister,
       } : undefined}
-      foot={showAdmin || signOutLocked || countError !== null ? <>
+      foot={showAdmin || signOutLocked || countError !== null || switchFailed ? <>
         {showAdmin && <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>}
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
         {countError !== null && <Text role="alert" testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
+        {switchFailed && <Text role="alert" testID="user-sheet-switch-error" className="text-sm text-destructive">Couldn't switch the register. Try again.</Text>}
       </> : undefined}
       showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
       onSignOut={() => {

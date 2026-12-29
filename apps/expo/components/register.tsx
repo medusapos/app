@@ -229,7 +229,18 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
 }) {
   const { register, registerName, boundRegisterId, registers, bind, close } = useRegister();
   const { session: signedIn } = useSession();
-  const pick = (id: string) => { bind(id).catch((error: unknown) => console.warn('Could not bind the register:', error)); };
+  const [pickFailed, setPickFailed] = useState(false);
+  // Counts the taps and the changes of register: a refusal shows only while its own tap is still the latest of them.
+  const pickTurn = useRef(0);
+  const nextPickTurn = () => { setPickFailed(false); return ++pickTurn.current; };
+  useEffect(() => { nextPickTurn(); }, [boundRegisterId]);
+  const pick = (id: string) => {
+    const turn = nextPickTurn();
+    bind(id).catch((error: unknown) => {
+      console.warn('Could not bind the register:', error);
+      if (pickTurn.current === turn) setPickFailed(true);
+    });
+  };
   // A pill tap scrolls the gate into view and focuses its first control (web): for "Close not finished" (TallyUI
   // #175), the Finish closing button, even with the app's error line above it.
   const gate = useRef<View>(null);
@@ -297,6 +308,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const cart = <>{pinnedTop}{showOpenCard ? <ScrollView testID="register-closed-cart" className="min-h-0 flex-1"
     contentContainerClassName="grow [&>:last-child]:flex-[1_0_auto]" keyboardShouldPersistTaps="handled">{children}</ScrollView> : children}{pinnedBottom}</>;
   return <View ref={gate} className="flex-1">
+    {boundRegisterId === null && pickFailed
+      ? <Text testID="register-pick-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't choose the register. Try again.</Text> : null}
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} switchHint={registers.length > 1} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
