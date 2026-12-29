@@ -7,7 +7,7 @@ import {
 } from '@tallyui/components';
 import { FilterMenuChip } from './closure-filters';
 import { PanelClose } from './panel-close';
-import type { ReportPanel } from '../lib/report-panels';
+import { REFUNDS_PANEL_FAILED, type ReportPanel } from '../lib/report-panels';
 
 const PHONE_BREAKPOINT = 600;
 
@@ -15,11 +15,13 @@ const FolderIcon = createSvgIcon('FolderIcon', () => <Path d="M20 20a2 2 0 0 0 2
 
 // A Sales card's report opens as a page on a phone and a right-hand sheet on wider windows.
 export function ReportSheet({ panel, covers, onClose, onExport, exportError, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll,
-  printWaiting, categories, categoryId, onCategoryChange }: {
+  printWaiting, onRetryRefunds, categories, categoryId, onCategoryChange }: {
   panel: ReportPanel | null; covers: string; onClose: () => void; onExport?: () => void; onPrint?: () => void;
   exportError?: string | null;
   printing: boolean; printError: string | null; printIcon?: ReactNode;
   printWaiting?: string | null;
+  /** Set while the Refunds sheet's refunds couldn't be read: the sheet says so and offers Try again. */
+  onRetryRefunds?: () => void;
   onToggleRow?: (id: string) => void; onToggleAll?: () => void;
   categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
@@ -68,6 +70,11 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
           {leftOutCount > 0 && <Text testID="report-sheet-left-out" className="text-muted-foreground">{leftOutCount} left out</Text>}
         </View>}
         {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
+          : onRetryRefunds ? <Text role="alert" testID="report-sheet-refunds-unread" className="text-sm text-muted-foreground">{REFUNDS_PANEL_FAILED}</Text> : null}
+        {onRetryRefunds ? <Button testID="report-sheet-refunds-retry" variant="outline" className="my-3 min-h-11 self-start" onPress={onRetryRefunds}>
+          <Text className="text-foreground">Try again</Text>
+        </Button> : null}
+        {panel.rows.length === 0 ? null
           : tickIds ? panel.rows.map(([order, time, payment, total], r) => {
             const leftOut = panel.leftOut?.has(tickIds[r]);
             return <View key={tickIds[r]} testID="report-sheet-row"
