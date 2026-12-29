@@ -20,16 +20,21 @@ export function EditView({ testIDPrefix, order, edit, cashier, tillKinds, onUnsa
 }) {
   const phone = useWindowDimensions().width < 600;
   const { connector, context, lock, editable } = edit;
-  const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
+  const { edit: view, refresh } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
   if (view.kind === 'none') return null;
   const footer = <DialogFooter bordered className="px-4 pb-4">
     <DialogClose asChild>
       <Button variant="outline" testID={`${testIDPrefix}-close`}><Text>Close</Text></Button>
     </DialogClose>
   </DialogFooter>;
+  if (view.kind === 'read_failed') return <><View className="flex-1 gap-3 px-4 py-3">
+    <Text role="alert" className="text-sm text-muted-foreground">The store didn't answer. Try again.</Text>
+    <Button variant="outline" className="min-h-11 self-start" testID={`${testIDPrefix}-retry`} onPress={refresh}>
+      <Text>Try again</Text>
+    </Button>
+  </View>{footer}</>;
   if (view.kind !== 'open') return <><Text className="flex-1 px-4 py-3 text-sm text-muted-foreground">
-    {view.kind === 'reading' ? 'Reading the order…' : view.kind === 'read_failed'
-      ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
+    {view.kind === 'reading' ? 'Reading the order…' : 'The store no longer has this order.'}
   </Text>{footer}</>;
   const { note, billingAddress, shippingAddress, locked } = view.form;
   const payment = storeOrderTableCells(order, tillKinds).payment;

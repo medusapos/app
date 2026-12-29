@@ -1529,6 +1529,7 @@ describe('the Refunds card', () => {
     expect(listOrders).not.toHaveBeenCalled();
     expect(getOrders).not.toHaveBeenCalled();
     expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
   });
 
   it('reads by id a reopened sale\'s store order the range missed, and counts its refund', async () => {
@@ -1586,6 +1587,7 @@ describe('the Refunds card', () => {
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
       .toEqual([`Refunds1${ctx.formatMoney('5.00')}`]);
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
   });
 
   it('counts the store\'s web order as Online in Where sold only', async () => {
@@ -1626,6 +1628,56 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe("Refunds couldn't be read from the store.");
+  });
+
+  const refunded = (id = 'store-1') => storeOrder({ id, clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] });
+
+  it('Try again reads the refunds again after a failed range read', async () => {
+    listOrders.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await mountRefundable();
+    const retry = await screen.findByTestId('reports-refunds-retry');
+    expect(retry.textContent).toBe('Try again');
+    const text = screen.getByTestId('reports-refunds-unread');
+    expect(text.getAttribute('role')).toBe('alert');
+    expect(text.nextElementSibling).toBe(retry);
+    expect(listOrders).toHaveBeenCalledOnce();
+    listOrders.mockResolvedValue({ orders: [refunded()], hasMore: false });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+    expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('Try again after a failed by-id read reads the range and then the ids again', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue([refunded('store-old')]);
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    const retry = await screen.findByTestId('reports-refunds-retry');
+    expect(listOrders).toHaveBeenCalledOnce();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(getOrders.mock.calls.map(([, ids]) => ids)).toEqual([['store-old'], ['store-old']]);
+    expect(listOrders.mock.invocationCallOrder[1]).toBeLessThan(getOrders.mock.invocationCallOrder[1]);
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+  });
+
+  it('shows no Try again while the second read runs, and brings it back when that fails too', async () => {
+    let fail!: (error: Error) => void;
+    listOrders.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockReturnValueOnce(new Promise<StoreOrderPage>((_, reject) => { fail = reject; }));
+    await mountRefundable();
+    fireEvent.click(await screen.findByTestId('reports-refunds-retry'));
+    await screen.findByTestId('reports-refunds-reading');
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    await waitFor(() => expect(listOrders).toHaveBeenCalledTimes(2));
+    await act(async () => { fail(new TypeError('Failed to fetch')); });
+    expect(await screen.findByTestId('reports-refunds-retry')).toBeTruthy();
+    expect(screen.getByTestId('reports-refunds-unread')).toBeTruthy();
+    expect(listOrders).toHaveBeenCalledTimes(2);
   });
 
   it('the Refunds sheet says the refunds are still being read while the store read is pending', async () => {

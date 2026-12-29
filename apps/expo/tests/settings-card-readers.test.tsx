@@ -458,7 +458,8 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(readersReads()).toBe(2);
     expect(screen.getByTestId('settings-card-readers-failed')).toBeTruthy();
     vi.stubGlobal('fetch', terminalStore({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false }));
-    fireEvent.click(retry);
+    // React Native Web hands a button its new `disabled` in an effect after the paint: a press before that is dropped.
+    await waitFor(() => { fireEvent.click(retry); expect(retry.disabled).toBe(true); });
     expect(await screen.findByTestId('settings-card-reader-tmr_front')).toBeTruthy();
     expect(screen.queryByTestId(/^settings-card-readers-(failed|retry)$/)).toBeNull();
   });
