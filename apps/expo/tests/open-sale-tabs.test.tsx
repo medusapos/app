@@ -623,6 +623,16 @@ it.each(['another tab', 'New', 'Void', 'another reopen'])('a reopened sale says 
   expect(shownLines()).toEqual([]);
 });
 
+it('a till order with a fee reopens with its product and names the fee', async () => {
+  await mount();
+  const placed = storeOrder([['Shirt', 'blue', 2], ['Gift wrap', undefined, 1]]);
+  placed.lines[1].totalMinor = 300;
+  await act(async () => { reopen({ ...placed, clientOrderId: 'till_7' }); });
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+  expect(screen.getByTestId('reopen-left-out').textContent).toBe("Order #1007 had a fee (Gift wrap). It isn't on this new sale.");
+  expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
+});
+
 it.each([['gone', 'Can\'t reopen: "Cap" is no longer for sale.'], ['cap-std', 'Reopened only part of order #1007: Not for sale at this till']])(
   'a reopen that fails on %s shows its refusal only', async (variant, text) => {
   const replicated = (useReplicatedProducts as unknown as () => ReturnType<typeof useReplicatedProducts>)();
