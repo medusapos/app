@@ -5,6 +5,7 @@
 ### Upgrading from 0.9.0
 
 - **Known limit of the register closure:** when a closure names a payment in `heldPayments` for an order the store has refused or not finished creating, the expected figures take the amount the till states. The store has nothing to compare it with yet, and it doesn't compare again when the sale is finished later. The till sends the amount it took, so its closures are right. If you send closures from a client of your own, send the full amount: too small an amount hides a shortage in the drawer.
+- **Known limit of the list of sales a closure doesn't count:** after a closed register was reopened, the list can name an unfinished cash sale from before the reopening although its cash was in the drawer when it was counted. It happens only when the closure stored the till's own figures, because a sale was still waiting to be sent, and when the till no longer reports that cash sale, for example because it lost its data. No figure changes. Compare the sale's time with the time of the reopening before you look for missing money ([#2127](https://github.com/medusapos/app/issues/2127)).
 
 ### Added
 
