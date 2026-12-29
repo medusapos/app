@@ -17,12 +17,13 @@ import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
+import { heldSettings } from '../lib/held-settings';
 import { medusaAdminPromotionUrl, medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_PAGE_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
-import { defaultStorage, type Session } from '../lib/session';
+import type { Session } from '../lib/session';
 import { readCouponListing, readCouponPage, type CouponListing } from '../lib/store-coupons';
 
 export const LOADING_COUPONS_TEXT = 'Loading coupons…';
@@ -56,7 +57,7 @@ export default function CouponsScreen() {
 function CouponsList({ session }: { session: Session }) {
   const { reportUnauthorized } = useSession();
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  const columns = useCouponColumns(defaultStorage(), session.baseUrl, session.email);
+  const columns = useCouponColumns(heldSettings, session.baseUrl, session.email);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
   const [storeTotal, setStoreTotal] = useState<{ count: number; truncated: boolean } | null>(null);
