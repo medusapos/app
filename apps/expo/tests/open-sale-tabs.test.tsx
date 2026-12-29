@@ -249,6 +249,40 @@ it('a row switches to its sale and closes the list', async () => {
   expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true');
 });
 
+it.each(['a sale', 'a blank cart'])('Close on %s puts the focus on its tab', async (start) => {
+  overflowTabs();
+  await parkTwo();
+  if (start === 'a sale') add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  const close = await screen.findByTestId('open-orders-close');
+  act(() => { close.focus(); }); // as a press does in a browser
+  fireEvent.click(close);
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(document.activeElement).toBe(start === 'a sale' ? saleTabs().getByRole('tab', { selected: true }) : screen.getByTestId('new-sale-tab'));
+});
+
+it('a picked row puts the focus on its sale\'s tab', async () => {
+  overflowTabs();
+  const [first] = await parkTwo();
+  add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  await act(async () => { fireEvent.click(await screen.findByTestId(`open-orders-row-${first}`)); });
+  await waitFor(() => expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true'));
+  expect(document.activeElement).toBe(screen.getByTestId(`open-sale-tab-${first}`));
+});
+
+it('the count keeps the focus when its press closes the list', async () => {
+  overflowTabs();
+  await parkTwo();
+  const count = await screen.findByTestId('open-orders-count');
+  fireEvent.click(count);
+  await screen.findByTestId('open-orders-list');
+  act(() => { count.focus(); });
+  fireEvent.click(count);
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(document.activeElement).toBe(count);
+});
+
 it.each(['another', 'the current'])('pressing %s tab closes Open orders and shows that sale', async (which) => {
   overflowTabs();
   const [first] = await parkTwo();
