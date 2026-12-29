@@ -204,6 +204,20 @@ medusaIntegrationTestRunner({
       expect(lines()).toEqual([line(sale, 'end', 'failed, the hold is released')])
     })
 
+    it('C3 end counts a hold that was captured in the Stripe Dashboard before any check saw it', async () => {
+      const { sale } = await settled('held'), before = await books(sale), lines = printed()
+      expect(before).toMatchObject({ paid: 10, transactions: [10], captures: [], captured_at: null })
+      fakeStripe.setIntentStatus(sale.pi, 'succeeded')
+      await run(sale.id, 'end', 'Sam', 'Till')
+      for (const _ of [1, 2]) {
+        expect(await ended(sale)).toEqual(['captured', null, null])
+        expect(await books(sale)).toEqual(before)
+        expect(await outcome(sale)).toBe('captured')
+        await sweep()
+      }
+      expect(lines()).toEqual([line(sale, 'end', 'captured')])
+    })
+
     it('C4 record takes a held payment once and books it once', async () => {
       const { sale } = await settled('held')
       expect(fakeStripe.counters.captures).toBe(0)

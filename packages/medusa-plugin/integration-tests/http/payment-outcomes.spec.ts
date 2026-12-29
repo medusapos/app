@@ -1119,11 +1119,14 @@ medusaIntegrationTestRunner({
       return { captures, transactions, paid, pending, row, needs: (await leg(entry).first()).needs_person }
     }
     const capture = (amount: number) => ['capture', amount]
-    const settledLine = ({ orderId, clientPaymentId }: Entry, pi: string, needs: string) => {
-      const command = `tally-terminal-resolve.js ${clientPaymentId}`
-      return `tally terminal: order ${orderId}: ` + (needs === 'received'
-        ? `Stripe has already taken the money of the card payment ${clientPaymentId} (${pi}), but the order already had its full amount when the store found this payment, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${command} end <your name>\`; if it belongs on the order, run \`${command} record <your name>\`.`
-        : `Stripe holds the card payment ${clientPaymentId} (${pi}) but has not taken it, and the order already had its full amount when the store found this payment, so nothing is captured. A person must check: if the customer paid another way or owes nothing, run \`${command} end <your name>\`, the hold then runs out by itself; to take this money, run \`${command} record <your name>\`, which charges the customer's card.`)
+    /** The line about a payment that waits for a person, for what Stripe says of it now. */
+    const settledLine = ({ orderId, clientPaymentId }: Entry, pi: string) => {
+      const command = `tally-terminal-resolve.js ${clientPaymentId}`, subject = `the card payment ${clientPaymentId} (${pi})`, { status } = fakeStripe.intent(pi)
+      return `tally terminal: order ${orderId}: ` + (status === 'succeeded'
+        ? `Stripe has already taken the money of ${subject}, but the order already had its full amount when the store found this payment, so nothing is recorded. A person must check. If the customer paid twice and both payments still stand, refund the card payment at Stripe yourself, nothing refunds it for you, then run \`${command} end <your name>\`. If the order was marked as paid for this card payment and still is, run \`${command} end <your name>\`. If the card payment belongs on the order, also because the other payment was given back and the customer kept the goods, run \`${command} record <your name>\`.`
+        : status === 'requires_capture'
+          ? `Stripe holds ${subject} but has not taken it, and the order already had its full amount when the store found this payment, so nothing is captured. A person must check. If the customer paid another way and that payment still stands, run \`${command} end <your name>\`, the hold then runs out by itself. If the order was marked as paid for this card payment, capture it in the Stripe Dashboard first, then run \`${command} end <your name>\`. To take this money, also because the other payment was given back and the customer kept the goods, run \`${command} record <your name>\`, which charges the customer's card.`
+          : `Stripe has not taken the money of ${subject} and shows it as ${status}, and the order already had its full amount when the store found this payment. A person must check. Run \`${command} record <your name>\`: while Stripe has no money for this payment, that charges nothing and closes the payment. If the order was marked as paid for this card payment, the customer still owes the money.`)
     }
     /** Runs `fn` with the test region selling in another currency. */
     const inCurrency = async (currency_code: string, fn: () => Promise<void>) => {
@@ -1150,7 +1153,7 @@ medusaIntegrationTestRunner({
           expect(await picture(entry)).toEqual(before)
           expect(await captureIds(entry)).toEqual(ids)
           expect((await leg(entry).first()).needs_person).toBe(needs)
-          expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi, needs)))
+          expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi)))
           expect(fakeStripe.counters).toEqual(counters)
         }
       })
@@ -1439,7 +1442,7 @@ medusaIntegrationTestRunner({
         expect(await picture(entry)).toEqual(before)
         expect(await captureIds(entry)).toEqual(ids)
         expect((await leg(entry).first()).needs_person).toBe(needs)
-        expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi, needs)))
+        expect(lines(pi, 'tally terminal: order')).toEqual(Array(looks).fill(settledLine(entry, pi)))
         expect(fakeStripe.counters).toEqual(counters)
       }
     }
@@ -1617,6 +1620,7 @@ medusaIntegrationTestRunner({
     type Needs = 'received' | 'held'
     const resolve = ({ clientPaymentId }: Entry, action: 'record' | 'end') =>
       require('../../.medusa/server/src/scripts/tally-terminal-resolve').default({ container, args: [clientPaymentId, action, 'Sam'] }) as Promise<void>
+    const refusal = (entry: Entry, action: 'record' | 'end') => resolve(entry, action).then(() => 'no refusal', (error: Error) => error.message)
     const waits = async (entry: Entry) => {
       const { capture_state, needs_person, hold_released } = await leg(entry).first()
       return [capture_state, needs_person, hold_released]
@@ -1643,7 +1647,7 @@ medusaIntegrationTestRunner({
         // The answer may also say that the order's total is another one by now.
         if (answer) expect(answer.warnings.filter(({ code }: { code: string }) => code !== 'total_mismatch')).toEqual([unconfirmed(entry, pi)])
       }
-      expect(said().slice(earlier)).toEqual(looks.map(() => settledLine(entry, pi, needs)))
+      expect(said().slice(earlier)).toEqual(looks.map(() => settledLine(entry, pi)))
     }
 
     it.each(['held', 'received'] as Needs[])('T2 T13 no check takes a waiting card payment after the other payment was refunded, and end works (%s)', async needs => {
@@ -1708,11 +1712,10 @@ medusaIntegrationTestRunner({
 
     it.each(['held', 'received'] as Needs[])('T12 a record that was interrupted keeps the payment waiting until a second one finishes it (%s)', async needs => {
       const sale = await waiting(needs), { entry } = sale
-      const refusal = (action: 'record' | 'end') => resolve(entry, action).then(() => 'no refusal', (error: Error) => error.message)
       stopAfterStripe()
-      expect(await refusal('record')).toBe(`Card payment ${entry.clientPaymentId} is not recorded yet and still waits for a person. Run this command again in ten minutes`)
+      expect(await refusal(entry, 'record')).toBe(`Card payment ${entry.clientPaymentId} is not recorded yet and still waits for a person. Run this command again in ten minutes`)
       expect(await waits(entry)).toEqual(['uncertain', needs, null])
-      expect(await refusal('record')).toBe(`Card payment ${entry.clientPaymentId} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
+      expect(await refusal(entry, 'record')).toBe(`Card payment ${entry.clientPaymentId} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
       expect(await waits(entry)).toEqual(['uncertain', needs, null])
       await refundOther(entry, 10)
       await age(entry)
@@ -1763,6 +1766,75 @@ medusaIntegrationTestRunner({
         expect(await money(entry)).toEqual({ captures: [10], transactions: [['refund', -10], capture(10), capture(10)], paid: 20, pending: -10, row: 'captured', needs: null })
         expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0, refunds: 0 })
       }
+    })
+
+    it.each(['requires_payment_method', 'requires_action'])('T16 a waiting payment that Stripe has no money for stays, and record closes it without a charge (%s)', async status => {
+      const sale = await waiting('held'), { entry, pi } = sale
+      fakeStripe.setIntentStatus(pi, status)
+      await stays(sale, 'held', ['sweep', 'resend'])
+      await check(entry, 'unknown')
+      const before = await money(entry)
+      expect(await refusal(entry, 'end')).toBe(`Card payment ${entry.clientPaymentId} is ${status} at Stripe, so it can't be ended; nothing changed`)
+      expect(await money(entry)).toEqual(before)
+      await resolve(entry, 'record')
+      for (const _ of [1, 2]) {
+        expect(await waits(entry)).toEqual(['failed', null, true])
+        expect(await money(entry)).toEqual({ captures: [], transactions: [capture(10)], paid: 10, pending: 0, row: 'failed', needs: null })
+        expect(fakeStripe.intent(pi)).toMatchObject({ status: 'canceled', amount_received: 0 })
+        expect(fakeStripe.counters).toMatchObject({ captures: 0, intentCancels: 1, refunds: 0 })
+        await sweep()
+      }
+    })
+
+    /** Everything about a waiting payment that a refused command must leave alone. */
+    const untouched = async (entry: Entry) => [await leg(entry).first(), await paymentOf(entry), await picture(entry), await captureIds(entry), { ...fakeStripe.counters }]
+    /** The next sweep settles a payment that is on the order in two parts, next to the 10.00 paid by hand. */
+    async function settledInParts(entry: Entry) {
+      for (const _ of [1, 2]) {
+        await sweep()
+        expect(await waits(entry)).toEqual(['captured', null, null])
+        expect(await money(entry)).toMatchObject({ captures: [4, 6], transactions: [capture(4), capture(6), capture(10)], paid: 20 })
+        expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0, refunds: 0 })
+      }
+    }
+
+    it('T17 a waiting payment captured in two parts in Medusa Admin is settled once the interrupted second one is ten minutes old', async () => {
+      const { entry } = await waiting('held'), id = entry.clientPaymentId
+      expect(await adminPost(entry, 'capture', { amount: 4 })).toBe(200)
+      stopBeforeTransaction()
+      expect(await adminPost(entry, 'capture', { amount: 6 })).toBeGreaterThanOrEqual(400)
+      const parts = await picture(entry)
+      expect(parts).toMatchObject({ captures: [4, 6], transactions: [capture(4), capture(10)], capturedAt: true, row: 'uncertain', outcome: 'unknown' })
+      for (const minutes of [0, 9]) {
+        await age(entry, minutes)
+        await sweep()
+        expect([await picture(entry), await waits(entry)]).toEqual([parts, ['uncertain', 'held', null]])
+        const before = await untouched(entry)
+        expect(await refusal(entry, 'end')).toBe(`Order ${entry.orderId} has card payment ${id} already: the store looks at it again at its next check; nothing changed`)
+        expect(await refusal(entry, 'record')).toBe(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
+        expect(await untouched(entry)).toEqual(before)
+      }
+      await age(entry)
+      await settledInParts(entry)
+    })
+
+    it('T18 a waiting payment of which only a part was captured in Medusa Admin is settled once the rest is captured there', async () => {
+      const { entry } = await waiting('held')
+      expect(await adminPost(entry, 'capture', { amount: 4 })).toBe(200)
+      const part = await picture(entry), counters = { ...fakeStripe.counters }
+      expect(part).toMatchObject({ captures: [4], transactions: [capture(4), capture(10)], capturedAt: false, row: 'uncertain', outcome: 'unknown' })
+      for (const minutes of [0, 11]) {
+        await age(entry, minutes)
+        const before = await untouched(entry)
+        for (const action of ['end', 'record'] as const) {
+          expect(await refusal(entry, action)).toBe(`Only a part of card payment ${entry.clientPaymentId} is on order ${entry.orderId}; nothing changed. Capture the rest in Medusa Admin, then the next check settles it`)
+          expect(await untouched(entry)).toEqual(before)
+        }
+        await sweep()
+        expect([await picture(entry), await waits(entry), fakeStripe.counters]).toEqual([part, ['uncertain', 'held', null], counters])
+      }
+      expect(await adminPost(entry, 'capture', { amount: 6 })).toBe(200)
+      await settledInParts(entry)
     })
   },
 })

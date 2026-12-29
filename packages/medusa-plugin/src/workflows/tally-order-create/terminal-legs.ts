@@ -223,12 +223,20 @@ export async function medusaRecord(container: MedusaContainer, orderId: string, 
     onTop: figures.length > 0 && !booked.length && MathBN.gt(after, MathBN.add(MathBN.max(...figures), MathBN.convert(`0.5e-${decimals}`))) }
 }
 
-/** The log line for a payment that waits for a person. The order may have room for it by now, so the line says what the store found then. */
-function needsPersonLine(row: Row, needs: string): string {
-  const subject = `the card payment ${row.client_payment_id} (${row.payment_intent_id})`, cmd = `tally-terminal-resolve.js ${row.client_payment_id}`
-  return `tally terminal: order ${row.order_id}: ` + (needs === 'received'
-    ? `Stripe has already taken the money of ${subject}, but the order already had its full amount when the store found this payment, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${cmd} end <your name>\`; if it belongs on the order, run \`${cmd} record <your name>\`.`
-    : `Stripe holds ${subject} but has not taken it, and the order already had its full amount when the store found this payment, so nothing is captured. A person must check: if the customer paid another way or owes nothing, run \`${cmd} end <your name>\`, the hold then runs out by itself; to take this money, run \`${cmd} record <your name>\`, which charges the customer's card.`)
+/**
+ * The log line for a payment that waits for a person. The order may have room for it by now, so the line says what the
+ * store found then. What to do depends on `status`, what Stripe says of the payment in this look, not on the stored mark.
+ */
+function needsPersonLine(row: Row, status: string): string {
+  const subject = `the card payment ${row.client_payment_id} (${row.payment_intent_id})`
+  const command = (action: 'record' | 'end') => `\`tally-terminal-resolve.js ${row.client_payment_id} ${action} <your name>\``
+  const found = 'the order already had its full amount when the store found this payment'
+  const givenBack = 'also because the other payment was given back and the customer kept the goods'
+  return `tally terminal: order ${row.order_id}: ` + (status === 'succeeded'
+    ? `Stripe has already taken the money of ${subject}, but ${found}, so nothing is recorded. A person must check. If the customer paid twice and both payments still stand, refund the card payment at Stripe yourself, nothing refunds it for you, then run ${command('end')}. If the order was marked as paid for this card payment and still is, run ${command('end')}. If the card payment belongs on the order, ${givenBack}, run ${command('record')}.`
+    : status === 'requires_capture'
+      ? `Stripe holds ${subject} but has not taken it, and ${found}, so nothing is captured. A person must check. If the customer paid another way and that payment still stands, run ${command('end')}, the hold then runs out by itself. If the order was marked as paid for this card payment, capture it in the Stripe Dashboard first, then run ${command('end')}. To take this money, ${givenBack}, run ${command('record')}, which charges the customer's card.`
+      : `Stripe has not taken the money of ${subject} and shows it as ${status}, and ${found}. A person must check. Run ${command('record')}: while Stripe has no money for this payment, that charges nothing and closes the payment. If the order was marked as paid for this card payment, the customer still owes the money.`)
 }
 
 /** Removes the payment's capture rows when every one was left over by an interrupted capture, and logs `what`; otherwise removes none. */
@@ -321,7 +329,7 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       const leave = waits ? !(received ? booked : pi.status === 'canceled') : onTop
       if (leave && needs && !confirmed) {
         await set('uncertain', undefined, needs)
-        container.resolve(ContainerRegistrationKeys.LOGGER).warn(needsPersonLine(row, needs))
+        container.resolve(ContainerRegistrationKeys.LOGGER).warn(needsPersonLine(row, pi.status))
         warnings.push({ code: 'payment_capture_uncertain', ...ids })
         continue
       }

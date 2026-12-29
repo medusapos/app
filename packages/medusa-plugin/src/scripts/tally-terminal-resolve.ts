@@ -31,9 +31,14 @@ export default async function tallyTerminalResolve({ container, args }: ExecArgs
     if ((payment.captured_at || pi.status === 'succeeded') && !receivedAsExpected(container, row, payment, pi)) {
       throw new Error(`Stripe received another amount for card payment ${id} than the order expects; compare both records; nothing changed`)
     }
-    const { young, booked } = await medusaRecord(container, row.order_id, payment.id)
+    const { captured, young, booked } = await medusaRecord(container, row.order_id, payment.id)
+    if (action === 'record' && young) {
+      throw new Error(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
+    }
+    if (booked && !captured) {
+      throw new Error(`Only a part of card payment ${id} is on order ${row.order_id}; nothing changed. Capture the rest in Medusa Admin, then the next check settles it`)
+    }
     if (action === 'record') {
-      if (young) throw new Error(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
       await captureTerminalLegs(container, row.order_id, [row.id], true, pi)
     } else {
       if (booked) throw new Error(`Order ${row.order_id} has card payment ${id} already: the store looks at it again at its next check; nothing changed`)
