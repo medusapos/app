@@ -31,12 +31,12 @@ export default async function tallyTerminalResolve({ container, args }: ExecArgs
     if ((payment.captured_at || pi.status === 'succeeded') && !receivedAsExpected(container, row, payment, pi)) {
       throw new Error(`Stripe received another amount for card payment ${id} than the order expects; compare both records; nothing changed`)
     }
+    const { young, booked } = await medusaRecord(container, row.order_id, payment.id)
     if (action === 'record') {
+      if (young) throw new Error(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
       await captureTerminalLegs(container, row.order_id, [row.id], true, pi)
     } else {
-      const { onTop, booked } = await medusaRecord(container, row.order_id, payment.id)
       if (booked) throw new Error(`Order ${row.order_id} has card payment ${id} already: the store looks at it again at its next check; nothing changed`)
-      if (!onTop) throw new Error(`Order ${row.order_id} has room for card payment ${id} by now: the store looks at it again at its next check; nothing changed`)
       const ended = pi.status === 'succeeded' ? { capture_state: 'captured' as const }
         : pi.status === 'requires_capture' ? { capture_state: 'failed' as const, hold_released: false }
         : pi.status === 'canceled' ? { capture_state: 'failed' as const, hold_released: true } : null
@@ -44,11 +44,8 @@ export default async function tallyTerminalResolve({ container, args }: ExecArgs
       await records.updateTallyTerminalPayments({ selector: { id: row.id }, data: { ...ended, needs_person: null } })
     }
     const after = await read()
-    if (after.needs_person) {
-      throw new Error(`Card payment ${id} has a capture in Medusa that may still be running; nothing changed. Run this again in ten minutes`)
-    }
-    if (action === 'record' && after.capture_state === 'uncertain') {
-      throw new Error(`Card payment ${id} is not recorded yet: the store looks at it again at its next check. If it waits for a person again after that, run this command again`)
+    if (after.capture_state === 'uncertain') {
+      throw new Error(`Card payment ${id} is not recorded yet and still waits for a person. Run this command again in ten minutes`)
     }
     const hold = after.capture_state !== 'failed' ? '' : after.hold_released ? ', the hold is released' : ', the hold is not released yet'
     logger.info(`tally_terminal_resolve: order ${row.order_id}, card payment ${id} (${row.payment_intent_id}), ${action} by ${who}: ${after.capture_state}${hold}`)

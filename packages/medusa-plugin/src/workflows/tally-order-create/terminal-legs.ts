@@ -223,12 +223,12 @@ export async function medusaRecord(container: MedusaContainer, orderId: string, 
     onTop: figures.length > 0 && !booked.length && MathBN.gt(after, MathBN.add(MathBN.max(...figures), MathBN.convert(`0.5e-${decimals}`))) }
 }
 
-/** The log line for a payment that would come on top of the order's full amount. */
-function needsPersonLine(row: Row, needs: 'received' | 'held'): string {
+/** The log line for a payment that waits for a person. The order may have room for it by now, so the line says what the store found then. */
+function needsPersonLine(row: Row, needs: string): string {
   const subject = `the card payment ${row.client_payment_id} (${row.payment_intent_id})`, cmd = `tally-terminal-resolve.js ${row.client_payment_id}`
   return `tally terminal: order ${row.order_id}: ` + (needs === 'received'
-    ? `Stripe has taken ${subject}, but the order already has its full amount, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${cmd} end <your name>\`; if it belongs on the order as well, run \`${cmd} record <your name>\`.`
-    : `Stripe holds ${subject} but has not taken it, and the order already has its full amount, so nothing is captured. A person must check: if the customer paid another way, run \`${cmd} end <your name>\`, the hold then runs out by itself; to take this money as well, run \`${cmd} record <your name>\`, which charges the customer's card.`)
+    ? `Stripe has already taken the money of ${subject}, but the order already had its full amount when the store found this payment, so nothing is recorded. A person must check: if the customer paid twice, refund the card payment at Stripe yourself, nothing refunds it for you; then, or if the order was marked as paid for this card payment, run \`${cmd} end <your name>\`; if it belongs on the order, run \`${cmd} record <your name>\`.`
+    : `Stripe holds ${subject} but has not taken it, and the order already had its full amount when the store found this payment, so nothing is captured. A person must check: if the customer paid another way or owes nothing, run \`${cmd} end <your name>\`, the hold then runs out by itself; to take this money, run \`${cmd} record <your name>\`, which charges the customer's card.`)
 }
 
 /** Removes the payment's capture rows when every one was left over by an interrupted capture, and logs `what`; otherwise removes none. */
@@ -276,7 +276,9 @@ export async function recordReceivedPayment(container: MedusaContainer, paymentI
  * captured without its order transaction, until INTERRUPTED_CAPTURE_MS has passed: a capture in Medusa Admin takes no leg
  * lock and may be about to add that transaction itself.
  * `confirmed` is the PaymentIntent, just read, of the one payment a person chose to record: it is not read again, and may
- * come on top. Only when an unfinished capture is still young does the row then keep its `needs_person`.
+ * come on top. The row keeps its `needs_person` whenever it stays uncertain.
+ * Once a person was asked, no look records or captures the payment, whatever room the order has by then, until Medusa has
+ * the payment or the hold is cancelled at Stripe.
  */
 export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[], secondLook = false,
   confirmed?: StripePaymentIntent): Promise<Warning[]> {
@@ -292,7 +294,9 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       warnings.push({ code: 'payment_capture_failed', ...ids, holdReleased: row.hold_released === true })
       continue
     }
-    const set = (capture_state: 'captured' | 'failed' | 'uncertain', hold_released?: boolean, needs_person: 'received' | 'held' | null = null) =>
+    // A person was asked about this payment. Only a final state ends that; every uncertain outcome keeps it.
+    const waits = row.capture_state === 'uncertain' ? row.needs_person : null
+    const set = (capture_state: 'captured' | 'failed' | 'uncertain', hold_released?: boolean, needs_person = capture_state === 'uncertain' ? waits : null) =>
       records(container).updateTallyTerminalPayments({ selector: { id: row.id }, data: { capture_state, needs_person, ...(hold_released === undefined ? {} : { hold_released }) } })
     const [found] = await payment.listPayments({ payment_session_id: row.payment_session_id! })
     if (!found) throw new Error(`terminal leg ${row.client_payment_id}: no payment for session ${row.payment_session_id}`)
@@ -311,9 +315,11 @@ export async function captureTerminalLegs(container: MedusaContainer, orderId: s
       }
       received = pi.status === 'succeeded'
       held = pi.status === 'requires_capture'
-      const { captured, young, onTop } = await medusaRecord(container, orderId, found.id)
-      const needs = received ? 'received' : held ? 'held' : null
-      if (onTop && needs && !confirmed) {
+      const { captured, young, booked, onTop } = await medusaRecord(container, orderId, found.id)
+      const needs = received ? 'received' : waits ?? (held ? 'held' : null)
+      // A waiting payment is left alone whatever room the order has, until it is booked there or Stripe has let the hold go.
+      const leave = waits ? !(received ? booked : pi.status === 'canceled') : onTop
+      if (leave && needs && !confirmed) {
         await set('uncertain', undefined, needs)
         container.resolve(ContainerRegistrationKeys.LOGGER).warn(needsPersonLine(row, needs))
         warnings.push({ code: 'payment_capture_uncertain', ...ids })
