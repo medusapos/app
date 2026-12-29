@@ -1,8 +1,9 @@
 import { Redirect, Stack } from 'expo-router';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { GateScreen } from './gate-screen';
+import { isDemoAccount } from '../lib/demo';
 import { startLaterScreens, useLaterScreens, type LaterScreens } from '../lib/later-screens';
 import { useSession } from '../lib/session-context';
 
@@ -27,10 +28,15 @@ export function LaterScreen({ name, title, signedIn = true }: { name: keyof Late
       // After a deploy the old chunk is gone, and only a reload helps.
       primary={Platform.OS === 'web' ? { label: 'Reload', onPress: () => window.location.reload() } : undefined} />}
   </>;
-  return signedIn ? <SignedIn>{waiting}</SignedIn> : waiting;
+  return signedIn ? <SignedIn demoCard={name === 'SaleScreen'}>{waiting}</SignedIn> : waiting;
 }
 
-// What each of these screens does without a session, so a signed-out visitor never waits for the chunk.
-function SignedIn({ children }: { children: ReactNode }) {
-  return useSession().session ? children : <Redirect href="/login" />;
+// What each of these screens does without a session, so a signed-out visitor never waits for the chunk. `demoCard`: the
+// Sale sends a demo account whose session ended to the demo card.
+function SignedIn({ demoCard, children }: { demoCard: boolean; children: ReactNode }) {
+  const { session } = useSession();
+  const lastEmail = useRef<string | undefined>(undefined);
+  if (!session) return <Redirect href={demoCard && isDemoAccount(lastEmail.current ?? '') ? '/demo' : '/login'} />;
+  lastEmail.current = session.email;
+  return children;
 }

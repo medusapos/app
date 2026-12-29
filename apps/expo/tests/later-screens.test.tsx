@@ -16,14 +16,19 @@ import type { LaterScreens } from '../lib/later-screens';
 // The real loader, one per test, with an import() the test settles.
 const app = vi.hoisted(() => ({
   store: undefined as unknown as ReturnType<typeof import('../lib/later-screens').createLaterScreens>,
-  signedIn: true,
+  session: null as { email: string } | null,
 }));
 vi.mock('../lib/later-screens', async (importOriginal) => ({
   ...await importOriginal<object>(),
   startLaterScreens: () => app.store.start(),
   useLaterScreens: () => useSyncExternalStore(app.store.subscribe, app.store.current),
 }));
-vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: app.signedIn ? {} : null }) }));
+vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: app.session }) }));
+// This run is not a demo build; the accounts and their check are the real ones.
+vi.mock('../lib/demo', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/demo')>();
+  return { ...real, isDemoAccount: (email: string) => real.isDemoAccount(email, true) };
+});
 vi.mock('expo-router', () => ({
   router: {},
   Redirect: ({ href }: { href: string }) => <p>redirect {href}</p>,
@@ -45,6 +50,8 @@ const ROUTES = { SaleScreen: SaleRoute, ProductsScreen: ProductsRoute, OrdersScr
   DisplayScreen: DisplayRoute };
 const screens = Object.fromEntries(NAMES.map((name) => [name, () => <p>{name} is open</p>])) as unknown as LaterScreens;
 
+const MERCHANT = 'owner@shop.example';
+const DEMO = 'cashier@demo.medusapos.com';
 let settle: { resolve(value: LaterScreens): void; reject(error: Error): void };
 const load = vi.fn(() => new Promise<LaterScreens>((resolve, reject) => { settle = { resolve, reject }; }));
 const succeed = () => act(async () => { settle.resolve(screens); });
@@ -55,7 +62,7 @@ let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   load.mockClear();
   app.store = createLaterScreens(load);
-  app.signedIn = true;
+  app.session = { email: MERCHANT };
   warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -136,11 +143,24 @@ describe('a route of the later chunk', () => {
   });
 
   it.each(NAMES)('%s: sends a signed-out visitor to sign-in before the chunk is ready, but not the display', (name) => {
-    app.signedIn = false;
+    app.session = null;
     const Route = ROUTES[name];
     render(<Route />);
     if (name === 'DisplayScreen') expect(screen.getByTestId('later-screen-loading')).toBeTruthy();
     else expect(document.body.textContent).toBe('redirect /login');
+  });
+
+  it.each([
+    ['a demo account on the Sale', SaleRoute, DEMO, '/demo'],
+    ['a demo account on Orders', OrdersRoute, DEMO, '/login'],
+    ['a merchant on the Sale', SaleRoute, MERCHANT, '/login'],
+  ])('a session that ends before the chunk is ready: %s', (_, Route, email, href) => {
+    app.session = { email };
+    const { rerender } = render(<Route />);
+    expect(screen.getByTestId('later-screen-loading')).toBeTruthy();
+    app.session = null;
+    rerender(<Route />);
+    expect(document.body.textContent).toBe(`redirect ${href}`);
   });
 
   it('says that it could not load, offers Reload, and opens when the browser is online', async () => {

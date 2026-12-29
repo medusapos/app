@@ -129,7 +129,8 @@ test('sign-in screen links to the demo', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Medusa POS demo store', exact: true })).toBeVisible();
 });
 
-// The nine areas load as one script right after the first screen (apps/expo/components/later-screens.ts).
+// The eight signed-in screens and the customer display load as one script right after the first screen
+// (apps/expo/components/later-screens.ts).
 const laterScreens = '**/later-screens-*.js';
 
 test("the first screen does not wait for the till's code", async ({ page }) => {
