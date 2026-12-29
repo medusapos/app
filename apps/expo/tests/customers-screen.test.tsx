@@ -12,12 +12,13 @@ import { defaultStorage, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
+import { CUSTOMER_GONE } from '../components/customer-address-dialog';
 import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
 
-const { searchCustomers, searchCustomersPage, paging, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
-  searchCustomersPage: vi.fn(), paging: { enabled: false },
+const { searchCustomers, searchCustomersPage, paging, getCustomer, reading, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
+  searchCustomersPage: vi.fn(), paging: { enabled: false }, getCustomer: vi.fn(), reading: { enabled: false },
   searchCustomers: vi.fn(), updateCustomer: vi.fn(), createCustomer: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
 }));
@@ -38,7 +39,7 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/pos-connector', () => ({
   createPosConnector: () => ({ id: 'medusa', searchCustomers, updateCustomer, createCustomer,
-    ...(paging.enabled ? { searchCustomersPage } : {}) }),
+    ...(paging.enabled ? { searchCustomersPage } : {}), ...(reading.enabled ? { getCustomer } : {}) }),
   authHeaders: () => ({ Authorization: 'Bearer t' }),
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
@@ -1469,6 +1470,108 @@ describe('with searchCustomersPage', () => {
   });
 });
 
+describe('a save on a customer the store refuses with 404', () => {
+  const grace = { id: 'grace', name: 'Grace Hopper' };
+  const refusal = 'Customer with id: ada was not found';
+  const refused = (status?: number, code: 'invalid' | 'server' | 'network' = 'invalid') => new CustomerServiceError(code, refusal, { status });
+  const count = () => screen.getByTestId('customers-count').textContent;
+  const alert = () => within(screen.getByTestId('customer-editor')).queryByRole('alert')?.textContent;
+  const typed = () => (screen.getByPlaceholderText('Phone number') as HTMLInputElement).value;
+  beforeEach(() => {
+    paging.enabled = reading.enabled = true;
+    searchCustomersPage.mockReset().mockResolvedValue({ customers: [ada, grace], total: 120 });
+    updateCustomer.mockRejectedValue(refused(404));
+    getCustomer.mockReset().mockResolvedValue(null);
+  });
+  afterEach(() => { paging.enabled = reading.enabled = false; });
+  async function save() {
+    render(<><CustomersScreen /><PortalHost /></>);
+    await debounce();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    changeField('Phone number', '+44 2');
+    await saveCustomer();
+  }
+
+  it.each(['invalid', 'server'] as const)('says the customer is gone and drops the row once (code %s)', async (code) => {
+    updateCustomer.mockRejectedValue(refused(404, code));
+    await save();
+    for (const reads of [1, 2]) {
+      expect(getCustomer).toHaveBeenCalledTimes(reads);
+      expect(getCustomer).toHaveBeenLastCalledWith(context, 'ada');
+      expect([alert(), typed()]).toEqual([CUSTOMER_GONE, '+44 2']);
+      expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+      expect(screen.getByTestId('customer-row-grace')).toBeTruthy();
+      expect(count()).toBe('Showing 1 of 119');
+      if (reads === 1) await saveCustomer();
+    }
+    expect(updateCustomer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
+  });
+
+  it('says there are no customers when the only row goes', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [ada], total: 1 });
+    await save();
+    expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(count()).toBe('Showing 0 of 0');
+  });
+
+  it('asks the list again when it was being read, and does not show the row of the old answer', async () => {
+    const old = Promise.withResolvers<CustomerPage>();
+    render(<><CustomersScreen /><PortalHost /></>);
+    await debounce();
+    searchCustomersPage.mockReturnValueOnce(old.promise).mockResolvedValue({ customers: [grace], total: 119 });
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    await debounce();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    changeField('Phone number', '+44 2');
+    await saveCustomer();
+    await act(async () => { old.resolve({ customers: [ada, grace], total: 120 }); });
+    expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    await debounce();
+    expect(count()).toBe('Showing 1 of 119');
+  });
+
+  it.each([
+    ['the customer is still there', async () => ada, 0], ['the read fails', async () => { throw new Error('offline'); }, 0],
+    ['the read is forbidden', async () => { throw new ConnectorUnauthorizedError('no', 403); }, 0],
+    ['the read is a 401', async () => { throw new ConnectorUnauthorizedError('expired', 401); }, 1],
+  ] as const)('keeps the row when %s', async (_case, read, signedOut) => {
+    getCustomer.mockImplementation(read);
+    await save();
+    expect(alert()).toBe(signedOut ? undefined : refusal);
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledTimes(signedOut);
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    expect([count(), typed()]).toEqual(['Showing 2 of 120', '+44 2']);
+  });
+
+  it.each([[refused(400), refusal], [refused(409, 'server'), CUSTOMER_SAVE_FAILED], [refused(500, 'server'), CUSTOMER_SAVE_FAILED],
+    [refused(undefined, 'network'), NETWORK_ERROR_TEXT]])('reads nothing after another refusal (%#)', async (error, text) => {
+    updateCustomer.mockRejectedValue(error);
+    await save();
+    expect(getCustomer).not.toHaveBeenCalled();
+    expect(alert()).toBe(text);
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+  });
+
+  it("shows the store's words when the connector cannot read one customer", async () => {
+    reading.enabled = false;
+    await save();
+    expect([alert(), count()]).toEqual([refusal, 'Showing 2 of 120']);
+  });
+
+  it('drops the row without a message when the form was closed before the answer', async () => {
+    const read = Promise.withResolvers<null>();
+    getCustomer.mockReturnValue(read.promise);
+    await save();
+    fireEvent.click(screen.getByTestId('customer-editor-x'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
+    expect(count()).toBe('Showing 2 of 120');
+    await act(async () => { read.resolve(null); });
+    expect(count()).toBe('Showing 1 of 119');
+    expect([screen.queryByTestId('customer-editor'), screen.queryByText(CUSTOMER_GONE), screen.queryByRole('alert')]).toEqual([null, null, null]);
+  });
+});
+
 describe('the header', () => {
   it('on a wide window there is no title bar; the main landmark is named Customers', () => {
     setWindowWidth(1440, 900);
@@ -1570,11 +1673,27 @@ describe("the browser's Back", () => {
     expect(address()).toBe('/');
   });
 
-  it('B11 a new customer with nothing typed gets no step', async () => {
+  it('B11 Back closes a new customer with nothing typed, with one step whatever was typed and taken away', async () => {
     const push = vi.spyOn(window.history, 'pushState');
     await open('new');
+    expect(push).toHaveBeenCalledTimes(1);
+    for (const text of ['Nia', '']) {
+      changeField('First name', text);
+      await settle();
+    }
+    expect(push).toHaveBeenCalledTimes(1);
     await back();
-    expect(push).toHaveBeenCalledTimes(0);
-    expect([address(), screen.queryByTestId('customer-discard')]).toStrictEqual(['/', null]);
+    expect(closed()).toStrictEqual(['/customers', null, null]);
+    await back();
+    expect(address()).toBe('/');
+  });
+
+  it.each(['customer-cancel', 'customer-editor-x'])('B12 %s on an untouched new customer leaves no step', async (button) => {
+    await open('new');
+    press(button);
+    await settle();
+    expect(closed()).toStrictEqual(['/customers', null, null]);
+    await back();
+    expect(address()).toBe('/');
   });
 });

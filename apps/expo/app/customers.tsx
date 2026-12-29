@@ -23,7 +23,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
-import { saveCustomerEdits } from '../lib/save-customer-edits';
+import { CustomerGoneError, saveCustomerEdits } from '../lib/save-customer-edits';
 import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
@@ -66,13 +66,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
-  const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
+  const [listMessage, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState<'more' | 'refresh' | 'search' | null>(null);
   const searching = loading === 'search';
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  // The last row shown can go because its customer is gone from the store.
+  const message = listMessage ?? (customers.length || total || loading ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
   // The search the rows were loaded for; null once they are cleared.
   const loadedQuery = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -232,7 +234,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }
 
   const { ask, question, onUnsavedChange } = useDiscardQuestion(editing === 'new' ? 'new' : openCustomerId ?? undefined,
-    'customer-discard', finishEditor, false, 'close');
+    'customer-discard', finishEditor, false, 'close', editing === 'new');
   const closeEditor = () => ask('close');
   function finishEditor() {
     if (openCustomerId) {
@@ -376,7 +378,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
               toast.show(customer.name);
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
-                editing, values, billing, shipping);
+                editing, values, billing, shipping, connector.getCustomer && ((id) => connector.getCustomer!(context, id)))
+                .catch((error) => {
+                  if (error instanceof CustomerGoneError) {
+                    setList((list) => list.customers.some((customer) => customer.id === editing.id)
+                      ? { customers: list.customers.filter((customer) => customer.id !== editing.id), total: list.total && list.total - 1 } : list);
+                    readAgainAfterSave();
+                  }
+                  throw error;
+                });
               if (updated) {
                 setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
                 readAgainAfterSave();
