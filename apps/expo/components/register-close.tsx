@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, type TextInput, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
-import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '../lib/first-screen';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
 import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';

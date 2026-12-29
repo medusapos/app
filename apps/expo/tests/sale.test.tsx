@@ -24,7 +24,7 @@ import { useSession } from '../lib/session-context';
 import * as couponReads from '../lib/store-coupons';
 import { sessionFixture } from './session-fixture';
 import { capabilities } from './pos-connector-mock';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { useRegister } from '../lib/register-context';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
@@ -455,7 +455,7 @@ describe('store settings on the POS screen', () => {
 });
 
 // The #597 review: a cash sale whose save threw, then confirmed stored, finishes by Continue, which starts a new sale
-// and never shows the receipt; the outbox's yes opens the drawer instead, through app/index.tsx's own wiring.
+// and never shows the receipt; the outbox's yes opens the drawer instead, through components/sale-screen.tsx's own wiring.
 describe('the cash drawer on Continue', () => {
   const EPOS_URL = 'http://10.0.0.5:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
   it('a cash sale whose save threw opens the drawer once when the outbox confirms it stored, and Continue opens no more', async () => {

@@ -11,7 +11,7 @@ import {
 import {
   addPosRefundCollection, createOrderBuilder, finalizeOrder, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';

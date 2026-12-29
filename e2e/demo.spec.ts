@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { openRegister, openRegisterPanel, test } from './helpers';
+import { closeOrderDetail, completeSale, expectSalesSynced, openArea, openRegister, openRegisterPanel, refundInModal, startTender, tenderCash, test } from './helpers';
 import { productTiles } from './helpers';
 
 const products = /Up to date · \d[\d,.  ]* products/;
@@ -127,4 +127,76 @@ test('sign-in screen links to the demo', async ({ page }) => {
   await page.getByRole('link', { name: 'Try the demo', exact: true }).click();
   await expect(page).toHaveURL(/\/demo$/);
   await expect(page.getByRole('heading', { name: 'Medusa POS demo store', exact: true })).toBeVisible();
+});
+
+// The nine areas load as one script right after the first screen (apps/expo/components/later-screens.ts).
+const laterScreens = '**/later-screens-*.js';
+
+test("the first screen does not wait for the till's code", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(laterScreens, async (route) => { await held; await route.continue(); });
+  const asked = page.waitForRequest(laterScreens);
+  await page.goto('/demo');
+  await asked;
+  await page.getByTestId('demo-enter-cashier').click();
+  await expect(page.getByTestId('later-screen-loading')).toBeVisible({ timeout });
+  release();
+  await expect(page.getByText(products)).toBeVisible({ timeout });
+  await expect(page.getByTestId('later-screen-loading')).toHaveCount(0);
+});
+
+test('once the first screen has loaded, the till sells, prints, refunds and opens every area with every script request cut', async ({ page }) => {
+  await page.addInitScript(() => {
+    const counted = window as Window & { __prints?: number };
+    counted.__prints = 0;
+    window.print = () => { counted.__prints! += 1; };
+  });
+  const loaded = page.waitForResponse(laterScreens);
+  await page.goto('/demo');
+  expect((await loaded).ok()).toBe(true);
+  await (await loaded).finished();
+  const scripts: string[] = [];
+  await page.route('**/_expo/static/js/**', (route) => { scripts.push(route.request().url()); return route.abort(); });
+
+  await page.getByTestId('demo-enter-cashier').click();
+  await expect(page.getByText(products)).toBeVisible({ timeout });
+  await openRegister(page, undefined, true, false);
+  await productTiles(page).first().click();
+  await startTender(page, 'cash');
+  await tenderCash(page, 'exact');
+  await completeSale(page);
+  await page.getByTestId('paid-print').click();
+  await expect.poll(() => page.evaluate(() => (window as Window & { __prints?: number }).__prints)).toBe(1);
+  await page.getByRole('button', { name: 'New sale', exact: true }).click();
+  await expectSalesSynced(page);
+
+  await openArea(page, 'Orders');
+  await page.getByRole('button', { name: /^Open order / }).first().click();
+  const sheet = page.getByTestId('order-detail-sheet');
+  await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+  await sheet.getByTestId('order-detail-refund').click();
+  // The refund also puts the sold unit back in stock.
+  expect(await refundInModal(page, { reason: 'e2e refund with no scripts' })).toBeGreaterThan(0);
+  await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible({ timeout: 15_000 });
+  await closeOrderDetail(page);
+
+  for (const area of ['Products', 'Customers', 'Coupons', 'Reports', 'Settings', 'Store health']) {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: area, exact: true }).click();
+    await expect(page.getByRole('main', { name: area, exact: true })).toBeVisible();
+  }
+  expect(scripts).toEqual([]);
+});
+
+test('a till whose code could not load says so and loads it when the connection is back', async ({ page }) => {
+  await page.route(laterScreens, (route) => route.abort());
+  await page.goto('/demo');
+  await page.getByTestId('demo-enter-cashier').click();
+  await expect(page.getByTestId('later-screen-failed')).toBeVisible({ timeout });
+  await page.evaluate(() => { (window as Window & { __sameDocument?: boolean }).__sameDocument = true; });
+  await page.unroute(laterScreens);
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await expect(page.getByText(products)).toBeVisible({ timeout });
+  await expect(page.getByTestId('later-screen-failed')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as Window & { __sameDocument?: boolean }).__sameDocument)).toBe(true);
 });

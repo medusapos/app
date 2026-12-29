@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, type Customer } from '@tallyui/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import CustomersScreen from '../app/customers';
+import CustomersScreen from '../components/customers-screen';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { useAddressStep } from '../lib/use-address-step';
 import { setWindowWidth } from './window-width';

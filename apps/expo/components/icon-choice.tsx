@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { CheckIcon, createSvgIcon, IconSetProvider, RadioGroup, RadioGroupItem, SearchIcon, SettingsIcon, ShoppingCartIcon, Text } from '@tallyui/components';
+import { CheckIcon, createSvgIcon, IconSetProvider, RadioGroup, RadioGroupItem, SearchIcon, SettingsIcon, ShoppingCartIcon, Text } from '../lib/first-screen';
 import { defaultStorage } from '../lib/session';
 import { ICON_CHOICES, ICON_LABELS, iconSetFor, isIconChoice, useIconChoice } from '../lib/icon-choice';
 import { SavedMark, useSavedMark } from './saved-mark';

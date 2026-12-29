@@ -4,7 +4,7 @@ import { useEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { FrameMenuButton } from '../components/app-frame';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';

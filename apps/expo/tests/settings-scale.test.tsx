@@ -8,7 +8,7 @@ import { AppScale } from '../components/app-scale';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { subscribeScaleChoice } from '../lib/scale-choice';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 const toggleGroups = vi.hoisted(() => [] as ToggleGroupProps[]);

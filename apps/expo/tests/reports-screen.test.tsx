@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';

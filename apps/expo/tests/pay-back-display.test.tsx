@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Receipt } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { closeSession, createOrderBuilder, finalizeOrder, startCounting, writeClosure, type PosOrder, type SaleStage } from '@tallyui/pos';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { PaidAwaiting } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';

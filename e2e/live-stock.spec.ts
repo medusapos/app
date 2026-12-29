@@ -156,7 +156,7 @@ test('a stock warning triggers a pass', async ({ page }) => {
     await page.unroute('**/tally/v1/commands');
 
     // No visibility change here: the applied order carrying an insufficient_stock warning is
-    // what triggers the pass (app/index.tsx).
+    // what triggers the pass (components/sale-screen.tsx).
     await expect(async () => {
       await openChooser(page);
       await expect(stockStatusText(variantChoice(page))).toHaveText(/^Out of Stock · /, { timeout: 1_000 });

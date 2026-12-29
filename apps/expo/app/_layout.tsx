@@ -2,9 +2,10 @@ import '../global.css';
 import '../lib/app-store-dump';
 // Loaded here so its popstate listener is added before the router's, which the browser then runs second.
 import '../lib/use-address-step';
+import { useEffect } from 'react';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SheetInsetProvider } from '@tallyui/components';
+import { SheetInsetProvider } from '../lib/first-screen';
 import { PortalHost } from '@tallyui/primitives';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable } from 'uniwind';
@@ -22,6 +23,7 @@ import { installLogSinks } from '../lib/logging';
 import { installRequestMetering } from '../lib/request-metrics';
 import { defaultStorage } from '../lib/session';
 import { loadThemeChoice, subscribeThemeChoice } from '../lib/theme-choice';
+import { startLaterScreens } from '../lib/later-screens';
 import { SessionProvider, useSession } from '../lib/session-context';
 import { OutboxProvider } from '../lib/outbox-context';
 import { CustomerDisplayProvider } from '../lib/customer-display-context';
@@ -65,6 +67,9 @@ function GatedApp() {
 export default function RootLayout() {
   // Phone sheets end above the device's home indicator.
   const { bottom } = useSafeAreaInsets();
+  // Runs after the first screen shows, so the till, printing, payments and refunds are in memory before anyone needs
+  // them, also when the network goes.
+  useEffect(startLaterScreens, []);
   // The display device has no login, so it renders outside the till's session and gates.
   if (usePathname() === '/display') return (
     <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate>

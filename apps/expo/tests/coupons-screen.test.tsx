@@ -7,7 +7,7 @@ import type { Session } from '../lib/session';
 import { expiresPillLabel } from '../lib/coupon-filters';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
-import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
+import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../components/coupons-screen';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() } }));
 vi.mock('expo-router', () => ({

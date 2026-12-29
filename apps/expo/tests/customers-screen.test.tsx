@@ -10,7 +10,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
 import { defaultStorage, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
-import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
+import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../components/customers-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_GONE } from '../components/customer-address-dialog';
 import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED } from '../components/customer-editor';

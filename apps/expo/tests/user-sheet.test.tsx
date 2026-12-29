@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
 import { rememberCashierSignIn } from '../lib/cashiers';
