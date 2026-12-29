@@ -436,6 +436,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     try { saveCatalogueView(defaultStorage(), session.baseUrl, next); } catch (error) { onViewStateError(error); }
   };
   const [cartOpen, setCartOpen] = useState(false);
+  // The cart shows why it refused a product; out of sight, a toast says it instead.
+  const cartHidden = ordersListOpen || (phone && !cartOpen);
   const previousStage = useRef(sale.stage.kind);
   useEffect(() => {
     if (phone && previousStage.current === 'tender' && sale.stage.kind === 'cart') setCartOpen(true);
@@ -647,7 +649,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>, scanned: boolean) => {
     if (scanned) playScanFeedback(scannerSettings, typeof added === 'object' ? 'success' : 'failure');
     if (typeof added === 'object') scanToast.show({ kind: 'added', description: scanName(entry) });
-    else if (scanned && phone && !cartOpen) scanToast.show({ kind: 'add-failed', name: scanName(entry), reason: added });
+    else if (cartHidden) scanToast.show({ kind: 'add-failed', name: scanName(entry), reason: added });
     else scanToast.clear();
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
@@ -659,7 +661,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
     const added = add(entry);
     const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
-    if (scanned || (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id)) showAdded(entry, added, scanned);
+    if (scanned || (typeof added !== 'object' && cartHidden) || (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id)) showAdded(entry, added, scanned);
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };

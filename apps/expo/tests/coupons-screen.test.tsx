@@ -390,6 +390,55 @@ describe('CouponsScreen', () => {
       expect(screen.queryByTestId('coupons-load-more')).toBeNull();
     });
 
+    describe('no match in the loaded rows', () => {
+      const soFar = 'No matches so far. There are more coupons to load.';
+      const noMatch = () => screen.getByTestId('coupons-no-match').textContent;
+      const pickFixed = () => {
+        fireEvent.click(screen.getByTestId('coupons-filter-type'));
+        fireEvent.click(screen.getByTestId('coupons-filter-type-fixed'));
+      };
+
+      it.each([1024, 390])('says more can be loaded at %i px, and no match after the last page', async (width) => {
+        setWindowWidth(width, 844);
+        await mount(first, () => page(coupons.slice(100), 150, 100));
+        pickFixed();
+        expect(noMatch()).toBe(soFar);
+        expect(screen.getByTestId('coupons-clear-filters').textContent).toBe('Clear filters');
+        fireEvent.click(more());
+        await settle();
+        expect(noMatch()).toBe('No coupons match these filters');
+        expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+      });
+
+      it('says no match at once when one page is all there is', async () => {
+        await mount(() => page([inactive]));
+        pickFixed();
+        expect(noMatch()).toBe('No coupons match these filters');
+      });
+
+      it('shows the match the next page brings', async () => {
+        await mount(first, () => page([{ ...inactive, ...flat5, id: 'promo_flat' }], 101, 100));
+        pickFixed();
+        fireEvent.click(more());
+        await settle();
+        expect(rows()).toEqual(['coupon-row-FLAT5']);
+        expect(screen.queryByTestId('coupons-no-match')).toBeNull();
+      });
+
+      it('with no readable row yet, offers Load more alone, and Clear search for a search', async () => {
+        await mount(() => page([null], 2), () => page([null], 2));
+        expect(noMatch()).toBe(soFar);
+        expect(screen.queryByTestId('coupons-empty')).toBeNull();
+        expect(screen.queryByTestId(/^coupons-clear-(filters|search)$/)).toBeNull();
+        expect(more().textContent).toBe('Load more');
+        vi.useFakeTimers();
+        search('zzz');
+        await advance(300);
+        expect(noMatch()).toBe(soFar);
+        expect(screen.getByTestId('coupons-clear-search')).toBeTruthy();
+      });
+    });
+
     it('C1 loads from offset 100 after dropping a malformed row on the first page', async () => {
       await mount(() => page([null, ...coupons.slice(1, 100)], 150), () => page(coupons.slice(100), 150, 100));
       expect(rows()).toHaveLength(99);

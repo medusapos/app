@@ -4254,6 +4254,17 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     } finally { feedback.mockRestore(); }
   });
 
+  it('shows no toast for a refused tap beside the visible Cart', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    act(() => { vi.advanceTimersByTime(ADDED_TO_CART_TOAST_MS); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+  });
+
   it('offers Void from the shortcut, Order details and the menu after the payment was voided', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -4669,6 +4680,21 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
         expect(within(toast).getByText("Couldn't add to cart")).toBeTruthy();
         expect(within(toast).getByText(`Shirt — ${heldPaymentReason}`)).toBeTruthy();
       }
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['tile', 'typed code'])('says why the sale refused a %s on the phone Products tab, without a sound', async (source) => {
+    await mountPhone();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(screen.getByTestId('scan-toast').textContent).toBe('Shirt added to cart');
+      takePartPayment();
+      if (source === 'tile') fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      else enterSearchCode('AB123', 50);
+      expect(screen.getByTestId('scan-toast').textContent).toBe(`Couldn't add to cartShirt — ${heldPaymentReason}`);
+      expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+      expect(feedback).not.toHaveBeenCalled();
     } finally { feedback.mockRestore(); }
   });
 

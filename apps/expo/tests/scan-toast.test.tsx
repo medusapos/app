@@ -40,6 +40,7 @@ describe('ScanToast', () => {
     expect(PRODUCTS_SCAN_MATCHES(0)).toBe('No products match');
     expect(PRODUCTS_SCAN_MATCHES(1)).toBe('1 product matches');
     expect(PRODUCTS_SCAN_MATCHES(3)).toBe('3 products match');
+    expect(PRODUCTS_SCAN_MATCHES(12345)).toBe('12,345 products match');
   });
 
   it('announces a matching Products scan politely', () => {
