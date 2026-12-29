@@ -31,6 +31,7 @@ import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useAddressStep } from '../lib/use-address-step';
+import { useNetworkOnline } from '../lib/use-network-online';
 
 export const SEARCH_HINT = 'Search by name, email or phone.';
 // The connector's own cap.
@@ -191,6 +192,17 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     }, 250);
     return () => { clearTimeout(timer); ++request.current; reading.current = null; };
   }, [connector, context, query, onUnauthorized, attempt]);
+
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // When the network comes back, press Retry for a list or an opened customer that couldn't load.
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (!returned) return;
+    if (failed) setAttempt((previous) => previous + 1);
+    if (restoreId && restoreMessage === CUSTOMER_LOAD_FAILED) setRestoreAttempt((previous) => previous + 1);
+  }, [online]);
 
   // The answer of a read under way may be from before the save: drop it at once, not at the next render, and ask again.
   function readAgainAfterSave() {
