@@ -31,7 +31,9 @@ vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: () => null, useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }) }));
 vi.mock('../components/live-tab-gate', () => ({ LiveTabGate: () => null }));
 vi.mock('../components/storage-health', () => ({ StorageHealth: () => null }));
-vi.mock('../components/app-frame', () => ({ AppFrame: () => null, sessionAccount: () => undefined }));
+vi.mock('../components/app-frame', async (original) => ({
+  ...await original<typeof import('../components/app-frame')>(), AppFrame: () => null,
+}));
 vi.mock('../lib/session-context', async () => ({ useSession: vi.fn(), SessionProvider: (await import('react')).Fragment }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), OutboxProvider: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
@@ -134,7 +136,9 @@ it('closes the toast by its button, and the next refused write shows it again', 
   render(<SettingNotSavedToast top={0} />);
   refusing = true;
   write();
-  fireEvent.click(within(screen.getByTestId(TOAST)).getByRole('button', { name: 'Close' }));
+  const close = within(screen.getByTestId(TOAST)).getByTestId('setting-not-saved-close');
+  expect(close.getAttribute('aria-label')).toBe('Close');
+  fireEvent.click(close);
   expect(screen.queryByTestId(TOAST)).toBeNull();
   write();
   expect(screen.getByTestId(TOAST)).toBeTruthy();
