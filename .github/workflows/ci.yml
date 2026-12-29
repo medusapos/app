@@ -297,6 +297,8 @@ jobs:
         working-directory: app
       - run: bash scripts/check-web-bundle.sh apps/expo/dist
         working-directory: app
+      - run: bash scripts/check-web-bundle.test.sh
+        working-directory: app
 
   dev-store:
     name: Dev store unit tests
