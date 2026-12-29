@@ -13,7 +13,7 @@ import { ClearLocalDataRow } from '../components/clear-local-data';
 import { SCANNER_GUIDE_URL, useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
-import { SavedMark } from '../components/saved-mark';
+import { SavedMark, type MarkOutcome } from '../components/saved-mark';
 import { FontPicker } from '../components/font-choice';
 import { IconPicker } from '../components/icon-choice';
 import { PrintersGroup } from '../components/printers-group';
@@ -32,7 +32,7 @@ import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '
 import { formatTaxRate, loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
-import { DEFAULT_CLOSE_REMINDER, useCloseReminder } from '../lib/close-reminder';
+import { DEFAULT_CLOSE_REMINDER, saveCloseReminder, useCloseReminder } from '../lib/close-reminder';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
@@ -273,11 +273,17 @@ function RegisterSection({ session }: { session: Session }) {
   const storage = defaultStorage();
   const { tillName, save } = useTillName(storage, session.baseUrl);
   const { closeAt, save: saveTime } = useCloseReminder(storage, session.baseUrl);
-  const [invalidTime, setInvalidTime] = useState<{ text: string | null; error: string } | null>(null);
+  const [invalidTime, setInvalidTime] = useState<{ text: string | null; error: string; typing: boolean } | null>(null);
+  // Every half-typed time is refused, so that message waits until the cashier leaves the field; a refused write shows at once.
   function onChangeTime(time: string | null, text = time) {
-    try { saveTime(time); setInvalidTime(null); }
-    catch (err) { setInvalidTime({ text, error: err instanceof Error ? err.message : 'Could not save.' }); }
+    let typing = true;
+    try {
+      saveCloseReminder(null, session.baseUrl, time); // Without storage this only checks the time's form.
+      typing = false;
+      saveTime(time); setInvalidTime(null);
+    } catch (err) { setInvalidTime({ text, typing, error: err instanceof Error ? err.message : 'Could not save.' }); }
   }
+  const onLeaveTime = () => setInvalidTime((current) => current && { ...current, typing: false });
   const [nameInput, setNameInput] = useState(tillName ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -311,8 +317,8 @@ function RegisterSection({ session }: { session: Session }) {
     } />
     <View className="gap-1 px-4 pb-4">
       {closeAt !== null && <Field accessibilityLabel="Close at" label="Close at" testID="settings-close-reminder-time"
-        value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} />}
-      {invalidTime && <Text role="alert" className="text-sm text-destructive">{invalidTime.error}</Text>}
+        value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} onBlur={onLeaveTime} onSubmitEditing={onLeaveTime} />}
+      {invalidTime && !invalidTime.typing && <Text role="alert" className="text-sm text-destructive">{invalidTime.error}</Text>}
       <Text className="text-sm text-muted-foreground">After this time the register shows Overdue, and an empty cart offers Close register. Kept on this till only.</Text>
     </View>
   </SettingsGroup>;
@@ -320,18 +326,19 @@ function RegisterSection({ session }: { session: Session }) {
 function DefaultCustomerSection({ session }: { session: Session }) {
   const { customer, save } = useDefaultCustomer(defaultStorage(), session.baseUrl);
   const [open, setOpen] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [mark, setMark] = useState<MarkOutcome | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  // The mark goes first, so a write that throws leaves none behind.
-  function writeAndMark(write: () => void) {
+  /** False when this device refused the write. */
+  function writeAndMark(write: () => void): boolean {
     clearTimeout(timer.current);
-    setSaved(false);
-    write();
-    if (!defaultStorage()) return;
-    setSaved(true);
-    timer.current = setTimeout(() => setSaved(false), SAVED_HOLD_MS);
+    let outcome: MarkOutcome = 'saved';
+    try { write(); } catch { outcome = 'failed'; }
+    setMark(defaultStorage() && outcome);
+    timer.current = setTimeout(() => setMark(null), SAVED_HOLD_MS);
+    return outcome === 'saved';
   }
+  const markInDialog = open && mark === 'failed'; // A refused choice leaves the dialog open over the field.
   const { reportUnauthorized } = useSession();
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
@@ -357,13 +364,14 @@ function DefaultCustomerSection({ session }: { session: Session }) {
         <Text testID="settings-default-customer-current" numberOfLines={1} className="shrink text-sm text-foreground">{name}</Text>
         <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
       </Pressable>
-      {saved && <SavedMark name="default-customer" />}
+      {mark && !markInDialog && <SavedMark name="default-customer" outcome={mark} />}
     </View>} />
     {!available && <View className="px-4 pb-4">
       <Text className="text-muted-foreground">Customers aren't available for this store.</Text>
     </View>}
     {available && <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent testID="settings-default-customer-dialog"><DialogTitle>Default customer</DialogTitle>
+        {markInDialog && <SavedMark name="default-customer" outcome="failed" />}
         <ScrollView contentContainerClassName="gap-3">
           {/* v2's Guest row is TallyUI's (`withGuest`); choosing it saves no default customer. */}
           <CustomerPicker withGuest showAvatar selected={customer}
@@ -373,7 +381,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
               : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(context, q)}
             {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(context, '',
               { limit: CUSTOMER_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
-            onSelect={(c) => { writeAndMark(() => save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null)); setOpen(false); }}
+            onSelect={(c) => { if (writeAndMark(() => save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null))) setOpen(false); }}
             onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') reportUnauthorized(); }} />
         </ScrollView>
       </DialogContent>
@@ -575,7 +583,7 @@ function keyGlyph(key: string) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
-const SAVED_HOLD_MS = 1200; // v2's saved-mark.tsx: Saved holds this long; Not saved stays until the next change.
+const SAVED_HOLD_MS = 1200; // v2's saved-mark.tsx: a mark holds this long. Only the scanner's Not saved stays until the next change.
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);
@@ -722,19 +730,19 @@ const SCALE_LABELS: Record<ScaleChoice, string> = { auto: 'Auto', compact: 'Comp
 function ThemeSection() {
   const { choice, save } = useThemeChoice(defaultStorage());
   const { choice: scale, save: saveScale } = useScaleChoice(defaultStorage());
-  const [saved, setSaved] = useState<'theme' | 'scale' | null>(null);
+  const [mark, setMark] = useState<{ name: 'theme' | 'scale'; outcome: MarkOutcome } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   function showSaved(name: 'theme' | 'scale', written: boolean) {
     clearTimeout(timer.current);
-    setSaved(written ? name : null);
-    if (written) timer.current = setTimeout(() => setSaved(null), 1200);
+    setMark(defaultStorage() && { name, outcome: written ? 'saved' : 'failed' });
+    timer.current = setTimeout(() => setMark(null), SAVED_HOLD_MS);
   }
   return <SettingsGroup title="Appearance" description="Choose a theme for the app. Custom themes provide different color schemes. Saved on this till only." testID="settings-theme">
     <View className="gap-3 p-4">
       <View className="flex-row items-center gap-2">
         <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
-        {saved === 'theme' && <SavedMark name="theme" />}
+        {mark?.name === 'theme' && <SavedMark {...mark} />}
       </View>
       <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) showSaved('theme', save(value)); }} />
     </View>
@@ -743,7 +751,7 @@ function ThemeSection() {
       <Text className="text-sm text-muted-foreground">Auto follows the window size. Saved on this till only.</Text>
       <View className="flex-row items-center gap-2">
         <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
-        {saved === 'scale' && <SavedMark name="scale" />}
+        {mark?.name === 'scale' && <SavedMark {...mark} />}
       </View>
       <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
         onValueChange={(value) => { if (value && value !== scale) showSaved('scale', saveScale(value as ScaleChoice)); }}>

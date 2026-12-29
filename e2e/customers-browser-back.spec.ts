@@ -63,3 +63,55 @@ test("the browser's Back closes a customer and Forward restores them from the st
   await page.goBack();
   await closed();
 });
+
+test("the browser's Back asks before text typed in a customer's form is lost", async ({ page }) => {
+  const email = `ada-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
+  await signIn(page);
+  const editor = page.getByTestId('customer-editor'), question = page.getByTestId('customer-discard');
+  const phone = editor.getByPlaceholder('Phone number');
+  const openCustomer = async () => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-search').fill(email);
+    await page.getByTestId(`customer-row-${id}-open`).click();
+  };
+  const place = () => page.evaluate(() => (window as unknown as { navigation: { currentEntry: { index: number } } }).navigation.currentEntry.index);
+  // Typed text adds a step of its own; a Back sent before the browser has it would leave the page instead.
+  const type = async () => {
+    const at = await place();
+    await phone.fill('+44 20 7946 0000');
+    await expect.poll(place).toBe(at + 1);
+  };
+  const asks = async (at: RegExp) => {
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await expect(question).toContainText('Discard changes?');
+    await expect(phone).toHaveValue('+44 20 7946 0000');
+    await expect(page).toHaveURL(at);
+  };
+  const closesForGood = async () => {
+    await expect(editor).toHaveCount(0);
+    await page.waitForTimeout(500); // Lets the app take its steps back, as above.
+    await expect(editor).toHaveCount(0);
+    await expect(page).toHaveURL(/\/customers$/);
+    await page.goBack();
+    await expect(page.getByPlaceholder(productSearchPlaceholder)).toBeVisible();
+  };
+  await openCustomer();
+  await type();
+  await asks(/\?customerId=/);
+  await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await asks(/\?customerId=/);
+  await question.getByRole('button', { name: 'Discard', exact: true }).click();
+  await closesForGood();
+  await openCustomer();
+  await type();
+  await editor.getByTestId('customer-save').click();
+  await closesForGood();
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-add').click();
+  await type();
+  await asks(/\/customers$/);
+  await question.getByRole('button', { name: 'Discard', exact: true }).click();
+  await closesForGood();
+});

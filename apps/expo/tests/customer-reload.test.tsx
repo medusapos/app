@@ -24,7 +24,7 @@ vi.mock('../lib/session-context', () => ({ useSession: () => ({
   session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' }, reportUnauthorized,
 }) }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
-vi.mock('../lib/use-address-step', () => ({ useAddressStep: vi.fn() }));
+vi.mock('../lib/use-address-step', () => ({ useAddressStep: vi.fn(), useOverlayStep: vi.fn() }));
 const step = { open: vi.fn(), close: vi.fn(), leave: vi.fn() };
 const stepOptions = () => vi.mocked(useAddressStep).mock.lastCall![0];
 const reportStep = (customerId?: string) => act(async () => {

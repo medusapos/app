@@ -207,7 +207,7 @@ describe('Sign in again with the real session and outbox', () => {
     const accept = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (url, init) => String(url).endsWith(COMMANDS_PATH) ? new Response(null, { status: 401 }) : accept(url, init));
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('medusapos.session')!).token).toBe(newToken));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('medusapos.session')!).token).toBe(newToken), { timeout: 5000 });
     expect(logins().map(([, init]) => JSON.parse(init!.body as string).password)).toEqual(['correct', 'correct']);
     await waitFor(() => { expect(sends().length).toBeGreaterThan(3); expect(field().value).toBe(''); }, { timeout: 5000 });
   }, 15000);

@@ -12,7 +12,7 @@ import { version as appVersion } from '../package.json';
 import { deviceRecordCount, useHealthCollections } from '../lib/health-collections';
 import { healthReadiness } from '../lib/health-readiness';
 import { useOutboxContext } from '../lib/outbox-context';
-import { refreshPluginSummary, usePluginSummary } from '../lib/plugin-summary';
+import { refreshPluginSummary, usePluginSummary, usePluginVersions } from '../lib/plugin-summary';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
@@ -37,6 +37,7 @@ export function useHealthOverview(session: Session) {
   const salesAttention = health.sales.rejected + health.sales.stuck;
   // The answer the rail's Health dot shows too; opening the view reads /info afresh for both.
   const plugin = usePluginSummary(session);
+  const versions = usePluginVersions(session);
   const readiness = healthReadiness(plugin, health);
   const [storage, setStorage] = useState<number | null>(null);
   useEffect(() => {
@@ -45,7 +46,7 @@ export function useHealthOverview(session: Session) {
     void storageUsageBytes().then((bytes) => { if (live) setStorage(bytes); });
     return () => { live = false; };
   }, [session]);
-  return { health, salesAttention, plugin, readiness, storage };
+  return { health, salesAttention, versions, readiness, storage };
 }
 
 type Overview = ReturnType<typeof useHealthOverview>;
@@ -85,14 +86,14 @@ function HealthStrip({ overview: { readiness, health, storage }, records, produc
   );
 }
 
-function StoreConnection({ session, overview: { plugin } }: HealthProps) {
+function StoreConnection({ session, overview: { versions } }: HealthProps) {
   return (
     <SettingsGroup title="Store connection" description="Read-only." testID="settings-health">
       <SettingsRow label="Store URL" action={<Value testID="settings-health-store-url">{session.baseUrl}</Value>} />
       <SettingsRow label="Plugin contract" divider
-        action={<Value testID="settings-health-plugin-contract">{plugin?.contract ?? 'Unknown'}</Value>} />
+        action={<Value testID="settings-health-plugin-contract">{versions.contract ?? 'Unknown'}</Value>} />
       <SettingsRow label="Plugin version" divider
-        action={<Value testID="settings-health-plugin-version">{plugin?.version ?? 'Unknown'}</Value>} />
+        action={<Value testID="settings-health-plugin-version">{versions.version ?? 'Unknown'}</Value>} />
       <SettingsRow label="App version" divider action={<Value testID="settings-health-app-version">{appVersion}</Value>} />
     </SettingsGroup>
   );
@@ -131,7 +132,7 @@ function DatabasePage({ session, overview, onUnauthorized }: HealthProps) {
 }
 
 export function HealthPage({ id, session, overview, onUnauthorized, fill = false }: HealthProps & { id: HealthPageId; fill?: boolean }) {
-  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin} fill={fill}
+  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.versions} fill={fill}
     waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
   if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
   return <DatabasePage session={session} overview={overview} onUnauthorized={onUnauthorized} />;

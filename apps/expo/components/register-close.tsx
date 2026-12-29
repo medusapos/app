@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, type TextInput, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
-import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
 import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
@@ -123,9 +123,10 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
       if (!settled.current) setBusy(false);
     }
   };
-  return <Dialog open onOpenChange={(open) => { if (!open) finish(null); }}>
-    <DialogContent testID="approval-dialog">
-      <DialogTitle>Manager approval</DialogTitle>
+  return <Dialog open onOpenChange={(open) => { if (!open) finish(null); }}><DialogContent testID="approval-dialog">
+    <DialogTitle>Manager approval</DialogTitle>
+    {/* Only this part scrolls: in a low window the error and the buttons under it stay on screen. */}
+    <DialogBody testID="approval-body" keyboardShouldPersistTaps="handled">
       <Text testID="approval-context" className="text-muted-foreground">{context}</Text>
       {refused?.length ? <View testID="approval-refused-sales" className="gap-1">
         <Text className="text-muted-foreground">{APPROVE_REFUSED_SALES}</Text>
@@ -145,16 +146,18 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
         <Input><Input.Field ref={passwordRef} testID="approval-password" value={password} onChangeText={setPassword} secureTextEntry
           autoComplete="new-password" returnKeyType="go" blurOnSubmit={false}
           onSubmitEditing={() => { void submit(); }} accessibilityLabel="Password" accessibilityLabelledBy="approval-password-label" /></Input>
-        {error ? <Text testID="approval-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}
-        <Button testID="approval-approve" className="min-h-11" disabled={busy || !email.trim() || !password} onPress={() => { void submit(); }}>
-          <Text>{busy ? 'Checking…' : 'Approve'}</Text>
-        </Button>
       </>}
-      <Button testID="approval-cancel" variant="outline" className="min-h-11" onPress={() => finish(null)}>
-        <Text>Cancel</Text>
+    </DialogBody>
+    {offline ? null : <>
+      {error ? <Text testID="approval-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}
+      <Button testID="approval-approve" className="min-h-11" disabled={busy || !email.trim() || !password} onPress={() => { void submit(); }}>
+        <Text>{busy ? 'Checking…' : 'Approve'}</Text>
       </Button>
-    </DialogContent>
-  </Dialog>;
+    </>}
+    <Button testID="approval-cancel" variant="outline" className="min-h-11" onPress={() => finish(null)}>
+      <Text>Cancel</Text>
+    </Button>
+  </DialogContent></Dialog>;
 }
 
 const I18N = {
