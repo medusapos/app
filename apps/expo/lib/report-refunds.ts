@@ -45,10 +45,12 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   const today = localDay(new Date());
   const after = window ? localDayStartIso(dayAfter(window.from, -1)) : null;
   const before = window ? localDayStartIso(dayAfter(today > window.to ? today : window.to)) : null;
-  // One context per period, store, sign-in, capabilities and attempt: a change of any drops the reads made for the last.
+  // One context per store, sign-in, capabilities, attempt and days read: a change of any drops the reads made for the last.
+  // The days are in it though the query has them too: both slots and the by-id read are kept by context, so without them
+  // a quiet read would outlive its days. The period is not: another period over the same days counts the orders in hand.
   const context = useMemo<SyncContext | null>(() => (readable && baseUrl !== undefined && token !== undefined
     ? { connectorId: connector.id, baseUrl, headers: authHeaders(token), capabilities } : null),
-  [readable, connector.id, baseUrl, token, capabilities, attempt, after, before, period.from, period.to]);
+  [readable, connector.id, baseUrl, token, capabilities, attempt, after, before]);
   const query = useMemo(() => (readable && after && before
     ? salesRangeQuery({ after, before }, storeOrderFilters(capabilities)) : null), [readable, after, before, capabilities]);
   // Two slots: the page shows one, a quiet read fills the other and takes its place once complete.

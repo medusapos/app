@@ -1659,7 +1659,11 @@ describe('the Refunds card', () => {
 
   it('hides the Refunds card and reads nothing when the store cannot refund', async () => {
     // A reopened sale with a store order: the off state still reads nothing by id.
+    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 })], hasMore: false });
     await mountRefundable({ orderCreate: 1, orderRefund: 1, pluginContract: 4 }, { storeOrderId: 'store-old' });
+    expect(screen.getByTestId('card-where-sold-figure').textContent).toBe(ctx.formatMoney('12.00'));
+    expect(screen.getByTestId('card-where-sold').textContent).toContain('In store');
+    expect(screen.getByTestId('card-where-sold').textContent).not.toContain('Online');
     expect(screen.getByTestId('card-orders')).toBeTruthy();
     expect(screen.queryByTestId('card-refunds')).toBeNull();
     cleanup();
@@ -2144,6 +2148,66 @@ describe('the Refunds card', () => {
       expect(screen.getByTestId('card-refunds-none')).toBeTruthy();
       await week.resolve(page(refundOf(300)));
       await showsRefund('3.00');
+    });
+
+    describe('a new period over the same days', () => {
+      const heroTotal = () => screen.getByTestId('hero-total').textContent;
+      const pickDays = async (...days: string[]) => {
+        fireEvent.click(screen.getByTestId('sales-filter-period'));
+        for (const day of days) fireEvent.click(await screen.findByTestId(`sales-filter-period-calendar-day-${day}`));
+        fireEvent.click(screen.getByTestId('sales-filter-period-apply'));
+        await elapse(0);
+      };
+      const orders = (yesterdayRefund: number) => page(refundOf(500),
+        storeOrder({ id: 'store-2', clientOrderId: 'sale-2', refunds: [{ id: 'r2', amountMinor: yesterdayRefund }] }));
+      // Wednesday 16 December: This Week (14 to 16) and 14 to 15 are both compared from the 7th, and both read up to today.
+      const mountThisWeek = async () => {
+        await store.orders.insert(order(300, 'cash', { id: 'sale-2', createdAt: new Date(2026, 11, 15, 12).toISOString() }));
+        await mountRefundable();
+        await pick('thisWeek');
+      };
+
+      it('keeps the complete read and counts its refunds in the new period', async () => {
+        listOrders.mockResolvedValueOnce(orders(100)).mockResolvedValueOnce(orders(100)).mockReturnValue(new Promise(() => {}));
+        await mountThisWeek();
+        await showsRefund('6.00');
+        expect(heroTotal()).toBe(ctx.formatMoney('15.00'));
+        await pickDays('2026-12-14', '2026-12-15');
+        expect(heroTotal()).toBe(ctx.formatMoney('3.00'));
+        expect(screen.queryByTestId('reports-refunds-reading')).toBeNull();
+        expect(refundsFigure()).toBe(ctx.formatMoney('1.00'));
+        expect(listOrders).toHaveBeenCalledTimes(2);
+      });
+
+      it('lets a quiet read go on and shows its answer', async () => {
+        const quiet = later<StoreOrderPage>();
+        listOrders.mockResolvedValueOnce(orders(100)).mockResolvedValueOnce(orders(100)).mockReturnValue(quiet.promise);
+        await mountThisWeek();
+        await showsRefund('6.00');
+        await show('hidden');
+        await show('visible');
+        expect(listOrders).toHaveBeenCalledTimes(3);
+        await pickDays('2026-12-14', '2026-12-15');
+        expect(heroTotal()).toBe(ctx.formatMoney('3.00'));
+        expect(refundsFigure()).toBe(ctx.formatMoney('1.00'));
+        await quiet.resolve(orders(200));
+        await showsRefund('2.00');
+        expect(listOrders).toHaveBeenCalledTimes(3);
+      });
+
+      it('has no timer once the period ended before today', async () => {
+        vi.setSystemTime(new Date(2026, 11, 14, 12)); // Monday: This Week starts today, and like the 8th is compared from the 7th
+        listOrders.mockResolvedValue(page(refundOf(500)));
+        await mountRefundable();
+        await pick('thisWeek');
+        await showsRefund('5.00');
+        await elapse(60_000);
+        expect(listOrders).toHaveBeenCalledTimes(3);
+        await pickDays('2026-12-08');
+        expect(heroTotal()).toBe(ctx.formatMoney('0.00'));
+        await elapse(60_000);
+        expect(listOrders).toHaveBeenCalledTimes(3);
+      });
     });
   });
 });
