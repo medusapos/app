@@ -215,6 +215,17 @@ describe('SettingsScreen', () => {
       .toBe('No customer in Medusa has your email, admin@store.test. New sales start on the default customer above.');
   });
 
+  it.each([[null, 'the default customer above'], [{ id: 'cus_admin', name: 'Store Admin' }, 'Store Admin']])(
+    'says Medusa could not be checked when the cashier\'s look-up fails (found earlier: %o)', async (held, start) => {
+      params.section = 'store';
+      searchCustomers.mockRejectedValueOnce(new Error('offline'));
+      localStorage.setItem('medusapos.default-customer-is-cashier.' + baseUrl, 'true');
+      if (held) localStorage.setItem(`medusapos.cashier-customer.${baseUrl}.${email}`, JSON.stringify(held));
+      await mount();
+      expect(screen.getByTestId('settings-default-customer-cashier-status').textContent)
+        .toBe(`Couldn't check Medusa. New sales start on ${start}.`);
+    });
+
   describe('the mark beside the default customer', () => {
     const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
     const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
