@@ -162,9 +162,10 @@ medusaIntegrationTestRunner({
       const kept = await sell(session, free), elsewhere = await sell(session, free)
       await move(session, 'paid_in', 300)
       await shut(other, { orderIds: [elsewhere.id] }, 2100)
-      const again = await resume(session), last = await sell(again), paidIn = await move(again, 'paid_in', 50)
+      const again = await resume(session), bare = await sell(again, free), last = await sell(again), paidIn = await move(again, 'paid_in', 50)
       expect(await list(await shut(again, {}, 2400, 2))).toEqual({ ...nothing, movements: { count: 1, rows: [paidIn] },
-        sales: { count: 1, byMethod: { cash: 1000 }, rows: [sold(last, 'not_listed'), sold(elsewhere, 'counted_elsewhere', undefined, { closureNumber: 1 })] } })
+        sales: { count: 2, byMethod: { cash: 2000 },
+          rows: [sold(last, 'not_listed'), sold(bare, 'not_listed'), sold(elsewhere, 'counted_elsewhere', undefined, { closureNumber: 1 })] } })
       const closureId = await shut(third, { orderIds: [kept.id] })
       expect((await list(closureId)).sales).toEqual({ ...none, rows: [sold(kept, 'counted_elsewhere', undefined, { closureNumber: 2 })] })
     })
