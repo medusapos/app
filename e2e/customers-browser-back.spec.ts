@@ -75,6 +75,13 @@ test("the browser's Back asks before text typed in a customer's form is lost", a
     await page.getByTestId('customers-search').fill(email);
     await page.getByTestId(`customer-row-${id}-open`).click();
   };
+  const place = () => page.evaluate(() => (window as unknown as { navigation: { currentEntry: { index: number } } }).navigation.currentEntry.index);
+  // Typed text adds a step of its own; a Back sent before the browser has it would leave the page instead.
+  const type = async () => {
+    const at = await place();
+    await phone.fill('+44 20 7946 0000');
+    await expect.poll(place).toBe(at + 1);
+  };
   const asks = async (at: RegExp) => {
     await page.goBack();
     await page.waitForTimeout(500);
@@ -91,19 +98,19 @@ test("the browser's Back asks before text typed in a customer's form is lost", a
     await expect(page.getByPlaceholder(productSearchPlaceholder)).toBeVisible();
   };
   await openCustomer();
-  await phone.fill('+44 20 7946 0000');
+  await type();
   await asks(/\?customerId=/);
   await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await asks(/\?customerId=/);
   await question.getByRole('button', { name: 'Discard', exact: true }).click();
   await closesForGood();
   await openCustomer();
-  await phone.fill('+44 20 7946 0000');
+  await type();
   await editor.getByTestId('customer-save').click();
   await closesForGood();
   await openArea(page, 'Customers');
   await page.getByTestId('customers-add').click();
-  await phone.fill('+44 20 7946 0000');
+  await type();
   await asks(/\/customers$/);
   await question.getByRole('button', { name: 'Discard', exact: true }).click();
   await closesForGood();

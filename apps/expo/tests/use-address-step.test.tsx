@@ -283,7 +283,8 @@ it('does not answer Back for an address that names another record', async () => 
   write('/things?thing=c');
   window.history.pushState({ id: 'things' }, '', '/things?thing=a');
   overlay();
-  await arrive(() => window.history.back());
+  // Past the overlay's own step and the one of the record it is open over.
+  await arrive(() => window.history.go(-2));
   expect(onBack).toHaveBeenCalledOnce();
   expect(onStep.mock.calls).toStrictEqual([[{ thing: 'c' }]]);
 });

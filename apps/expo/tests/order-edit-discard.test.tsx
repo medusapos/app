@@ -217,6 +217,8 @@ describe.each(sheets)('closing $name with unsaved edits', ({ tab, edit: prefix, 
     type(city(), 'Nice');
     press(`${prefix}-form-billing-save`);
     await waitFor(() => expect(input('billing-save').getAttribute('aria-busy')).not.toBe('true'));
+    // `act` may draw the saved order only as the first wait ends; the second lets the app take its step back.
+    await settle();
     await settle();
     expect([address(), city().value]).toStrictEqual(['/orders?saleId=order_1', 'Nice']);
     await backCloses();
