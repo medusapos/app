@@ -8,12 +8,14 @@ import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
 import ReportsScreen from '../app/reports';
 import { closureContext } from '../components/register-close';
+import { rememberApprover } from '../lib/approval';
+import { rememberCashierName } from '../lib/cashiers';
 import { dayBefore } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { localDay } from '../lib/reports';
+import { downloadCsv, localDay } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -258,6 +260,47 @@ describe('Closures tabs and the open session row', () => {
     await mountClosures();
     expect((await screen.findByTestId('closures-open-session-title')).textContent).toContain('Counting · Register 1');
     expect(screen.queryByTestId('closures-open-session-print')).toBeNull();
+  });
+
+  it('names a remembered cashier in the list, the filter and the open session, and keeps an unknown email', async () => {
+    rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Diaz');
+    const closures = registerCollections(store.orders).closures;
+    await closures.insert(closure({ closed_by: 'ana@store.test', breakdowns: { closed_by_name: 'ana@store.test' } }));
+    await closures.insert(closure({ id: 'c2', number: 2, closed_by: 'ben@store.test', breakdowns: { closed_by_name: 'ben@store.test' } }));
+    await mountClosures();
+    expect((await screen.findByTestId('closure-row-c1-cashier')).textContent).toBe('Ana Diaz');
+    expect(screen.getByTestId('closure-row-c2-cashier').textContent).toBe('ben@store.test');
+    expect(screen.getByTestId('closures-open-session-detail').textContent).toContain(' · Ana Diaz · 2 sales');
+    // Only the shown words change: the file keeps the text the closure stored.
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const csv = vi.mocked(downloadCsv).mock.calls[0][1];
+    expect(csv).toContain('"ana@store.test"');
+    expect(csv).not.toContain('Ana Diaz');
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    expect(screen.getByTestId('closures-cashier-option-ben@store.test').textContent).toBe('ben@store.test');
+    expect(screen.getAllByText('Ana Diaz', { selector: '[data-testid^="closures-cashier-option-"] *' })).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('closures-cashier-option-ana@store.test'));
+    await waitFor(() => expect(screen.queryByTestId('closure-row-c2')).toBeNull());
+    expect(screen.getByTestId('closure-row-c1')).toBeTruthy();
+    expect(screen.getByTestId('closures-open-session')).toBeTruthy();
+    expect(screen.getByTestId('closures-cashier').textContent).toBe('Ana Diaz');
+  });
+
+  it('names the closers of the store\'s closures from the approvers first, then the cashiers, in the file too', async () => {
+    rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Diaz');
+    rememberCashierName(localStorage, baseUrl, 'user_mgr', 'Not Mia');
+    rememberApprover(localStorage, baseUrl, 'user_mgr', 'Mia Manager');
+    const { business_day: businessDay, opened_at: openedAt, closed_at: closedAt } = closure();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ more: false,
+      closures: ['ana@store.test', 'user_mgr'].map((closedBy, index) => ({ closureId: `h${index}`, number: index + 5, businessDay,
+        openedAt, closedAt, closedBy, periodSalesTotalMinor: 900, counted: { cash: 900 }, tillExpected: { cash: 900 } })) }))));
+    await mountClosures();
+    expect((await screen.findByTestId('earlier-closure-h0')).textContent).toContain('Ana Diaz');
+    expect(screen.getByTestId('earlier-closure-h1').textContent).toContain('Mia Manager');
+    fireEvent.click(await screen.findByTestId('closures-export'));
+    const csv = vi.mocked(downloadCsv).mock.calls[0][1];
+    expect(csv).toContain('"Ana Diaz"');
+    expect(csv).toContain('"Mia Manager"');
   });
 
   it('choosing another cashier drops the open session opened by someone else', async () => {
