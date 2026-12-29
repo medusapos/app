@@ -1338,6 +1338,38 @@ describe('ReportsScreen', () => {
     expect(within(screen.getByTestId('report-sheet')).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
   });
 
+  // 20 June 2026 is a Saturday: at midnight This Week gets a new last day, the other two keep their days.
+  it.each([
+    { period: 'thisWeek', left: null, figure: '2' },
+    { period: 'lastWeek', left: '1 order left out', figure: '1' },
+    { period: 'custom', left: '1 order left out', figure: '1' },
+  ])('at midnight orders left out on $period count again only if its days changed', async ({ period, left, figure }) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 20, 23, 55));
+      for (const day of [10, 11, 16, 17]) {
+        await store.orders.insert(order(1200, 'cash', { createdAt: new Date(2026, 5, day, 12).toISOString() }));
+      }
+      mount();
+      fireEvent.click(await screen.findByTestId('sales-filter-period'));
+      if (period === 'custom') {
+        fireEvent.click(screen.getByTestId('sales-filter-period-calendar-day-2026-06-10'));
+        fireEvent.click(screen.getByTestId('sales-filter-period-calendar-day-2026-06-12'));
+        fireEvent.click(screen.getByTestId('sales-filter-period-apply'));
+      } else fireEvent.click(screen.getByTestId(`sales-filter-period-${period}`));
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+      fireEvent.click(screen.getByTestId('card-orders-open'));
+      fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+      fireEvent.click(screen.getByTestId('report-sheet-close'));
+      expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+      await act(async () => { vi.advanceTimersByTime(6 * 60_000); });
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe(figure));
+      expect(screen.queryByTestId('reports-orders-left-out')?.textContent ?? null).toBe(left);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a period or cashier change counts left-out orders again', async () => {
     await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
