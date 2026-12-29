@@ -5,6 +5,7 @@ import { STANDALONE_FIELD } from './standalone-field';
 import { AppText as Text } from './app-text';
 import { loginErrorMessage } from '../lib/login-errors';
 import { useOutboxContext } from '../lib/outbox-context';
+import { LoginError } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 // Keep the floating collapsed strips and receipt pad the same height without a layout pass.
@@ -43,11 +44,13 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
     if (!session || disabled) return;
     setSigningIn(true);
     setError(null);
-    setPassword('');
     try {
       await signIn(session.baseUrl, session.email, password);
+      setPassword('');
       setShouldFlush(true);
     } catch (err) {
+      // Only a refused password is typed again; after a lost connection or a server error it is still the right one.
+      if (err instanceof LoginError && err.code === 'invalid_credentials') setPassword('');
       setError(loginErrorMessage(err));
     } finally {
       setSigningIn(false);

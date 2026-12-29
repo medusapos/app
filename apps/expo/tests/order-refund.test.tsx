@@ -877,6 +877,27 @@ describe('Contract 7 refunds in the Orders sheet (#636)', () => {
     expect(classes(name)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
     expect(getComputedStyle(name).whiteSpace).not.toBe('nowrap');
   });
+
+  it('C20: the resume dialog scrolls the refund itself; the title, the error, Cancel and Process Refund stay outside', async () => {
+    send.mockResolvedValue({ kind: 'retry', reason: 'network' });
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const dialog = within(await screen.findByTestId('order-refund-dialog'));
+    const body = within(dialog.getByTestId('order-refund-body'));
+    fireEvent.click(dialog.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await dialog.findByTestId('order-refund-error');
+    expect(body.getByText('Blue shirt')).toBeTruthy();
+    for (const id of ['order-refund-total', 'order-refund-destination', 'order-refund-restock', 'order-refund-reason']) expect(body.getByTestId(id)).toBeTruthy();
+    expect(body.queryByText(/^Refund order/)).toBeNull();
+    for (const id of ['order-refund-error', 'order-refund-cancel', 'order-refund-confirm']) {
+      expect(dialog.getByTestId(id)).toBeTruthy();
+      expect(body.queryByTestId(id)).toBeNull();
+    }
+  });
 });
 
 describe('Refund form across a reread (#636)', () => {
@@ -1006,6 +1027,11 @@ describe('needs_admin (#545)', () => {
     expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe(message);
     expect(screen.queryByTestId('order-refund-error')).toBeNull();
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+    const body = within(screen.getByTestId('order-refund-body'));
+    expect(body.getByTestId('refund-needs-admin-line')).toBeTruthy();
+    expect(body.getByTestId('refund-needs-admin-check-again')).toBeTruthy();
+    expect(screen.getByTestId('order-refund-cancel')).toBeTruthy();
+    expect(body.queryByTestId('order-refund-cancel')).toBeNull();
   });
 
   it('Check again applies the same envelope and closes the dialog', async () => {

@@ -40,7 +40,7 @@ import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offl
 import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
-import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { ScanToast, scanAddedDescription, scanMiss, useScanToast } from '../components/scan-toast';
 import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
 import { useReleaseApproval } from '../components/release-approval';
 import { countScanMatches, findScanTarget } from '../lib/scan-code';
@@ -69,6 +69,7 @@ import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
 } from '../components/register';
 import { StripHeightContext } from '../components/store-refused';
+import { TenderBackStep } from '../components/tender-back-step';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
@@ -118,7 +119,7 @@ import { DEFAULT_SPLIT_RATIO, loadSplitRatio, saveSplitRatio } from '../lib/spli
 import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
-import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
+import { buildReopenCart, reopenLeftOut, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useIsPhoneWindow } from '../lib/use-is-phone';
 import { useWedgeScanField } from '../lib/use-wedge-scan';
@@ -249,14 +250,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
   const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
-  const [switchRefusal, setSwitchRefusal] = useState<SwitchRefusal | null>(null);
+  // `leftOut`: no refusal, but what a reopened sale left behind. One state for both, so the newest stands.
+  const [switchRefusal, setSwitchRefusal] = useState<(SwitchRefusal & { leftOut?: true }) | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
   // app's own guard, or a sale parked mid-close is in neither the close's drafts read nor its live-sale read.
   // Every switch replaces the refusal, whoever asked for it: the Discard sale button belongs to the last one.
   const switchSale = async (id: string | null) => {
     if (!register.closing) customerGeneration.current++;
     const text = register.closing ? REGISTER_CLOSING : await sale.switchSale(id);
-    setSwitchRefusal(text === null ? null : { id, text, pricing });
+    // Pressing the reopened sale's own tab keeps its line; a real switch drops it by the sale's id (below).
+    setSwitchRefusal((shown) => text !== null ? { id, text, pricing } : shown?.leftOut ? shown : null);
     return text;
   };
   const switchTo = (id: string | null) => void switchSale(id);
@@ -484,8 +487,22 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Orders' Reopen (lib/reopen-order.ts): taken once, when the catalogue has loaded, as a new tab with the order's lines
   // at today's catalogue prices and its customer; a refusal shows where a tab switch's does and identifies a partial tab.
   const reopenRequest = useReopenRequest();
+  const ownReopen = reopenRequest?.storeUrl === session.baseUrl ? reopenRequest : null;
+  const reopenWaiting = ownReopen && !catalogueLoaded ? `Order #${ownReopen.order.reference} opens here once the products have loaded.` : null;
   useEffect(() => {
-    if (!reopenRequest || !entries.length || pullState === 'syncing' || pullState === 'connecting') return;
+    if (!ownReopen) return;
+    setSwitchRefusal(null);
+    if (reopenWaiting && phone) setCartOpen(true);
+  }, [ownReopen]); // Once per request: a cashier who closes the cart while it waits isn't sent back.
+  // What a reopened sale left behind shows on that sale only: the first commit with the line has the new sale's id.
+  const leftOutOn = useRef<{ line: SwitchRefusal; orderId: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!switchRefusal?.leftOut) return;
+    if (leftOutOn.current?.line !== switchRefusal) leftOutOn.current = { line: switchRefusal, orderId };
+    else if (leftOutOn.current.orderId !== orderId) setSwitchRefusal(null);
+  }, [switchRefusal, orderId]);
+  useEffect(() => {
+    if (!reopenRequest || !catalogueLoaded) return;
     const order = takeReopen(session.baseUrl); if (!order) return;
     const refuse = (text: string) => { setSwitchRefusal({ id: null, text }); if (phone) setCartOpen(true); };
     const cart = buildReopenCart(order, (variantId) => entries.find(({ variant }) => variant.id === variantId),
@@ -497,10 +514,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       setSwitchRefusal(null);
       // Two lines of one variant land on one cart line, so its quantity is their sum.
       const quantities = new Map<string, number>();
+      let leftOut = reopenLeftOut(order);
       for (const { entry, quantity } of cart.lines) {
         const added = add(entry);
         if (typeof added !== 'object') {
           refuse(`Reopened only part of order #${order.reference}: ${typeof added === 'string' ? added : REGISTER_CLOSING}`);
+          leftOut = null;
           break;
         }
         const total = (quantities.get(added.lineId) ?? 0) + quantity; quantities.set(added.lineId, total);
@@ -512,6 +531,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         sale.setCustomer(customer);
         sale.setTaxIds(taxIds);
       } else sale.setCustomer(cart.customer);
+      if (leftOut !== null) setSwitchRefusal({ id: null, text: leftOut, leftOut: true });
       if (phone) setCartOpen(true);
     });
   }, [reopenRequest, entries, pullState]); // On a request (or the catalogue and pull it waits for), not on every sale change.
@@ -601,7 +621,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code, symbology);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show(scanMiss(pullState, code)); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
     if (!hit.sellable) { setCatalogueQuery(code); showAdded(entry, add(entry), true); return; }
@@ -911,7 +931,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         const hit = findScanTarget(entries, allEntries, code)?.entry;
         if (hit) { showAdded(hit, add(hit), scanned); clearCatalogueQuery(); return; }
         if (scanned) playScanFeedback(scannerSettings, 'failure');
-        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
+        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show(scanMiss(pullState, code));
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
@@ -1044,7 +1064,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     openToast={registerOpenToast}
     pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
-    {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal.text}</Text> : null}
+    {switchRefusal && !switchRefusal.leftOut ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal.text}</Text>
+      : switchRefusal || reopenWaiting ? <Text testID={switchRefusal ? 'reopen-left-out' : 'reopen-waiting'} role="status" accessibilityLiveRegion="polite"
+        className="px-3 py-1 text-muted-foreground">{switchRefusal?.text ?? reopenWaiting}</Text> : null}
     {parkedDiscard.button}
     {voidOpen && <AlertDialog open onOpenChange={(next) => { if (!next) setVoidOpen(false); }}>
       <AlertDialogContent testID="cart-void-dialog">
@@ -1271,6 +1293,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
       {parkedDiscard.panel}
+      {/* Only on the till's own path: the router must hear a Back that comes from another area. */}
+      {phoneTender && pathname === '/' && <TenderBackStep onBack={requestTenderBack} />}
       {releaseApprovalDialog}
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on

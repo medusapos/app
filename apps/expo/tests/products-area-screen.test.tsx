@@ -2125,6 +2125,8 @@ describe('a barcode scan', () => {
     act(() => { vi.advanceTimersByTime(150); });
   };
 
+  const tones = () => vi.mocked(playScanTone).mock.calls.map(([, outcome]) => outcome);
+
   beforeEach(() => { vi.useFakeTimers(); vi.mocked(playScanTone).mockClear(); });
   afterEach(() => vi.useRealTimers());
 
@@ -2235,6 +2237,36 @@ describe('a barcode scan', () => {
     const alert = within(screen.getByRole('alert'));
     expect(alert.getByText('Barcode scanned: NOPE1')).toBeTruthy();
     expect(alert.getByText('No products match')).toBeTruthy();
+    expect(tones()).toEqual(['failure']);
+  });
+
+  it.each([
+    ['there is no catalogue yet', null],
+    ['the catalogue is loading', { status: 'loading', products: [] }],
+    ['the catalogue is ready but syncing', { syncing: true }],
+  ] as const)('says products are still loading for a code without a match while %s', async (_when, over) => {
+    mountWith(scanner);
+    act(() => { if (over) publishCatalogue(sale(over)); else withdrawCatalogue('sale'); });
+    scanOnBody('#NOPE1!');
+    expect(screen.getByRole('alert').textContent)
+      .toBe('Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment');
+    expect(box().value).toBe('NOPE1');
+    expect(tones()).toEqual(['failure']);
+  });
+
+  it('shows the match count while the catalogue is syncing', () => {
+    mountWith(scanner);
+    act(() => publishCatalogue(sale({ syncing: true })));
+    scanOnBody('#E2E-4B!');
+    expect(screen.getByTestId('scan-toast').textContent).toBe('Barcode scanned: E2E-4B1 product matches');
+    expect(tones()).toEqual(['success']);
+  });
+
+  it('keeps No products match after a failed product update', () => {
+    mountWith(scanner);
+    act(() => publishCatalogue(sale({ pullState: 'error', syncing: false })));
+    scanOnBody('#NOPE1!');
+    expect(screen.getByRole('alert').textContent).toBe('Barcode scanned: NOPE1No products match');
   });
 
   it('filters without a beep while Play a sound on scan is off', () => {

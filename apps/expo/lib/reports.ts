@@ -344,6 +344,21 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
   } };
 }
 
+/**
+ * The closure Export CSV writes for a store history row: the device's own copy when it holds one, else the store's
+ * figures with the register and closer as the table names them. None without figures (`historyClosure`).
+ */
+export function historyCsvClosure(entry: ClosureHistoryEntry, local: Closure[], registerName: string,
+  cashierNames: Record<string, string>): Closure | null {
+  const found = historyClosure(entry, local);
+  if (!found || found.frozen) return found?.closure ?? null;
+  const shown = historyTableRow(entry, registerName, cashierNames);
+  return { ...found.closure, unsynced_count: entry.unsyncedCount ?? found.closure.unsynced_count, breakdowns: {
+    register_name: shown.registerName, ...(entry.closedBy ? { closed_by_name: shown.cashierName } : {}),
+    ...(entry.countNote ? { variance_note: entry.countNote } : {}),
+  } };
+}
+
 export const CSV_LABELS: Record<string, string> = {
   'reports.csv_business_day': 'Business day',
   'reports.csv_closure': 'Closure',

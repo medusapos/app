@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
@@ -21,6 +21,7 @@ import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { useAddressStep } from '../lib/use-address-step';
 import { loadReceiptPrinter, loadReceiptTemplate, printSalePage, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -65,7 +66,7 @@ beforeEach(() => {
   // The stylesheet lives in document.head, which cleanup() leaves alone.
   document.getElementById(PRINT_STYLE_ID)?.remove();
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
 describe('order detail Receipt (row 10.3)', () => {
   function sale(cashierRef?: string, ratePpm = 0): PosOrder {
@@ -174,6 +175,68 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(await screen.findByTestId('order-detail-receipt-view')).toBeTruthy();
     const footer = within(screen.getByTestId('paid-footer'));
     expect(footer.getByTestId('receipt-email-open')).toBeTruthy();
+  });
+
+  // The list with its order's step in the browser's history, as the Orders screen has it. `late`: the router writes the
+  // address after the sheet's effects instead of before.
+  function openFromList(initialView: 'detail' | 'receipt', late = true) {
+    window.history.pushState({ id: 'sale' }, '', '/');
+    window.history.pushState({ id: 'orders' }, '', '/orders');
+    const order = sale();
+    const write = (to: string) => window.history.replaceState({ id: 'orders' }, '', to);
+    const named = (view?: string) => write(`/orders?saleId=1${view === 'receipt' ? '&view=receipt' : ''}`);
+    function Orders() {
+      const [open, setOpen] = useState<'detail' | 'receipt' | null>(null);
+      const step = useAddressStep({ path: '/orders', active: true, keys: ['saleId'], open: open !== null,
+        onStep: to => setOpen(to ? to.view === 'receipt' ? 'receipt' : 'detail' : null) });
+      const onClose = () => { setOpen(null); write('/orders'); step.close(); };
+      const onReceiptChange = (showing: boolean) => {
+        const go = () => named(showing ? 'receipt' : undefined);
+        if (late) queueMicrotask(go); else go();
+      };
+      return <SessionProvider><button data-testid="row" onClick={() => { setOpen(initialView); step.open(); named(initialView); }} />
+        <OrderDetailSheet order={open ? order : null} initialView={open ?? 'detail'} onReceiptChange={onReceiptChange} onClose={onClose}
+          formatDate={formatDate} onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></SessionProvider>;
+    }
+    render(<Orders />);
+    fireEvent.click(screen.getByTestId('row'));
+  }
+  // Longer than the browser needs, so a step too many shows as well.
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  const back = async () => { window.history.back(); await settle(); };
+  const at = () => [window.location.pathname + window.location.search, screen.queryByTestId('order-detail-sheet') !== null,
+    screen.queryByTestId('order-detail-receipt-view') !== null];
+  const showReceipt = async () => {
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    await settle();
+    expect(at()).toStrictEqual(['/orders?saleId=1&view=receipt', true, true]);
+  };
+
+  it.each([{ late: true }, { late: false }])('B12–B14 Back, ✕ and Escape return from the receipt to its order, and the next Back to the list (late: $late)', async ({ late }) => {
+    openFromList('detail', late);
+    const ways = [back, async () => { fireEvent.click(screen.getByTestId('order-detail-dismiss')); await settle(); },
+      async () => { fireEvent.keyDown(screen.getByTestId('order-detail-sheet'), { key: 'Escape' }); await settle(); }, back];
+    for (const leave of ways) {
+      await showReceipt();
+      await leave();
+      expect(at()).toStrictEqual(['/orders?saleId=1', true, false]);
+    }
+    await back();
+    expect(at()).toStrictEqual(['/orders', false, false]);
+    await back();
+    expect(at()[0]).toBe('/');
+  });
+
+  it.each(['Back', '✕'])('B15 a receipt opened from the list has no step of its own, and %s closes it to the list', async way => {
+    openFromList('receipt');
+    const push = vi.spyOn(window.history, 'pushState');
+    await screen.findByTestId('order-detail-receipt-view');
+    if (way === 'Back') await back();
+    else { fireEvent.click(screen.getByTestId('order-detail-dismiss')); await settle(); }
+    expect(at()).toStrictEqual(['/orders', false, false]);
+    await back();
+    expect(at()[0]).toBe('/');
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('dismissing an initialView receipt closes the sheet on the first press', async () => {

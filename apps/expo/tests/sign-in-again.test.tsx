@@ -190,6 +190,28 @@ describe('Sign in again with the real session and outbox', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('The store could not sign you in. Please try again.');
   }, 10000);
 
+  it.each([
+    ['a server error', async () => new Response(null, { status: 500 }), 'The store could not sign you in. Please try again.'],
+    ['a failed connection', async () => { throw new TypeError('Failed to fetch'); }, 'Could not reach the store. Check its address and your connection.'],
+  ])('keeps the password after %s, and a second press sends it again', async (_name, answer, message) => {
+    await pause();
+    const logins = () => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/auth/user/emailpass'));
+    const field = () => screen.getByLabelText('Password') as HTMLInputElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(field(), { target: { value: 'correct' } });
+    fetchStub.mockImplementationOnce(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect([field().value, field().type]).toEqual(['correct', 'password']);
+    // The new token is refused too, so the strip opens again after the sign-in succeeded.
+    const accept = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (url, init) => String(url).endsWith(COMMANDS_PATH) ? new Response(null, { status: 401 }) : accept(url, init));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('medusapos.session')!).token).toBe(newToken), { timeout: 5000 });
+    expect(logins().map(([, init]) => JSON.parse(init!.body as string).password)).toEqual(['correct', 'correct']);
+    await waitFor(() => { expect(sends().length).toBeGreaterThan(3); expect(field().value).toBe(''); }, { timeout: 5000 });
+  }, 15000);
+
   it('submits with Enter, but not with an empty password or while signing in', async () => {
     await pause();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));

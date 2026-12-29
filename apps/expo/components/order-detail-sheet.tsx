@@ -27,6 +27,7 @@ import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
+import { OverlayBackStep } from './overlay-back-step';
 import { PanelClose } from './panel-close';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
@@ -171,7 +172,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, 'order-edit-discard', (to: 'close' | typeof tab) => {
     if (to === 'close') onClose();
     else setTab(to);
-  });
+  }, true, 'close');
   const editOrder = edit && order?.syncStatus === 'applied' && storeOrder ? storeOrder : null;
   if (tab === 'edit' && !editOrder) setTab('view');
   const [syncing, setSyncing] = useState(false);
@@ -298,6 +299,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     </DialogContent> : null}
   </Dialog>
     {question}
+    {order && reprint === 'fromOrder' && <OverlayBackStep onBack={() => { showReceipt(false); return true; }} />}
     {overlays}
   </>;
 }

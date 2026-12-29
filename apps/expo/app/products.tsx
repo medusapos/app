@@ -431,10 +431,11 @@ export default function ProductsAreaScreen() {
   const scanToast = useScanToast();
   const pathname = usePathname();
   const onScan = (code: string) => {
-    playScanFeedback(scannerSettings, 'success');
-    setSearch(code);
     const count = ready ? countScanMatches(catalogueEntries([...ready.products], ready.traits), code) : 0;
-    scanToast.show({ kind: 'scanned', code, count });
+    playScanFeedback(scannerSettings, count ? 'success' : 'failure');
+    setSearch(code);
+    const stillLoading = !loaded || loaded.status === 'loading' || loaded.syncing;
+    scanToast.show(!count && stillLoading ? { kind: 'loading', code } : { kind: 'scanned', code, count });
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);

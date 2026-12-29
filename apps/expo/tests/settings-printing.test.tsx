@@ -363,6 +363,8 @@ describe('Settings › Printing › Receipt templates', () => {
       await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
       expect(printReceiptPage).toHaveBeenCalledOnce();
       const status = await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status');
+      expect(status.textContent).toBe('Sent to Print dialog');
+      expect(status.getAttribute('role')).toBeNull();
       expect(follows(status, screen.getByTestId('settings-receipt-template-thermal-58mm-rule'))).toBe(true);
       expect(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')).toBeTruthy();
     } finally { Platform.OS = original; }

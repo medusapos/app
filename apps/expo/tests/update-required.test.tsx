@@ -106,7 +106,7 @@ describe('update required (AUDIT row 35)', () => {
     render(<ProductsScreen />);
     await latchedScreen();
     await act(async () => { fireEvent.click(screen.getByTestId('update-required-check-again')); });
-    expect(await screen.findByText('Could not reach the store. Try again in a moment.')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not reach the store. Try again in a moment.');
     expect(screen.getByTestId('update-required-screen')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });

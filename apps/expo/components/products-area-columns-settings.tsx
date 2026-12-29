@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Text, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, type useProductsAreaColumns } from '../lib/products-area-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { LabelledSwitch } from './labelled-switch';
 import { SlidersIcon } from './product-settings';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
@@ -10,10 +11,7 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
   testID: string; label: string; checked: boolean; onCheckedChange: (on: boolean) => void; className?: string;
 }) {
   return <View className={`flex-row items-center gap-3${className ? ` ${className}` : ''}`}>
-    {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
-        items-center would center the thumb and the "on" translate would push it past the track. */}
-    <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={checked} onCheckedChange={onCheckedChange} />
-    <Label nativeID={`${testID}-label`}>{label}</Label>
+    <LabelledSwitch testID={testID} checked={checked} onCheckedChange={onCheckedChange}>{label}</LabelledSwitch>
   </View>;
 }
 

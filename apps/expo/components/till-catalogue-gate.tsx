@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Stack } from 'expo-router';
 
-import { StoreSettingsChoiceScreen } from '@tallyui/components';
+import { Button, StoreSettingsChoiceScreen, Text as TallyText } from '@tallyui/components';
 import { hydrateMedusaTaxOverrides } from '@tallyui/connector-medusa';
 import { SignInError, type ServerCapabilities, type StoreSettings as PricingSettings, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { TaxProvider, taxProviderProps, useStoreSettings, withPricingContext } from '@tallyui/pos';
 
+import { FrameMenuButton } from './app-frame';
 import { EarlierSaleNote } from './earlier-sale-note';
 import { UpdateRequired, usePluginContract } from './update-required';
 import { demoTillChoice, isDemoAccount } from '../lib/demo';
@@ -23,6 +24,11 @@ import { useNetworkOnline } from '../lib/use-network-online';
 const SETTINGS_RETRYING = "Can't reach the store's settings yet. Retrying…";
 // The till setup screen: its navigation header and its own title say the same words.
 const TILL_SETUP_TITLE = 'Set up this till';
+// The settings reads have no time limit of their own, so a loading message this old offers Sign out.
+const SLOW_LOADING_MS = 5000;
+const MENU_HEADER = { headerLeft: () => <FrameMenuButton /> };
+// The router keeps a message's header options after it is gone, so the demo message clears the loading one's menu button.
+const DEMO_HEADER = { headerLeft: () => null };
 
 type SignedInProps = { session: Session; signOut: () => void; onUnauthorized: () => void; onNoPosAccess: () => void;
   onCapabilities: (fresh: ServerCapabilities | undefined) => void };
@@ -99,25 +105,42 @@ export function StoreSettingsGate(props: GateProps) {
   // Only a conclusive too-old plugin replaces the POS; a pending or inconclusive read renders as before.
   if (plugin.latched) return props.hidden ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
-  if (!settings) return props.hidden ? null : <SettingsMessage text={error ?? 'Loading store settings…'} actions={error ? { Retry: () => setAttempt(attempt + 1) } : {}} />;
+  if (!settings) return props.hidden ? null : <SettingsMessage kind={error === null ? 'loading' : 'failed'} text={error ?? 'Loading store settings…'}
+    actions={error === null ? {} : { Retry: () => setAttempt(attempt + 1) }} signOut={props.signOut} />;
   return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? null : error}
     retrySettings={error !== null ? () => setAttempt((n) => n + 1) : undefined} />;
 }
 
-function SettingsMessage({ text, actions }: { text: string; actions: Record<string, () => void> }) {
-  const buttons = Object.entries(actions);
+function SignOutButton({ signOut, className = '' }: { signOut: () => void; className?: string }) {
+  return <Button testID="till-sign-out" variant="outline" className={`min-h-11 ${className}`} onPress={() => signOut()}><TallyText>Sign out</TallyText></Button>;
+}
+
+// Mounted only while a loading message shows, so each loading message starts its own wait.
+function SlowSignOut({ signOut }: { signOut: () => void }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_LOADING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? <SignOutButton signOut={signOut} /> : null;
+}
+
+function SettingsMessage({ kind, text, actions = {}, signOut }: { kind: 'loading' | 'failed' | 'demo'; text: string; actions?: Record<string, () => void>; signOut: () => void }) {
   return <>
+    <Stack.Screen options={kind === 'demo' ? DEMO_HEADER : MENU_HEADER} />
     <EarlierSaleNote />
     <View dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4">
-      <Text className={buttons.length ? 'text-destructive' : 'text-muted-foreground'}>{text}</Text>
-      {buttons.map(([label, onPress]) => <Pressable key={label} accessibilityRole="button" onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>)}
+      <Text className={kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{text}</Text>
+      {Object.entries(actions).map(([label, onPress]) => <Pressable key={label} accessibilityRole="button" onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>)}
+      {kind === 'failed' ? <SignOutButton signOut={signOut} /> : null}
+      {kind === 'loading' ? <SlowSignOut signOut={signOut} /> : null}
     </View>
   </>;
 }
 
 // TallyUI's store settings (TV4) price and tax every sale the way Medusa charges in the till's region.
 function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
-  const { session, settings, connector } = props;
+  const { session, settings, connector, signOut } = props;
   const token = useRef(session.token);
   token.current = session.token;
   const [attempt, setAttempt] = useState(0);
@@ -189,19 +212,23 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     if (countries && !countries.includes(country)) {
       // No region in the choice: Medusa's default region, which wins again after any pick, so only Retry.
       const region = store.initial?.region;
-      return <SettingsMessage text={`Stock location ${settings.location.name} is in ${country.toUpperCase()}, which ${region ? `region ${regionNames.current.get(region) ?? region}` : 'the store\'s default region'} does not cover.`}
+      return <SettingsMessage kind="failed" signOut={signOut} text={`Stock location ${settings.location.name} is in ${country.toUpperCase()}, which ${region ? `region ${regionNames.current.get(region) ?? region}` : 'the store\'s default region'} does not cover.`}
         actions={region ? { Retry: again, 'Choose another region': () => { clearSettingsRegion(defaultStorage(), session.baseUrl); again(); } } : { Retry: again }} />;
     }
-    if (autoChooseDemo) return <SettingsMessage text="Setting up the demo till…" actions={{}} />;
-    return <><Stack.Screen options={{ title: TILL_SETUP_TITLE }} /><EarlierSaleNote />
-      <StoreSettingsChoiceScreen choices={choices} initial={store.initial} title={null}
-      onSubmit={(choice) => store.choose({ ...choice, country })} /></>;
+    if (autoChooseDemo) return <SettingsMessage kind="demo" signOut={signOut} text="Setting up the demo till…" />;
+    return <><Stack.Screen options={{ title: TILL_SETUP_TITLE, ...MENU_HEADER }} /><EarlierSaleNote />
+      {/* The choice screen fills its parent by default, which would push Sign out to the window's foot, or out of it with many choices. */}
+      <ScrollView className="flex-1 bg-background">
+        <StoreSettingsChoiceScreen className="flex-none" choices={choices} initial={store.initial} title={null}
+          onSubmit={(choice) => store.choose({ ...choice, country })} />
+        <View className="w-full max-w-[560px] self-center px-6 pb-6"><SignOutButton signOut={signOut} className="w-full" /></View>
+      </ScrollView></>;
   }
-  if (store.state === 'unsupported' && !held) return hidden ? null : <SettingsMessage text="This store can't supply its settings to the till" actions={{ Retry: again }} />;
+  if (store.state === 'unsupported' && !held) return hidden ? null : <SettingsMessage kind="failed" signOut={signOut} text="This store can't supply its settings to the till" actions={{ Retry: again }} />;
   const pos = shown.current;
-  if (store.state === 'error' && !pos) return hidden ? null : <SettingsMessage text={store.nextRetryAt !== undefined ? SETTINGS_RETRYING
+  if (store.state === 'error' && !pos) return hidden ? null : <SettingsMessage kind="failed" signOut={signOut} text={store.nextRetryAt !== undefined ? SETTINGS_RETRYING
     : store.error instanceof Error ? store.error.message : String(store.error)} actions={{ Retry: store.retry }} />;
-  if (!pos) return hidden ? null : <SettingsMessage text="Loading store settings…" actions={{}} />;
+  if (!pos) return hidden ? null : <SettingsMessage kind="loading" signOut={signOut} text="Loading store settings…" />;
   hydrateMedusaTaxOverrides(connector, pos.pricing);
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}

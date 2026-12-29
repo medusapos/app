@@ -18,6 +18,7 @@ import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { RecordJsonView } from '../components/record-json-view';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -71,6 +72,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const searching = loading === 'search';
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  // The search the rows were loaded for; null once they are cleared.
+  const loadedQuery = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const { customerId } = useLocalSearchParams();
@@ -82,6 +86,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
+  // The first read, search or refresh under way, as the kind of the read that would replace it.
+  const reading = useRef<'refresh' | 'search' | null>(null);
+  // Customers created here, so Load more can tell that one landed while it waited.
+  const added = useRef(0);
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
   const editorSession = useRef<{ current: Customer | null } | null>(restoreId ? { current: null } : null);
@@ -132,56 +140,80 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     keepListOnRead.current = null;
     const pendingMessage = query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT;
     if (!keep) {
+      loadedQuery.current = null;
       setList({ customers: [] });
       setMessage(pendingMessage);
     }
     setLoading(keep);
+    setRefreshError(null);
     setPageError(null);
     setFailed(false);
     const searchCustomers = connector.searchCustomers;
     if ((!query.trim() && !connector.searchCustomersPage) || !searchCustomers) return;
+    reading.current = keep ?? 'refresh';
     const timer = setTimeout(async () => {
       try {
         const answer = connector.searchCustomersPage
           ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
+        reading.current = null;
         setPage(1);
+        loadedQuery.current = query.trim();
         setLoading(null);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
+        reading.current = null;
         setLoading(null);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
           if (keep === 'search') {
+            loadedQuery.current = null;
             setList({ customers: [] });
             setMessage(pendingMessage);
           }
           onUnauthorized();
           return;
         }
+        if (keep === 'refresh' && customers.length && loadedQuery.current === query.trim()) {
+          requestedFor.current = null;
+          setRefreshError(errorText(error));
+          return;
+        }
         setFailed(true);
+        loadedQuery.current = null;
         setList({ customers: [] });
         setMessage(errorText(error));
       }
     }, 250);
-    return () => { clearTimeout(timer); ++request.current; };
+    return () => { clearTimeout(timer); ++request.current; reading.current = null; };
   }, [connector, context, query, onUnauthorized, attempt]);
+
+  // The answer of a read under way may be from before the save: drop it at once, not at the next render, and ask again.
+  function readAgainAfterSave() {
+    if (!reading.current) return;
+    ++request.current;
+    keepListOnRead.current = reading.current;
+    setAttempt((previous) => previous + 1);
+  }
 
   async function loadMore() {
     if (!connector.searchCustomersPage || loading) return;
     const current = request.current;
+    const addedBefore = added.current;
     requestedFor.current = customers;
     setLoading('more');
     setPageError(null);
     try {
       const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
       if (current !== request.current) return;
+      const landed = added.current !== addedBefore;
       setList((list) => {
         const rows = new Map(list.customers.map((customer) => [customer.id, customer]));
         for (const customer of answer.customers) if (!rows.has(customer.id)) rows.set(customer.id, customer);
-        return { customers: [...rows.values()], total: answer.total };
+        // The answer's total may be from before the new customer.
+        return { customers: [...rows.values()], total: landed ? Math.max(answer.total ?? 0, list.total ?? 0) : answer.total };
       });
       setPage(page + 1);
     } catch (error) {
@@ -200,7 +232,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }
 
   const { ask, question, onUnsavedChange } = useDiscardQuestion(editing === 'new' ? 'new' : openCustomerId ?? undefined,
-    'customer-discard', finishEditor, false);
+    'customer-discard', finishEditor, false, 'close');
   const closeEditor = () => ask('close');
   function finishEditor() {
     if (openCustomerId) {
@@ -283,7 +315,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     {phone ? emptyState ?? list : <Card testID="customers-table-card" className="mx-4 flex-1 overflow-hidden">{list}</Card>}
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
-        {`Showing ${customers.length} of ${total}`}</Text>}
+        {`Showing ${customers.length.toLocaleString()} of ${total.toLocaleString()}`}</Text>}
       <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loading === 'more' || loading === 'refresh'}
         menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
@@ -327,21 +359,27 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
             const created = editorSession.current!;
             if (editing === 'new') {
-              const added = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
+              let create = !created.current;
+              const customer = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
                 update: connector.updateCustomer && ((id, patch) => connector.updateCustomer!(context, id, patch)) },
                 values, billing, shipping, created, (saved) => {
+                // Called again once the address is saved: that is not another customer.
+                if (create) ++added.current;
+                create = false;
                 setList((list) => list.customers.some((customer) => customer.id === saved.id)
                   ? { ...list, customers: list.customers.map((customer) => customer.id === saved.id ? saved : customer) }
                   : { customers: [saved, ...list.customers], total: list.total === undefined ? undefined : list.total + 1 });
                 setMessage(null);
                 setFailed(false);
+                readAgainAfterSave();
               });
-              toast.show(added.name);
+              toast.show(customer.name);
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
                 editing, values, billing, shipping);
               if (updated) {
                 setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
+                readAgainAfterSave();
                 toast.show(updated.name);
               }
             }
@@ -354,6 +392,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       </DialogContent>
     </Dialog>
     {question}
+    {refreshError && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center">
+      <RefreshFailedToast testID="customers-refresh-failed" title="Couldn't refresh." description={refreshError} />
+    </View>}
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">
       <CustomerSavedToast name={toast.name} />
     </View>}

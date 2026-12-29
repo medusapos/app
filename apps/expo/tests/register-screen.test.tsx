@@ -881,7 +881,9 @@ describe('closing the register', () => {
     // The line of context directly under the title (the reviewer, 2026-09-28).
     const context = dialog.getByTestId('approval-context');
     expect(context.textContent).toBe("This count is over the threshold. A manager's admin login approves it.");
-    expect(dialog.getByRole('heading').nextElementSibling).toBe(context);
+    const body = dialog.getByTestId('approval-body');
+    expect(dialog.getByRole('heading').nextElementSibling).toBe(body);
+    expect(body.firstElementChild!.firstElementChild).toBe(context);
     await approveAs('mia@store.test', PASSWORD);
     // TallyUI's ClosureSheet shows the approver itself (#174).
     const sheet = within(await screen.findByTestId('closure-sheet'));

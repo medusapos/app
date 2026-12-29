@@ -62,6 +62,7 @@ export default function ReportsScreen() {
   const [closureId, setClosureId] = useState(typeof routeId === 'string' && routeId ? routeId : undefined);
   const [view, setView] = useAreaState<'sales' | 'closures'>(session, 'reports.view', closureId ? 'closures' : 'sales',
     saved => closureId ? 'closures' : saved);
+  const [chartMode, setChartMode] = useAreaState<'period' | 'running'>(session, 'reports.chart', 'period');
   const [xBusy, setXBusy] = useState(false);
   const [xError, setXError] = useState<string | null>(null);
   const [zBusy, setZBusy] = useState(false);
@@ -240,7 +241,7 @@ export default function ReportsScreen() {
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
                 {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">Print summary</Text> : null}
               </Button> : null} />
-            <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
+            <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} chartMode={chartMode} onChartModeChange={setChartMode} />
             {otherCurrencies.length > 0 ? <View testID="reports-cards-currency" className="flex-row items-center gap-2">
               <Text className="text-sm text-muted-foreground">Currency</Text>
               <Text className="text-sm font-semibold">{currency}</Text>

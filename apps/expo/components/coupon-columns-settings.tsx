@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { COUPON_COLUMNS, type useCouponColumns } from '../lib/coupon-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
+import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export function CouponColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useCouponColumns>) {
@@ -38,11 +39,8 @@ export function CouponColumnsButton({ settings, save, reset, order, saveOrder }:
                 {...gripProps(id)}>
                 <GripVerticalIcon size={16} />
               </View>
-              {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
-                  items-center would center the thumb and the "on" translate would push it past the track. */}
-              <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={id === 'code'}
-                onCheckedChange={(on) => save({ ...settings, [id]: on })} />
-              <Label nativeID={`${testID}-label`}>{label}</Label>
+              <LabelledSwitch testID={testID} checked={settings[id]} disabled={id === 'code'}
+                onCheckedChange={(on) => save({ ...settings, [id]: on })}>{label}</LabelledSwitch>
             </View>;
           })}
           <Text className="text-muted-foreground">Code always shows.</Text>

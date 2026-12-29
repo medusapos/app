@@ -65,6 +65,11 @@ const get = (id: string) => screen.getByTestId(id);
 const press = (id: string) => fireEvent.click(get(id));
 const selected = (id: string) => expect(get(id).getAttribute('aria-pressed')).toBe('true');
 const openClosures = () => press('reports-open-closures');
+const expectChart = (mode: 'period' | 'running') => {
+  for (const option of ['period', 'running']) {
+    expect(get(`hero-chart-toggle-${option}`).getAttribute('aria-checked')).toBe(String(option === mode));
+  }
+};
 
 function chooseSales() {
   press('sales-filter-status');
@@ -99,6 +104,32 @@ it('keeps the sales status and the full seven days of Last Week', () => {
   reports();
   expect(get('sales-filter-status').textContent).toContain('Not sent');
   expect(get('sales-filter-period').textContent).toContain('Last Week · 8–14 Jun');
+});
+
+it('keeps Running total through Closures, a new period and status, and a return to Reports', () => {
+  const first = reports();
+  expectChart('period');
+  press('hero-chart-toggle-running');
+  expectChart('running');
+  openClosures();
+  press('closures-back');
+  expectChart('running');
+  chooseSales();
+  expectChart('running');
+  first.unmount();
+  reports();
+  expectChart('running');
+  press('hero-chart-toggle-period');
+  expectChart('period');
+});
+
+it('starts another cashier on By period', () => {
+  const first = reports();
+  press('hero-chart-toggle-running');
+  first.unmount();
+  session.email = 'other@store.test';
+  reports();
+  expectChart('period');
 });
 
 it('returns to Closures and Back brings back the figures', () => {

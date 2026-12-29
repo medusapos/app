@@ -6,6 +6,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, WarehouseIcon, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
+import {
+  PRODUCTS_CATEGORIES_NONE, PRODUCTS_CATEGORIES_SEARCH, PRODUCTS_COLLECTIONS_NONE, PRODUCTS_COLLECTIONS_SEARCH,
+  PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH,
+} from '../lib/products-area';
 import { anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, type SavedFilters } from '../lib/saved-filter-buttons';
 import { matchesWords } from '../lib/search-words';
 import { CoinIcon, FolderIcon } from './filter-chip-icons';
@@ -22,9 +26,15 @@ const starters = [
 ] as const;
 const conditions = [['category', 'In category'], ['onSale', 'On sale'], ['tag', 'Tagged'], ['collection', 'In collection']] as const;
 
-/** v2's searchable category list, composed as the customer editor's CountryPicker. Values are positions in `items`,
- * whose first is Any; `index` is -1 while a starter waits for a category. */
-function CategoryPicker({ items, index, waiting, label, testID, onPick }: { items: readonly { id: string | null; name: string }[];
+const pickerWords = {
+  category: { searchLabel: PRODUCTS_CATEGORIES_SEARCH, emptyLabel: PRODUCTS_CATEGORIES_NONE },
+  tag: { searchLabel: PRODUCTS_TAGS_SEARCH, emptyLabel: PRODUCTS_TAGS_NONE },
+  collection: { searchLabel: PRODUCTS_COLLECTIONS_SEARCH, emptyLabel: PRODUCTS_COLLECTIONS_NONE },
+};
+
+/** Values are positions in `items`, whose first is Any; `index` is -1 while a starter waits for a choice. */
+function FilterPicker({ items, index, waiting, label, testID, onPick, searchLabel, emptyLabel }: {
+  items: readonly { id: string | null; name: string }[]; searchLabel: string; emptyLabel: string;
   index: number; waiting: boolean; label: string; testID: string; onPick: (index: number) => void }) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
@@ -43,7 +53,7 @@ function CategoryPicker({ items, index, waiting, label, testID, onPick }: { item
     </ComboboxTrigger>
     <ComboboxContent>
       <View className="border-b border-border px-2 py-1.5"><ComboboxInput testID={`${testID}-search`}
-        accessibilityLabel="Search categories" placeholder="Search categories" onSubmitEditing={() => {
+        accessibilityLabel={searchLabel} placeholder={searchLabel} onSubmitEditing={() => {
           if (!typed || !rows[0]) return;
           onPick(rows[0].i);
           onOpenChange(false);
@@ -52,7 +62,7 @@ function CategoryPicker({ items, index, waiting, label, testID, onPick }: { item
         {rows.map(({ id, name, i }) => <ComboboxItem key={i} testID={`${testID}-${id ?? 'any'}`} value={String(i)} label={name}>
           <Text className="text-sm text-popover-foreground">{name}</Text></ComboboxItem>)}
         {!rows.length && <View testID={`${testID}-none`} className="items-center py-6">
-          <Text className="text-sm text-muted-foreground">No category found</Text></View>}
+          <Text className="text-sm text-muted-foreground">{emptyLabel}</Text></View>}
       </ComboboxList>
     </ComboboxContent>
   </Combobox>;
@@ -135,10 +145,10 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
               };
               return <View key={field} className="gap-1.5">
                 <Text className="text-sm text-muted-foreground">{label}</Text>
-                {field === 'category' ? <CategoryPicker items={items} index={index} waiting={field === waiting} label={label} testID={testID} onPick={pick} />
+                {field !== 'onSale' ? <FilterPicker {...pickerWords[field]} items={items} index={index} waiting={field === waiting} label={label} testID={testID} onPick={pick} />
                 : <Select value={{ value: String(index), label: items[index]?.name ?? 'Choose…' }} onValueChange={({ value }) => pick(Number(value))}>
                   <SelectTrigger testID={testID} accessibilityLabel={label}>
-                    <SelectValue className={field === waiting ? 'text-primary' : undefined} placeholder={label} />
+                    <SelectValue placeholder={label} />
                   </SelectTrigger>
                   <SelectContent>
                     {items.map(({ id, name }, i) => <SelectItem key={i} testID={`${testID}-${id ?? 'any'}`} value={String(i)} label={name}>

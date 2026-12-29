@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, Label, Notice, RefundNeedsAdminNotice, Switch, Text, Textarea } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogFooter, DialogTitle, Label, Notice, RefundNeedsAdminNotice, Switch, Text, Textarea } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import {
   RefundAnswerPendingError, releaseRefund, submitOrderRefund, type OrderRefundOutcome, type PosOrder, type PosRefund, type PosRefundCollection,
@@ -99,9 +99,10 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   }
 
   const hold = !online ? 'Refunds need a connection' : null;
-  return <><Dialog open onOpenChange={(next) => { if (!next && !pending) onClose(); }}>
-    <DialogContent testID="order-refund-dialog" className="gap-4">
-      <DialogTitle>{`Refund order ${order.reference}`}</DialogTitle>
+  return <><Dialog open onOpenChange={(next) => { if (!next && !pending) onClose(); }}><DialogContent testID="order-refund-dialog" className="gap-4">
+    <DialogTitle>{`Refund order ${order.reference}`}</DialogTitle>
+    {/* Only this part scrolls: in a low window the error and the buttons under it stay on screen. */}
+    <DialogBody testID="order-refund-body" keyboardShouldPersistTaps="handled">
       <View className="gap-1">
         {lines.map((line) => <View key={line.orderLineId} className="flex-row items-start justify-between gap-2">
           <Text className="min-w-0 shrink text-sm text-foreground">{order.lines.find((entry) => entry.id === line.orderLineId)?.name ?? ''}</Text>
@@ -133,13 +134,13 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
           },
         }} />
       </> : null}
-      {message ? <Notice tone="bad" title={message} testID="order-refund-error" /> : null}
-      <DialogFooter>
-        <Button variant="outline" testID="order-refund-cancel" disabled={pending} onPress={onClose}><Text>Cancel</Text></Button>
-        {!needsAdmin && !rejected && <Button variant="destructive" testID="order-refund-confirm" disabled={pending || !!hold} onPress={() => { void confirm(); }}>
-          <Text>Process Refund</Text>
-        </Button>}
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>{dialog}</>;
+    </DialogBody>
+    {message ? <Notice tone="bad" title={message} testID="order-refund-error" /> : null}
+    <DialogFooter>
+      <Button variant="outline" testID="order-refund-cancel" disabled={pending} onPress={onClose}><Text>Cancel</Text></Button>
+      {!needsAdmin && !rejected && <Button variant="destructive" testID="order-refund-confirm" disabled={pending || !!hold} onPress={() => { void confirm(); }}>
+        <Text>Process Refund</Text>
+      </Button>}
+    </DialogFooter>
+  </DialogContent></Dialog>{dialog}</>;
 }
