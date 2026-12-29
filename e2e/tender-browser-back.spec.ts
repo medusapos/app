@@ -7,7 +7,12 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 const pane = (page: Page) => page.getByTestId('tender-pane');
 const question = (page: Page) => page.getByTestId('tender-cancel-view');
-// Lets the app take its step back before the next Back; both steps read the same address, so nothing on the screen tells.
+// The browser's place in the tab's history. Checkout's own step has the till page's address, so only this tells them apart.
+const place = (page: Page) => page.evaluate(() => (window as unknown as { navigation: { currentEntry: { index: number } } })
+  .navigation.currentEntry.index);
+// The app takes its own step back a moment after Checkout has closed. A Back pressed before that only takes that step.
+const atTill = (page: Page, till: number) => expect.poll(() => place(page)).toBe(till);
+// Where nothing may change, or another area comes and goes, there is no such sign to wait for.
 const settle = (page: Page) => page.waitForTimeout(500);
 
 async function start(page: Page) {
@@ -20,7 +25,9 @@ async function start(page: Page) {
   await expect(page.getByText(/Up to date · /)).toBeVisible();
   await addE2E1(page);
   await cartTab(page).click();
+  const till = await place(page);
   await openCheckout(page);
+  return till;
 }
 async function openCheckout(page: Page) {
   await page.getByTestId('cart-checkout').click();
@@ -34,16 +41,16 @@ async function expectCart(page: Page) {
 }
 
 test("Back closes an unpaid Checkout each time, and after ✕ it leaves the till page", async ({ page }) => {
-  await start(page);
+  const till = await start(page);
   for (let press = 0; press < 2; press++) {
     await page.goBack();
     await expectCart(page);
-    await settle(page);
+    await atTill(page, till);
     await openCheckout(page);
   }
   await page.getByTestId('tender-close').click();
   await expectCart(page);
-  await settle(page);
+  await atTill(page, till);
   await page.goBack();
   await expect(page).toHaveURL(/\/orders$/);
 });
@@ -72,10 +79,10 @@ test('Back asks before a part-paid Checkout closes, and again after the payment 
 });
 
 test('the paid screen has no step: Back leaves the till page', async ({ page }) => {
-  await start(page);
+  const till = await start(page);
   await tenderCash(page, 'exact');
   await expect(page.getByTestId('paid-pane')).toBeVisible();
-  await settle(page);
+  await atTill(page, till);
   await page.goBack();
   await expect(page).toHaveURL(/\/orders$/);
 });
