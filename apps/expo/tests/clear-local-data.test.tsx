@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // Settings › General › Clear All Local Data: the startup gate and the confirm dialog.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
+import type { ComponentProps } from 'react';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClearLocalDataGate, ClearLocalDataRow } from '../components/clear-local-data';
-import { CLEAR_FLAG_KEY, CLEAR_OFFLINE, CLEAR_UPDATE_NEEDED, clearAllLocalData, reloadPage } from '../lib/clear-local-data';
+import { CLEAR_BODY, CLEAR_FLAG_KEY, CLEAR_OFFLINE, CLEAR_UPDATE_NEEDED, clearAllLocalData, reloadPage } from '../lib/clear-local-data';
 import { draftsCollection, openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { loadReceiptEmailQueue, receiptEmailQueueKey, removeQueuedReceiptEmail } from '../lib/receipt-email-queue';
@@ -15,6 +16,13 @@ import { useSession } from '../lib/session-context';
 import { SettingsFlatContext, SettingsStackedContext } from '../lib/settings-layout';
 import { useNetworkOnline } from '../lib/use-network-online';
 
+// react-native-web's ScrollView drops keyboardShouldPersistTaps, so a pass-through wrapper records it.
+vi.mock('react-native', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-native')>();
+  const ScrollView = (props: ComponentProps<typeof original.ScrollView>) =>
+    <div data-taps={String(props.keyboardShouldPersistTaps)}><original.ScrollView {...props} /></div>;
+  return { ...original, ScrollView };
+});
 vi.mock('../lib/clear-local-data', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/clear-local-data')>(), reloadPage: vi.fn(), clearAllLocalData: vi.fn(),
 }));
@@ -407,5 +415,40 @@ describe('ClearLocalDataRow', () => {
     expect(screen.queryByTestId('clear-local-data-warning')).toBeNull();
     expect(stored.has(CLEAR_FLAG_KEY)).toBe(false);
     expect(locationReload).not.toHaveBeenCalled();
+  });
+
+  // jsdom measures nothing: these say what scrolls (inside the body) and what stays put (outside it).
+  describe('what scrolls', () => {
+    const dialog = () => within(screen.getByTestId('clear-local-data-dialog'));
+    const body = () => within(screen.getByTestId('clear-local-data-body'));
+    const scrolls = (...parts: string[]) => {
+      // In this order, and nothing else with a test id of its own.
+      expect(body().getAllByTestId(/^clear-local-data-/).map((element) => element.getAttribute('data-testid')))
+        .toEqual(parts.map((part) => `clear-local-data-${part}`));
+      expect(body().getByText(CLEAR_BODY)).toBeTruthy();
+      expect(dialog().getByText('Clear all local data?')).toBeTruthy();
+      expect(body().queryByText('Clear all local data?')).toBeNull();
+      expect(dialog().getAllByTestId(/^clear-local-data-(body|confirm|cancel)$/).map((element) => element.getAttribute('data-testid')))
+        .toEqual(['clear-local-data-body', 'clear-local-data-confirm', 'clear-local-data-cancel']);
+      for (const id of ['confirm', 'cancel']) expect(body().queryByTestId(`clear-local-data-${id}`)).toBeNull();
+    };
+
+    it('two warnings, the text, Manager approval or its answer, and the word field scroll; the title and the buttons do not', async () => {
+      await draftsCollection(store!.orders)!.insert({ id: 'draft-1', data: '{}', itemCount: 1, total: 250, parkedAt: at });
+      await section();
+      scrolls('warning', 'warning-1', 'approve', 'word');
+      expect(body().getByText('Type CLEAR to confirm')).toBeTruthy();
+      expect(screen.getByTestId('clear-local-data-body').parentElement!.getAttribute('data-taps')).toBe('handled');
+      await approve();
+      await waitFor(() => expect(screen.getByTestId('clear-local-data-approved')).toBeTruthy());
+      scrolls('warning', 'warning-1', 'approved', 'word');
+    });
+
+    it('the refused text scrolls', async () => {
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      await sales('pending');
+      await section();
+      scrolls('warning', 'warning-1', 'refused');
+    });
   });
 });
