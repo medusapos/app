@@ -553,6 +553,8 @@ describe('what the till last knew about the store', () => {
     expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online', 'Last store check: 2026-04-05T11:58:30.000Z']);
     publish({ pullState: 'error', lastSyncedAt });
     expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: 2026-04-05T11:58:30.000Z']);
+    publish({ pullState: 'offline', lastSyncedAt });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: 2026-04-05T11:58:30.000Z']);
     publish({ pullState: 'error', lastSyncedAt: null });
     expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: none yet']);
     publish({ baseUrl: other.baseUrl, pullState: 'error', lastSyncedAt });
@@ -563,6 +565,8 @@ describe('what the till last knew about the store', () => {
     network.online = false;
     publish({ pullState: 'error' });
     await mount();
+    expect((await copied())[6]).toBe('Connectivity: offline');
+    publish({ pullState: 'offline' });
     expect((await copied())[6]).toBe('Connectivity: offline');
   });
 });

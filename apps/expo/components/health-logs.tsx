@@ -67,7 +67,9 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     toast.clear();
     copyText(debugInfo({
       generatedAt: new Date().toISOString(), appVersion, online,
-      storeAnswering: catalogue?.pullState !== 'error', lastStoreCheck: catalogue?.lastSyncedAt ?? null,
+      // Read only while the device is online, so the catalogue's 'offline' means the request itself failed.
+      storeAnswering: catalogue?.pullState !== 'error' && catalogue?.pullState !== 'offline',
+      lastStoreCheck: catalogue?.lastSyncedAt ?? null,
       platform: Platform.OS === 'web' ? Platform.OS : `${Platform.OS} ${Platform.Version}`,
       medusaVersion: plugin?.medusaVersion ?? null, pluginVersion: plugin?.version ?? null,
       pluginContract: plugin?.contract ?? null, eventsToday, errorsToday, stuckRecords, waiting,
