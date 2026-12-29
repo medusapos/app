@@ -206,7 +206,9 @@ describe('Sign in again with the real session and outbox', () => {
     // The new token is refused too, so the strip opens again after the sign-in succeeded.
     const accept = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (url, init) => String(url).endsWith(COMMANDS_PATH) ? new Response(null, { status: 401 }) : accept(url, init));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    // React Native Web hands a button its new `disabled` in an effect after the paint: a press before that is dropped.
+    const again = screen.getByRole('button', { name: 'Sign in' });
+    await waitFor(() => { fireEvent.click(again); expect(again.getAttribute('aria-busy')).toBe('true'); });
     await waitFor(() => expect(JSON.parse(localStorage.getItem('medusapos.session')!).token).toBe(newToken), { timeout: 5000 });
     expect(logins().map(([, init]) => JSON.parse(init!.body as string).password)).toEqual(['correct', 'correct']);
     await waitFor(() => { expect(sends().length).toBeGreaterThan(3); expect(field().value).toBe(''); }, { timeout: 5000 });
