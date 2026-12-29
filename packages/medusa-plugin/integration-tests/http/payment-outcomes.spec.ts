@@ -1836,5 +1836,20 @@ medusaIntegrationTestRunner({
       expect(await adminPost(entry, 'capture', { amount: 6 })).toBe(200)
       await settledInParts(entry)
     })
+
+    it('T19 a waiting payment whose second part was stopped after Stripe took the money stays, and Medusa Admin refuses the rest', async () => {
+      const { entry } = await waiting('held')
+      expect(await adminPost(entry, 'capture', { amount: 4 })).toBe(200)
+      stopAfterStripe()
+      expect(await adminPost(entry, 'capture', { amount: 6 })).toBeGreaterThanOrEqual(400)
+      await age(entry)
+      const part = await picture(entry), captures = await captureIds(entry), counters = { ...fakeStripe.counters }
+      expect(part).toMatchObject({ captures: [4, 6], transactions: [capture(4), capture(10)], capturedAt: false, row: 'uncertain', outcome: 'unknown' })
+      expect(await adminPost(entry, 'capture', { amount: 6 })).toBeGreaterThanOrEqual(400)
+      for (const action of ['end', 'record'] as const) expect(await refusal(entry, action)).toContain('nothing changed')
+      for (const _ of [1, 2]) await sweep()
+      expect([await picture(entry), await captureIds(entry), await waits(entry)]).toEqual([part, captures, ['uncertain', 'held', null]])
+      expect(fakeStripe.counters).toMatchObject({ captures: counters.captures, intentCancels: 0, refunds: 0 })
+    })
   },
 })
