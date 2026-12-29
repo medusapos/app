@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import LoginScreen from '../app/login';
 import { storeConfig } from '../lib/config';
 import { LOGIN_ERROR_MESSAGES } from '../lib/login-errors';
-import { LoginError, SESSION_EXPIRED_MESSAGE } from '../lib/session';
+import { LoginError, SESSION_EXPIRED_MESSAGE, type LoginErrorCode } from '../lib/session';
 
 const { useSession } = vi.hoisted(() => ({ useSession: vi.fn() }));
 vi.mock('../lib/session-context', () => ({ useSession }));
@@ -189,4 +189,26 @@ it('moves from Email to Password on Enter and submits only once while signing in
   expect(busyButton.getAttribute('aria-busy')).toBe('true');
   await act(async () => { finishSignIn(); });
   expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-busy')).toBe('false');
+});
+
+it.each<[string, LoginErrorCode, string, string]>([
+  ['moves the cursor from the address to Password after a wrong password', 'invalid_credentials', "Your store's address", 'Password'],
+  ['keeps the cursor in Email after a wrong password', 'invalid_credentials', 'Email', 'Email'],
+  ['leaves the cursor alone after an unreachable store', 'unreachable', "Your store's address", "Your store's address"],
+  ['leaves the cursor alone after a server error', 'server_error', "Your store's address", "Your store's address"],
+  ['leaves the cursor alone without POS access', 'no_pos_access', "Your store's address", "Your store's address"],
+])('%s', async (_name, code, from, to) => {
+  const signIn = vi.fn().mockRejectedValue(new LoginError(code, 'Rejected'));
+  useSession.mockReturnValue({ signIn, signedOutAs: { baseUrl: 'https://store.test', email: 'cashier@store.test' } });
+  render(<LoginScreen />);
+  const password = screen.getByLabelText<HTMLInputElement>('Password');
+  fireEvent.change(password, { target: { value: 'wrong' } });
+  act(() => screen.getByLabelText(from).focus());
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(LOGIN_ERROR_MESSAGES[code]);
+  expect(document.activeElement).toBe(screen.getByLabelText(to));
+  expect(password.value).toBe('wrong');
+  // The field with the cursor takes typing at once.
+  fireEvent.change(document.activeElement!, { target: { value: 'again' } });
+  expect(screen.getByLabelText<HTMLInputElement>(to).value).toBe('again');
 });

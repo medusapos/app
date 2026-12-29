@@ -13,7 +13,7 @@ import { ClearLocalDataRow } from '../components/clear-local-data';
 import { SCANNER_GUIDE_URL, useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
-import { SavedMark, type MarkOutcome } from '../components/saved-mark';
+import { SAVED_HOLD_MS, SavedMark, type MarkOutcome } from '../components/saved-mark';
 import { FontPicker } from '../components/font-choice';
 import { IconPicker } from '../components/icon-choice';
 import { PrintersGroup } from '../components/printers-group';
@@ -583,7 +583,6 @@ function keyGlyph(key: string) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
-const SAVED_HOLD_MS = 1200; // v2's saved-mark.tsx: a mark holds this long. Only the scanner's Not saved stays until the next change.
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);

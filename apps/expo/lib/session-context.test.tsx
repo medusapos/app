@@ -63,7 +63,7 @@ describe('SessionProvider', () => {
     expect(context.session).toBeNull();
     expect(renderHook(() => useAreaState(stored, 'orders.search', '')).result.current[0]).toBe('');
   });
-  it('records expiry and the ended identity on a 401, then clears both on sign-in and manual sign-out', async () => {
+  it('records expiry and the ended identity on a 401, clears both on sign-in, and keeps only the address on manual sign-out', async () => {
     await mount();
     act(() => context.reportUnauthorized());
     expect(context.session).toBeNull();
@@ -76,6 +76,19 @@ describe('SessionProvider', () => {
     expect(context.signedOutAs).toBeNull();
     act(() => context.signOut());
     expect(context.session).toBeNull();
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: '' });
+  });
+  it('S5: a manual sign-out without a session clears the notice and email and keeps a known address', async () => {
+    await mount();
+    act(() => context.reportUnauthorized());
+    act(() => context.signOut());
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: '' });
+  });
+  it('a manual sign-out without a session or a known address leaves nothing to prefill', async () => {
+    await mount(null);
+    act(() => context.signOut());
     expect(context.signOutNotice).toBeNull();
     expect(context.signedOutAs).toBeNull();
   });
@@ -349,7 +362,7 @@ describe('SessionProvider sale and saves holds', () => {
     act(() => context.setSavesHold(false));
     expect(signedOut()).toBe(true);
     expect(context.signOutNotice).toBe(automatic ? SESSION_EXPIRED_MESSAGE : null);
-    expect(context.signedOutAs).toEqual(automatic ? { baseUrl: stored.baseUrl, email: stored.email } : null);
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: automatic ? stored.email : '' });
   });
   it('keeps it pending when the saves hold is released with run = false, and runs it on the next release', async () => {
     await mount();
@@ -395,7 +408,7 @@ describe('SessionProvider sale and saves holds', () => {
     act(() => context.signOut());
     expect(signedOut()).toBe(true);
     expect(context.signOutNotice).toBeNull();
-    expect(context.signedOutAs).toBeNull();
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: '' });
   });
   it('clears a stale no-POS-access notice on manual sign-out after the session is renewed', async () => {
     fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));
@@ -412,6 +425,6 @@ describe('SessionProvider sale and saves holds', () => {
     act(() => context.signOut());
     expect(signedOut()).toBe(true);
     expect(context.signOutNotice).toBeNull();
-    expect(context.signedOutAs).toBeNull();
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: '' });
   });
 });

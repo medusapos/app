@@ -1,7 +1,8 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { adminToken, createAdminCustomer, openArea, productSearchPlaceholder, signIn, test } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
+const place = (page: Page) => page.evaluate(() => (window as unknown as { navigation: { currentEntry: { index: number } } }).navigation.currentEntry.index);
 test("the browser's Back closes a customer and Forward restores them from the store", async ({ page }) => {
   const email = `ada-${crypto.randomUUID()}@example.com`;
   const id = await createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
@@ -75,12 +76,11 @@ test("the browser's Back asks before text typed in a customer's form is lost", a
     await page.getByTestId('customers-search').fill(email);
     await page.getByTestId(`customer-row-${id}-open`).click();
   };
-  const place = () => page.evaluate(() => (window as unknown as { navigation: { currentEntry: { index: number } } }).navigation.currentEntry.index);
   // Typed text adds a step of its own; a Back sent before the browser has it would leave the page instead.
-  const type = async () => {
-    const at = await place();
+  const type = async (steps = 1) => {
+    const at = await place(page);
     await phone.fill('+44 20 7946 0000');
-    await expect.poll(place).toBe(at + 1);
+    await expect.poll(() => place(page)).toBe(at + steps);
   };
   const asks = async (at: RegExp) => {
     await page.goBack();
@@ -110,8 +110,81 @@ test("the browser's Back asks before text typed in a customer's form is lost", a
   await closesForGood();
   await openArea(page, 'Customers');
   await page.getByTestId('customers-add').click();
-  await type();
+  await expect(phone).toBeVisible();
+  await type(0); // Opening the form added the step.
   await asks(/\/customers$/);
   await question.getByRole('button', { name: 'Discard', exact: true }).click();
   await closesForGood();
+});
+
+test("the browser's Back closes an untouched Add Customer and stays on Customers", async ({ page }) => {
+  const last = `Lovelace-${crypto.randomUUID()}`, token = await adminToken();
+  for (let n = 0; n < 24; n++) await createAdminCustomer(token, `${n}-${last}@example.com`, 'Ada', last);
+  await signIn(page);
+  await openArea(page, 'Customers');
+  const search = page.getByTestId('customers-search'), list = page.getByTestId('customers-list');
+  const editor = page.getByTestId('customer-editor'), question = page.getByTestId('customer-discard');
+  const first = editor.getByPlaceholder('First name');
+  await search.fill(last);
+  await expect(page.getByTestId('customers-count')).toHaveText('Showing 24 of 24');
+  const scrolled = await list.evaluate(el => { el.scrollTop = 120; return el.scrollTop; });
+  expect(scrolled).toBeGreaterThan(0);
+  const before = await place(page);
+  const open = async () => {
+    await page.getByTestId('customers-add').click();
+    await expect(first).toBeVisible();
+    await expect.poll(() => place(page)).toBe(before + 1);
+  };
+  const closed = async () => {
+    await expect(editor).toHaveCount(0);
+    await expect.poll(() => place(page)).toBe(before);
+    await expect(page).toHaveURL(/\/customers$/);
+  };
+  const asks = async () => {
+    await page.goBack();
+    await expect(question).toContainText('Discard changes?');
+    await expect.poll(() => place(page)).toBe(before + 1);
+    await expect(first).toHaveValue('Nia');
+  };
+  await open();
+  await page.goBack();
+  await closed();
+  await expect(search).toHaveValue(last);
+  await expect(page.getByTestId('customers-count')).toHaveText('Showing 24 of 24');
+  expect(await list.evaluate(el => el.scrollTop)).toBe(scrolled);
+
+  // Text typed and taken away again: still the one step.
+  await open();
+  await first.fill('Nia');
+  await asks();
+  await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await asks();
+  await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await first.fill('');
+  expect(await place(page)).toBe(before + 1);
+  await page.goBack();
+  await closed();
+  await expect(question).toHaveCount(0);
+
+  for (const close of [
+    () => editor.getByTestId('customer-cancel').click(),
+    () => editor.getByTestId('customer-editor-x').click(),
+    () => page.keyboard.press('Escape'),
+    () => page.mouse.click(200, 400),
+    async () => {
+      await editor.getByPlaceholder('email@example.com').fill(`new-${last}@example.com`);
+      await editor.getByTestId('customer-save').click();
+    },
+    async () => {
+      await first.fill('Nia');
+      await asks();
+      await question.getByRole('button', { name: 'Discard', exact: true }).click();
+    },
+  ]) {
+    await open();
+    await close();
+    await closed();
+  }
+  await page.goBack();
+  await expect(page.getByPlaceholder(productSearchPlaceholder)).toBeVisible();
 });

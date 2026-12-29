@@ -27,9 +27,11 @@ export function loadFontChoice(storage: SessionStorage | null): FontChoice {
   } catch { return DEFAULT_FONT_CHOICE; }
 }
 
-export function saveFontChoice(storage: SessionStorage | null, choice: FontChoice): void {
-  try { storage?.setItem(KEY, choice); }
-  catch { /* The choice still applies for this run. */ }
+/** Whether this device stored the choice; a refused one still applies for this run. */
+export function saveFontChoice(storage: SessionStorage | null, choice: FontChoice): boolean {
+  if (!storage) return false;
+  try { storage.setItem(KEY, choice); return true; }
+  catch { return false; }
 }
 
 const listeners = new Set<(choice: FontChoice) => void>();
@@ -39,13 +41,14 @@ export function subscribeFontChoice(listener: (choice: FontChoice) => void): () 
   return () => { listeners.delete(listener); };
 }
 
-export function chooseFont(storage: SessionStorage | null, choice: FontChoice): void {
-  saveFontChoice(storage, choice);
+export function chooseFont(storage: SessionStorage | null, choice: FontChoice): boolean {
+  const saved = saveFontChoice(storage, choice);
   listeners.forEach((listener) => listener(choice));
+  return saved;
 }
 
 /** The applied choice, live, even when storage could not save it. */
-export function useFontChoice(storage: SessionStorage | null): { choice: FontChoice; save: (choice: FontChoice) => void } {
+export function useFontChoice(storage: SessionStorage | null): { choice: FontChoice; save: (choice: FontChoice) => boolean } {
   const [choice, setChoice] = useState(() => loadFontChoice(storage));
   useEffect(() => subscribeFontChoice((next) => setChoice(next)), [storage]);
   const save = useCallback((next: FontChoice) => chooseFont(storage, next), [storage]);

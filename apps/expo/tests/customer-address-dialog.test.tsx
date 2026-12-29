@@ -211,6 +211,46 @@ describe('CustomerAddressDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  const refusal = 'Address with id: a1 was not found';
+  async function saveRefused(status = 404) {
+    const view = setup();
+    view.update.mockRejectedValue(new CustomerServiceError('invalid', refusal, { status }));
+    await settle();
+    fireEvent.change(input('City'), { target: { value: 'Leeds' } });
+    view.getCustomer.mockClear();
+    return view;
+  }
+
+  it.each<[string, number, () => Promise<Customer | null>, string | undefined, number]>([
+    ['gone', 404, async () => null, CUSTOMER_GONE, 0], ['still there', 404, async () => ada, refusal, 0],
+    ['not readable', 404, async () => { throw new Error('offline'); }, refusal, 0],
+    ['behind a 401', 404, async () => { throw new ConnectorUnauthorizedError('expired', 401); }, undefined, 1],
+    ['not asked for after a 400', 400, async () => null, refusal, 0],
+  ])('a refused save while the customer is %s', async (_case, status, read, text, signedOut) => {
+    const { getCustomer, onSaved, onClose, onUnauthorized } = await saveRefused(status);
+    getCustomer.mockImplementation(read);
+    await saveCustomer();
+    expect(getCustomer.mock.calls).toEqual(status === 404 ? [['ada']] : []);
+    expect(within(screen.getByTestId('customer-address-dialog')).queryByRole('alert')?.textContent).toBe(text);
+    expect(input('City').value).toBe('Leeds');
+    expect(onUnauthorized).toHaveBeenCalledTimes(signedOut);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'nia'])('says nothing when it moved to %s before the store said the customer is gone', async (id) => {
+    const { getCustomer, onSaved, onClose, rerender } = await saveRefused();
+    const read = Promise.withResolvers<null>();
+    getCustomer.mockReturnValueOnce(read.promise).mockResolvedValue({ id: 'nia', name: 'Nia', email: 'nia@example.com' });
+    await saveCustomer();
+    rerender(id);
+    await act(async () => { read.resolve(null); });
+    if (id) expect(screen.getByDisplayValue('nia@example.com')).toBeTruthy();
+    expect(screen.queryByText(CUSTOMER_GONE)).toBeNull();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   const side = () => screen.getByTestId('customer-address-dialog').getAttribute('data-side');
 
   it('opens from the left, over the products, when the cart is on the right', async () => {

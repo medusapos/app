@@ -125,8 +125,11 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
     const decimals = currencyDecimals(currencyCode)
     const medusa = medusaSumMinor(decimals, (await refunds.select('raw_amount')).map(row => row.raw_amount.value))
-    const captures = await trx('capture').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')
-    const captured = medusaSumMinor(decimals, captures.map(row => row.raw_amount.value))
+    const captures = await trx('capture').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount', trx.raw(
+      "exists (select 1 from order_transaction t where t.reference = 'capture' and t.reference_id = capture.id and t.deleted_at is null) as booked"))
+    const booked = captures.filter(row => row.booked)
+    if (captures.length && !booked.length) return refuse(`Stripe refund ${re.id}: the order never got card payment ${paymentId}, so there is nothing to refund on it`)
+    const captured = medusaSumMinor(decimals, booked.map(row => row.raw_amount.value))
     if (medusa + amountMinor > stripe.countedMinor || medusa + amountMinor > captured) {
       return refuse(`Stripe refund ${re.id} of ${amountMinor} does not fit: Medusa refunded ${medusa}, Stripe counted ${stripe.countedMinor}, captured ${captured}`)
     }

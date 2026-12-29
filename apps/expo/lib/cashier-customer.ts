@@ -76,8 +76,10 @@ export function useCashierCustomer(
     setResult('resolving');
     findCashierCustomer(latest.current.search, email).then((found) => {
       if (!active) return;
-      saveCashierCustomer(storage, baseUrl, email, found); notify();
       setResult(found ? 'found' : 'none');
+      // A refused write leaves storage out of date: this hook holds the answer itself, and nobody is told to read storage again.
+      try { saveCashierCustomer(storage, baseUrl, email, found); } catch { setCached(found); return; }
+      notify();
     }, (error: unknown) => {
       if (!active) return;
       setResult(held());
