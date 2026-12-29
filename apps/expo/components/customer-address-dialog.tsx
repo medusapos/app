@@ -4,12 +4,12 @@ import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon, ty
 import { ConnectorUnauthorizedError, type Customer, type CustomerAddress, type CustomerPatch } from '@tallyui/core';
 import { useDiscardQuestion } from './discard-question';
 import { CustomerEditor } from './customer-editor';
-import { saveCustomerEdits } from '../lib/save-customer-edits';
+import { CUSTOMER_GONE, saveCustomerEdits } from '../lib/save-customer-edits';
 import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 
 export const CUSTOMER_LOADING = 'Loading customer…';
-export const CUSTOMER_GONE = 'This customer is no longer in the store.';
+export { CUSTOMER_GONE };
 export const CUSTOMER_LOAD_FAILED = "Couldn't load this customer. Check the connection and try again.";
 
 /**
@@ -76,7 +76,7 @@ export function CustomerAddressDialog({ customerId, onClose: close, getCustomer,
           </> })
             : <CustomerEditor onUnsavedChange={onUnsavedChange} key={customer.id} customer={customer} onUnauthorized={onUnauthorized} layout={parts} taxIds={taxIds}
               loadAddresses={() => loadAddresses(customer.id)} save={async (values, billing, shipping) => {
-                const updated = await saveCustomerEdits(update, customer, values, billing, shipping);
+                const updated = await saveCustomerEdits(update, customer, values, billing, shipping, getCustomer);
                 if (currentId.current !== customer.id) return; // settled after the dialog closed or moved on: changes nothing
                 if (updated) onSaved(updated);
                 close();

@@ -18,6 +18,28 @@ test('the Customers area finds and edits a customer', async ({ page }) => {
   expect(customer.phone).toBe('+44 20 7946 0000');
 });
 
+test('the Customers area says a customer deleted in Medusa is gone, and drops the row', async ({ page }) => {
+  const token = await adminToken();
+  const email = `gone-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-search').fill(email);
+  await page.getByTestId(`customer-row-${id}-open`).click();
+  const editor = page.getByTestId('customer-editor'), phone = editor.getByPlaceholder('Phone number');
+  await phone.fill('+44 20 7946 0000');
+  const deleted = await fetch(`${backend}/admin/customers/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+  expect(deleted.ok, await deleted.clone().text()).toBeTruthy();
+  await editor.getByTestId('customer-save').click();
+  await expect(editor.getByRole('alert')).toHaveText('This customer is no longer in the store.');
+  await expect(phone).toHaveValue('+44 20 7946 0000');
+  await editor.getByTestId('customer-close').click();
+  await page.getByTestId('customer-discard').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByTestId(`customer-row-${id}`)).toHaveCount(0);
+  await expect(page.getByTestId('customers-count')).toHaveText('Showing 0 of 0');
+});
+
 test('the Customers area adds a customer', async ({ page }) => {
   const token = await adminToken();
   const email = `created-${crypto.randomUUID()}@example.com`;
