@@ -54,8 +54,19 @@ describe('NewCustomerDialog', () => {
     const { create, onOpenChange } = setup();
     fill(ada.email!, 'Ada');
     fireEvent.click(screen.getByTestId('customer-cancel'));
+    fireEvent.click(screen.getByTestId('customer-discard-confirm'));
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(['billing', 'shipping'])('cancels immediately after opening the empty company and %s blocks', (block) => {
+    const { onOpenChange } = setup('dk');
+    fireEvent.click(screen.getByTestId('customer-add-company'));
+    fireEvent.click(screen.getByTestId(`customer-add-${block}`));
+    expect(screen.getByTestId(`customer-${block}-country`).textContent).toBe('Denmark');
+    fireEvent.click(screen.getByTestId('customer-cancel'));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
   });
 
   it('shows an email error without creating a customer for a malformed address', async () => {

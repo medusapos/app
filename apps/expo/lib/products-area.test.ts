@@ -20,6 +20,67 @@ const traits = {
 } as unknown as ProductTraits;
 const eur = (amount: number) => [{ amount, currency: 'EUR', kind: 'base' as const }];
 
+describe('price tax tooltips', () => {
+  const pricing = { currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 200000 } };
+  const product = (prices: VariantSummary['prices'], id = 'p'): Doc => ({
+    id, title: id, variants: [{ id: id + '-v', prices, stock: { status: 'in_stock' } }],
+  });
+
+  it.each([
+    { currency: 'EUR', amount: 1200, rate: 200000, inclusive: true, expected: 'incl. €2.00 tax' },
+    { currency: 'EUR', amount: 1000, rate: 200000, inclusive: false, expected: 'excl. €2.00 tax' },
+    { currency: 'EUR', amount: 1200, rate: 200000, inclusive: false, taxInclusive: true, expected: 'incl. €2.00 tax' },
+    { currency: 'EUR', amount: 1000, rate: 200000, inclusive: true, taxInclusive: false, expected: 'excl. €2.00 tax' },
+    { currency: 'JPY', amount: 1100, rate: 100000, inclusive: true, expected: 'incl. ¥100 tax' },
+    { currency: 'KWD', amount: 1150, rate: 150000, inclusive: true, expected: 'incl. KWD\u00a00.150 tax' },
+    { currency: 'EUR', amount: 1, rate: 200000, inclusive: true, expected: undefined },
+  ])('taxes $amount minor units of $currency (store $inclusive, price $taxInclusive)', ({ currency, amount, rate, inclusive, taxInclusive, expected }) => {
+    const doc = product([{ currency, amount, kind: 'base', taxInclusive }]);
+    const [row] = productAreaRows([doc], traits, currency, undefined, { currency, pricesIncludeTax: inclusive, taxRatesPpm: { default: rate } });
+    expect(row.priceTaxTooltip).toBe(expected);
+  });
+
+  it.each([[70000, 'incl. €0.70 tax'], [0, undefined]] as const)("uses the variant's own rate of %i ppm", (reduced, expected) => {
+    const doc = product(eur(1070));
+    const getTaxClass = (item: Doc, id?: string) => item === doc && id === 'p-v' ? 'reduced' : undefined;
+    const [row] = productAreaRows([doc], { ...traits, getTaxClass }, 'EUR', undefined,
+      { ...pricing, taxRatesPpm: { default: 200000, reduced } });
+    expect(row.priceTaxTooltip).toBe(expected);
+  });
+
+  it('taxes the current sale price', () => {
+    const doc = product([...eur(2400), { currency: 'EUR', amount: 1200, kind: 'sale' }]);
+    expect(productAreaRows([doc], traits, 'EUR', undefined, pricing)[0].priceTaxTooltip).toBe('incl. €2.00 tax');
+  });
+
+  it('omits the tooltip for a missing price, a tax-exempt product or missing pricing', () => {
+    const doc = product(eur(1200));
+    const plain = productAreaRows([doc], traits, 'EUR');
+    expect(plain[0]).not.toHaveProperty('priceTaxTooltip');
+    expect(productAreaRows([doc], { ...traits, getTaxStatus: () => 'none' }, 'EUR', undefined, pricing)).toStrictEqual(plain);
+    const [missing] = productAreaRows([doc], traits, 'USD', undefined, { ...pricing, currency: 'USD' });
+    expect(missing.price).toBe('—');
+    expect(missing.priceTaxTooltip).toBeUndefined();
+  });
+
+  it('keeps the row whose tax class throws and still taxes the other rows', () => {
+    const docs = ['first', 'second', 'third'].map(id => product(eur(1200), id));
+    const getTaxClass = (doc: Doc) => {
+      if (doc.id === 'second') throw new Error('Tax rules are loading');
+      return undefined;
+    };
+    const rows = productAreaRows(docs, { ...traits, getTaxClass }, 'EUR', undefined, pricing);
+    expect(rows.map(row => row.priceTaxTooltip)).toEqual(['incl. €2.00 tax', undefined, 'incl. €2.00 tax']);
+    expect(rows[1]).toStrictEqual(productAreaRows([docs[1]], traits, 'EUR')[0]);
+  });
+
+  it('keeps the original rows when TallyUI cannot build the tax context', () => {
+    const docs = [product(eur(1200))];
+    expect(productAreaRows(docs, traits, 'EUR', undefined, { ...pricing, taxRatesPpm: { default: -1 } }))
+      .toStrictEqual(productAreaRows(docs, traits, 'EUR'));
+  });
+});
+
 describe('productAreaRows', () => {
   it('gives one row per variant: name, SKU, price and stock quantity', () => {
     const shirt: Doc = { id: 'shirt', title: 'Shirt', variants: [

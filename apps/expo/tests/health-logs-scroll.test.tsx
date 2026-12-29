@@ -9,7 +9,7 @@ import { setWindowWidth } from './window-width';
 
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ section: 'logs' }),
-  router: {},
+  router: { setParams: vi.fn() },
   Stack: { Screen: () => null },
 }));
 vi.mock('../lib/session-context', () => {

@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { useAreaState } from '../lib/area-state';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { copyText } from '../lib/copy-text';
 import { debugInfo, filterLogs, logCounts, logKind, logStatus, logTime, type LogKind, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs, type KeptLogEntry } from '../lib/logging';
 import { markLogsSeen } from '../lib/logs-seen';
-import type { PluginSummary } from '../lib/plugin-summary';
+import type { PluginVersions } from '../lib/plugin-summary';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { version as appVersion } from '../package.json';
 import { AppText as Text } from './app-text';
@@ -42,9 +43,11 @@ function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
 }
 
 export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
-  baseUrl: string; email: string; waiting: number; plugin: PluginSummary | null; fill: boolean;
+  baseUrl: string; email: string; waiting: number; plugin: PluginVersions | null; fill: boolean;
 }) {
   const online = useNetworkOnline();
+  const snapshot = useCatalogueSnapshot();
+  const catalogue = snapshot?.baseUrl === baseUrl ? snapshot : null;
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
   const toast = useRefundProcessedToast('settings-health-copy-toast');
@@ -64,6 +67,9 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     toast.clear();
     copyText(debugInfo({
       generatedAt: new Date().toISOString(), appVersion, online,
+      // Read only while the device is online, so the catalogue's 'offline' means the request itself failed.
+      storeAnswering: catalogue?.pullState !== 'error' && catalogue?.pullState !== 'offline',
+      lastStoreCheck: catalogue?.lastSyncedAt ?? null,
       platform: Platform.OS === 'web' ? Platform.OS : `${Platform.OS} ${Platform.Version}`,
       medusaVersion: plugin?.medusaVersion ?? null, pluginVersion: plugin?.version ?? null,
       pluginContract: plugin?.contract ?? null, eventsToday, errorsToday, stuckRecords, waiting,
@@ -154,6 +160,6 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
       {fill ? <ScrollView testID="settings-health-logs-rows" className="flex-1 min-h-0">{rows}</ScrollView> : rows}
     </View>}
     {/* v2 (logs/ledger.tsx footer, docs support/logs.mdx) counts loaded of matching entries; this list shows every match. */}
-    {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length} of {filtered.length}</Text>}
+    {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length.toLocaleString()} of {filtered.length.toLocaleString()}</Text>}
   </View>;
 }

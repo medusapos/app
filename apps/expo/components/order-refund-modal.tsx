@@ -114,6 +114,8 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
         // ADR-097: since @tallyui 6.33.0 (TallyUI#2417) lines and shipping carry Medusa's per-line tax rows, so a refund records
         // its tax by rate; a line without rows falls back to the order's single rate.
         orderTaxLines={order.taxLines} shippingLines={order.shipping}
+        // The unit price as the sale was priced, as in v2; it follows the order, not the store's setting of today.
+        priceTax={order.pricesIncludeTax === false ? 'excl' : 'incl'}
         refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
         refundVersion={input.refundVersion}
         cashRoundingMinor={input.ownPayment ? (input.lines.length ? order.cashRoundingMinor ?? 0 : 0) : input.remainderShareMinor + input.saleRoundingMinor}

@@ -829,18 +829,26 @@ test('on a phone the product sheet edits E2E-2\'s price and stock, Medusa stores
     await page.getByTestId(`product-open-${id}`).click();
     const sheet = page.getByTestId('product-edit-sheet');
     const price = sheet.getByTestId('product-edit-basePrice'), count = sheet.getByTestId('product-edit-stockOnHand');
-    await expect(price).toHaveValue(base.amount.toFixed(2));
+    // Both are buttons that open a keypad above the sheet, so the keypad is looked up on the page.
+    await expect(price).toHaveText(`€${base.amount.toFixed(2)}`);
     await price.click();
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
-    await price.fill(next.toFixed(2));
-    await price.press('Enter');
+    for (const key of next.toFixed(2)) await page.getByTestId(`product-edit-basePrice-keypad-key-${key === '.' ? 'decimal' : key}`).click();
+    await expect(page.getByTestId('product-edit-basePrice-value')).toHaveText(next.toFixed(2));
+    await page.getByTestId('product-edit-basePrice-done').click();
+    await expect(page.getByTestId('product-edit-basePrice-dialog')).toHaveCount(0);
     await expect.poll(async () => (await prices()).find((each) => each.id === base.id)?.amount).toBe(next);
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
+    await expect(price).toHaveText(`€${next.toFixed(2)}`);
     await count.click();
     await expect(sheet.getByTestId('product-edit-busy')).toHaveCount(0);
-    await expect(count).toHaveValue(String(level.stockedQuantity));
-    await count.fill(String(level.stockedQuantity + 3));
-    await count.press('Enter');
+    const counted = page.getByTestId('product-edit-stockOnHand-value');
+    await expect(counted).toHaveText(String(level.stockedQuantity));
+    // A hardware keyboard, at a cashier's pace: a quick burst would be a scan.
+    await page.keyboard.type(String(level.stockedQuantity + 3), { delay: 100 });
+    await expect(counted).toHaveText(String(level.stockedQuantity + 3));
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('product-edit-stockOnHand-dialog')).toHaveCount(0);
     await expect.poll(stored).toBe(level.stockedQuantity + 3);
     await sheet.getByTestId('product-edit-sheet-close').click();
     await expect(row).toContainText(`€${next.toFixed(2)}`, { timeout: 30_000 });

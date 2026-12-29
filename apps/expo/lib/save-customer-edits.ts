@@ -1,13 +1,20 @@
 import type { CustomerFormValues } from '@tallyui/components';
-import type { Customer, CustomerAddress, CustomerPatch } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress, type CustomerPatch } from '@tallyui/core';
+
+export const CUSTOMER_GONE = 'This customer is no longer in the store.';
+/** An update was refused because the store no longer has the customer; the editor shows its message. */
+export class CustomerGoneError extends CustomerServiceError {
+  constructor() { super('invalid', CUSTOMER_GONE, { status: 404 }); }
+}
 
 /**
  * Saves an edit of a stored customer: only the trimmed name, email, phone and company fields that differ from `customer`,
  * plus the billing and shipping addresses the editor decided to write. Returns the updated customer, or null when nothing
- * changed.
+ * changed. An address can be answered with 404 too, so after one `getCustomer` says whether the customer is gone.
  */
 export async function saveCustomerEdits(update: (id: string, patch: CustomerPatch) => Promise<Customer>, customer: Customer,
-  values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined): Promise<Customer | null> {
+  values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined,
+  getCustomer?: (id: string) => Promise<Customer | null>): Promise<Customer | null> {
   const patch: CustomerPatch = {};
   for (const field of ['firstName', 'lastName', 'email', 'phone'] as const) {
     if (values[field].trim() !== (customer[field] ?? '')) patch[field] = values[field].trim();
@@ -16,5 +23,14 @@ export async function saveCustomerEdits(update: (id: string, patch: CustomerPatc
   if (company !== (customer.company ?? '')) patch.company = company;
   if (billing !== undefined) patch.billing = billing;
   if (shipping !== undefined) patch.shipping = shipping;
-  return Object.keys(patch).length ? update(customer.id, patch) : null;
+  if (!Object.keys(patch).length) return null;
+  try {
+    return await update(customer.id, patch);
+  } catch (refused) {
+    if (!getCustomer || !(refused instanceof CustomerServiceError) || refused.status !== 404) throw refused;
+    const found = await getCustomer(customer.id).catch((error) => {
+      throw error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized' ? error : refused;
+    });
+    throw found ? refused : new CustomerGoneError();
+  }
 }

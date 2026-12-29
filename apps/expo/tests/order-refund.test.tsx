@@ -459,6 +459,31 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect((await refunds.findOne(sent().payload.clientRefundId).exec())?.status).toBe('applied');
   });
 
+  it('shows the unit price as the order was priced, and sends the same refund either way', async () => {
+    send.mockImplementation(async (batch) => applied(batch));
+    const taxed = (pricesIncludeTax: boolean): StoreOrder => ({ ...twoUnits, pricesIncludeTax, taxMinor: 380, totalMinor: 2380,
+      payments: [{ id: 'pay_1', method: 'pp_system_default', amountMinor: 2380 }],
+      lines: [{ ...twoUnits.lines[0], subtotalMinor: 2000, subtotalTaxMinor: 380, totalMinor: 2000, taxMinor: 380, soldTotalMinor: 2000, soldTaxMinor: 380 }] });
+    const payloads = [];
+    for (const [pricesIncludeTax, price] of [[false, '10.00'], [true, '11.90']] as const) {
+      render(sheet({ store: taxed(pricesIncludeTax) }));
+      const form = await openModal();
+      expect(form.getByTestId('refund-line-price-line_1').textContent).toBe(price);
+      plus(form, 'line_1', 2);
+      reason(form);
+      expect(form.getByTestId('refund-line-amount-line_1').textContent).toBe('23.80');
+      expect(form.getByTestId('refund-total').textContent).toBe(money(2380));
+      await submit(form);
+      await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+      payloads.push(sent(payloads.length).payload);
+      cleanup();
+      await refunds.find().remove();
+    }
+    const [excl, incl] = payloads;
+    expect(excl).toMatchObject({ lines: [{ orderLineId: 'line_1', quantity: 2, restock: true }], totalMinor: 2380 });
+    expect([excl.lines, excl.totalMinor]).toEqual([incl.lines, incl.totalMinor]);
+  });
+
   it('C3: 3 × 0.99 ex 19% paid 3.53, every line refunded: Rounding −0.01, total 3.53; the envelope sends 353 with adjustment 0', async () => {
     send.mockImplementation(async (batch) => applied(batch));
     render(sheet({ store: threeCents }));
@@ -852,6 +877,27 @@ describe('Contract 7 refunds in the Orders sheet (#636)', () => {
     expect(classes(name)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
     expect(getComputedStyle(name).whiteSpace).not.toBe('nowrap');
   });
+
+  it('C20: the resume dialog scrolls the refund itself; the title, the error, Cancel and Process Refund stay outside', async () => {
+    send.mockResolvedValue({ kind: 'retry', reason: 'network' });
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const dialog = within(await screen.findByTestId('order-refund-dialog'));
+    const body = within(dialog.getByTestId('order-refund-body'));
+    fireEvent.click(dialog.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await dialog.findByTestId('order-refund-error');
+    expect(body.getByText('Blue shirt')).toBeTruthy();
+    for (const id of ['order-refund-total', 'order-refund-destination', 'order-refund-restock', 'order-refund-reason']) expect(body.getByTestId(id)).toBeTruthy();
+    expect(body.queryByText(/^Refund order/)).toBeNull();
+    for (const id of ['order-refund-error', 'order-refund-cancel', 'order-refund-confirm']) {
+      expect(dialog.getByTestId(id)).toBeTruthy();
+      expect(body.queryByTestId(id)).toBeNull();
+    }
+  });
 });
 
 describe('Refund form across a reread (#636)', () => {
@@ -981,6 +1027,11 @@ describe('needs_admin (#545)', () => {
     expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe(message);
     expect(screen.queryByTestId('order-refund-error')).toBeNull();
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
+    const body = within(screen.getByTestId('order-refund-body'));
+    expect(body.getByTestId('refund-needs-admin-line')).toBeTruthy();
+    expect(body.getByTestId('refund-needs-admin-check-again')).toBeTruthy();
+    expect(screen.getByTestId('order-refund-cancel')).toBeTruthy();
+    expect(body.queryByTestId('order-refund-cancel')).toBeNull();
   });
 
   it('Check again applies the same envelope and closes the dialog', async () => {

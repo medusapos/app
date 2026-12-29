@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import { Circle, Line, Path } from 'react-native-svg';
 import {
@@ -22,6 +22,8 @@ const rows = [
 ] as const;
 const numberFormat = new Intl.NumberFormat();
 const figure = 'w-16 text-right text-xs';
+// The fixed columns need 308 px and the name needs at least 120 px.
+const TABLE_MIN_WIDTH = 440;
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
 const TrashIcon = createSvgIcon('TrashIcon', () => <><Path d="M3 6h18" /><Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
@@ -34,6 +36,9 @@ export function HealthCollections({ session, counts, salesStuck, storageBytes }:
   const actions = snapshot?.baseUrl === session.baseUrl && snapshot.sync && snapshot.clearAndRefresh ? snapshot : null;
   const [confirming, setConfirming] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const { width } = useWindowDimensions();
+  const [tableWidth, setTableWidth] = useState<number | null>(null);
+  const narrow = (tableWidth ?? width) < TABLE_MIN_WIDTH;
   const hasActions = actions !== null;
   const tone = syncDotTone(actions?.pullState);
   const dotLabel = tone === 'live' ? 'Live' : 'Not reaching the store';
@@ -43,15 +48,15 @@ export function HealthCollections({ session, counts, salesStuck, storageBytes }:
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, [hasActions]);
-  return <View className="px-3 py-2">
-    <View className="flex-row items-center py-1">
+  return <View className="mx-3 py-2" onLayout={({ nativeEvent }) => setTableWidth(nativeEvent.layout.width)}>
+    {!narrow && <View className="flex-row items-center py-1">
       <Text className="flex-1 text-xs text-muted-foreground">Collection</Text>
       <Text className={`${figure} text-muted-foreground`}>On device</Text>
       <Text className={`${figure} text-muted-foreground`}>On server</Text>
       <Text className="w-20 text-right text-xs text-muted-foreground">Coverage</Text>
       <Text className={`${figure} text-muted-foreground`}>Size</Text>
       <View className="w-9" />
-    </View>
+    </View>}
     {rows.map(([key, name, caption, fixedCoverageText]) => {
       const { device, server, size } = counts[key];
       const coverageText = fixedCoverageText ?? (device === 0 && server === 0 ? '—' : null);
@@ -59,6 +64,18 @@ export function HealthCollections({ session, counts, salesStuck, storageBytes }:
       const ratio = coverage(device, server);
       const percent = ratio === null ? undefined : Math.round(ratio * 100);
       const label = percent === undefined ? 'Unknown' : `${percent}% on this device`;
+      const numberClass = narrow ? undefined : `${figure} text-foreground`;
+      const deviceNumber = <Text testID={`${id}-device`} className={numberClass}>{device === null ? '—' : numberFormat.format(device)}</Text>;
+      const serverNumber = <Text testID={`${id}-server`} className={numberClass}>{server === null ? '—' : numberFormat.format(server)}</Text>;
+      const sizeText = <Text testID={`${id}-size`} className={narrow ? 'text-xs text-foreground' : `${figure} text-foreground`}>
+        {size ? `≈ ${formatBytes(size)}` : '—'}
+      </Text>;
+      const bar = !coverageText && <View testID={`${id}-coverage`} accessible accessibilityRole="progressbar" role="progressbar" accessibilityLabel={label} aria-label={label}
+        accessibilityValue={{ min: 0, max: 100, now: percent }} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={narrow ? 'items-end' : 'w-20 items-end'}>
+        <View className="h-2 w-16 overflow-hidden rounded-full bg-muted">
+          {ratio !== null && <View className={`h-full ${ratio === 1 ? 'bg-success' : 'bg-primary'}`} style={{ width: `${ratio * 100}%` }} />}
+        </View>
+      </View>;
       return <View key={key} testID={id} className="flex-row items-center border-t border-border py-2">
         <View className={`min-w-0 flex-1 ${key === 'variants' ? 'pl-2' : ''}`}>
           <View className="flex-row flex-wrap items-center gap-1">
@@ -70,18 +87,20 @@ export function HealthCollections({ session, counts, salesStuck, storageBytes }:
               </Text>
             </Pressable>}
           </View>
-          {caption ? <Text className="text-xs text-muted-foreground">{caption}</Text> : null}
+          {narrow ? <Text className="text-xs text-muted-foreground">
+            {(device !== null || server === null) && deviceNumber}
+            {device !== null && server !== null && ' of '}
+            {server !== null && serverNumber}
+            {device === null && server !== null && ' in the store'}
+            {caption && ` · ${caption}`}
+          </Text> : caption ? <Text className="text-xs text-muted-foreground">{caption}</Text> : null}
         </View>
-        <Text testID={`${id}-device`} className={`${figure} text-foreground`}>{device === null ? '—' : numberFormat.format(device)}</Text>
-        <Text testID={`${id}-server`} className={`${figure} text-foreground`}>{server === null ? '—' : numberFormat.format(server)}</Text>
-        {coverageText ? <Text testID={`${id}-coverage`} className="w-20 text-right text-xs text-muted-foreground">{coverageText}</Text>
-          : <View testID={`${id}-coverage`} accessible accessibilityRole="progressbar" role="progressbar" accessibilityLabel={label} aria-label={label}
-            accessibilityValue={{ min: 0, max: 100, now: percent }} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="w-20 items-end">
-            <View className="h-2 w-16 overflow-hidden rounded-full bg-muted">
-              {ratio !== null && <View className={`h-full ${ratio === 1 ? 'bg-success' : 'bg-primary'}`} style={{ width: `${ratio * 100}%` }} />}
-            </View>
-          </View>}
-        <Text testID={`${id}-size`} className={`${figure} text-foreground`}>{size ? `≈ ${formatBytes(size)}` : '—'}</Text>
+        {narrow ? <View className="items-end gap-1">{sizeText}{bar}</View> : <>
+          {deviceNumber}
+          {serverNumber}
+          {coverageText ? <Text testID={`${id}-coverage`} className="w-20 text-right text-xs text-muted-foreground">{coverageText}</Text> : bar}
+          {sizeText}
+        </>}
         <View className="w-9">{key === 'products' && actions && <DropdownMenu>
           <DropdownMenuTrigger asChild disabled={actions.syncing}>
             <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel="More actions">

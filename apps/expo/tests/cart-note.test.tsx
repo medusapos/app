@@ -98,12 +98,85 @@ async function openCustomFields(orderCreate = 12, phone = false) {
   openOrderDetails();
 }
 
-function addField(key: string, value: string) {
+function typeField(key: string, value: string) {
   fireEvent.click(screen.getByTestId('order-custom-field-add'));
   fireEvent.change(screen.getByTestId('order-custom-field-new-key'), { target: { value: key } });
   fireEvent.change(screen.getByTestId('order-custom-field-new-value'), { target: { value } });
+}
+
+function addField(key: string, value: string) {
+  typeField(key, value);
   fireEvent.click(screen.getByTestId('order-custom-field-new-save'));
 }
+
+it.each(['key', 'value'])('Enter in the new field %s adds the field', async (box) => {
+  await openCustomFields();
+  typeField('table_number', '12');
+  fireEvent.keyDown(screen.getByTestId(`order-custom-field-new-${box}`), { key: 'Enter' });
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
+  expect(screen.queryByTestId('order-custom-field-new')).toBeNull();
+  expect(screen.getByTestId('cart-note-sheet')).toBeTruthy();
+});
+
+it('Enter keeps an unnamed draft and Close discards it', async () => {
+  await openCustomFields();
+  typeField('  ', '12');
+  fireEvent.keyDown(screen.getByLabelText('New field key'), { key: 'Enter' });
+  expect((screen.getByLabelText('New field key') as HTMLInputElement).value).toBe('  ');
+  expect((screen.getByLabelText('New field value') as HTMLInputElement).value).toBe('12');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByTestId('cart-note-close'));
+  expect(screen.queryByTestId('cart-note-sheet')).toBeNull();
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
+});
+
+it.each([
+  ['✕', () => fireEvent.click(screen.getByTestId('cart-note-x'))],
+  ['Close', () => fireEvent.click(screen.getByTestId('cart-note-close'))],
+  ['Escape', () => fireEvent.keyDown(screen.getByLabelText('New field value'), { key: 'Escape' })],
+  ['the overlay', () => fireEvent.click(screen.getByTestId('cart-note-sheet').previousElementSibling!.firstElementChild!)],
+] as const)('closing with %s adds a named draft to the sale', async (_, close) => {
+  await openCustomFields();
+  typeField(' table_number ', '12');
+  close();
+  expect(screen.queryByTestId('cart-note-sheet')).toBeNull();
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
+});
+
+it.each([
+  ['table_number', 'cart-order-tab-json', 'This sale already has a custom field named "table_number".'],
+  ['_secret', 'cart-order-tab-json', META_INVALID],
+  ['_secret', 'cart-note-print', META_INVALID],
+])('closing with refused key %s from %s reveals the draft and reason', async (key, view, reason) => {
+  await openCustomFields();
+  addField('table_number', '12');
+  typeField(key, '14');
+  fireEvent.click(screen.getByTestId(view));
+  expect(screen.queryByLabelText('New field key')).toBeNull();
+  fireEvent.click(screen.getByTestId('cart-note-close'));
+  expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
+  expect((screen.getByLabelText('New field key') as HTMLInputElement).value).toBe(key);
+  expect((screen.getByLabelText('New field value') as HTMLInputElement).value).toBe('14');
+  expect(within(screen.getByTestId('order-custom-fields')).getByRole('alert').textContent).toBe(reason);
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
+});
+
+it.each([['editable', 1], ['read-only', 0], ['missing', 0]] as const)(
+  'closing with a draft when custom fields are %s calls onSet %i times', (mode, count) => {
+    const order = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } }).getSnapshot();
+    const onSet = vi.fn(() => true);
+    const onOpenChange = vi.fn();
+    const sheet = (fields: typeof mode) => <><CartNoteSheet open onOpenChange={onOpenChange} value="" onChangeText={vi.fn()} cartSide="right" phone order={order}
+      store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1"
+      customFields={fields === 'missing' ? undefined : { entries: [], readOnly: fields === 'read-only', onSet }} /><PortalHost /></>;
+    const { rerender } = render(sheet('editable'));
+    typeField('table_number', '12');
+    rerender(sheet(mode));
+    fireEvent.click(screen.getByTestId('cart-note-close'));
+    expect(onSet).toHaveBeenCalledTimes(count);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  },
+);
 
 it('custom fields: shown only when the store takes order.create 12', async () => {
   await openCustomFields(11);
@@ -373,11 +446,12 @@ it('omits the register line from the draft receipt when the till is unbound', as
 });
 
 it('Void in the sheet closes it and asks first', async () => {
-  await mount();
-  openOrderDetails();
+  await openCustomFields();
+  typeField('table_number', '12');
   fireEvent.click(screen.getByTestId('cart-note-void'));
   expect(screen.queryByTestId('cart-note-sheet')).toBeNull();
   expect(screen.getByTestId('cart-void-dialog')).toBeTruthy();
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
   fireEvent.click(screen.getByTestId('cart-void-confirm'));
   expect(observed.sale!.order.lineItems).toHaveLength(0);
 });
@@ -444,12 +518,16 @@ it.each([['fee', 'addFee'], ['shipping', 'addShipping']] as const)(
 );
 
 it('starting a tender closes the sheet, and a cancelled tender does not reopen it', async () => {
-  await mount(); addNote('Gift wrap, please');
+  await openCustomFields();
+  fireEvent.change(field(), { target: { value: 'Gift wrap, please' } });
+  fireEvent.click(screen.getByTestId('cart-note-close'));
   fireEvent.click(screen.getByTestId('cart-note-row'));
+  typeField('table_number', '12');
   expect(screen.getByTestId('cart-note-sheet')).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   expect(screen.queryByTestId('cart-note-sheet')).toBeNull();
   expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
   await act(async () => { observed.sale!.cancelTender(); });
   expect(screen.queryByTestId('tender-pane')).toBeNull();
   expect(screen.queryByTestId('cart-note-sheet')).toBeNull();

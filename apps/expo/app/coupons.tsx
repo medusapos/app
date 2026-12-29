@@ -1,6 +1,7 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
+import { ConnectorUnauthorizedError } from '@tallyui/core';
 import { Button, Card, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
@@ -12,6 +13,7 @@ import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
@@ -31,6 +33,7 @@ export const NO_STORE_COUPONS_TEXT = 'No coupons yet';
 export const NO_COUPONS_DESCRIPTION = 'Coupons you create in Medusa Admin will appear here.';
 export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
 export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
+export const NO_MATCH_YET_TEXT = 'No matches so far. There are more coupons to load.';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
@@ -51,12 +54,15 @@ export default function CouponsScreen() {
 }
 
 function CouponsList({ session }: { session: Session }) {
+  const { reportUnauthorized } = useSession();
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const columns = useCouponColumns(defaultStorage(), session.baseUrl, session.email);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
   const [storeTotal, setStoreTotal] = useState<{ count: number; truncated: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const keepOnFailure = useRef(false);
   const [reads, setReads] = useState(0);
   const [query, setQuery] = useAreaState(session, 'coupons.query', '');
   const [filters, setFilters] = useAreaState<CouponFilters>(session, 'coupons.filters', {});
@@ -65,12 +71,17 @@ function CouponsList({ session }: { session: Session }) {
   const needle = query.trim();
   const serverQuery = paged ? needle : '';
   const [pageQuery, setPageQuery] = useState('');
+  const [unauthorizedQuery, setUnauthorizedQuery] = useState<string | null>(null);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
+  const requestedFor = useRef<CouponListing[] | null>(null);
+  const lastScrollY = useRef(0);
+  const resetScrollPosition = useCallback(() => { lastScrollY.current = 0; }, []);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
 
   useEffect(() => { setStoreTotal(null); }, [session]);
+  useEffect(() => { requestedFor.current = null; }, [needle, reads, filters]);
 
   useEffect(() => {
     if (contract !== null) return;
@@ -87,6 +98,10 @@ function CouponsList({ session }: { session: Session }) {
 
   useEffect(() => {
     if (serverQuery === pageQuery) return;
+    if (refreshing && list.state === 'ready' && list.query === pageQuery) {
+      ++request.current;
+      setRefreshing(false);
+    }
     const timer = setTimeout(() => setPageQuery(serverQuery), 300);
     return () => clearTimeout(timer);
   }, [serverQuery, pageQuery]);
@@ -95,7 +110,11 @@ function CouponsList({ session }: { session: Session }) {
     if (contract === null) return;
     if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
     const current = ++request.current;
+    const keep = keepOnFailure.current;
+    keepOnFailure.current = false;
+    setRefreshFailed(false);
     // A refresh keeps the loaded list on screen until the new one arrives.
+    setUnauthorizedQuery(null);
     setRefreshing(list.state === 'ready');
     setMore('idle');
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
@@ -108,19 +127,44 @@ function CouponsList({ session }: { session: Session }) {
       if (current !== request.current) return;
       setRefreshing(false);
       if (answer && !pageQuery) setStoreTotal({ count: answer.count, truncated: answer.truncated });
-      setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
+      if (!answer && keep) setRefreshFailed(true);
+      else setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
+    }, (error) => {
+      if (current !== request.current) return;
+      setRefreshing(false);
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setUnauthorizedQuery(pageQuery);
+        setList(prev => prev.state === 'ready' && prev.coupons.length ? prev : { state: 'error' });
+        reportUnauthorized();
+      } else if (keep) setRefreshFailed(true);
+      else setList({ state: 'error' });
     });
     return () => { ++request.current; };
-  }, [contract, session, reads, paged, pageQuery]);
+  }, [contract, session, reads, paged, pageQuery, reportUnauthorized]);
 
-  const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
+  const readAgain = (q = query) => {
+    keepOnFailure.current = q === query && list.state === 'ready' && list.query === serverQuery && list.coupons.length > 0;
+    setPageQuery(paged ? q.trim() : '');
+    setReads((count) => count + 1);
+  };
   const loaded = list.state === 'ready' ? list.coupons : [];
   const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;
+  const canLoadMore = hasMore && more !== 'loading' && !refreshing && pageQuery === needle && list.query === needle;
   const loadMore = async () => {
     if (!paged || list.state !== 'ready') return;
+    requestedFor.current = loaded;
     const current = ++request.current;
     setMore('loading');
-    const page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset });
+    let page;
+    try { page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset }); }
+    catch (error) {
+      if (current !== request.current) return;
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setMore('idle');
+        reportUnauthorized();
+      } else setMore('error');
+      return;
+    }
     if (current !== request.current) return;
     if (!page) { setMore('error'); return; }
     if (!needle) setStoreTotal({ count: page.count, truncated: page.truncated });
@@ -131,7 +175,7 @@ function CouponsList({ session }: { session: Session }) {
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
-  const pendingSearch = paged && list.state === 'ready' && needle !== list.query;
+  const pendingSearch = paged && list.state === 'ready' && needle !== list.query && needle !== unauthorizedQuery;
   const searching = pendingSearch && shown.length > 0;
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
@@ -145,23 +189,31 @@ function CouponsList({ session }: { session: Session }) {
     <Button variant="outline" testID="coupons-retry" onPress={() => readAgain()}><ButtonText>Retry</ButtonText></Button>
   </>);
   else if (pendingSearch && shown.length === 0) body = centred(<Text testID="coupons-searching" className="text-sm text-muted-foreground">Searching…</Text>);
-  else if (loaded.length === 0 && !serverQuery) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
+  else if (loaded.length === 0 && !serverQuery && !hasMore) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
-    <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
-    <Button variant="ghost" size="sm" testID={filtered ? 'coupons-clear-filters' : 'coupons-clear-search'}
+    <Text testID="coupons-no-match" className="text-sm text-foreground">{hasMore ? NO_MATCH_YET_TEXT : filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
+    {(filtered || needle !== '') && <Button variant="ghost" size="sm" testID={filtered ? 'coupons-clear-filters' : 'coupons-clear-search'}
       onPress={() => { setQuery(''); if (filtered) setFilters({}); }}>
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
-    </Button>
+    </Button>}
   </>);
-  const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}>
+  const scroller = <ScrollView ref={resetScrollPosition} testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
+    scrollEventThrottle={16}
+    onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+      const previousY = lastScrollY.current;
+      lastScrollY.current = Math.max(0, contentOffset.y);
+      if (contentOffset.y <= previousY || !canLoadMore || more === 'error' || requestedFor.current === loaded) return;
+      const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
+      if (remaining < layoutMeasurement.height * 0.1) void loadMore();
+    }}>
     <CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
       order={columns.order}
       onFilterType={type => setFilters(current => ({ ...current, type }))}
       onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
       <Button variant="outline" testID="coupons-load-more" onPress={loadMore}
-        disabled={more === 'loading' || refreshing || pageQuery !== needle}>
+        disabled={!canLoadMore}>
         <ButtonText>{more === 'loading' ? 'Loading…' : 'Load more'}</ButtonText>
       </Button>
       {more === 'error' && <Text testID="coupons-load-more-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>}
@@ -199,10 +251,14 @@ function CouponsList({ session }: { session: Session }) {
         </Pressable>
       </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
-        {`Showing ${shown.length} of ${Math.max(storeTotal?.count ?? 0, list.count)}${storeTotal?.truncated || list.truncated ? '+' : ''}`}</Text>
+        {`Showing ${shown.length.toLocaleString()} of ${Math.max(storeTotal?.count ?? 0, list.count).toLocaleString()}${storeTotal?.truncated || list.truncated ? '+' : ''}`}</Text>
       <CatalogueSyncButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" syncing={refreshing}
         menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={() => readAgain()}
         onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(''); }} />
+    </View>}
+    {refreshFailed && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center">
+      <RefreshFailedToast testID="coupons-refresh-failed" title="Couldn't refresh."
+        description="The list is unchanged. Check your connection and try again." />
     </View>}
   </View>;
 }

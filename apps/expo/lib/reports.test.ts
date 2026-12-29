@@ -4,9 +4,9 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
-import type { ClosureHistoryEntry } from './closure-history';
+import { fetchClosureHistory, type ClosureHistoryEntry } from './closure-history';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 // The real salesFigures, watched so a test can read what Reports hands it.
@@ -78,6 +78,17 @@ describe('closureTableRow', () => {
       .toMatchObject({ registerName: 'Register 1', cashierName: '—' });
     expect(closureTableRow(closure({ breakdowns: { register_name: '', closed_by_name: '' } }), {}))
       .toMatchObject({ registerName: 'register', cashierName: '—' });
+  });
+  it.each([
+    ['ana@store.test', { 'ana@store.test': 'Ana Diaz' }, 'Ana Diaz'],
+    ['ana@store.test', { 'ben@store.test': 'Ben' }, 'ana@store.test'],
+    ['ana@store.test', undefined, 'ana@store.test'],
+    ['Ana (stored)', { 'ana@store.test': 'Ana Diaz' }, 'Ana (stored)'],
+    [undefined, { 'ana@store.test': 'Ana Diaz' }, '—'],
+    ['', { 'ana@store.test': 'Ana Diaz', '': 'Nobody' }, '—'],
+  ])('names the closer stored as %j with known names %j: %s', (stored, names, expected) => {
+    const row = closure({ closed_by: 'ana@store.test', breakdowns: stored === undefined ? {} : { closed_by_name: stored } });
+    expect(closureTableRow(row, {}, names).cashierName).toBe(expected);
   });
   it('falls back to the local day of the closed time when the business day is absent', () => {
     const row = closure({ business_day: undefined, closed_at: new Date(2026, 10, 8, 23, 30).toISOString() });
@@ -221,6 +232,40 @@ describe('historyClosure', () => {
   it('opens nothing without counted or till-expected figures', () => {
     expect(historyClosure({ ...entry, counted: undefined }, [])).toBeNull();
     expect(historyClosure({ ...entry, tillExpected: undefined }, [])).toBeNull();
+  });
+});
+
+describe('historyCsvClosure', () => {
+  const entry: ClosureHistoryEntry = { closureId: 'c12', number: 12, businessDay: '2026-11-09', openedAt: '2026-11-09T09:00:00Z',
+    closedAt: '2026-11-09T18:00:00Z', periodSalesTotalMinor: 4500, registerId: 'register-1', closedBy: 'user-1',
+    counted: { cash: 4400 }, tillExpected: { cash: 4500 }, unsyncedCount: 2, countNote: 'Float was short' };
+  it('writes the device\'s own copy when it holds the closure', () => {
+    const own = closure({ id: 'local', server_closure_id: 'c12', breakdowns: { closed_by_name: 'Ben' } });
+    expect(historyCsvClosure(entry, [own], 'Register 1', { 'user-1': 'Ana' })).toEqual(own);
+    expect(historyCsvClosure({ ...entry, counted: undefined }, [own], 'Register 1', {})).toEqual(own);
+  });
+  it('adds the closer, register, note and unsynced count to the store figures, and leaves historyClosure alone', () => {
+    const plain = historyClosure(entry, [])!.closure;
+    expect(plain).toMatchObject({ unsynced_count: 0, breakdowns: {} });
+    expect(historyCsvClosure(entry, [], 'Register 1', { 'user-1': 'Ana' })).toEqual({ ...plain, unsynced_count: 2,
+      breakdowns: { register_name: 'Register 1', closed_by_name: 'Ana', variance_note: 'Float was short' } });
+    expect(historyClosure(entry, [])!.closure).toEqual(plain);
+  });
+  it('sets nothing the store did not send', () => {
+    const bare = { ...entry, closedBy: undefined, unsyncedCount: undefined, countNote: undefined };
+    expect(historyCsvClosure(bare, [], '', {})).toEqual({ ...historyClosure(bare, [])!.closure, breakdowns: { register_name: 'register' } });
+  });
+  it('gives none without counted or till-expected figures', () => {
+    expect(historyCsvClosure({ ...entry, counted: undefined }, [], 'Register 1', {})).toBeNull();
+    expect(historyCsvClosure({ ...entry, tillExpected: undefined }, [], 'Register 1', {})).toBeNull();
+  });
+  it('the store read keeps a good unsynced count and note and drops the rest', async () => {
+    const { unsyncedCount: _count, countNote: _note, ...base } = entry;
+    const rows = [{ unsyncedCount: 2, countNote: 'Short' }, { unsyncedCount: 0 }, { unsyncedCount: -1, countNote: '' }, { unsyncedCount: 1.5, countNote: 7 },
+      { unsyncedCount: '2', countNote: null }].map((fields) => ({ ...base, ...fields }));
+    const page = await fetchClosureHistory({ baseUrl: storeKey, email: 'a@b.c', token: 't' }, 'register-1', { to: today },
+      async () => new Response(JSON.stringify({ closures: rows, more: false })));
+    expect(page.closures).toStrictEqual([rows[0], rows[1], base, base, base]);
   });
 });
 

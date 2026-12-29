@@ -55,7 +55,7 @@ function WebDisplay() {
       <Text nativeID="store-address-label">Store address</Text>
       <Input><Input.Field testID="display-store-url" accessibilityLabelledBy="store-address-label" autoCapitalize="none"
         autoCorrect={false} value={address} onChangeText={setAddress} /></Input>
-      {error !== '' && <Text testID="display-store-error" className="text-destructive">{error}</Text>}
+      {error !== '' && <Text testID="display-store-error" accessibilityRole="alert" className="text-destructive">{error}</Text>}
       <Button testID="display-store-connect" onPress={connect}><Text>Connect</Text></Button>
     </View>
   </View>;

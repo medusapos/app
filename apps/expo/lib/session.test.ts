@@ -68,7 +68,7 @@ describe('isPrivateHost', () => {
 });
 
 describe('login', () => {
-  const timeoutMessage = 'The backend took too long to respond. Check the server and try again.';
+  const timeoutMessage = 'The store took too long to respond. Check that it is running and try again.';
   const password = 'hunter2-secret';
   it('aborts a pending sign-in at 15 seconds', async () => {
     vi.useFakeTimers();

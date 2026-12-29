@@ -1,4 +1,4 @@
-import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
+import type { OrderDetailFeeLine, OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import {
   buildReceiptDataFromPosOrder, isRequeueableOrder, lineGrossMinor, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
@@ -16,7 +16,7 @@ export function orderStatusBadge(order: PosOrder, storeStatus?: string): OrderSt
 
 // Every figure comes from TallyUI's receipt builder; only shipping and fees are summed for their single rows.
 export function receiptDetailFigures(receipt: ReceiptData, order?: PosOrder): {
-  lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string;
+  lineItems: OrderDetailLineItem[]; feeLines?: OrderDetailFeeLine[]; subtotal: string; tax?: string; total: string;
   discount?: string; shipping?: string; fees?: string; taxLines: OrderDetailTaxLine[];
 } {
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
@@ -24,6 +24,9 @@ export function receiptDetailFigures(receipt: ReceiptData, order?: PosOrder): {
   const canShowDiscount = receipt.totals.discountMinor > 0
     && (!order || order.pricesIncludeTax === receipt.totals.taxInclusive);
   const feesMinor = receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0);
+  // As in v2, each fee is also listed by name, and one without a name is called "Fees".
+  const feeLines = receipt.fees.filter((fee) => fee.amountMinor !== 0)
+    .map(({ name, amountMinor }) => ({ name: name.trim() ? name : 'Fees', amount: money(amountMinor) }));
   return {
     lineItems: receipt.lineItems.map(({ name, quantity, sku, lineTotalMinor, displayAmountMinor }, index) => {
       // In a till sale that mixes tax modes, rounding alone can put a line below its display amount, so the
@@ -40,8 +43,11 @@ export function receiptDetailFigures(receipt: ReceiptData, order?: PosOrder): {
         ...(discounted ? { originalUnitPrice: money(Math.round(Math.abs(displayAmountMinor / quantity))) } : {}),
       };
     }),
+    ...(feeLines.length > 0 ? { feeLines } : {}),
     subtotal: money(receipt.totals.subtotalMinor),
-    tax: money(receipt.totals.taxMinor),
+    // v2 has no Tax row on an order without tax. A tax row below (exempt, or a 0% rate) keeps it.
+    ...(receipt.totals.taxMinor !== 0 || receipt.totals.taxExempt || receipt.totals.taxLines.length > 0
+      ? { tax: money(receipt.totals.taxMinor) } : {}),
     total: money(receipt.totals.totalMinor),
     ...(receipt.totals.discountMinor > 0 ? { discount: `−${money(receipt.totals.discountMinor)}` } : {}),
     ...(receipt.shipping.length > 0 ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),

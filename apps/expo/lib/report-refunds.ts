@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StoreOrder, SyncContext } from '@tallyui/core';
 import { salesRangeQuery, useStoreOrdersInRange, type PosOrder } from '@tallyui/pos';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
@@ -25,7 +25,11 @@ function dayAfter(day: string, by = 1): string {
 // store order it missed is read by id in one call, and its refunds count by the same matching rule.
 // The same range read also gives the store's web orders, unwindowed: Where sold keeps those in each period's range.
 export function useReportStoreRefunds(session: Session | null, window: { from: string; to: string } | null,
-  sales: readonly PosOrder[]): ReportStoreRead {
+  sales: readonly PosOrder[]): ReportStoreRead & { retry: () => void } {
+  // `retry` starts the whole read again: a new attempt makes a new context, which restarts the range read and the
+  // by-id read and drops their late answers.
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((current) => current + 1), []);
   const connector = useMemo(() => createPosConnector(), []);
   const readable = !!session && !!window && storeRefundsReadable(session.capabilities);
   const baseUrl = session?.baseUrl;
@@ -33,7 +37,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   const capabilities = session?.capabilities;
   const context = useMemo<SyncContext | null>(() => (readable && baseUrl !== undefined && token !== undefined
     ? { connectorId: connector.id, baseUrl, headers: authHeaders(token), capabilities } : null),
-  [readable, connector.id, baseUrl, token, capabilities]);
+  [readable, connector.id, baseUrl, token, capabilities, attempt]);
   const today = localDay(new Date());
   const after = window ? localDayStartIso(dayAfter(window.from, -1)) : null;
   const before = window ? localDayStartIso(dayAfter(today > window.to ? today : window.to)) : null;
@@ -58,7 +62,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   const refunds = useMemo(() => storeRefundsByLocalOrder(sales, current?.orders ? [...read.orders, ...current.orders] : read.orders),
     [sales, read.orders, current]);
   const webOrders = useMemo(() => rangeDone ? webStoreOrders(sales, read.orders) : null, [rangeDone, sales, read.orders]);
-  return { ...refundsState(), webOrders };
+  return { ...refundsState(), webOrders, retry };
   function refundsState(): ReportRefundsRead {
     if (!readable) return { state: 'off' };
     if (read.error) return { state: 'failed' };

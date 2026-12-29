@@ -40,6 +40,7 @@ describe('ScanToast', () => {
     expect(PRODUCTS_SCAN_MATCHES(0)).toBe('No products match');
     expect(PRODUCTS_SCAN_MATCHES(1)).toBe('1 product matches');
     expect(PRODUCTS_SCAN_MATCHES(3)).toBe('3 products match');
+    expect(PRODUCTS_SCAN_MATCHES(12345)).toBe('12,345 products match');
   });
 
   it('announces a matching Products scan politely', () => {
@@ -113,6 +114,18 @@ describe('ScanToast', () => {
     expect(screen.queryByTestId('scan-toast-view-status')).toBeNull();
   });
 
+  it.each([
+    ['loading', 'Products are still loading', 'AB9 — not on this device yet. Scan it again in a moment', false],
+    ['update-failed', 'Scanning unavailable', 'AB9 — Not on this device, and the last product update failed', true],
+  ] as const)('reads a %s miss as an alert, with View status: %4$s', (kind, title, text, button) => {
+    const onViewStatus = vi.fn();
+    render(<ScanToast toast={{ kind, code: 'AB9' }} onViewStatus={onViewStatus} />);
+    expect(screen.getByRole('alert').textContent).toBe(`${title}${text}${button ? 'View status' : ''}`);
+    if (button) fireEvent.click(screen.getByTestId('scan-toast-view-status'));
+    else expect(screen.queryByTestId('scan-toast-view-status')).toBeNull();
+    expect(onViewStatus).toHaveBeenCalledTimes(button ? 1 : 0);
+  });
+
   it('announces counting politely with just the drawer notice', () => {
     render(<ScanToast toast={{ kind: 'counting' }} />);
     const toast = screen.getByTestId('scan-toast');
@@ -124,6 +137,11 @@ describe('ScanToast', () => {
   it('announces a paid scan as an alert with just the refund notice', () => {
     render(<ScanToast toast={{ kind: 'paid' }} />);
     expect(screen.getByRole('alert').textContent).toBe('This sale is already paid. Refund it to change its items.');
+  });
+
+  it('shows just the product name when a refused add has no reason', () => {
+    render(<ScanToast toast={{ kind: 'add-failed', name: 'Shirt' }} />);
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't add to cartShirt");
   });
 
   it('announces the sold-out product and bare code as an alert', () => {
@@ -142,6 +160,9 @@ describe('useScanToast', () => {
     [{ kind: 'too-short', code: 'AB', minChars: 5 }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'not-found', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'unavailable', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'loading', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'update-failed', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'add-failed', name: 'Shirt' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'added', description: 'Shirt' }, SCAN_ADDED_TOAST_MS, 2_500],
   ] as const)('%j stays visible until its timeout', (toast, duration, expectedMs) => {

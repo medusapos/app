@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
-import { buildReopenCart, requestReopen, takeReopen } from './reopen-order';
+import { buildReopenCart, reopenLeftOut, requestReopen, takeReopen } from './reopen-order';
 
 const line = (name: string, quantity: number, variantId?: string): StoreOrderLine =>
   ({ id: `line_${name}`, name, quantity, variantId, subtotalMinor: 0, subtotalTaxMinor: 0, totalMinor: 0, taxMinor: 0 });
@@ -21,6 +21,36 @@ it('drops a reopen taken by another store and returns a matching request only on
   requestReopen(placed, 'https://a.test');
   expect(takeReopen('https://a.test')).toBe(placed);
   expect(takeReopen('https://a.test')).toBeNull();
+});
+
+const coupon = (code: string) => ({ code, discountMinor: 100, discountTaxMinor: 0 });
+const till = { clientOrderId: 'till_1' };
+const charge = (name: string, totalMinor: number) => ({ name, totalMinor, taxMinor: 0 });
+const fee = (name: string, totalMinor = 200): StoreOrderLine => ({ ...line(name, 1), totalMinor });
+const typedIn = (name: string): StoreOrderLine => ({ ...fee(name), clientLineId: `till_${name}` });
+const shipping = (totalMinor: number) => [{ name: 'Post', totalMinor, taxMinor: 0 }];
+it.each<[string, Partial<StoreOrder>, string | null]>([
+  ['no extras', {}, null],
+  ['a discount without a coupon', { discountMinor: 100 }, "Order #1001 had a discount. It isn't on this new sale."],
+  ['one coupon', { discountMinor: 100, coupons: [coupon('SAVE10')] }, "Order #1001 had a discount (SAVE10). It isn't on this new sale."],
+  ['two coupons and no discount amount', { coupons: [coupon('SAVE10'), coupon('SPRING')] }, "Order #1001 had a discount (SAVE10, SPRING). It isn't on this new sale."],
+  ['free shipping', { shipping: shipping(0) }, null],
+  ['shipping', { shipping: shipping(500) }, "Order #1001 had shipping. It isn't on this new sale."],
+  ['a discount and shipping', { discountMinor: 100, shipping: shipping(500) }, "Order #1001 had a discount and shipping. They aren't on this new sale."],
+  ['a fee', { ...till, lines: [fee('Gift wrap')] }, "Order #1001 had a fee (Gift wrap). It isn't on this new sale."],
+  ['fee lines and store fees, in order, the same name twice', { ...till, lines: [fee('Gift wrap'), line('Red hat', 1, 'red'), fee('Deposit')], fees: [charge('Gift wrap', 200)] },
+    "Order #1001 had fees (Gift wrap, Deposit, Gift wrap). They aren't on this new sale."],
+  ['a negative fee', { ...till, fees: [charge('Goodwill', -300)] }, "Order #1001 had a fee (Goodwill). It isn't on this new sale."],
+  ['a fee of 0', { ...till, lines: [fee('Free wrap', 0)], fees: [charge('Nothing', 0)] }, null],
+  ['a fee of 0 beside another', { ...till, lines: [fee('Free wrap', 0), fee('Gift wrap')] }, "Order #1001 had a fee (Gift wrap). It isn't on this new sale."],
+  ['a discount and a fee', { ...till, discountMinor: 100, lines: [fee('Gift wrap')] }, "Order #1001 had a discount and a fee (Gift wrap). They aren't on this new sale."],
+  ['a fee and shipping', { ...till, lines: [fee('Gift wrap')], shipping: shipping(500) }, "Order #1001 had a fee (Gift wrap) and shipping. They aren't on this new sale."],
+  ['all three', { ...till, coupons: [coupon('SUMMER')], lines: [fee('Gift wrap')], shipping: shipping(500) },
+    "Order #1001 had a discount (SUMMER), a fee (Gift wrap) and shipping. They aren't on this new sale."],
+  ["a typed-in product, which isn't a fee", { ...till, lines: [typedIn('Engraving')] }, null],
+  ["a web order's line without a variant", { lines: [fee('Gift wrap')], fees: [charge('Handling', 200)] }, null],
+])('says what a reopened sale leaves behind: %s', (_name, extras, text) => {
+  expect(reopenLeftOut({ ...order([]), ...extras })).toBe(text);
 });
 
 describe('buildReopenCart', () => {
@@ -105,6 +135,28 @@ describe('buildReopenCart', () => {
   it('refuses a custom line without a variant', () => {
     expect(buildReopenCart(order([line('Blue shirt', 1, 'blue'), line('Gift wrap', 1)]), lookup))
       .toBe('Can\'t reopen: "Gift wrap" is no longer for sale.');
+  });
+
+  const red = line('Red hat', 3, 'red');
+  const blue = line('Blue shirt', 1, 'blue');
+  const products = { lines: [{ entry: catalogue.get('red'), quantity: 3 }, { entry: catalogue.get('blue'), quantity: 1 }], customer: null };
+  const typedInRefusal = 'Can\'t reopen: "Engraving" was typed in at the till, so it can\'t be added again.';
+  const goneRefusal = 'Can\'t reopen: "Old scarf" is no longer for sale.';
+  const noProducts = "Can't reopen: this order has no products.";
+  const gone = line('Old scarf', 1, 'gone');
+  it.each<[string, Partial<StoreOrder>, unknown]>([
+    ['R1 a fee line stays behind', { ...till, lines: [red, fee('Gift wrap'), blue] }, products],
+    ['R2 store fees stay behind', { ...till, lines: [red, blue], fees: [charge('Gift wrap', 200)] }, products],
+    ['R3 a typed-in product refuses', { ...till, lines: [red, typedIn('Engraving')] }, typedInRefusal],
+    ['R4 a variant no longer sold refuses', { ...till, lines: [red, gone] }, goneRefusal],
+    ["R5 a web order's line without a variant refuses", { lines: [red, line('Old scarf', 1)] }, goneRefusal],
+    ['R6 only fee lines', { ...till, lines: [fee('Gift wrap')] }, noProducts],
+    ['R6 only store fees', { ...till, fees: [charge('Gift wrap', 200)] }, noProducts],
+    ['R7 nothing at all', till, { lines: [], customer: null }],
+    ['R8 a fee before a refused line', { ...till, lines: [fee('Gift wrap'), gone, typedIn('Engraving')] }, goneRefusal],
+    ['R8 a fee after a refused line', { ...till, lines: [typedIn('Engraving'), gone, fee('Gift wrap')] }, typedInRefusal],
+  ])('%s', (_name, extras, expected) => {
+    expect(buildReopenCart({ ...order([]), ...extras }, lookup)).toStrictEqual(expected);
   });
 
   it('a guest order builds no customer', () => {

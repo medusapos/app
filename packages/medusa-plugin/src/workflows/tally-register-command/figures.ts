@@ -172,6 +172,24 @@ export const namesUnheld = (payments: string) => `exists (select from jsonb_arra
     when jsonb_typeof(${payments}) = 'array' then ${payments} else '[]'::jsonb end) p
     where p->>'sessionId' = any(?) and (p->>'clientPaymentId' = any(?)) is not true)`
 
+/** What a closure uses for its held payments: the counted orders' own record, unless the stated amount covers it. A larger stated amount
+ * stands, because the drawer held that money before the sale was finished for less. */
+export async function recordedHeldPayments(container: MedusaContainer, held: HeldPayment[]): Promise<HeldPayment[]> {
+  if (!held.length) return held
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const orders: { payments: Payment[] }[] = await countedRow(knex('order')).select(knex.raw("metadata->'tally_payments' as payments"))
+    .whereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [held.map(({ clientPaymentId }) => JSON.stringify([{ clientPaymentId }]))])
+    .orderBy(['created_at', 'id'])
+  const payments = orders.flatMap(order => order.payments).filter(payment =>
+    typeof payment?.method === 'string' && payment.method.length && Number.isSafeInteger(payment.amountMinor))
+  return held.flatMap(stated => {
+    const recorded = payments.filter(payment => payment.clientPaymentId === stated.clientPaymentId)
+    const covered = recorded.every(payment => payment.method === stated.method)
+      && recorded.reduce((sum, payment) => sum + payment.amountMinor, 0) <= stated.amountMinor
+    return covered ? [stated] : recorded.map(({ method, amountMinor }) => ({ clientPaymentId: stated.clientPaymentId, method, amountMinor }))
+  })
+}
+
 export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
@@ -186,10 +204,14 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
   // Only applied till methods count. Period totals always follow the refund's own session.
   const refunds = await sessionRefunds(knex, selection).where('status', 'applied').select('by_method as byMethod',
     knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]), { inExpected: refundInExpected(knex, selection) }).orderBy('created_at', 'asc')
-  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, selection, orders, closure ?? undefined),
+  const payments = await paymentSelection(knex, selection, orders, closure ?? undefined)
+  if (!input.closure && payments.held) {
+    payments.held = await recordedHeldPayments(container, payments.held.filter(payment => !payments.claimed.has(payment.clientPaymentId)))
+  }
+  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements, selection: payments,
     ...(refunds.length ? { refunds } : {}) })
-  return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
+  return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}),
+    ...(!input.closure && payments.held ? { heldPayments: payments.held } : {}) }
 }
 
 export async function warnUnlisted(container: MedusaContainer, sessionId: string) {

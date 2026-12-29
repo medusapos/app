@@ -3303,7 +3303,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       await continuePastHungSave();
       vi.mocked(useStoreSettings).mockReturnValue({ state: 'unsupported' });
       await act(async () => { hungView.rerender(hungTree()); });
-      expect(screen.getByText('This backend can\'t supply store settings')).toBeTruthy();
+      expect(screen.getByText('This store can\'t supply its settings to the till')).toBeTruthy();
       expect(screen.queryByTestId('user-menu')).toBeNull();
       // (g) #86 review, item 1: the earlier-sale note shows above the settings screen too, not only the sale screen.
       expect(screen.getByText(EARLIER_SALE_SAVING)).toBeTruthy();
@@ -3433,6 +3433,21 @@ describe('ProductsScreen search code miss', () => {
     fireEvent.click(screen.getByTestId('scan-toast-view-status'));
     expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/health', params: { section: 'database' } });
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it.each([
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('Enter on an unknown code while %s says so and keeps the search', async (state, text) => {
+    const { products } = vi.mocked(useReplicatedProducts).mock.results.at(-1)!.value as Replicated;
+    cleanup();
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products }));
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NOPE1' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+    expect(search.value).toBe('NOPE1');
   });
 
   it('Enter on a product name shows no toast and keeps the search', () => {
@@ -4143,6 +4158,23 @@ describe('ProductsScreen sold-out scans', () => {
 
 // v2 scans anywhere in the POS: on a non-phone window the wedge listener takes a scan wherever focus is, except an
 // editable field (the search box handles its own), and stays off with an area over the Sale or in the tender stage.
+function enterSearchCode(code: string, gapMs = 5) {
+  const box = screen.getByRole('searchbox') as HTMLInputElement;
+  act(() => box.focus());
+  for (const key of code) {
+    fireEvent.keyDown(box, { key });
+    fireEvent.change(box, { target: { value: box.value + key } });
+    act(() => { vi.advanceTimersByTime(gapMs); });
+  }
+  fireEvent.keyDown(box, { key: 'Enter' });
+}
+
+const currentSale = (): ReturnType<typeof useSale> => vi.mocked(useSale).mock.results.at(-1)!.value;
+function takePartPayment() {
+  act(() => { expect(currentSale().addTender({ method: 'cash', amountMinor: 100 })).toBeTruthy(); });
+}
+const heldPaymentReason = 'A payment was taken on this sale. Cancel the payment before changing the sale.';
+
 describe('ProductsScreen wedge scan anywhere (wide)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -4159,6 +4191,110 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
   }
   const blurSearch = () => act(() => { screen.getByRole('searchbox').blur(); });
   const noShirtLine = () => expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+
+  it('plays one success for a search scan and stays silent for the following tap', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'success');
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'success');
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('plays failure for a search scan with no match', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('NOPE1');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode not found');
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('adds a slowly typed code silently', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('AB123', 50);
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['Sh', 'Sh '])('keeps the short search scan "%s" and a subsequent tile tap silent', async (code) => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode(code);
+      noShirtLine();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['search', 'listener'])('reports a payment refusal from the %s in the visible Cart', async (source) => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      if (source === 'search') enterSearchCode('AB123');
+      else { blurSearch(); wedgeScan('AB123'); }
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('shows no toast for a refused tap beside the visible Cart', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    act(() => { vi.advanceTimersByTime(ADDED_TO_CART_TOAST_MS); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+  });
+
+  it('offers Void from the shortcut, Order details and the menu after the payment was voided', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    act(() => { expect(currentSale().voidTender(currentSale().order.payments[0].id)).toBe(true); });
+    expect(currentSale().order.payments.map(leg => leg.status)).toEqual(['voided']);
+    await act(async () => { expect(runShortcut('sale.void')).toBe(true); });
+    fireEvent.click(screen.getByTestId('cart-void-keep'));
+    const more = within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' });
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Order details' }));
+    fireEvent.click(screen.getByTestId('cart-note-void'));
+    fireEvent.click(screen.getByTestId('cart-void-keep'));
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Void' }));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
+    expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  });
+
+  it.each([false, true])('hides Void for a taken payment alongside a voided payment=%s', async (withVoided) => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    if (withVoided) {
+      takePartPayment();
+      act(() => { expect(currentSale().voidTender(currentSale().order.payments[0].id)).toBe(true); });
+    }
+    takePartPayment();
+    fireEvent.click(within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' }));
+    expect(within(screen.getByTestId('cart-foot-menu')).queryByRole('menuitem', { name: 'Void' })).toBeNull();
+  });
 
   it('adds the barcode twin with the search box blurred', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
@@ -4302,6 +4438,36 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     });
 
     it('still adds a known wedge code to the cart', () => {
+      wedgeScan('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    });
+  });
+
+  describe.each([
+    ['connecting', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('while the product pull is %s', (state, text) => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      blurSearch();
+    });
+
+    it('says what it knows about an unknown code, keeps it in search and leaves the cart empty', () => {
+      const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+      try {
+        wedgeScan('NOPE1');
+        expect(feedback.mock.calls.map(([, outcome]) => outcome)).toEqual(['failure']);
+      } finally { feedback.mockRestore(); }
+      expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('NOPE1');
+      noShirtLine();
+    });
+
+    it('still adds a known code to the cart', () => {
       wedgeScan('AB123');
       expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
       expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
@@ -4491,6 +4657,63 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     await mount();
     expect(productsTab().getAttribute('aria-selected')).toBe('true');
   }
+
+  it.each(['Products listener', 'Products search', 'Cart listener'])('reports a payment refusal on the phone via %s', async (source) => {
+    await mountPhone();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      if (source === 'Products search') enterSearchCode('AB123');
+      else {
+        blurSearch();
+        if (source === 'Cart listener') fireEvent.click(screen.getByTestId('phone-tab-cart'));
+        wedgeScan('AB123');
+      }
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      if (source === 'Cart listener') {
+        expect(screen.queryByTestId('scan-toast')).toBeNull();
+        expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+      } else {
+        const toast = screen.getByTestId('scan-toast');
+        expect(toast.getAttribute('role')).toBe('alert');
+        expect(within(toast).getByText("Couldn't add to cart")).toBeTruthy();
+        expect(within(toast).getByText(`Shirt — ${heldPaymentReason}`)).toBeTruthy();
+      }
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['tile', 'typed code'])('says why the sale refused a %s on the phone Products tab, without a sound', async (source) => {
+    await mountPhone();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(screen.getByTestId('scan-toast').textContent).toBe('Shirt added to cart');
+      takePartPayment();
+      if (source === 'tile') fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      else enterSearchCode('AB123', 50);
+      expect(screen.getByTestId('scan-toast').textContent).toBe(`Couldn't add to cartShirt — ${heldPaymentReason}`);
+      expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('names the unlisted product and the refusal on the phone Products tab', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'cap', title: 'Cap', status: 'draft',
+      variants: [{ id: 'red', sku: 'CAP12', prices: [{ amount: 9, currency_code: 'eur' }] }] }] }));
+    await mountPhone();
+    blurSearch();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      wedgeScan('CAP12');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      const toast = screen.getByTestId('scan-toast');
+      expect(toast.getAttribute('role')).toBe('alert');
+      expect(within(toast).getByText("Couldn't add to cart")).toBeTruthy();
+      expect(within(toast).getByText('Cap — Not for sale at this till')).toBeTruthy();
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('CAP12');
+    } finally { feedback.mockRestore(); }
+  });
 
   it('adds the scanned product with nothing focused, stays on Products and shows the Added to cart toast', async () => {
     saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundTheme: 'soft', soundVolume: 0.25 });
@@ -4972,7 +5195,7 @@ describe('ProductsScreen sale filter pills', () => {
 
   it('says no product matches the picked filters while the picks leave nothing and the search is empty', async () => {
     await mount();
-    const note = 'No products match the picked filters.';
+    const note = 'None of the 5 products match On Sale, Seasonal';
     expect(screen.queryByText(note)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-chip-onSale'));
     pick('filter-chip-group-tag', 'ptag_seasonal');
@@ -4984,6 +5207,135 @@ describe('ProductsScreen sale filter pills', () => {
     fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(screen.queryByText(note)).toBeNull();
     expect(tiles()).toEqual(['Apple']);
+  });
+
+  // AUDIT 3: v2's sentence and its one Clear filters button.
+  describe('a search or filter that finds nothing', () => {
+    const inStockKey = 'medusapos.sale-in-stock.https://store.test';
+    const viewKey = 'medusapos.catalogue.https://store.test';
+    const title = () => screen.queryByTestId('catalogue-empty-title')?.textContent ?? null;
+    const clear = () => fireEvent.click(screen.getByTestId('catalogue-clear-filters'));
+    const inStock = () => screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed');
+
+    it('names the search and the count, and Clear filters empties the focused search (N1, N2)', async () => {
+      products(catalogue.slice(0, 3));
+      await mount();
+      type('missing');
+      expect(title()).toBe('None of the 3 products match “missing”');
+      expect(within(screen.getByTestId('catalogue-empty')).getAllByRole('button').map((el) => el.textContent)).toEqual(['Clear filters']);
+      expect(screen.queryByTestId('catalogue-clear-search')).toBeNull();
+      search().blur();
+      clear();
+      expect(search().value).toBe('');
+      expect(document.activeElement).toBe(search());
+      expect(tiles()).toEqual(['Apple', 'Banana', 'Cherry']);
+      expect(title()).toBeNull();
+    });
+
+    it('names search, On Sale, tag and collection in order, and Clear filters takes all off (N3, N4)', async () => {
+      stubCollections();
+      await mount();
+      await screen.findByTestId('filter-chip-group-collection');
+      fireEvent.click(screen.getByTestId('filter-chip-onSale'));
+      pick('filter-chip-group-tag', 'ptag_organic');
+      type('zzz');
+      expect(title()).toBe('None of the 5 products match “zzz”, On Sale, Organic');
+      pick('filter-chip-group-collection', 'pcol_featured');
+      expect(title()).toBe('None of the 5 products match “zzz”, On Sale, Organic, Featured');
+      clear();
+      expect(search().value).toBe('');
+      expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
+      expect(tiles()).toEqual(all);
+    });
+
+    it('names a picked category chip, and Clear filters takes it off (N5)', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('category-nav-fruit'));
+      type('date');
+      expect(title()).toBe('None of the 5 products match “date”, Fruit');
+      clear();
+      expect(search().value).toBe('');
+      expect(tiles()).toEqual(all);
+    });
+
+    // Typing leaves an open category tile; a saved button that sets both keeps it open.
+    it('counts an open category tile as the place, and Clear filters keeps it open (N6)', async () => {
+      localStorage.setItem('medusapos.product-settings.https://store.test', '{"browse":"tiles"}');
+      localStorage.setItem('medusapos.saved-filter-buttons.https://store.test', JSON.stringify([
+        { id: 'one', name: 'Fruit zzz', filters: { categoryId: 'fruit' }, search: 'zzz' }]));
+      await mount();
+      fireEvent.click(screen.getByTestId('saved-filter-0'));
+      expect(title()).toBe('None of the 2 products in Fruit match “zzz”');
+      clear();
+      expect(search().value).toBe('');
+      expect(tiles()).toEqual(['Apple', 'Cherry']);
+      expect(JSON.parse(localStorage.getItem(viewKey)!).categoryId).toBe('fruit');
+    });
+
+    it('names In Stock when the cashier switched it on, and Clear filters switches it off (N7)', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-inStock'));
+      type('banana');
+      expect(title()).toBe('None of the 5 products match “banana”, In Stock');
+      clear();
+      expect(inStock()).toBe('false');
+      expect(tiles()).toEqual(all);
+    });
+
+    it("leaves the setting's In Stock unnamed and on (N8)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      await mount();
+      type('banana');
+      expect(title()).toBe('None of the 5 products match “banana”');
+      clear();
+      expect(inStock()).toBe('true');
+      expect(tiles()).toEqual(['Apple', 'Cherry', 'Date', 'Elder']);
+    });
+
+    it('uses the singular for one product (N9)', async () => {
+      products(catalogue.slice(0, 1));
+      await mount();
+      type('zzz');
+      expect(title()).toBe("The only product doesn't match “zzz”");
+    });
+
+    it.each(['synced', 'connecting'] as const)("keeps today's text for a search with no products while %s (N10)", async (state) => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products: [] }));
+      await mount();
+      type('zzz');
+      expect(title()).toBe('No products match "zzz".');
+      expect(screen.getByTestId('catalogue-clear-search')).toBeTruthy();
+    });
+
+    it("keeps today's text when only the setting's In Stock hides everything (N11)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      products(catalogue.slice(1, 2));
+      await mount();
+      expect(title()).toMatch(/^No products in stock/);
+    });
+
+    it("does not name picks no product carries, and Clear filters leaves the setting's In Stock on (N12)", async () => {
+      localStorage.setItem(inStockKey, 'true');
+      localStorage.setItem(key, JSON.stringify({ onSale: true, tag: 'ptag_gone', collection: 'pcol_gone' }));
+      localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'gone' }));
+      products(catalogue.slice(1, 2));
+      await mount();
+      expect(title()).toBe('Nothing here matches the filters');
+      type('zzz');
+      expect(title()).toBe("The only product doesn't match “zzz”");
+      type('');
+      clear();
+      expect(inStock()).toBe('true');
+      expect(title()).toMatch(/^No products in stock/);
+    });
+
+    it('keeps the scan notice for a code that finds nothing (N13)', async () => {
+      await mount();
+      type('NOPE1');
+      fireEvent.keyDown(search(), { key: 'Enter' });
+      expect(screen.getByTestId('scan-toast').textContent).toContain('NOPE1 — not in this store');
+      expect(title()).toBe('None of the 5 products match “NOPE1”');
+    });
   });
 
   // Catalogue's box goes with it when it unmounts; the picked list must not stay searched by a text no longer shown.

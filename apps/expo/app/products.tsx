@@ -46,6 +46,7 @@ import {
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
+import { heldSettings } from '../lib/held-settings';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { useProductPermissions } from '../lib/product-edit-permission';
@@ -97,6 +98,7 @@ const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; 
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes' | 'actions', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
+const PriceRowPress = createContext<((row: ProductAreaItem) => void) | undefined>(undefined);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 const BarcodeEditing = createContext<ProductTableColumn['render'] | null>(null);
@@ -149,6 +151,18 @@ function CellEditor({ children }: { children: React.ReactNode }) {
 function BarcodeCell({ row }: { row: ProductAreaItem }) {
   const render = useContext(BarcodeEditing);
   return row.kind === 'product' || !render ? <Text>{row.barcode}</Text> : <CellEditor>{render(row)}</CellEditor>;
+}
+
+function PriceCell({ row }: { row: ProductAreaItem }) {
+  const select = useContext(PriceRowPress);
+  const text = <Text className="tabular-nums">{row.price}</Text>;
+  if (!row.priceTaxTooltip) return text;
+  return <Tooltip>
+    <TooltipTrigger asChild onPress={() => select?.(row)}>
+      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+    </TooltipTrigger>
+    <TooltipContent><Text>{row.priceTaxTooltip}</Text></TooltipContent>
+  </Tooltip>;
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
@@ -318,7 +332,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'collection', header: 'Collection', flex: 1.5, render: (row) => <CollectionCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
-    render: (row) => <Text className="tabular-nums">{row.price}</Text> },
+    render: (row) => <PriceCell row={row} /> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
   { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale Price', align: 'right', flex: 1, render: (row) => {
@@ -395,6 +409,9 @@ function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => 
   }, [baseEdit, syncCatalogue]);
 }
 
+// Medusa's product statuses as its admin names them. Any other text shows as it is stored.
+const PRODUCT_STATUS_WORDS = new Map([['draft', 'Draft'], ['proposed', 'Proposed'], ['published', 'Published'], ['rejected', 'Rejected']]);
+
 // The copy error sits in the footer, inside the dialog, and goes when the sheet closes.
 function ProductSheet({ footer, ...props }: React.ComponentProps<typeof ProductEditSheet>) {
   const { copyText, toast } = useJsonCopy('product-edit-sheet-json-copy-error');
@@ -415,10 +432,11 @@ export default function ProductsAreaScreen() {
   const scanToast = useScanToast();
   const pathname = usePathname();
   const onScan = (code: string) => {
-    playScanFeedback(scannerSettings, 'success');
-    setSearch(code);
     const count = ready ? countScanMatches(catalogueEntries([...ready.products], ready.traits), code) : 0;
-    scanToast.show({ kind: 'scanned', code, count });
+    playScanFeedback(scannerSettings, count ? 'success' : 'failure');
+    setSearch(code);
+    const stillLoading = !loaded || loaded.status === 'loading' || loaded.syncing;
+    scanToast.show(!count && stillLoading ? { kind: 'loading', code } : { kind: 'scanned', code, count });
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
@@ -444,7 +462,7 @@ export default function ProductsAreaScreen() {
   // Read product types from Medusa when the Type column shows or the list is sorted by Type.
   const typeIds = useMemo(() => ready ? productTypeIds(ready.products) : [], [ready]);
   const types = useProductTypes(session, typeIds, columns.settings.type || sort?.field === 'type');
-  const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
+  const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types, ready.pricing) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
@@ -521,7 +539,9 @@ export default function ProductsAreaScreen() {
       sheetTraits.getName = () => variationName;
     } else if (variants && variants.length > 1) sheetTraits.getPrices = () => [];
     if (!resolvePrice(sheetTraits.getPrices(doc, { currency }), currency)?.was) sheetTraits.salePrices = false;
-    return { doc, json, traits: sheetTraits };
+    // As in v2 every product has a Status row. The status is the product's own, so a variation shows none.
+    const status = openVariantId ? undefined : (productDoc as MedusaProductDocument).status;
+    return { doc, json, traits: sheetTraits, status: status ? PRODUCT_STATUS_WORDS.get(status) ?? status : undefined };
   }, [productDoc, traits, currency, openVariantId, variationName]);
   const scansActive = pathname === '/products' && !(ready && openSheet);
   useWedgeScan(scansActive, scannerSettings, onScan, onTooShort);
@@ -614,7 +634,7 @@ export default function ProductsAreaScreen() {
   [rows, products, activeCategoryIds, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
   const items = useMemo(() => filterProductAreaRows(chipRows, search), [chipRows, search]);
   // v2's Variations choice is the Sale's own setting: 'list' opens a product in place, 'popover' is Expanded rows here.
-  const { settings: productSettings, save: saveProductSettings } = useProductSettings(defaultStorage(), session?.baseUrl ?? '');
+  const { settings: productSettings, save: saveProductSettings } = useProductSettings(heldSettings, session?.baseUrl ?? '');
   const inPlace = productSettings.variations === 'list';
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);
@@ -858,20 +878,21 @@ export default function ProductsAreaScreen() {
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !syncingRows && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={listItems}
+      <PriceRowPress.Provider value={onSelect}><ProductTable testID="products-table" items={listItems}
         columns={place ? tableColumns.map((column) => ({ ...column, sortValue: undefined, resizable: false })) : tableColumns as ProductTableColumn[]}
         resizableColumns onSelect={onSelect}
         // v2 alternates between ascending and descending on the same heading.
         sort={place ? null : sort} onSortChange={place ? undefined : (next) => setSort(next ?? { field: sort.field, dir: 'asc' })}
-        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
+        sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} /></PriceRowPress.Provider>
     </Card> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
-      <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
+      <Text role="alert" className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
       {loaded.retry ? <Button variant="outline" testID="products-retry" onPress={loaded.retry}><Text>Retry</Text></Button> : null}
     </View> : null}
     </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductSheet doc={openSheet.doc} json={openSheet.json} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+      readOnlyStatus={openSheet.status} readOnlyVariant={openVariantId !== undefined}
       footer={ready.sync ? <>
         {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."
           description="The copy on this device is unchanged. Check your connection and try again." />}

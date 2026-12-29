@@ -176,6 +176,18 @@ describe('register strip', () => {
         .toBe(`Closed ${formatClosureDate(lastClosure.closed_at, ctx).time} · ${name}`);
     });
 
+    it.each([
+      ['ana@store.test', 'Ana Diaz'], ['ben@store.test', 'ben@store.test'], ['Ana (stored)', 'Ana (stored)'], [undefined, 'Cashier'],
+    ])('names the closer of a closed register, stored as %s: %s', (stored, name) => {
+      rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Diaz');
+      const lastClosure = closure({ closed_at: yesterday, closed_by: stored?.includes('@') ? stored : 'ana@store.test',
+        breakdowns: stored ? { closed_by_name: stored } : {} });
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, lastClosure } });
+      mount();
+      expect(screen.getByTestId('register-strip-since').textContent).toMatch(/^Closed /);
+      expect(screen.getByTestId('register-strip-since').textContent?.split(' · ')[1]).toBe(name);
+    });
+
     it('omits the closed line without a last closure', () => {
       render(<RegisterStrip register={useRegister().register} ctx={ctx} />);
       expect(screen.queryByTestId('register-strip-since')).toBeNull();
@@ -669,6 +681,8 @@ describe('ReportsScreen', () => {
     const [back, select] = ['closures-back', 'closures-register'].map((id) => within(header).getByTestId(id));
     expect(back.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(select.textContent).toBe('Test shop · Register 1');
+    fireEvent.click(select);
+    expect(header.contains(await screen.findByTestId('closures-register-menu'))).toBe(false);
     const filters = screen.getByTestId('closures-filters');
     const exportButton = await within(filters).findByTestId('closures-export');
     expect(within(filters).getByTestId('closures-cashier').compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1336,6 +1350,38 @@ describe('ReportsScreen', () => {
     expect(within(screen.getByTestId('report-sheet')).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
   });
 
+  // 20 June 2026 is a Saturday: at midnight This Week gets a new last day, the other two keep their days.
+  it.each([
+    { period: 'thisWeek', left: null, figure: '2' },
+    { period: 'lastWeek', left: '1 order left out', figure: '1' },
+    { period: 'custom', left: '1 order left out', figure: '1' },
+  ])('at midnight orders left out on $period count again only if its days changed', async ({ period, left, figure }) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 20, 23, 55));
+      for (const day of [10, 11, 16, 17]) {
+        await store.orders.insert(order(1200, 'cash', { createdAt: new Date(2026, 5, day, 12).toISOString() }));
+      }
+      mount();
+      fireEvent.click(await screen.findByTestId('sales-filter-period'));
+      if (period === 'custom') {
+        fireEvent.click(screen.getByTestId('sales-filter-period-calendar-day-2026-06-10'));
+        fireEvent.click(screen.getByTestId('sales-filter-period-calendar-day-2026-06-12'));
+        fireEvent.click(screen.getByTestId('sales-filter-period-apply'));
+      } else fireEvent.click(screen.getByTestId(`sales-filter-period-${period}`));
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+      fireEvent.click(screen.getByTestId('card-orders-open'));
+      fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+      fireEvent.click(screen.getByTestId('report-sheet-close'));
+      expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+      await act(async () => { vi.advanceTimersByTime(6 * 60_000); });
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe(figure));
+      expect(screen.queryByTestId('reports-orders-left-out')?.textContent ?? null).toBe(left);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a period or cashier change counts left-out orders again', async () => {
     await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
@@ -1527,6 +1573,7 @@ describe('the Refunds card', () => {
     expect(listOrders).not.toHaveBeenCalled();
     expect(getOrders).not.toHaveBeenCalled();
     expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
   });
 
   it('reads by id a reopened sale\'s store order the range missed, and counts its refund', async () => {
@@ -1584,6 +1631,7 @@ describe('the Refunds card', () => {
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
       .toEqual([`Refunds1${ctx.formatMoney('5.00')}`]);
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
   });
 
   it('counts the store\'s web order as Online in Where sold only', async () => {
@@ -1624,6 +1672,56 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe("Refunds couldn't be read from the store.");
+  });
+
+  const refunded = (id = 'store-1') => storeOrder({ id, clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] });
+
+  it('Try again reads the refunds again after a failed range read', async () => {
+    listOrders.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await mountRefundable();
+    const retry = await screen.findByTestId('reports-refunds-retry');
+    expect(retry.textContent).toBe('Try again');
+    const text = screen.getByTestId('reports-refunds-unread');
+    expect(text.getAttribute('role')).toBe('alert');
+    expect(text.nextElementSibling).toBe(retry);
+    expect(listOrders).toHaveBeenCalledOnce();
+    listOrders.mockResolvedValue({ orders: [refunded()], hasMore: false });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+    expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('Try again after a failed by-id read reads the range and then the ids again', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue([refunded('store-old')]);
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    const retry = await screen.findByTestId('reports-refunds-retry');
+    expect(listOrders).toHaveBeenCalledOnce();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(getOrders.mock.calls.map(([, ids]) => ids)).toEqual([['store-old'], ['store-old']]);
+    expect(listOrders.mock.invocationCallOrder[1]).toBeLessThan(getOrders.mock.invocationCallOrder[1]);
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+  });
+
+  it('shows no Try again while the second read runs, and brings it back when that fails too', async () => {
+    let fail!: (error: Error) => void;
+    listOrders.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockReturnValueOnce(new Promise<StoreOrderPage>((_, reject) => { fail = reject; }));
+    await mountRefundable();
+    fireEvent.click(await screen.findByTestId('reports-refunds-retry'));
+    await screen.findByTestId('reports-refunds-reading');
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    await waitFor(() => expect(listOrders).toHaveBeenCalledTimes(2));
+    await act(async () => { fail(new TypeError('Failed to fetch')); });
+    expect(await screen.findByTestId('reports-refunds-retry')).toBeTruthy();
+    expect(screen.getByTestId('reports-refunds-unread')).toBeTruthy();
+    expect(listOrders).toHaveBeenCalledTimes(2);
   });
 
   it('the Refunds sheet says the refunds are still being read while the store read is pending', async () => {

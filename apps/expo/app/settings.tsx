@@ -13,7 +13,7 @@ import { ClearLocalDataRow } from '../components/clear-local-data';
 import { SCANNER_GUIDE_URL, useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
-import { SavedMark } from '../components/saved-mark';
+import { SAVED_HOLD_MS, SavedMark, type MarkOutcome } from '../components/saved-mark';
 import { FontPicker } from '../components/font-choice';
 import { IconPicker } from '../components/icon-choice';
 import { PrintersGroup } from '../components/printers-group';
@@ -32,7 +32,7 @@ import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '
 import { formatTaxRate, loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
-import { DEFAULT_CLOSE_REMINDER, useCloseReminder } from '../lib/close-reminder';
+import { DEFAULT_CLOSE_REMINDER, saveCloseReminder, useCloseReminder } from '../lib/close-reminder';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
@@ -270,38 +270,55 @@ function TaxSection({ session }: { session: Session }) {
   </View>;
 }
 function RegisterSection({ session }: { session: Session }) {
-  const { tillName, save } = useTillName(defaultStorage(), session.baseUrl);
-  const { closeAt, save: saveTime } = useCloseReminder(defaultStorage(), session.baseUrl);
-  const [invalidTime, setInvalidTime] = useState<{ text: string; error: string } | null>(null);
-  function onChangeTime(text: string) {
-    try { saveTime(text); setInvalidTime(null); }
-    catch (err) { setInvalidTime({ text, error: err instanceof Error ? err.message : 'Could not save.' }); }
+  const storage = defaultStorage();
+  const { tillName, save } = useTillName(storage, session.baseUrl);
+  const { closeAt, save: saveTime } = useCloseReminder(storage, session.baseUrl);
+  const [invalidTime, setInvalidTime] = useState<{ text: string | null; error: string; typing: boolean } | null>(null);
+  // Every half-typed time is refused, so that message waits until the cashier leaves the field; a refused write shows at once.
+  function onChangeTime(time: string | null, text = time) {
+    let typing = true;
+    try {
+      saveCloseReminder(null, session.baseUrl, time); // Without storage this only checks the time's form.
+      typing = false;
+      saveTime(time); setInvalidTime(null);
+    } catch (err) { setInvalidTime({ text, typing, error: err instanceof Error ? err.message : 'Could not save.' }); }
   }
+  const onLeaveTime = () => setInvalidTime((current) => current && { ...current, typing: false });
   const [nameInput, setNameInput] = useState(tillName ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   function onSave() {
-    try { save(nameInput); setError(null); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+    clearTimeout(timer.current);
+    try {
+      save(nameInput);
+      setError(null);
+      setSaved(!!storage);
+      if (storage) timer.current = setTimeout(() => setSaved(false), SAVED_HOLD_MS);
+    } catch (err) { setSaved(false); setError(err instanceof Error ? err.message : 'Could not save.'); }
   }
   return <SettingsGroup title="Register" testID="settings-register">
     <View className="gap-4 p-4">
-      <Field accessibilityLabel="Till name" label="Till name" value={nameInput} onChangeText={setNameInput}
+      <Field accessibilityLabel="Till name" label="Till name" value={nameInput}
+        onChangeText={(text) => { setNameInput(text); setSaved(false); }}
         help={`Shown to another till that finds this register open or takes it over. Leave empty to use “${getDeviceName()}”.`} />
-      {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
-      <View className="flex-row gap-3">
+      {error ? <Text role="alert" className="text-sm text-destructive">{error}</Text> : null}
+      <View className="flex-row items-center gap-3">
         <Pressable accessibilityRole="button" accessibilityLabel="Save till name" onPress={onSave} className={`${buttonClass} bg-primary`}>
           <Text className="font-semibold text-primary-foreground">Save</Text>
         </Pressable>
+        {saved && <SavedMark name="till-name" />}
       </View>
     </View>
     <SettingsRow label="Remind the cashier to close at" actionAlign="end" divider action={
       <Switch size="sm" accessibilityLabel="Remind the cashier to close at" testID="settings-close-reminder" className="flex-row"
-        checked={closeAt !== null} onCheckedChange={(on) => { saveTime(on ? DEFAULT_CLOSE_REMINDER : null); setInvalidTime(null); }} />
+        checked={closeAt !== null} onCheckedChange={(on) => onChangeTime(on ? DEFAULT_CLOSE_REMINDER : null, invalidTime?.text ?? null)} />
     } />
     <View className="gap-1 px-4 pb-4">
       {closeAt !== null && <Field accessibilityLabel="Close at" label="Close at" testID="settings-close-reminder-time"
-        value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} />}
-      {closeAt !== null && invalidTime && <Text className="text-sm text-destructive">{invalidTime.error}</Text>}
+        value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} onBlur={onLeaveTime} onSubmitEditing={onLeaveTime} />}
+      {invalidTime && !invalidTime.typing && <Text role="alert" className="text-sm text-destructive">{invalidTime.error}</Text>}
       <Text className="text-sm text-muted-foreground">After this time the register shows Overdue, and an empty cart offers Close register. Kept on this till only.</Text>
     </View>
   </SettingsGroup>;
@@ -309,6 +326,19 @@ function RegisterSection({ session }: { session: Session }) {
 function DefaultCustomerSection({ session }: { session: Session }) {
   const { customer, save } = useDefaultCustomer(defaultStorage(), session.baseUrl);
   const [open, setOpen] = useState(false);
+  const [mark, setMark] = useState<MarkOutcome | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  /** False when this device refused the write. */
+  function writeAndMark(write: () => void): boolean {
+    clearTimeout(timer.current);
+    let outcome: MarkOutcome = 'saved';
+    try { write(); } catch { outcome = 'failed'; }
+    setMark(defaultStorage() && outcome);
+    timer.current = setTimeout(() => setMark(null), SAVED_HOLD_MS);
+    return outcome === 'saved';
+  }
+  const markInDialog = open && mark === 'failed'; // A refused choice leaves the dialog open over the field.
   const { reportUnauthorized } = useSession();
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
@@ -327,19 +357,21 @@ function DefaultCustomerSection({ session }: { session: Session }) {
   const wide = useWindowDimensions().width >= SETTINGS_SPLIT_MIN_WIDTH;
   // v2's one select-style field: the current default, opening a dialog to choose Guest or a customer.
   return <SettingsGroup divider title="Customer" testID="settings-default-customer">
-    <SettingsRow label="Default customer" description="Pre-selected on every new cart." action={
+    <SettingsRow label="Default customer" description="Pre-selected on every new cart. Saved on this till only." action={<View className={cn('flex-row items-center gap-2', wide && 'w-full')}>
       <Pressable testID="settings-default-customer-field" accessibilityRole="button" accessibilityLabel={`Default customer: ${name}`}
         disabled={locked} accessibilityState={{ disabled: locked }} onPress={() => setOpen(true)}
-        className={`min-h-11 ${wide ? 'w-full max-w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
+        className={`min-h-11 ${wide ? 'w-full max-w-72 shrink' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
         <Text testID="settings-default-customer-current" numberOfLines={1} className="shrink text-sm text-foreground">{name}</Text>
         <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
       </Pressable>
-    } />
+      {mark && !markInDialog && <SavedMark name="default-customer" outcome={mark} />}
+    </View>} />
     {!available && <View className="px-4 pb-4">
       <Text className="text-muted-foreground">Customers aren't available for this store.</Text>
     </View>}
     {available && <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent testID="settings-default-customer-dialog"><DialogTitle>Default customer</DialogTitle>
+        {markInDialog && <SavedMark name="default-customer" outcome="failed" />}
         <ScrollView contentContainerClassName="gap-3">
           {/* v2's Guest row is TallyUI's (`withGuest`); choosing it saves no default customer. */}
           <CustomerPicker withGuest showAvatar selected={customer}
@@ -349,7 +381,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
               : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(context, q)}
             {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(context, '',
               { limit: CUSTOMER_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
-            onSelect={(c) => { save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null); setOpen(false); }}
+            onSelect={(c) => { if (writeAndMark(() => save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null))) setOpen(false); }}
             onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') reportUnauthorized(); }} />
         </ScrollView>
       </DialogContent>
@@ -358,7 +390,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
       // TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
       // items-center would center the thumb and the "on" translate would push it past the track.
       <Switch size="sm" accessibilityLabel="Default customer is cashier" testID="settings-default-customer-is-cashier" className="flex-row"
-        checked={cashier.on} onCheckedChange={cashier.setOn} />
+        checked={cashier.on} onCheckedChange={(on) => writeAndMark(() => cashier.setOn(on))} />
     } />}
     {connector.searchCustomers && cashierStatus ? <View className="px-4 pb-4">
       <Text testID="settings-default-customer-cashier-status" className="text-sm text-muted-foreground">{cashierStatus}</Text>
@@ -481,32 +513,64 @@ function CardReadersSection({ session }: { session: Session }) {
   // The till may have read the readers long ago, so opening reads them again. After the hook above, so its own first read is joined.
   useEffect(() => { void rereadStoreTerminal(session.baseUrl); }, [session.baseUrl]);
   const mode = cardPaymentMode(TILL_PAYMENT_METHODS);
-  const [read, setRead] = useState<{ providers: PaymentProvider[] | null; contract: number | null }>({ providers: null, contract: null });
-  useEffect(() => {
-    let mounted = true;
+  // An undefined answer is not in yet; a null one failed. Kept with the session it answers, so another session starts at loading.
+  const sessionKey = `${session.baseUrl} ${session.token}`;
+  const [read, setRead] = useState<{ session: string; providers?: PaymentProvider[] | null; contract?: number | null }>({ session: sessionKey });
+  const [retrying, setRetrying] = useState(false);
+  const { providers, contract } = read.session === sessionKey ? read : {};
+  // Each new read outdates the one before it; so does a new session, or closing the section.
+  const lastRead = useRef(0);
+  function readStoreAnswers() {
+    const id = ++lastRead.current;
     const regionId = loadCachedPricing(defaultStorage(), session.baseUrl)?.pricingContext?.region_id;
-    Promise.all([fetchPaymentProviders(session, undefined, regionId), readPluginContractVersion(session)])
-      .then(([providers, contract]) => { if (mounted) setRead({ providers, contract }); });
-    return () => { mounted = false; };
+    return { isLast: () => lastRead.current === id,
+      providers: fetchPaymentProviders(session, undefined, regionId), contract: readPluginContractVersion(session) };
+  }
+  useEffect(() => {
+    const answers = readStoreAnswers();
+    setRead({ session: sessionKey });
+    setRetrying(false);
+    void answers.providers.then((providers) => { if (answers.isLast()) setRead((current) => ({ ...current, providers })); });
+    void answers.contract.then((contract) => { if (answers.isLast()) setRead((current) => ({ ...current, contract })); });
+    return () => { lastRead.current += 1; };
   }, [session.baseUrl, session.token]);
+  // Waits for the terminal too, so a store whose readers are now on never reads as having none in between.
+  async function retry() {
+    setRetrying(true);
+    const answers = readStoreAnswers();
+    const [providers, contract] = await Promise.all([answers.providers, answers.contract, rereadStoreTerminal(session.baseUrl)]);
+    if (!answers.isLast()) return;
+    setRead({ session: sessionKey, providers, contract });
+    setRetrying(false);
+  }
   // Only a plugin on contract 6 marks its terminal providers and answers for the till's region.
-  const current = read.contract !== null && read.contract >= CARD_READERS_PLUGIN_CONTRACT;
-  const readers = current ? (read.providers ?? []).filter((provider) => provider.terminal) : [];
-  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} onRetry={() => rereadStoreTerminal(session.baseUrl)} methodName={mode?.method} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
+  const current = typeof contract === 'number' && contract >= CARD_READERS_PLUGIN_CONTRACT;
+  const failed = contract === null || (current && providers === null);
+  const loading = contract === undefined || (current && providers === undefined);
+  const readers = current ? (providers ?? []).filter((provider) => provider.terminal) : [];
+  const how = mode && `At checkout, pick ${mode.method}, take the payment on the card terminal, then type its receipt number in Terminal reference.`;
+  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} onRetry={() => rereadStoreTerminal(session.baseUrl)} methodName={mode?.method} /><PaymentProvidersGroup providers={providers ?? []} /></>;
   return <><SettingsGroup title="Card readers" testID="settings-card-readers" description="Readers this till can take card payments with.">
     {readers.map((reader, index) => <SettingsRow key={reader.id} label={reader.name} testID={`settings-card-reader-${reader.id}`} divider={index > 0} action={
       <Text testID={`settings-card-reader-${reader.id}-state`} className="max-w-40 text-right text-sm text-muted-foreground">Not paired</Text>
     } />)}
     {mode ? <View className={`gap-2 px-4 pb-4${readers.length ? ' pt-2' : ''}`}>
+      {loading ? <Text testID="settings-card-readers-loading" className="text-sm text-muted-foreground">Loading card readers…</Text> : null}
+      {failed ? <View className="items-start gap-2">
+        <Text testID="settings-card-readers-read-failed" role="alert" className="text-sm text-destructive">Couldn't read this store's card readers. Check the connection and try again.</Text>
+        <Button variant="ghost" className="min-h-11" testID="settings-card-readers-read-retry" disabled={retrying} onPress={() => { void retry(); }}>
+          <TallyText>Retry</TallyText>
+        </Button>
+      </View> : null}
       <Text testID="settings-card-readers-how" className="text-sm text-muted-foreground">{readers.length
         ? 'These readers take payments from the till once the store turns on card readers. Until then, take the payment on the reader, then type its receipt number in Terminal reference at checkout.'
-        : `No card readers are set up for this store. At checkout, pick ${mode.method}, take the payment on the card terminal, then type its receipt number in Terminal reference.`}</Text>
-      {read.contract !== null && !current ? <Text testID="settings-card-readers-update" className="text-sm text-muted-foreground">Update the MedusaPOS plugin on the store to list its card readers here.</Text> : null}
+        : loading || failed ? how : `No card readers are set up for this store. ${how}`}</Text>
+      {typeof contract === 'number' && !current ? <Text testID="settings-card-readers-update" className="text-sm text-muted-foreground">Update the MedusaPOS plugin on the store to list its card readers here.</Text> : null}
     </View> : <View className="px-4 pb-4">
       <Text testID="settings-card-readers-none" className="text-sm text-muted-foreground">This till takes no card payments.</Text>
     </View>}
   </SettingsGroup>
-  <PaymentProvidersGroup providers={read.providers ?? []} />
+  <PaymentProvidersGroup providers={providers ?? []} />
   </>;
 }
 // Match the key glyphs in v2's test-panel.tsx.
@@ -519,7 +583,6 @@ function keyGlyph(key: string) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 const SCANNER_TEST_SETTLE_MS = 400; // WCPOS v2's scanner test settle time.
-const SAVED_HOLD_MS = 1200; // v2's saved-mark.tsx: Saved holds this long; Not saved stays until the next change.
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
   const [resetCount, setResetCount] = useState(0);
@@ -639,8 +702,10 @@ function ScannerSection({ session }: { session: Session }) {
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
-      save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
-        prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      try {
+        save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
+          prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); return; }
       refusedKeys.current.clear();
       setError(null);
       setFieldMark(null);
@@ -664,19 +729,19 @@ const SCALE_LABELS: Record<ScaleChoice, string> = { auto: 'Auto', compact: 'Comp
 function ThemeSection() {
   const { choice, save } = useThemeChoice(defaultStorage());
   const { choice: scale, save: saveScale } = useScaleChoice(defaultStorage());
-  const [saved, setSaved] = useState<'theme' | 'scale' | null>(null);
+  const [mark, setMark] = useState<{ name: 'theme' | 'scale'; outcome: MarkOutcome } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   function showSaved(name: 'theme' | 'scale', written: boolean) {
     clearTimeout(timer.current);
-    setSaved(written ? name : null);
-    if (written) timer.current = setTimeout(() => setSaved(null), 1200);
+    setMark(defaultStorage() && { name, outcome: written ? 'saved' : 'failed' });
+    timer.current = setTimeout(() => setMark(null), SAVED_HOLD_MS);
   }
   return <SettingsGroup title="Appearance" description="Choose a theme for the app. Custom themes provide different color schemes. Saved on this till only." testID="settings-theme">
     <View className="gap-3 p-4">
       <View className="flex-row items-center gap-2">
         <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
-        {saved === 'theme' && <SavedMark name="theme" />}
+        {mark?.name === 'theme' && <SavedMark {...mark} />}
       </View>
       <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) showSaved('theme', save(value)); }} />
     </View>
@@ -685,7 +750,7 @@ function ThemeSection() {
       <Text className="text-sm text-muted-foreground">Auto follows the window size. Saved on this till only.</Text>
       <View className="flex-row items-center gap-2">
         <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
-        {saved === 'scale' && <SavedMark name="scale" />}
+        {mark?.name === 'scale' && <SavedMark {...mark} />}
       </View>
       <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
         onValueChange={(value) => { if (value && value !== scale) showSaved('scale', saveScale(value as ScaleChoice)); }}>

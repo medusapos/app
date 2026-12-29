@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder, type ReceiptData } from '@tallyui/pos';
 import {
   canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, taxLabelFor, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
@@ -258,7 +258,7 @@ describe('orderDetailFigures', () => {
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
     expect(receipt.totals.taxExempt).toBe(true);
     expect(receipt.totals.taxMinor).toBe(0);
-    expect(orderDetailFigures(order).taxLines).toEqual([{ label: 'Tax exempt', amount: formatMoney({ amount: 0, currency: 'EUR' }) }]);
+    expect(orderDetailFigures(order)).toMatchObject({ tax: '€0.00', taxLines: [{ label: 'Tax exempt', amount: '€0.00' }] });
   });
 
   it('sums both shipping lines on a till sale', () => {
@@ -280,6 +280,59 @@ describe('orderDetailFigures', () => {
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
     expect(receipt.totals.discountMinor).toBeGreaterThan(0);
     expect(orderDetailFigures(order).discount).toBe(`−${formatMoney({ amount: receipt.totals.discountMinor, currency: receipt.currency })}`);
+  });
+});
+
+describe('orderDetailFigures: fees by name and the Tax row', () => {
+  function charged(fees: readonly (readonly [string, number])[], ratePpm = 0): PosOrder {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => ratePpm } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    for (const [name, amountMinor] of fees) builder.addFee({ name, amountMinor });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    return finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+  }
+
+  // The builder stores a 0% rate line on every untaxed line and refuses a fee below zero, so these receipts are written by hand.
+  const untaxed = (extra: Partial<ReceiptData> = {}): ReceiptData => {
+    const receipt = buildReceiptDataFromPosOrder(charged([]), { storeName: '' });
+    return { ...receipt, totals: { ...receipt.totals, taxLines: [] }, ...extra };
+  };
+
+  it('L1: names each fee in the receipt\'s order and keeps the fees total and every other figure', () => {
+    expect(orderDetailFigures(charged([['Gift wrap', 250], ['Delivery', 400]], 200_000))).toEqual({
+      lineItems: [{ name: 'Shirt', quantity: 1, unitPrice: '€12.00', total: '€12.00' }],
+      feeLines: [{ name: 'Gift wrap', amount: '€2.50' }, { name: 'Delivery', amount: '€4.00' }],
+      subtotal: '€12.00', fees: '€6.50', tax: '€3.70', total: '€22.20', taxLines: [{ label: 'Tax 20%', amount: '€3.70' }],
+    });
+  });
+
+  it.each(['', '  '])('L2: calls a fee named "%s" Fees', (name) => {
+    expect(receiptDetailFigures(untaxed({ fees: [{ name, amountMinor: 250 }] })).feeLines).toEqual([{ name: 'Fees', amount: '€2.50' }]);
+  });
+
+  it('L3: names two fees that cancel each other out, without a fees total', () => {
+    const figures = receiptDetailFigures(untaxed({ fees: [{ name: 'Deposit', amountMinor: 500 }, { name: 'Deposit back', amountMinor: -500 }] }));
+    expect(figures.feeLines).toEqual([{ name: 'Deposit', amount: '€5.00' }, { name: 'Deposit back', amount: '-€5.00' }]);
+    expect(figures).not.toHaveProperty('fees');
+  });
+
+  it('L4: leaves out a fee of zero', () => {
+    const none = orderDetailFigures(charged([['Gift wrap', 0]]));
+    expect(none).not.toHaveProperty('feeLines');
+    expect(none).not.toHaveProperty('fees');
+    expect(orderDetailFigures(charged([['Gift wrap', 0], ['Delivery', 400]])).feeLines).toEqual([{ name: 'Delivery', amount: '€4.00' }]);
+  });
+
+  it('L5: has no tax on a sale without tax and without rate lines', () => {
+    const figures = receiptDetailFigures(untaxed());
+    expect(figures).not.toHaveProperty('tax');
+    expect(figures.taxLines).toEqual([]);
+  });
+
+  it('L7/L9: keeps tax beside a zero rate line and a negative tax', () => {
+    expect(orderDetailFigures(charged([]))).toMatchObject({ tax: '€0.00', taxLines: [{ label: 'Tax 0%', amount: '€0.00' }] });
+    const refund = untaxed();
+    expect(receiptDetailFigures({ ...refund, totals: { ...refund.totals, taxMinor: -240 } })).toMatchObject({ tax: '-€2.40', taxLines: [] });
   });
 });
 

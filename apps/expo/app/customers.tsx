@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Path } from 'react-native-svg';
 import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
@@ -10,6 +10,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { CustomerAddLayout } from '../components/customer-add-layout';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
+import { useDiscardQuestion } from '../components/discard-question';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField, PHONE_BREAKPOINT } from '../components/customers-table';
@@ -17,17 +18,19 @@ import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { RecordJsonView } from '../components/record-json-view';
+import { RefreshFailedToast } from '../components/refresh-failed-toast';
 import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
-import { saveCustomerEdits } from '../lib/save-customer-edits';
+import { CustomerGoneError, saveCustomerEdits } from '../lib/save-customer-edits';
 import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
+import { useAddressStep } from '../lib/use-address-step';
 
 export const SEARCH_HINT = 'Search by name, email or phone.';
 // The connector's own cap.
@@ -63,33 +66,59 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
-  const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
+  const [listMessage, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState<'more' | 'refresh' | 'search' | null>(null);
   const searching = loading === 'search';
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  // The last row shown can go because its customer is gone from the store.
+  const message = listMessage ?? (customers.length || total || loading ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
+  // The search the rows were loaded for; null once they are cleared.
+  const loadedQuery = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const { customerId } = useLocalSearchParams();
+  const pathname = usePathname();
   const [restoreId, setRestoreId] = useState(() =>
     typeof customerId === 'string' && customerId && connector.getCustomer && connector.updateCustomer ? customerId : null);
   const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
+  // The first read, search or refresh under way, as the kind of the read that would replace it.
+  const reading = useRef<'refresh' | 'search' | null>(null);
+  // Customers created here, so Load more can tell that one landed while it waited.
+  const added = useRef(0);
   const lastScrollY = useRef(0);
   const requestedFor = useRef<Customer[] | null>(null);
-  const createdCustomer = useRef<Customer | null>(null);
+  const editorSession = useRef<{ current: Customer | null } | null>(restoreId ? { current: null } : null);
   const columns = useCustomerColumns(defaultStorage(), session.baseUrl, session.email);
   const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
   const toast = useCustomerSavedToast();
+  const openCustomerId = restoreId ?? (editing && editing !== 'new' ? editing.id : null);
+  const step = useAddressStep({ path: '/customers', active: pathname === '/customers', keys: ['customerId'],
+    open: !!openCustomerId, onStep: params => {
+      const id = params?.customerId;
+      if (!id) {
+        if (openCustomerId) endEditor();
+      } else if (id !== openCustomerId && connector.getCustomer && connector.updateCustomer) {
+        editorSession.current = { current: null };
+        setEditing(null);
+        setTab('view');
+        setRestoreMessage(CUSTOMER_LOADING);
+        setRestoreId(id);
+      }
+    } });
 
   useEffect(() => {
     if (!restoreId || !connector.getCustomer) return;
+    setRestoreMessage(CUSTOMER_LOADING);
     let live = true;
     connector.getCustomer(context, restoreId).then((customer) => {
       if (!live) return;
@@ -105,7 +134,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
     });
     return () => { live = false; };
-  }, [restoreId]);
+  }, [restoreId, restoreAttempt]);
 
   useEffect(() => {
     const current = ++request.current;
@@ -113,56 +142,80 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     keepListOnRead.current = null;
     const pendingMessage = query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT;
     if (!keep) {
+      loadedQuery.current = null;
       setList({ customers: [] });
       setMessage(pendingMessage);
     }
     setLoading(keep);
+    setRefreshError(null);
     setPageError(null);
     setFailed(false);
     const searchCustomers = connector.searchCustomers;
     if ((!query.trim() && !connector.searchCustomersPage) || !searchCustomers) return;
+    reading.current = keep ?? 'refresh';
     const timer = setTimeout(async () => {
       try {
         const answer = connector.searchCustomersPage
           ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
+        reading.current = null;
         setPage(1);
+        loadedQuery.current = query.trim();
         setLoading(null);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
+        reading.current = null;
         setLoading(null);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
           if (keep === 'search') {
+            loadedQuery.current = null;
             setList({ customers: [] });
             setMessage(pendingMessage);
           }
           onUnauthorized();
           return;
         }
+        if (keep === 'refresh' && customers.length && loadedQuery.current === query.trim()) {
+          requestedFor.current = null;
+          setRefreshError(errorText(error));
+          return;
+        }
         setFailed(true);
+        loadedQuery.current = null;
         setList({ customers: [] });
         setMessage(errorText(error));
       }
     }, 250);
-    return () => { clearTimeout(timer); ++request.current; };
+    return () => { clearTimeout(timer); ++request.current; reading.current = null; };
   }, [connector, context, query, onUnauthorized, attempt]);
+
+  // The answer of a read under way may be from before the save: drop it at once, not at the next render, and ask again.
+  function readAgainAfterSave() {
+    if (!reading.current) return;
+    ++request.current;
+    keepListOnRead.current = reading.current;
+    setAttempt((previous) => previous + 1);
+  }
 
   async function loadMore() {
     if (!connector.searchCustomersPage || loading) return;
     const current = request.current;
+    const addedBefore = added.current;
     requestedFor.current = customers;
     setLoading('more');
     setPageError(null);
     try {
       const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
       if (current !== request.current) return;
+      const landed = added.current !== addedBefore;
       setList((list) => {
         const rows = new Map(list.customers.map((customer) => [customer.id, customer]));
         for (const customer of answer.customers) if (!rows.has(customer.id)) rows.set(customer.id, customer);
-        return { customers: [...rows.values()], total: answer.total };
+        // The answer's total may be from before the new customer.
+        return { customers: [...rows.values()], total: landed ? Math.max(answer.total ?? 0, list.total ?? 0) : answer.total };
       });
       setPage(page + 1);
     } catch (error) {
@@ -174,11 +227,21 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     }
   }
 
-  function closeEditor() {
-    if (restoreId || (editing && editing !== 'new')) router.setParams({ customerId: undefined });
+  function endEditor() {
     setRestoreId(null);
-    createdCustomer.current = null;
+    editorSession.current = null;
     setEditing(null);
+  }
+
+  const { ask, question, onUnsavedChange } = useDiscardQuestion(editing === 'new' ? 'new' : openCustomerId ?? undefined,
+    'customer-discard', finishEditor, false, 'close', editing === 'new');
+  const closeEditor = () => ask('close');
+  function finishEditor() {
+    if (openCustomerId) {
+      router.setParams({ customerId: undefined });
+      step.close();
+    }
+    endEditor();
   }
 
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
@@ -191,11 +254,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         keepListOnRead.current = !message && (text.trim() || connector.searchCustomersPage) ? 'search' : null;
         setQuery(text);
       }} placeholder="Search customers"
-        accessibilityLabel="Search customers" testID="customers-search" autoFocus />
+        accessibilityLabel="Search customers" testID="customers-search" />
       {connector.createCustomer && <Tooltip>
         <TooltipTrigger asChild>
           <IconButton testID="customers-add" accessibilityLabel="Add customer"
-            onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
+            onPress={() => { editorSession.current = { current: null }; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
         </TooltipTrigger>
         <TooltipContent><ButtonText>Add new customer</ButtonText></TooltipContent>
       </Tooltip>}
@@ -234,10 +297,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         loadMore();
       }}>
       <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => {
-        createdCustomer.current = null;
+        editorSession.current = { current: null };
         setRestoreId(null);
         setTab('view');
         setEditing(customer);
+        step.open();
         router.setParams({ customerId: customer.id });
       } : undefined} />
       {(hasMore || !!pageError) && <View className="gap-2 px-4 py-3">
@@ -253,7 +317,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     {phone ? emptyState ?? list : <Card testID="customers-table-card" className="mx-4 flex-1 overflow-hidden">{list}</Card>}
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
-        {`Showing ${customers.length} of ${total}`}</Text>}
+        {`Showing ${customers.length.toLocaleString()} of ${total.toLocaleString()}`}</Text>}
       <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loading === 'more' || loading === 'refresh'}
         menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
@@ -270,42 +334,66 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        {restoreId ? <Text accessibilityRole={restoreMessage === CUSTOMER_LOAD_FAILED ? 'alert' : undefined}
+        {restoreId ? <><Text accessibilityRole={restoreMessage === CUSTOMER_LOAD_FAILED ? 'alert' : undefined}
           className={restoreMessage === CUSTOMER_LOAD_FAILED ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-          {restoreMessage}</Text> : <Tabs value={tab} onValueChange={setTab}>
+          {restoreMessage}</Text>
+          {restoreMessage === CUSTOMER_LOAD_FAILED && <Button variant="outline" testID="customer-load-retry"
+            onPress={() => setRestoreAttempt(restoreAttempt + 1)}><ButtonText>Retry</ButtonText></Button>}
+        </> : <Tabs value={tab} onValueChange={setTab}>
         {editing && editing !== 'new' && <View className="flex-row">
           <TabsList className="flex-1 flex-row">
             <TabsTrigger value="view" testID="customer-editor-tab-view" className="flex-1"><ButtonText>View</ButtonText></TabsTrigger>
             <TabsTrigger value="json" testID="customer-editor-tab-json" className="flex-1"><ButtonText>JSON</ButtonText></TabsTrigger>
           </TabsList>
         </View>}
-        {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
+        {editing !== null && <CustomerEditor onUnsavedChange={onUnsavedChange} key={editing === 'new' ? 'new' : editing.id}
           layout={editing === 'new' ? (parts) => <CustomerAddLayout {...parts} onCancel={closeEditor} />
-            : ({ form, message, save }) => <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" role="tabpanel"
-              style={tab === 'json' ? { display: 'none' } : undefined}>{form}{message}{save}</ScrollView>}
+            : ({ form, message, save }) => <View role="tabpanel" className="flex-1 gap-4" style={tab === 'json' ? { display: 'none' } : undefined}>
+              <ScrollView testID="customer-form-scroll" className="flex-1" keyboardShouldPersistTaps="handled">{form}</ScrollView>
+              {message}
+              <View className="flex-row justify-end gap-2">
+                <Button variant="outline" testID="customer-close" onPress={closeEditor}><ButtonText>Close</ButtonText></Button>
+                {save}
+              </View>
+            </View>}
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
+            const created = editorSession.current!;
             if (editing === 'new') {
-              const added = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
+              let create = !created.current;
+              const customer = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
                 update: connector.updateCustomer && ((id, patch) => connector.updateCustomer!(context, id, patch)) },
-                values, billing, shipping, createdCustomer, (saved) => {
+                values, billing, shipping, created, (saved) => {
+                // Called again once the address is saved: that is not another customer.
+                if (create) ++added.current;
+                create = false;
                 setList((list) => list.customers.some((customer) => customer.id === saved.id)
                   ? { ...list, customers: list.customers.map((customer) => customer.id === saved.id ? saved : customer) }
                   : { customers: [saved, ...list.customers], total: list.total === undefined ? undefined : list.total + 1 });
                 setMessage(null);
                 setFailed(false);
+                readAgainAfterSave();
               });
-              toast.show(added.name);
+              toast.show(customer.name);
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
-                editing, values, billing, shipping);
+                editing, values, billing, shipping, connector.getCustomer && ((id) => connector.getCustomer!(context, id)))
+                .catch((error) => {
+                  if (error instanceof CustomerGoneError) {
+                    setList((list) => list.customers.some((customer) => customer.id === editing.id)
+                      ? { customers: list.customers.filter((customer) => customer.id !== editing.id), total: list.total && list.total - 1 } : list);
+                    readAgainAfterSave();
+                  }
+                  throw error;
+                });
               if (updated) {
                 setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
+                readAgainAfterSave();
                 toast.show(updated.name);
               }
             }
-            closeEditor();
+            if (editorSession.current === created) finishEditor();
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
           <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
@@ -313,6 +401,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         </Tabs>}
       </DialogContent>
     </Dialog>
+    {question}
+    {refreshError && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center">
+      <RefreshFailedToast testID="customers-refresh-failed" title="Couldn't refresh." description={refreshError} />
+    </View>}
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">
       <CustomerSavedToast name={toast.name} />
     </View>}

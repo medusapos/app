@@ -41,7 +41,9 @@ export type RegisterClosureSubmitInput = RegisterClosureSubmitV8Payload & { cont
   /** Contract 3 with unsyncedCount 0, or a false unsynced claim (the server holds every orderIds sale): the server's expected figures, which then decide the approval gate (ADR 0023). */
   serverExpected?: () => Promise<Record<string, number> | undefined>
   /** Under the same condition: the session's applied refunds, which replace a differing periodRefundsTotalMinor (#544). */
-  serverRefundsTotalMinor?: () => Promise<number | undefined> }
+  serverRefundsTotalMinor?: () => Promise<number | undefined>
+  /** The held payments no earlier closure named, as the orders the server holds record them (#2020). The server's expected figures use the same list. */
+  recordedHeld?: (held: HeldPayment[]) => Promise<HeldPayment[]> }
 
 export interface RegisterSessionTransitionPayload {
   sessionId: string; status: 'open' | 'counting' | 'closed'; at: string;

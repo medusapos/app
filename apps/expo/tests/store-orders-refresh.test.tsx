@@ -155,6 +155,25 @@ it.each([3, 5])('rereads %i listed pages up to the first 100 orders', async page
   expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: Math.min(100, 25 * pages) });
 });
 
+it.each([1, 2])('refreshes the %i loaded pages after the next page fails', async loadedPages => {
+  listOrders.mockResolvedValueOnce({ ...page(order('1')), hasMore: true });
+  const { result } = mount();
+  await advance(0);
+  if (loadedPages === 2) {
+    listOrders.mockResolvedValueOnce({ ...page(order('2')), hasMore: true });
+    await act(async () => result.current.loadMore());
+  }
+  listOrders.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => result.current.loadMore());
+  expect(result.current).toMatchObject({ moreFailed: true, failure: null, loaded: true, hasMore: true });
+  const changed = result.current.orders.map(o => ({ ...o, status: 'completed' }));
+  listOrders.mockResolvedValueOnce(page(...changed));
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: loadedPages * 25 });
+  expect(result.current.orders).toEqual(changed);
+  expect(result.current.moreFailed).toBe(true);
+});
+
 it('shows a saved note of an order whose details were never read, and nothing else of it', async () => {
   vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
   const { result } = mount();

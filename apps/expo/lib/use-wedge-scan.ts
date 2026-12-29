@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Platform, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
-import { analyzeScanTrace, createWedgeDetector, stripBoundary, WEDGE_END_OF_SCAN_MS, type TraceKey } from '@tallyui/pos';
+import { Platform } from 'react-native';
+import { analyzeScanTrace, createWedgeDetector, stripBoundary, useWedgeRule, WEDGE_END_OF_SCAN_MS, type TraceKey } from '@tallyui/pos';
 import type { ScannerSettings } from './scanner-settings';
 
 // WCPOS v2's too-short-feedback.ts limits keyboard scanner warnings across screens.
@@ -24,15 +24,17 @@ export function stripScanAffixes(raw: string, settings: ScannerSettings): string
   return stripBoundary(Array.from(raw), { threshold: settings.avgKeyMs, prefix: settings.prefix, suffix: settings.suffix });
 }
 
-// Listen for keyboard-wedge scans on document only while active; native is a no-op. On web, ignore editable
+// Listen for keyboard-wedge scans on window, in capture, only while active; native hears none. On web, ignore editable
 // targets, modifier shortcuts and key repeats. TallyUI delivers the burst once it settles, with or without Enter;
-// settings.minChars applies after the detector strips the prefix and suffix.
+// settings.minChars applies after the detector strips the prefix and suffix. TallyUI's keypads judge keys by the
+// wedge rule, which stays on while the listener is off: a sheet that turns the listener off can have keypads of its own.
 export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void,
   onTimedScan?: (code: string, startedAtMs: number) => void): void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
   const onTimedScanRef = useRef(onTimedScan); onTimedScanRef.current = onTimedScan;
   const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
+  useWedgeRule({ threshold: settings.avgKeyMs, gapRule: 'every', minChars: settings.minChars });
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
     let lastKeyMs = -Infinity, brokenStartMs: number | undefined;
@@ -70,8 +72,8 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
         event.stopPropagation();
       }
     };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => { detector.dispose(); document.removeEventListener('keydown', onKeyDown, true); };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => { detector.dispose(); window.removeEventListener('keydown', onKeyDown, true); };
   }, [active]);
 }
 
@@ -82,12 +84,12 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'C
 // stripped code when Enter ends a buffer that counts as a scan. Any other named key (Backspace, arrows, Tab…)
 // empties the buffer, so an edit can never leave a stale one behind.
 export function useWedgeScanField(settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void):
-  (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => void {
+  (event: { nativeEvent: { key: string; timeStamp?: number } }) => void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
   const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const trace = useRef<TraceKey[]>([]);
-  return useCallback((event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
+  return useCallback((event: { nativeEvent: { key: string; timeStamp?: number } }) => {
     const key = event.nativeEvent.key;
     if (MODIFIER_KEYS.has(key)) return;
     if (key === 'Enter') {

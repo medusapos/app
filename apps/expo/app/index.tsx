@@ -12,7 +12,7 @@ import {
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, inCategory, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, productSortValue, searchProducts, sortProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Order, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -40,7 +40,7 @@ import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offl
 import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
-import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { ScanToast, scanAddedDescription, scanMiss, useScanToast } from '../components/scan-toast';
 import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
 import { useReleaseApproval } from '../components/release-approval';
 import { countScanMatches, findScanTarget } from '../lib/scan-code';
@@ -54,6 +54,7 @@ import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
+import { useParkedDiscard, type SwitchRefusal } from '../components/parked-discard';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
@@ -68,6 +69,7 @@ import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
 } from '../components/register';
 import { StripHeightContext } from '../components/store-refused';
+import { TenderBackStep } from '../components/tender-back-step';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
@@ -75,6 +77,8 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, READER_UNCHECKED, readerUnchecked, rereadStoreTerminal, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
+import { heldSettings } from '../lib/held-settings';
+import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -116,9 +120,10 @@ import { DEFAULT_SPLIT_RATIO, loadSplitRatio, saveSplitRatio } from '../lib/spli
 import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
-import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
+import { buildReopenCart, reopenLeftOut, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useIsPhoneWindow } from '../lib/use-is-phone';
+import { useWedgeScanField } from '../lib/use-wedge-scan';
 import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { usePaidHaptic } from '../lib/use-paid-haptic';
@@ -240,16 +245,25 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
-  const { parked } = useParkedSales(drafts);
+  const parkedSales = useParkedSales(drafts, orders ? { cash: { earlierCash: register.actions, orders, currency: pricing.currency } } : undefined);
+  const { parked } = parkedSales;
   const openCarts = useMemo(() => openCartCounts(parked), [parked]);
   // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
   const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
-  const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
+  // `leftOut`: no refusal, but what a reopened sale left behind. One state for both, so the newest stands.
+  const [switchRefusal, setSwitchRefusal] = useState<(SwitchRefusal & { leftOut?: true }) | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
   // app's own guard, or a sale parked mid-close is in neither the close's drafts read nor its live-sale read.
-  const switchSale = async (id: string | null) => { if (register.closing) return REGISTER_CLOSING; customerGeneration.current++; return sale.switchSale(id); };
-  const switchTo = (id: string | null) => void switchSale(id).then(setSwitchRefusal);
+  // Every switch replaces the refusal, whoever asked for it: the Discard sale button belongs to the last one.
+  const switchSale = async (id: string | null) => {
+    if (!register.closing) customerGeneration.current++;
+    const text = register.closing ? REGISTER_CLOSING : await sale.switchSale(id);
+    // Pressing the reopened sale's own tab keeps its line; a real switch drops it by the sale's id (below).
+    setSwitchRefusal((shown) => text !== null ? { id, text, pricing } : shown?.leftOut ? shown : null);
+    return text;
+  };
+  const switchTo = (id: string | null) => void switchSale(id);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [addressCustomerId, setAddressCustomerId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -372,7 +386,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // which asks first: the open sale has no copy to restore.
   const [voidOpen, setVoidOpen] = useState(false);
   const [backRequest, setBackRequest] = useState(0);
-  const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.length === 0;
+  const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.every(leg => leg.status === 'voided' && !leg.locked && !leg.partial);
   const checkout = {
     onCheckout: () => {
       if (online) refreshRegions();
@@ -414,8 +428,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl),
   })));
-  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(defaultStorage(), session.baseUrl);
-  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(defaultStorage(), session.baseUrl);
+  const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(heldSettings, session.baseUrl);
+  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(heldSettings, session.baseUrl);
   const onViewStateError = (error: unknown) => console.warn('Could not load or save the catalogue view:', error);
   const onViewStateChange = (change: CatalogueViewState) => {
     const next = withCatalogueSort(change);
@@ -423,6 +437,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     try { saveCatalogueView(defaultStorage(), session.baseUrl, next); } catch (error) { onViewStateError(error); }
   };
   const [cartOpen, setCartOpen] = useState(false);
+  // The cart shows why it refused a product; out of sight, a toast says it instead.
+  const cartHidden = ordersListOpen || (phone && !cartOpen);
   const previousStage = useRef(sale.stage.kind);
   useEffect(() => {
     if (phone && previousStage.current === 'tender' && sale.stage.kind === 'cart') setCartOpen(true);
@@ -474,23 +490,39 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Orders' Reopen (lib/reopen-order.ts): taken once, when the catalogue has loaded, as a new tab with the order's lines
   // at today's catalogue prices and its customer; a refusal shows where a tab switch's does and identifies a partial tab.
   const reopenRequest = useReopenRequest();
+  const ownReopen = reopenRequest?.storeUrl === session.baseUrl ? reopenRequest : null;
+  const reopenWaiting = ownReopen && !catalogueLoaded ? `Order #${ownReopen.order.reference} opens here once the products have loaded.` : null;
   useEffect(() => {
-    if (!reopenRequest || !entries.length || pullState === 'syncing' || pullState === 'connecting') return;
+    if (!ownReopen) return;
+    setSwitchRefusal(null);
+    if (reopenWaiting && phone) setCartOpen(true);
+  }, [ownReopen]); // Once per request: a cashier who closes the cart while it waits isn't sent back.
+  // What a reopened sale left behind shows on that sale only: the first commit with the line has the new sale's id.
+  const leftOutOn = useRef<{ line: SwitchRefusal; orderId: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!switchRefusal?.leftOut) return;
+    if (leftOutOn.current?.line !== switchRefusal) leftOutOn.current = { line: switchRefusal, orderId };
+    else if (leftOutOn.current.orderId !== orderId) setSwitchRefusal(null);
+  }, [switchRefusal, orderId]);
+  useEffect(() => {
+    if (!reopenRequest || !catalogueLoaded) return;
     const order = takeReopen(session.baseUrl); if (!order) return;
-    const refuse = (message: string) => { setSwitchRefusal(message); if (phone) setCartOpen(true); };
+    const refuse = (text: string) => { setSwitchRefusal({ id: null, text }); if (phone) setCartOpen(true); };
     const cart = buildReopenCart(order, (variantId) => entries.find(({ variant }) => variant.id === variantId),
       { taxIds: (sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION });
     if (typeof cart === 'string') { refuse(cart); return; }
     if (counting) { refuse(REGISTER_CLOSING); return; }
     void sale.switchSale(null).then((refused) => {
       if (refused !== null) { refuse(refused); return; }
-      setSwitchRefusal(refused);
+      setSwitchRefusal(null);
       // Two lines of one variant land on one cart line, so its quantity is their sum.
       const quantities = new Map<string, number>();
+      let leftOut = reopenLeftOut(order);
       for (const { entry, quantity } of cart.lines) {
         const added = add(entry);
         if (typeof added !== 'object') {
           refuse(`Reopened only part of order #${order.reference}: ${typeof added === 'string' ? added : REGISTER_CLOSING}`);
+          leftOut = null;
           break;
         }
         const total = (quantities.get(added.lineId) ?? 0) + quantity; quantities.set(added.lineId, total);
@@ -502,6 +534,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         sale.setCustomer(customer);
         sale.setTaxIds(taxIds);
       } else sale.setCustomer(cart.customer);
+      if (leftOut !== null) setSwitchRefusal({ id: null, text: leftOut, leftOut: true });
       if (phone) setCartOpen(true);
     });
   }, [reopenRequest, entries, pullState]); // On a request (or the catalogue and pull it waits for), not on every sale change.
@@ -510,10 +543,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueSyncing = pullState === 'syncing' || pullState === 'connecting';
   const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
-    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, taxClasses,
+    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, pricing, taxClasses,
       status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, refreshStock, syncing: catalogueSyncing,
       lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, sorted, traits, pricing.currency, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
+  }, [session.baseUrl, sorted, traits, pricing, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
     lastSyncedAt, pullState, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();
@@ -532,6 +565,23 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
+  const searchEnter = useRef<{ event: KeyboardEvent; scanned: boolean } | null>(null);
+  const onSearchKey = useWedgeScanField(scannerSettings, () => {
+    if (searchEnter.current) searchEnter.current.scanned = true;
+  });
+  const captureSearchKeys = Platform.OS === 'web' && wedgeActive && {
+    onKeyDownCapture(event: React.KeyboardEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLInputElement && event.target.closest('[data-testid="catalogue-search"]'))) return;
+      searchEnter.current = event.key === 'Enter' ? { event: event.nativeEvent, scanned: false } : null;
+      onSearchKey(event);
+    },
+  };
+  const consumeSearchScan = () => {
+    // Catalogue submits synchronously. An Enter it ignored is no longer dispatching when a tile is tapped.
+    const enter = searchEnter.current;
+    searchEnter.current = null;
+    return !!enter?.scanned && enter.event.eventPhase !== Event.NONE;
+  };
   const cameraHeight = useCameraHeight(defaultStorage(), session.baseUrl, session.email, scannerSettings.cameraHeight);
   const onTooShort = (code: string) => {
     if (counting) return scanToast.show({ kind: 'counting' });
@@ -546,8 +596,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no camera API.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
-  const printing = usePrintingSettings(defaultStorage(), session.baseUrl, session.email);
-  const cartSettings = useCartSettings(defaultStorage(), session.baseUrl, session.email);
+  const printing = usePrintingSettings(heldSettings, session.baseUrl, session.email);
+  const cartSettings = useCartSettings(heldSettings, session.baseUrl, session.email);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
@@ -566,7 +616,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return sale.addTender({ ...input, reference: clampText(reference, REFERENCE_MAX) });
   } };
   const tender = useTender(tenderSale, methods);
-  const { approve: approveRelease, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
+  const { approve: approveRelease, ask: askApproval, dialog: releaseApprovalDialog } = useReleaseApproval(networkOnline && online);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string, symbology?: string) => {
@@ -574,10 +624,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code, symbology);
     // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: online ? 'not-found' : 'unavailable', code }); return; }
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show(scanMiss(pullState, code)); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
-    if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
+    if (!hit.sellable) { setCatalogueQuery(code); showAdded(entry, add(entry), true); return; }
     const count = countScanMatches(entries, code);
     if (count > 1) {
       playScanFeedback(scannerSettings, 'failure');
@@ -591,23 +641,28 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       scanToast.show({ kind: 'out-of-stock', name: scanName(entry), code });
       return;
     }
-    playScanFeedback(scannerSettings, 'success');
     const added = add(entry);
     if (typeof added === 'object') clearCatalogueQuery();
-    showAdded(entry, added);
+    showAdded(entry, added, true);
   };
   const scanName = (entry: Parameters<typeof add>[0]) =>
     scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1);
-  const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
+  const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>, scanned: boolean) => {
+    if (scanned) playScanFeedback(scannerSettings, typeof added === 'object' ? 'success' : 'failure');
     if (typeof added === 'object') scanToast.show({ kind: 'added', description: scanName(entry) });
+    else if (cartHidden) scanToast.show({ kind: 'add-failed', name: scanName(entry), reason: added });
     else scanToast.clear();
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
   const onCatalogueSelect = (entry: Parameters<typeof add>[0]) => {
-    if (counting) { scanToast.show({ kind: 'counting' }); return; }
+    const scanned = consumeSearchScan();
+    if (counting) {
+      if (scanned) playScanFeedback(scannerSettings, 'failure');
+      scanToast.show({ kind: 'counting' }); return;
+    }
     const added = add(entry);
     const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
-    if (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id) showAdded(entry, added);
+    if (scanned || (typeof added !== 'object' && cartHidden) || (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id)) showAdded(entry, added, scanned);
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
@@ -671,6 +726,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
   const clock = getCalendars()[0]?.uses24hourClock;
   const hour12 = clock == null ? undefined : !clock;
+  const parkedDiscard = useParkedDiscard({ refusal: switchRefusal, setRefusal: setSwitchRefusal, drafts, sales: parkedSales, sale, register, ask: askApproval,
+    online: networkOnline && online, pluginContract: session.capabilities?.pluginContract ?? 0, switchSale, pricing, hour12 });
   // The order store may still be opening when a sale reaches tender (ADR 0015's backstop can take up to 10 s):
   // Complete would have nothing to save to, so the tender pane waits for it, live, instead. Cart and the
   // catalogue don't need a store to add lines, so only this pane is gated.
@@ -682,7 +739,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       {uncheckedCard && <Text testID="tender-reader-unchecked" className="px-4 py-1 text-sm text-muted-foreground">{READER_UNCHECKED}</Text>}
-      <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender tender={tender} sale={tenderSale} methods={methods} ledger={phone && sale.order.payments.length > 0} back={!phone} backRequest={backRequest} percentSplit confirmVoid pinnedAction
         // The till setting controls whether the final payment completes the sale and is on by default.
         completeOnPaid={cartSettings.settings.completeOnPaid}
         legNote={legNote} drivers={drivers} approveRelease={approveRelease} onOpenReaderSettings={openReaderSettings}
@@ -789,6 +846,22 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onViewStateChange({ ...viewState, categoryId: next.categoryId, sort: nextSort });
     }
   };
+  // Clear all, and the empty list's Clear filters. In Stock is set back even when it looks unchanged here: Catalogue's own
+  // clear, just before this runs, may have switched it off.
+  const clearAllFilters = () => {
+    onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
+    setInStock(initialInStock.current);
+  };
+  // v2's sentence for a search or filters that find nothing (AUDIT 3). An open category tile is the place, not a filter.
+  const emptyPlace = productSettings.browse === 'tiles' && labels.category !== null ? viewState.categoryId : null;
+  const placeCount = useMemo(() => emptyPlace === null ? sorted.length
+    : sorted.filter((doc) => inCategory(doc, emptyPlace, catalogueTraits)).length, [sorted, emptyPlace, catalogueTraits]);
+  const noResults = sorted.length > 0 && (catalogueQuery.trim() !== '' || activeFilterCount > 0) ? {
+    title: catalogueEmptyTitle({ query: catalogueQuery, category: productSettings.browse === 'chips' ? labels.category : null, onSale,
+      inStock: filters.inStock && !initialInStock.current, tag: labels.tag, collection: labels.collection,
+      place: emptyPlace === null ? null : labels.category, count: placeCount }),
+    onClear: clearAllFilters,
+  } : undefined;
   // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
   // the panel starts.
   const [settingsSheet, setSettingsSheet] = useState<ProductSettingsSheet>('closed');
@@ -843,20 +916,25 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
     {/* tileLayout: v2's poster tile, the picture or its initial with the words over its foot (AUDIT 3). */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
-    <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
+    <View testID="catalogue-area" {...captureSearchKeys} className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
-      pullError={error}
+      pullError={error} noResults={noResults}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
       onCodeMiss={(code) => {
-        if (counting) { scanToast.show({ kind: 'counting' }); return; }
+        const scanned = consumeSearchScan();
+        if (counting) {
+          if (scanned) playScanFeedback(scannerSettings, 'failure');
+          scanToast.show({ kind: 'counting' }); return;
+        }
         const hit = findScanTarget(entries, allEntries, code)?.entry;
-        if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
-        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: online ? 'not-found' : 'unavailable', code });
+        if (hit) { showAdded(hit, add(hit), scanned); clearCatalogueQuery(); return; }
+        if (scanned) playScanFeedback(scannerSettings, 'failure');
+        if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show(scanMiss(pullState, code));
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
@@ -872,10 +950,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       }} termPills={termPills} termPicks={termPicks}
       filterBarAccessory={<>
         {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
-        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={() => {
-          onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
-          if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
-        }}><UiText>Clear all</UiText></Button>}
+        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={clearAllFilters}><UiText>Clear all</UiText></Button>}
         <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames} query={catalogueQuery}
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
@@ -967,7 +1042,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
           cartSide={cartSettings.settings.cartSide} phone={phone} online={online}
-          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} storeBaseUrl={session.baseUrl} />
+          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency).catch(error => {
+            if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+            return null;
+          })} storeBaseUrl={session.baseUrl} />
         <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
     </View>
@@ -989,7 +1067,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     openToast={registerOpenToast}
     pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
-    {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal}</Text> : null}
+    {switchRefusal && !switchRefusal.leftOut ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal.text}</Text>
+      : switchRefusal || reopenWaiting ? <Text testID={switchRefusal ? 'reopen-left-out' : 'reopen-waiting'} role="status" accessibilityLiveRegion="polite"
+        className="px-3 py-1 text-muted-foreground">{switchRefusal?.text ?? reopenWaiting}</Text> : null}
+    {parkedDiscard.button}
     {voidOpen && <AlertDialog open onOpenChange={(next) => { if (!next) setVoidOpen(false); }}>
       <AlertDialogContent testID="cart-void-dialog">
         <AlertDialogHeader><AlertDialogTitle>Void this sale?</AlertDialogTitle></AlertDialogHeader>
@@ -1200,7 +1281,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     router[method]({ pathname: href, params: { saleId: failedPrint.saleId, view: 'receipt' } });
   };
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
-  const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
+  const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 min-h-0 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
     {columnHeader}
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
@@ -1214,6 +1295,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View>;
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
+      {parkedDiscard.panel}
+      {/* Only on the till's own path: the router must hear a Back that comes from another area. */}
+      {phoneTender && pathname === '/' && <TenderBackStep onBack={requestTenderBack} />}
       {releaseApprovalDialog}
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
@@ -1276,7 +1360,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* v2's Panel position applies only to the split. */}
           {!phone ? <ResizableSplit testID="till-panels" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
             start={tillStart} end={tillEnd} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
-          : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
+          : sale.stage.kind === 'tender' ? <View className="flex-1 min-h-0 bg-card">
             {/* Phone: Pay by item is TallyUI's Pick items toggle in the pane (pickList), with no bill beside it. */}
             {tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
+import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import {
   DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TABLE_COLUMN_CHOICES, TILE_FIELDS, UNDER_NAME_LINES, type CatalogueViewState, type TileField,
 } from '@tallyui/pos';
 import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
+import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 import { FilterBarSheet, type FilterBarOptions } from './filter-bar-sheet';
 
@@ -86,11 +87,8 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             })}
           </View>
           <View className="flex-row items-center gap-3">
-            {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
-                items-center would center the thumb and the "on" translate would push it past the track. */}
-            <Switch size="sm" testID="product-settings-out-of-stock" className="flex-row" aria-labelledby="product-settings-out-of-stock-label"
-              checked={showOutOfStock} onCheckedChange={onShowOutOfStockChange} />
-            <Label nativeID="product-settings-out-of-stock-label">Show out-of-stock products</Label>
+            <LabelledSwitch testID="product-settings-out-of-stock" checked={showOutOfStock}
+              onCheckedChange={onShowOutOfStockChange}>Show out-of-stock products</LabelledSwitch>
           </View>
           <View testID="product-settings-filter-bar" className="gap-4">
             <Text>Filter bar</Text>
@@ -135,26 +133,24 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           </ToggleGroup>
           <Text>Tile Fields</Text>
           {TILE_FIELDS.map((field) => <View key={field} className="flex-row items-center gap-3">
-            <Switch size="sm" testID={`product-settings-tile-field-${field}`} className="flex-row" aria-labelledby={`product-settings-tile-field-${field}-label`}
-              checked={settings.tileFields[field]}
-              onCheckedChange={(on) => save({ ...settings, tileFields: { ...settings.tileFields, [field]: on } })} />
-            <Label nativeID={`product-settings-tile-field-${field}-label`}>{TILE_FIELD_LABELS[field]}</Label>
+            <LabelledSwitch testID={`product-settings-tile-field-${field}`} checked={settings.tileFields[field]}
+              onCheckedChange={(on) => save({ ...settings, tileFields: { ...settings.tileFields, [field]: on } })}>{TILE_FIELD_LABELS[field]}</LabelledSwitch>
           </View>)}
           {/* v2's Columns form shows on every device. */}
           <View testID="product-settings-columns" className="gap-4">
             <Text>Columns</Text>
             <Text>Product Name</Text>
             {UNDER_NAME_LINES.map((line) => <View key={line} className="flex-row items-center gap-3 pl-6">
-              <Switch size="sm" testID={`product-settings-under-name-${line}`} className="flex-row" aria-labelledby={`product-settings-under-name-${line}-label`}
-                checked={settings.tableColumns.underName[line]}
-                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, underName: { ...settings.tableColumns.underName, [line]: on } } })} />
-              <Label nativeID={`product-settings-under-name-${line}-label`}>{COLUMN_LABELS[line]}</Label>
+              <LabelledSwitch testID={`product-settings-under-name-${line}`} checked={settings.tableColumns.underName[line]}
+                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, underName: { ...settings.tableColumns.underName, [line]: on } } })}>
+                {COLUMN_LABELS[line]}
+              </LabelledSwitch>
             </View>)}
             {TABLE_COLUMN_CHOICES.map((column) => <View key={column} className="flex-row items-center gap-3">
-              <Switch size="sm" testID={`product-settings-column-${column}`} className="flex-row" aria-labelledby={`product-settings-column-${column}-label`}
-                checked={settings.tableColumns.show[column]}
-                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, show: { ...settings.tableColumns.show, [column]: on } } })} />
-              <Label nativeID={`product-settings-column-${column}-label`}>{COLUMN_LABELS[column]}</Label>
+              <LabelledSwitch testID={`product-settings-column-${column}`} checked={settings.tableColumns.show[column]}
+                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, show: { ...settings.tableColumns.show, [column]: on } } })}>
+                {COLUMN_LABELS[column]}
+              </LabelledSwitch>
             </View>)}
           </View>
         </ScrollView>

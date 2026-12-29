@@ -583,6 +583,7 @@ describe('PaidFooter', () => {
     await act(async () => { fail(new Error('canvas')); });
     expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(screen.getByTestId('paid-pdf-status').getAttribute('role')).toBe('alert');
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');

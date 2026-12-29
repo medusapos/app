@@ -204,7 +204,10 @@ test('a POS manager changes a name, a SKU, a category and a status in the produc
     await sheet('input-sku').fill(`${sku}-B`);
     await sheet('save-sku').click();
     await expect.poll(async () => (await stored()).variants[0].sku).toBe(`${sku}-B`);
+    // The store has the SKU before the sheet has finished saving it; the next row is changed after that (#1997).
+    await expect(sheet('busy')).toHaveCount(0);
     await sheet(`category-${category}`).click();
+    await expect(sheet(`category-${category}`)).toHaveAttribute('aria-checked', 'true');
     await sheet('save-categories').click();
     await expect.poll(async () => (await stored()).categories.length).toBe(1);
     await sheet('status-select').click();
@@ -228,8 +231,9 @@ test('a POS cashier sees no input in the product sheet, and the store refuses th
     for (const field of ['name', 'sku', 'categories']) {
       await expect(sheet.getByTestId(`product-edit-sheet-readonly-${field}`)).toContainText('Not editable from the till.');
     }
-    // TallyUI draws a Status row only for a login that may change it.
-    await expect(sheet.getByTestId('product-edit-sheet-row-status')).toHaveCount(0);
+    // The status withOwnProduct creates, as text: only a login that may change it gets the select.
+    await expect(sheet.getByTestId('product-edit-sheet-row-status')).toHaveCount(1);
+    await expect(sheet.getByTestId('product-edit-sheet-readonly-status')).toContainText('Published');
     await expect(inputs).toHaveCount(0);
     const login = await fetch(`${backend}/auth/user/emailpass`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cashier),

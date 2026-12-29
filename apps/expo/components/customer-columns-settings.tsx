@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
@@ -47,11 +48,8 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
                 {...gripProps(id)}>
                 <GripVerticalIcon size={16} />
               </View>
-              {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
-                  items-center would center the thumb and the "on" translate would push it past the track. */}
-              <Switch size="sm" testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={last}
-                onCheckedChange={(on) => save({ ...settings, [id]: on })} />
-              <Label nativeID={`${testID}-label`}>{label}</Label>
+              <LabelledSwitch testID={testID} checked={settings[id]} disabled={last}
+                onCheckedChange={(on) => save({ ...settings, [id]: on })}>{label}</LabelledSwitch>
             </View>;
           })}
           <Text className="mt-4 px-2 text-muted-foreground">At least one column always shows.</Text>

@@ -5,7 +5,7 @@ import { useContext } from 'react';
 import { createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
+import { ConnectorUnauthorizedError, formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { Cart, orderReference, Receipt, Tender } from '@tallyui/components';
@@ -21,6 +21,7 @@ import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../
 import { savePrintingSettings } from '../lib/printing-settings';
 import { fetchStoreSettings, loadCachedSettings, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { useSession } from '../lib/session-context';
+import * as couponReads from '../lib/store-coupons';
 import { sessionFixture } from './session-fixture';
 import { capabilities } from './pos-connector-mock';
 import ProductsScreen from '../app/index';
@@ -398,6 +399,27 @@ describe('sale', () => {
   });
 });
 
+it.each([360, 1280])('pins Take and then Complete sale at %i px', async (width) => {
+  setWindowWidth(width);
+  saveCartSettings(localStorage, session.baseUrl, { ...DEFAULT_CART_SETTINGS, completeOnPaid: false }, session.email);
+  saveCachedSettings(localStorage, session.baseUrl, settings);
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: {} as RxCollection<PosOrder> });
+  shelf.products = [{ ...product, variants: [product.variants[0]] }];
+  try {
+    await act(async () => { render(<ProductsScreen />); });
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    if (width === 360) fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    const takeButton = screen.getByTestId('tender-take');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-take')).toBe(takeButton);
+    await act(async () => { fireEvent.click(takeButton); });
+    const complete = screen.getByTestId('tender-complete');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-complete')).toBe(complete);
+  } finally {
+    shelf.products = [];
+  }
+});
+
 describe('store settings on the POS screen', () => {
   it('renders cached settings immediately and keeps the POS, with no Offline line, when the fetch is unreachable', async () => {
     setWindowWidth(1280, 800);
@@ -484,6 +506,28 @@ describe('the paid screen network receipt', () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
   });
   afterEach(async () => { shelf.products = []; await db.close(); });
+
+  it.each([401, 500, 'forbidden rejection'])('C10/C11 Add Discount handles a coupon read failure (%s)', async failure => {
+    const signedIn = sessionFixture({ ...session, capabilities: { orderCreate: 6, coupons: true, pluginContract: 8 } });
+    vi.mocked(useSession).mockReturnValue(signedIn);
+    const read = vi.spyOn(couponReads, 'readStoreCoupons');
+    if (failure === 'forbidden rejection') read.mockRejectedValueOnce(new ConnectorUnauthorizedError('Forbidden', 403));
+    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
+      status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
+    }));
+    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    await screen.findByTestId('product-tile-Shirt');
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'SAVE' } });
+    expect(sheet.getByTestId('add-coupon-combobox').textContent).toContain('SAVE');
+  });
 
   async function completeSale(method: 'external' | 'cash') {
     await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });

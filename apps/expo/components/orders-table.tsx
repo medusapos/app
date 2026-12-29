@@ -17,6 +17,7 @@ import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
 import { ListSkeleton } from './list-skeleton';
+import { useTableColumnWidths } from './table-column-widths';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; toGiveBackMinor?: number; failed?: TillReopenFailure };
 
@@ -25,18 +26,16 @@ const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const FILTER_CHIP_CLASS = 'max-w-full self-start rounded-full border border-border h-8 flex-row items-center px-2.5';
 // The wide table follows v2's column weights. Compact rows reserve space for the status badge.
-const WIDE_CLASSES = {
-  status: 'flex-[1.6]', number: 'flex-1 items-center', customer: 'flex-1',
-  billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
-  date: 'flex-1', dateModified: 'flex-1', datePaid: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
-  total: 'flex-1 items-end tabular-nums', receipt: 'w-[46px] flex-none items-center', actions: 'w-10 flex-none items-end',
+// A column with a share of the free width can be resized; the others are fixed by their class.
+const WIDE_SHARES: Partial<Record<OrderedColumn, number>> = { status: 1.6, number: 1, customer: 1, billing: 2, shipping: 2,
+  date: 1, dateModified: 1, datePaid: 1, cashier: 1.4, register: 1, payment: 1, total: 1 };
+const COMPACT_SHARES: typeof WIDE_SHARES = { number: 1.5, customer: 1.2, billing: 1.5, shipping: 1.5,
+  date: 1.5, dateModified: 1.5, datePaid: 1.5, cashier: 1.1, register: 1.1, payment: 1.1, total: 1.1 };
+const WIDE_CLASSES: Partial<Record<OrderedColumn, string>> = {
+  number: 'items-center', note: 'w-[46px] flex-none items-center', createdVia: 'w-[46px] flex-none items-center',
+  total: 'items-end tabular-nums', receipt: 'w-[46px] flex-none items-center', actions: 'w-10 flex-none items-end',
 };
-const COMPACT_CLASSES = {
-  status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] items-center px-2', customer: 'flex-[1.2] px-2',
-  billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
-  date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', datePaid: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
-  total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-[46px] flex-none items-center px-2', actions: 'w-10 flex-none items-end px-2',
-};
+const COMPACT_CLASSES: typeof WIDE_CLASSES = { ...WIDE_CLASSES, status: 'w-[100px] flex-none' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address and Cashier; the detail sheet it opens shows both (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
@@ -118,7 +117,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const [reopens, setReopens] = useState(new Map<string, ReopenState>());
   const { width } = useWindowDimensions();
   const phone = width < PHONE_BREAKPOINT;
-  const columnClass = width >= 1024 ? WIDE_CLASSES : COMPACT_CLASSES;
+  const wide = width >= 1024;
+  const columnClass = (id: OrderedColumn) => wide ? WIDE_CLASSES[id] ?? '' : `${COMPACT_CLASSES[id] ?? ''} px-2`;
   useEffect(() => {
     for (const id of retrying.current) {
       if (!items.some(({ kind, order }) => kind === 'local' && order.id === id && order.syncStatus === 'rejected')) {
@@ -169,12 +169,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   });
   const keys = keyboard.onKeyDown ? keyboard : undefined;
   const visible = order.filter((id) => columns[id]);
+  // Both tables can be on screen at once, so the attention table's handles have their own ids.
+  const widths = useTableColumnWidths(onRetry ? 'orders-attention' : 'orders', visible, wide ? WIDE_SHARES : COMPACT_SHARES);
   // v2's orders/cells/actions.tsx gives the chevron sole control of opening on a fine pointer.
   const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
   const chipProps = (className?: string) => chevronOpens && !phone
     ? { accessibilityRole: 'button' as const, focusable: true,
         className: `${className ?? ''} web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2` }
     : { accessibilityRole: Platform.OS === 'web' ? undefined : 'button' as const, focusable: Platform.OS === 'web' ? false : undefined, className };
+  const receiptButtonProps = chipProps();
   // A plain View then: react-native-web's Pressable stops Enter on the row, and v2 still opens the focused row on Enter.
   const RowPress = (chevronOpens ? View : Pressable) as typeof Pressable;
   const loading = items.length === 0 && loadingLabel !== undefined;
@@ -237,7 +240,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
     const without = reopensWithoutCoupons(order);
     const notices = <OrderSyncNotices order={order} stuck={stuck}>
-    {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
+    {state?.failed && <TableText role="alert" testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
     {onResume && order.reopenedAt !== undefined && <>
       <TableText testID={`${row}-reopened`}>Reopened as a parked sale.</TableText>
       <Button size="sm" className="self-start" testID={`${row}-resume`} disabled={state?.busy} onPress={() => run(() => onResume(order))}>
@@ -315,24 +318,25 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const cellClass = (id: OrderedColumn) => `${columnClass[id]} justify-center py-1.5`;
+  const cellClass = (id: OrderedColumn) => `${columnClass(id)} justify-center py-1.5`;
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
   return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : fill ? ' grow' : ''}`}
     {...(loading && { accessibilityRole: 'progressbar', accessibilityLabel: loadingLabel, 'aria-busy': true })}
     style={sticky ? { overflow: 'clip' as ViewStyle['overflow'] } : undefined}>
-    <Table testID={testID} className="w-full">
+    <Table testID={testID} className={`w-full ${widths.tableClass}`}>
       <TableHeader style={sticky ? { display: 'contents' } : undefined}>
       <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((field) => {
           const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
-          if (field === 'note' || field === 'createdVia' || field === 'receipt' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
-          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>
+          if (field === 'note' || field === 'createdVia' || field === 'receipt' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass(field)} />;
+          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass(field)} {...widths.head(field, label)}>
             <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : field === 'number' ? 'text-center' : undefined}>{label}</TableText>
+            {widths.handle(field, label)}
           </TableHead>;
           const dir = active.field === field ? active.dir : null;
-          return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+          return <TableHead key={field} className={columnClass(field)} {...widths.head(field, label)} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`}
               className={`w-full flex-row items-center${field === 'total' ? ' justify-end' : field === 'number' ? ' justify-center' : ''}`}
               onHoverIn={() => setHoveredField(field)} onHoverOut={() => setHoveredField(null)}
@@ -344,12 +348,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   : <ChevronUpIcon size={14} className={dir ? 'text-foreground' : 'text-muted-foreground'} />}
               </View>}
             </Pressable>
+            {widths.handle(field, label)}
           </TableHead>;
         })}
       </TableRow></TableHeader>
       <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>
       {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>
-        {visible.map((field) => <TableCell key={field} className={columnClass[field]}>
+        {widths.cells((field) => <TableCell key={field} className={columnClass(field)}>
           <Skeleton testID="list-skeleton-line" shape="line" className="w-3/4" />
         </TableCell>)}
       </TableRow>) : items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
@@ -374,7 +379,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
                 onFocus: () => keys.focusFrom(item.key), ref })}
               className={`min-h-row flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
-              {visible.map((id) => { switch (id) {
+              {widths.cells((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`} className={cellClass(id)}>{statusBadge}</TableCell>;
               // v2's Order column shows a store order's bare number; labels, phone rows and till references keep the "#".
               case 'number': return <TableCell key={id} testID={`${row}-number`} className={cellClass(id)}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
@@ -448,8 +453,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={cellClass(id)}>
                 {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Tooltip delayDuration={150}>
                   <TooltipTrigger asChild>
-                    <Pressable testID={`${row}-receipt-button`} role={undefined}
-                      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                    <Pressable testID={`${row}-receipt-button`} role={undefined} {...receiptButtonProps}
+                      tabIndex={receiptButtonProps.focusable === false ? -1 : undefined}
                       accessibilityLabel={`Print receipt for order ${cells.number}`}
                       onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
                       <ReceiptIcon size={18} className="text-muted-foreground" />

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, cartLine, cartTab, discount, completeSale, expectSalesSynced, inventoryLevel, openRegisterPanel, ordersByClientId, productsTab, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartLine, cartTab, discount, completeSale, expectSalesSynced, inventoryLevel, openRegisterPanel, ordersByClientId, productsTab, credentials, sellBySku, setInventoryLevel, signIn, storeRegister, test } from './helpers';
 import { appliedResponse } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -119,6 +119,112 @@ test('a part-paid sale is set aside with its cash, survives a reload, and is fin
     await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
   }
 });
+
+const ROW_DISCARD = /^parked-discard-(?!confirm|cancel)/;
+// The store answers with its other price mode from here on, so a fee parked before has other figures (TallyUI#3203).
+async function flipPriceMode(page: Page) {
+  await page.route('**/admin/price-preferences*', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as { price_preferences: { is_tax_inclusive: boolean }[] };
+    await route.fulfill({ response, json: { ...body, price_preferences: body.price_preferences.map((entry) => ({ ...entry, is_tax_inclusive: !entry.is_tax_inclusive })) } });
+  });
+  // The first load reads the setting and keeps it; the second starts with it.
+  for (let load = 0; load < 2; load++) {
+    const read = page.waitForResponse((response) => response.url().includes('/admin/price-preferences'));
+    await page.reload();
+    await (await read).finished();
+    await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
+  }
+}
+
+// Parks E2E-1 and a fee with 10.00 cash on it, and opens the discard panel's cash question once the store's price mode moved.
+async function refusedWithCash(page: Page) {
+  await addE2E1(page);
+  await page.getByTestId('cart-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Add Fee', exact: true }).click();
+  const form = page.getByTestId('charge-form');
+  await form.getByLabel('Fee Name', { exact: true }).fill('Gift wrap');
+  await form.getByLabel('Amount', { exact: true }).fill('20.00');
+  await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
+  await page.getByTestId('cart-checkout').click();
+  await page.getByTestId('tender-method-cash').click();
+  const keypad = page.getByTestId('tender-keypad');
+  await keypad.getByRole('button', { name: 'Clear', exact: true }).click();
+  for (const digit of '1000') await keypad.getByRole('button', { name: digit, exact: true }).click();
+  await page.getByTestId('tender-take').click();
+  await expect(page.getByTestId('tender-headline')).toHaveText(/^Remaining/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('tender-pane')).toHaveCount(0);
+  await page.getByTestId('new-sale-tab').click();
+  await expect(page.getByTestId('cart-empty')).toBeVisible();
+  await flipPriceMode(page);
+  await saleTabs(page).click();
+  await expect(page.getByTestId('open-sale-refusal')).toContainText('was not opened');
+  const button = page.getByTestId('open-sale-discard');
+  await expect(button).toHaveText('Discard sale');
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await attach(page, 'refused');
+  await button.click();
+  await page.getByTestId(ROW_DISCARD).click();
+  await expect(page.getByTestId(/^parked-discard-confirm-/)).toBeDisabled();
+  await attach(page, 'question');
+}
+async function attach(page: Page, state: string) {
+  const path = test.info().outputPath(`parked-discard-${state}.png`);
+  await page.screenshot({ path });
+  await test.info().attach(`parked-discard-${state}.png`, { path, contentType: 'image/png' });
+}
+
+for (const { answer, testID, context, expected, report } of [
+  { answer: 'kept', testID: /^parked-cash-kept-/, context: 'The cash of €10.00 stays in the drawer.', expected: 11000, report: /^closure-discarded-.*-kept$/ },
+  { answer: 'given back', testID: /^parked-cash-given-back-/, context: 'The cash of €10.00 was given back.', expected: 10000, report: /^closure-discarded-.*-given-back$/ },
+]) {
+  test(`a parked sale that no longer opens is discarded with its cash ${answer}, and the store takes the close at variance 0`, async ({ page }) => {
+    const closures = captureCommands<unknown>(page, 'register.closure.submit');
+    await signIn(page);
+    const { session } = await storeRegister();
+    await refusedWithCash(page);
+    await page.getByTestId(testID).click();
+    const confirm = page.getByTestId(/^parked-discard-confirm-/);
+    await confirm.click();
+    const dialog = page.getByTestId('approval-dialog');
+    await expect(dialog.getByTestId('approval-context')).toContainText(`Paid on it: €10.00. ${context}`);
+    // Escape leaves the manager's dialog only: the sale stays in the panel, and its question is asked again.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('parked-sales')).toBeVisible();
+    await expect(page.getByTestId('parked-sales-error')).toHaveCount(0);
+    await page.getByTestId(ROW_DISCARD).click();
+    await page.getByTestId(testID).click();
+    await confirm.click();
+    await dialog.getByTestId('approval-email').fill(credentials.email);
+    await dialog.getByTestId('approval-password').fill(credentials.password);
+    await attach(page, 'approval');
+    await dialog.getByTestId('approval-approve').click();
+    await expect(page.getByTestId('parked-sales')).toHaveCount(0);
+    await expect(saleTabs(page)).toHaveCount(0);
+    await expect(page.getByTestId('open-sale-refusal')).toHaveCount(0);
+    await expect(page.getByTestId('open-sale-discard')).toHaveCount(0);
+
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel-close').click();
+    const count = page.getByTestId('register-count');
+    await expect(count).toBeVisible();
+    await expect(page.getByTestId('count-partly-paid')).toHaveCount(0);
+    await expect(page.getByTestId('count-open-carts')).toHaveCount(0);
+    await count.getByTestId('count-amount').fill((expected / 100).toFixed(2));
+    await expect(count.getByTestId('count-result-word')).toHaveText('Exact');
+    await count.getByTestId('count-close').click();
+    // The closing report names the discarded sale, what became of its cash, and the manager.
+    const sheet = page.getByTestId('closure-sheet');
+    await expect(sheet.getByTestId(report)).toContainText('€10.00');
+    await expect(sheet.getByText(`Approved by ${credentials.email}`)).toBeVisible();
+    await expect.poll(() => closures.map(({ status }) => status), { timeout: 30_000 }).toEqual(['applied']);
+    const response = await fetch(`${backend}/tally/v1/registers/register-1/closures`, { headers: { Authorization: `Bearer ${await adminToken()}` } });
+    const stored = ((await response.json()).closures as { sessionId: string }[]).find(({ sessionId }) => sessionId === session!.id);
+    expect(stored).toMatchObject({ expected: { cash: expected }, counted: { cash: expected }, variance: { cash: 0 } });
+  });
+}
 
 test('an edited unit price settles in Medusa at the till\'s total with no warnings', async ({ page }) => {
   const token = await adminToken();

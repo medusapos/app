@@ -80,6 +80,38 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
 
+// The search box has the focus when the till opens, so the first scan of a sale lands in it. Classic tones: sine = added, square = not.
+test('a scan into the focused sale search sounds once, and a typed code stays silent', async ({ page }) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ playSound: true }));
+    const tones: string[] = [];
+    (window as Window & { __tones?: string[] }).__tones = tones;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when?: number) { tones[tones.length] = this.type; start.call(this, when); };
+  }, `medusapos.scanner.${backend.trim().replace(/\/+$/, '')}`);
+  const tones = () => page.evaluate(() => (window as Window & { __tones?: string[] }).__tones);
+  await signIn(page);
+  const search = page.getByPlaceholder('Search products', { exact: true });
+  await search.focus();
+
+  await wedgeScan(page, 'E2E-2', { enter: true });
+  await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
+  await expect(search).toHaveValue('');
+  expect(await tones()).toEqual(['sine']);
+
+  // Enter takes the focus out of the box on the web.
+  await search.focus();
+  await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
+  await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
+  expect(await tones()).toEqual(['sine', 'square']);
+
+  await search.fill('');
+  await search.pressSequentially('E2E-2', { delay: 80 });
+  await search.press('Enter');
+  await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('2');
+  expect(await tones()).toEqual(['sine', 'square']);
+});
+
 test('Enter in the sale search on a code that matches nothing shows Barcode not found and keeps the code', async ({ page }) => {
   await signIn(page);
   const search = page.getByPlaceholder('Search products', { exact: true });

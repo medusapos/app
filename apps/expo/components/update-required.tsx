@@ -44,6 +44,6 @@ export function UpdateRequired(props: { baseUrl: string; checking: boolean; fail
     primary={{ label: checking ? 'Checking…' : 'Check again', disabled: checking, onPress: onCheckAgain, testID: 'update-required-check-again' }}
     secondary={{ label: 'Sign out', onPress: onSignOut, testID: 'update-required-sign-out' }}>
     <Text className="text-center text-muted-foreground">Update @medusapos/medusa-plugin on the Medusa server and restart it, then check again.</Text>
-    {failed && <Text className="text-center text-destructive">Could not reach the store. Try again in a moment.</Text>}
+    {failed && <Text accessibilityRole="alert" className="text-center text-destructive">Could not reach the store. Try again in a moment.</Text>}
   </GateScreen>;
 }
