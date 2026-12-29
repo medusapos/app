@@ -332,6 +332,9 @@ describe('store settings flow', () => {
 
     it('T5 a discounted sale is taxed at the new rate on the discounted amount', async () => {
       storeSettings.mockResolvedValueOnce(at(250000)).mockResolvedValue(at(100000));
+      // Discounts need a store that takes them (order.create 2 or later).
+      vi.mocked(useSession).mockReturnValue({ ...signedIn(),
+        session: { ...session, capabilities: { orderCreate: 3, taxRounding: lineTaxRounding } } });
       await open();
       add();
       await pay();

@@ -553,7 +553,7 @@ describe('the paid screen network receipt', () => {
 
   it('a different store total shows over the receipt and the next cart, not over a payment, and opens the order', async () => {
     const view = await completeSale('external');
-    await screen.findByTestId('paid-receipt');
+    await screen.findByTestId('paid-pane');
     expect(screen.queryByTestId('total-differs-toast')).toBeNull();
     const order = await answerDiffers(view);
     const toast = () => screen.queryByTestId('total-differs-toast');
@@ -574,7 +574,7 @@ describe('the paid screen network receipt', () => {
 
   it('T16 a sale the store answered before the Sale screen opened shows no message', async () => {
     const view = await completeSale('external');
-    await screen.findByTestId('paid-receipt');
+    await screen.findByTestId('paid-pane');
     view.unmount();
     const reopened = render(<></>);
     await answerDiffers(reopened);

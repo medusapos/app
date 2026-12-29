@@ -20,7 +20,7 @@ const answered = (order: PosOrder, serverMinor?: number, displayId: string | nul
 const alert = () => screen.queryByTestId('total-differs-toast');
 const text = () => alert()?.textContent;
 const TITLE = "The store's total is different";
-const says = (paid: string, store: string, sale = 'Order #7') => `${TITLE}${sale}: the customer paid ${paid}, the store's total is ${store}.Open order`;
+const says = (paid: string, store: string, sale = 'Order #7') => `${TITLE}${sale}: the customer paid ${paid}, the store's total is ${store}.Open order✕`;
 
 it.each([['lower', 1320, '€13.20'], ['higher', 1560, '€15.60']])('T12 a store total %s than the sale names both, the right way round', (_which, serverMinor, store) => {
   const view = render(<Host sales={[waiting('a')]} />);
@@ -57,7 +57,7 @@ it('T15 counts several unread sales in one message, and its button opens Orders 
   view.rerender(<Host sales={[answered(a, 1320), b, c]} />);
   view.rerender(<Host sales={[answered(a, 1320), answered(b, 1320), c]} />);
   expect(screen.getAllByRole('alert')).toHaveLength(1);
-  expect(text()).toBe(`${TITLE}2 sales have a different total in the store. Open Orders to see them.Open Orders`);
+  expect(text()).toBe(`${TITLE}2 sales have a different total in the store. Open Orders to see them.Open Orders✕`);
   fireEvent.click(screen.getByTestId('total-differs-open'));
   expect(onOpen).toHaveBeenLastCalledWith(undefined);
   expect(alert()).toBeNull();
