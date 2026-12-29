@@ -532,12 +532,55 @@ describe('the paid screen network receipt', () => {
   });
 
   async function completeSale(method: 'external' | 'cash') {
-    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod(method);
     await act(async () => { take(); });
+    return view;
   }
+
+  /** The store answers the finished sale with another total. */
+  async function answerDiffers(view: ReturnType<typeof render>, serverMinor = 1375) {
+    const order = vi.mocked(useOutboxContext().record).mock.calls[0]![0];
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [{ ...order, syncStatus: 'applied',
+      serverRefs: { orderId: 'order_7', displayId: '7', totalMinor: serverMinor },
+      warnings: [{ code: 'total_mismatch', expectedMinor: order.totalMinor, serverMinor }] }] });
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    return order;
+  }
+
+  it('a different store total shows over the receipt and the next cart, not over a payment, and opens the order', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-receipt');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+    const order = await answerDiffers(view);
+    const toast = () => screen.queryByTestId('total-differs-toast');
+    expect(toast()!.textContent).toContain("Order #7: the customer paid €15.63, the store's total is €13.75.");
+    // The receipt's toast host stays off the paper.
+    expect(toast()!.closest('[data-print="hide"]')).toBeTruthy();
+    await act(async () => { click('New sale'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    expect(toast()).toBeNull();
+    await act(async () => { click('Back'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('total-differs-open'));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/orders', params: { saleId: order.id } });
+    expect(toast()).toBeNull();
+  });
+
+  it('T16 a sale the store answered before the Sale screen opened shows no message', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-receipt');
+    view.unmount();
+    const reopened = render(<></>);
+    await answerDiffers(reopened);
+    await screen.findByTestId('product-tile-Shirt');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+  });
 
   it("the cart follows the store's name for the rate; the paid receipt and the paid bill keep the sale's", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'standard');
