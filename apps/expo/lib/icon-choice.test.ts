@@ -48,6 +48,14 @@ describe('icon-choice', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('says whether the choice was stored', () => {
+    const storage = fakeStorage();
+    expect(chooseIcons(storage, 'hugeicons')).toBe(true);
+    expect(chooseIcons({ ...storage, setItem: () => { throw new Error('denied'); } }, 'phosphor')).toBe(false);
+    expect(loadIconChoice(storage)).toBe('hugeicons');
+    expect(chooseIcons(null, 'phosphor')).toBe(false);
+  });
+
   it('draws Match theme from Tabler and each family from its own set', () => {
     expect(iconSetFor('auto')).toBe(ICON_SETS.tabler);
     expect(iconSetFor('tabler')).toBe(ICON_SETS.tabler);

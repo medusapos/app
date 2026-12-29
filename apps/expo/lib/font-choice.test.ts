@@ -51,6 +51,14 @@ describe('font-choice', () => {
     chooseFont(storage, 'system');
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it('says whether the choice was stored', () => {
+    const storage = fakeStorage();
+    expect(chooseFont(storage, 'manrope')).toBe(true);
+    expect(chooseFont({ ...storage, setItem: () => { throw new Error('denied'); } }, 'grotesk')).toBe(false);
+    expect(loadFontChoice(storage)).toBe('manrope');
+    expect(chooseFont(null, 'grotesk')).toBe(false);
+  });
 });
 
 describe('loadFontFaces', () => {

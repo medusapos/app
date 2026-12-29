@@ -97,6 +97,49 @@ describe('SettingsScreen Font section', () => {
     } finally { unsubscribe(); }
   });
 
+  it.each(['radio', 'words'])('marks a choice by its %s Saved or Not saved, each for 1200 ms from the latest', async (by) => {
+    vi.useFakeTimers();
+    const { unmount } = await mount();
+    const press = (id: 'manrope' | 'grotesk' | 'fraunces', label: string) =>
+      fireEvent.click(by === 'radio' ? screen.getByTestId(`font-choice-${id}`) : screen.getByText(label));
+    const marks = () => screen.queryAllByTestId(/^(saved|failed)-/).map((mark) => [mark.dataset.testid, mark.getAttribute('role'), mark.textContent]);
+    const saved = [['saved-fonts', 'status', 'Saved']], failed = [['failed-fonts', 'alert', 'Not saved']];
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    press('manrope', 'Manrope');
+    expect(marks()).toEqual(saved);
+    wait(1000);
+    const { setItem } = localStorage;
+    const refuse = vi.fn(() => { throw new Error('denied'); });
+    localStorage.setItem = refuse;
+    press('grotesk', 'Space Grotesk');
+    expect(marks()).toEqual(failed);
+    expect(screen.getByText('Current fonts: Space Grotesk').parentElement).toBe(screen.getByTestId('failed-fonts').parentElement);
+    expect(localStorage.getItem('medusapos.font')).toBe('manrope');
+    wait(1199);
+    expect(marks()).toEqual(failed);
+    wait(1);
+    expect(marks()).toEqual([]);
+    press('grotesk', 'Space Grotesk');
+    expect(marks()).toEqual([]);
+    expect(refuse).toHaveBeenCalledOnce();
+    localStorage.setItem = setItem;
+    const start = vi.spyOn(globalThis, 'setTimeout'), stop = vi.spyOn(globalThis, 'clearTimeout');
+    press('fraunces', 'DM Sans · Fraunces');
+    expect(marks()).toEqual(saved);
+    const hold = start.mock.results[start.mock.calls.findIndex(([, ms]) => ms === 1200)].value;
+    stop.mockClear();
+    unmount();
+    expect(stop.mock.calls.map(([timer]) => timer)).toContain(hold);
+  });
+
+  it('shows no mark without storage', async () => {
+    await mount();
+    vi.stubGlobal('localStorage', undefined);
+    fireEvent.click(screen.getByTestId('font-choice-grotesk'));
+    expect(screen.getByText('Current fonts: Space Grotesk')).toBeTruthy();
+    expect(screen.queryAllByTestId(/^(saved|failed)-/)).toEqual([]);
+  });
+
   it('loads all preview families once in a single call when opened', async () => {
     const load = vi.spyOn(fontChoice, 'loadFontFaces');
     await mount();

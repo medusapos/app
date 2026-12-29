@@ -82,6 +82,37 @@ describe('cashier-customer', () => {
     expect(storage.getItem(cacheKey)).toBe(JSON.stringify(admin));
   });
 
+  it.each([['found', null, admin], ['found', { ...admin, id: 'cus_old' }, admin], ['none', admin, null]] as const)(
+    'gives the search answer (%s) when this device refuses to store it', async (status, held, customer) => {
+      const storage = fakeStorage({ [switchKey]: 'true', ...(held && { [cacheKey]: JSON.stringify(held) }) });
+      const refuse = vi.fn(() => { throw new Error('denied'); }), onError = vi.fn();
+      const full = { ...storage, setItem: refuse, removeItem: refuse };
+      const { result } = renderHook(() => useCashierCustomer(full, session, vi.fn().mockResolvedValue(customer ? [customer] : [fuzzy]), onError));
+      await waitFor(() => expect(result.current).toMatchObject({ status, customer }));
+      expect(refuse).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+      expect(loadCashierCustomer(full, baseUrl, email)).toEqual(held);
+    });
+
+  it('keeps the found customer in both of two hooks when every write is refused, and a stored one reaches both', async () => {
+    const storage = fakeStorage({ [switchKey]: 'true' });
+    const full = { ...storage, setItem: () => { throw new Error('denied'); } };
+    const answers: ((customers: (typeof admin)[]) => void)[] = [];
+    const search = () => new Promise<(typeof admin)[]>((resolve) => { answers.push(resolve); });
+    const first = renderHook(() => useCashierCustomer(full, session, search));
+    const second = renderHook(() => useCashierCustomer(full, session, search));
+    await act(async () => answers[0]([admin]));
+    expect(first.result.current).toMatchObject({ status: 'found', customer: admin });
+    expect(second.result.current).toMatchObject({ status: 'resolving', customer: null });
+    await act(async () => answers[1]([admin]));
+    for (const { result } of [first, second]) expect(result.current).toMatchObject({ status: 'found', customer: admin });
+
+    const renamed = { ...admin, name: 'Renamed Admin' };
+    renderHook(() => useCashierCustomer(storage, session, search));
+    await act(async () => answers[2]([renamed]));
+    for (const { result } of [first, second]) expect(result.current.customer).toEqual(renamed);
+  });
+
   it('forgets the cached customer only for a customer_ignored warning naming it', () => {
     const storage = fakeStorage({ [cacheKey]: JSON.stringify(admin) });
     expect(forgetDeletedCashierCustomer(storage, baseUrl, email, [
