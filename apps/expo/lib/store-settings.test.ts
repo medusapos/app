@@ -85,6 +85,8 @@ describe('fetchStoreSettings', () => {
       'The store has no name. Set one in Medusa Admin under Settings, Store.', 'store'],
     ['country at its stock location', 1, { sales_channel: { stock_locations: [{ id: 'loc_1', name: 'European Warehouse', address: null }] } },
       'The stock location has no country. Set its address in Medusa Admin under Settings, Locations & Shipping.', 'locations'],
+    ['country at its stock location (an empty one)', 1, { sales_channel: { stock_locations: [{ id: 'loc_1', name: 'European Warehouse', address: { country_code: '' } }] } },
+      'The stock location has no country. Set its address in Medusa Admin under Settings, Locations & Shipping.', 'locations'],
   ])('a store without a %s says what to set, and where', async (_missing, index, body, message, page) => {
     const bodies = resources();
     bodies[index] = body;
