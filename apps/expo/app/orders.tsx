@@ -306,40 +306,58 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const saleOrderId = openSale?.syncStatus === 'applied' ? openSale.serverRefs?.orderId : undefined;
   const listedSale = openId ? store.orders.find(order => order.clientOrderId === openId) : undefined;
   const [readSale, setReadSale] = useState<StoreOrder | null>(null);
-  const saleRequest = useRef<Promise<StoreOrder | null | undefined> | null>(null);
+  // The open sale whose store copy could not be read. Offline its sheet says nothing, and the screen reads again once online.
+  const [unreadSale, setUnreadSale] = useState<string | null>(null);
+  if (!networkOnline && unreadSale) setUnreadSale(null);
+  const markUnread = (id: string, answer: StoreOrder | null | undefined) => { if (!answer) setUnreadSale(answer === null ? id : null); };
+  const saleRead = useRef<{ done: boolean } | null>(null);
+  const readOpenSale = (id: string, storeId: string) => {
+    const read = { done: false };
+    saleRead.current = read;
+    store.refresh(storeId).then(order => {
+      read.done = true;
+      if (saleRead.current !== read) return;
+      markUnread(id, order);
+      if (order?.clientOrderId === id) setReadSale(order);
+    });
+  };
   useEffect(() => {
     setReadSale(null);
-    return () => { saleRequest.current = null; };
+    setUnreadSale(null);
+    return () => { saleRead.current = null; };
   }, [openId, saleOrderId]);
   useEffect(() => {
-    if (!networkOnline) saleRequest.current = null;
+    if (!networkOnline) saleRead.current = null;
     if (listedSale) setReadSale(null);
-    if (!openId || !saleOrderId || !networkOnline || store.loading || listedSale || readSale || saleRequest.current) return;
+    if (!openId || !saleOrderId || !networkOnline || store.loading || listedSale || readSale || saleRead.current) return;
     // Keep even a failed attempt until the sheet closes or the network returns.
-    const request = store.refresh(saleOrderId);
-    saleRequest.current = request;
-    request.then(order => {
-      if (saleRequest.current === request && order?.clientOrderId === openId) setReadSale(order);
-    });
+    setUnreadSale(null); // From a failed Sync before this first read.
+    readOpenSale(openId, saleOrderId);
   }, [openId, saleOrderId, networkOnline, store.loading, listedSale, readSale, store.refresh]);
   const openSaleStore = useKeptWhileOpen(openId, listedSale ?? (readSale?.clientOrderId === openId ? readSale : null));
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const [saleSyncs, setSaleSyncs] = useState(0);
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount + saleSyncs);
-  const currentSaleId = useRef(openId);
-  useEffect(() => { currentSaleId.current = openId; }, [openId]);
+  const openedSale = useRef({ id: openId }); // A new object per opening: an answer from an earlier one is told apart.
+  useEffect(() => { openedSale.current = { id: openId }; }, [openId]);
   // The open sale's store copy again, for Sync and after a saved edit; false when that failed.
   const rereadSale = async (id: string, storeId: string) => {
-    const request = store.refresh(storeId);
-    const order = await request;
-    if (order?.clientOrderId !== id) return false;
-    if (currentSaleId.current !== id) return true;
+    const opened = openedSale.current;
+    const order = await store.refresh(storeId); // `undefined` when the store has no such order: that is no failed read.
+    const stillOpen = opened.id === id && openedSale.current === opened;
+    if (order?.clientOrderId !== id) {
+      if (stillOpen && saleRead.current?.done !== false) markUnread(id, order); // A read still out decides itself.
+      return false;
+    }
+    if (!stillOpen) return true;
     // The read on opening may still be out: its older answer must not replace this one.
-    saleRequest.current = request;
+    saleRead.current = { done: true };
     setReadSale(order); // The effect above drops it again when the list holds the sale.
     setSaleSyncs(n => n + 1);
     return true;
   };
+  const onReadStoreOrder = connector.getOrders && openId && saleOrderId && unreadSale === openId && !openSaleStore
+    ? () => { if (saleRead.current?.done !== false) readOpenSale(openId, saleOrderId); } : undefined;
   // Without the store's answer on what may be edited, the form would name a wrong reason.
   const saleEditable = openSaleStore ? store.editable.get(openSaleStore.id) : undefined;
   const saleRow = openSale && { kind: 'local' as const, key: openSale.id, order: withStoreBilling(openSale, openSaleStore?.id), storeId: openSaleStore?.id };
@@ -499,7 +517,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       receiptEmail={receiptEmail}
       cashierNames={cashierNames}
       note={openSale && openSaleStore ? storeNoteOf(openSale, store.notes.get(openSaleStore.id)) : undefined}
-      storeOrder={sheetStore.order} refunds={refundsCollection(localOrders)}
+      storeOrder={sheetStore.order} onReadStoreOrder={onReadStoreOrder} refunds={refundsCollection(localOrders)}
       refundDetails={sheetStore.details} onRetryRefundDetails={sheetStore.retry} refundsUnread={sheetStore.order === openSaleStore}
       refundStamps={tillRefundStamps}
       {...(saleRow && orderViewAddresses(saleRow, store.addresses))}
