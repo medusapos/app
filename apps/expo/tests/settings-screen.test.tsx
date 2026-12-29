@@ -219,6 +219,7 @@ describe('SettingsScreen', () => {
     const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
     const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     const mark = () => screen.queryByTestId('saved-default-customer');
+    const failed = () => screen.queryByTestId('failed-default-customer');
     const openPicker = async () => { fireEvent.click(screen.getByTestId('settings-default-customer-field')); await wait(250); };
     const chooseAda = async () => { await openPicker(); fireEvent.click(screen.getByLabelText('Ada Lovelace, ada@example.com')); };
     const chooseGuest = async () => { await openPicker(); fireEvent.click(screen.getByTestId('customer-picker-option-guest')); };
@@ -288,29 +289,54 @@ describe('SettingsScreen', () => {
       expect(mark()).toBeNull();
       await toggle();
       expect(mark()).toBeNull();
+      expect(failed()).toBeNull();
     });
 
-    it.each([['a customer', chooseAda], ['the cashier switch', toggle]])('a refused write of %s takes away the earlier mark', async (_name, choose) => {
+    it.each([['a customer', chooseAda], ['the cashier switch', toggle]])('a refused write of %s says Not saved for 1200 ms, then a stored one Saved', async (_name, choose) => {
       const errors = catchErrors();
       await chooseGuest();
       expect(mark()).toBeTruthy();
-      const blocked = new Error('blocked');
-      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw blocked; });
+      const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
       await choose();
-      expect(errors).toEqual([blocked]);
+      expect(errors).toEqual([]);
       expect(mark()).toBeNull();
+      expect(failed()?.textContent).toBe('Not saved');
+      expect(failed()?.getAttribute('role')).toBe('alert');
+      expect(screen.getByTestId('settings-default-customer-is-cashier').getAttribute('aria-checked')).toBe('false');
       expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Guest');
       // A refused customer leaves the picker open, as before the mark.
-      expect(!!screen.queryByTestId('settings-default-customer-dialog')).toBe(choose === chooseAda);
-      await wait(1200);
+      const dialog = screen.queryByTestId('settings-default-customer-dialog');
+      expect(!!dialog).toBe(choose === chooseAda);
+      if (dialog) expect(within(dialog).getByText('Default customer').nextElementSibling).toBe(failed());
+      await wait(1199);
+      expect(failed()).toBeTruthy();
+      await wait(1);
+      expect(failed()).toBeNull();
       expect(mark()).toBeNull();
+      await choose();
+      expect(failed()).toBeTruthy();
+      write.mockRestore();
+      await choose();
+      expect(failed()).toBeNull();
+      await expectMarkFor1200();
     });
 
-    it('leaves no timer behind when Settings closes while it shows', async () => {
+    it('moves Not saved beside the field when the dialog closes', async () => {
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+      await chooseAda();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await wait(0);
+      expect(failed()?.textContent).toBe('Not saved');
+      expect(screen.getByTestId('settings-default-customer-field').nextElementSibling).toBe(failed());
+    });
+
+    it.each(['Saved', 'Not saved'])('leaves no timer behind when Settings closes while %s shows', async (text) => {
       const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
       const clear = vi.spyOn(globalThis, 'clearTimeout');
       const set = vi.spyOn(globalThis, 'setTimeout');
+      if (text === 'Not saved') vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
       await chooseAda();
+      expect((mark() ?? failed())?.textContent).toBe(text);
       const hold = set.mock.results[set.mock.calls.findIndex(([, ms]) => ms === 1200)].value;
       logged.forEach((spy) => spy.mockClear());
       view.unmount();
@@ -925,11 +951,48 @@ describe('SettingsScreen', () => {
     expect(time.value).toBe('18:45');
     fireEvent.change(time, { target: { value: '18:4' } });
     expect(time.value).toBe('18:4');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(time);
+    expect(time.value).toBe('18:4');
     expect(screen.getByRole('alert').textContent).toBe(message);
     expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
     fireEvent.change(time, { target: { value: '18:40' } });
     expect(screen.queryByText(message)).toBeNull();
     expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:40');
+  });
+
+  it('complains about a half-typed close time on Enter, and again only when the field is left again', async () => {
+    params.section = 'register';
+    const { loadCloseReminder, saveCloseReminder } = await import('../lib/close-reminder');
+    saveCloseReminder(localStorage, baseUrl, '18:45');
+    await mount();
+    const time = screen.getByLabelText('Close at') as HTMLInputElement;
+    fireEvent.blur(time);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(time, { target: { value: '' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(time, { key: 'Enter' });
+    fireEvent.blur(time);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    fireEvent.change(time, { target: { value: '19' } });
+    expect(time.value).toBe('19');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(time, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('Enter a time as HH:MM, for example 17:30.');
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
+  });
+
+  it('shows a refused write of a valid close time at once', async () => {
+    params.section = 'register';
+    const { loadCloseReminder, saveCloseReminder } = await import('../lib/close-reminder');
+    saveCloseReminder(localStorage, baseUrl, '18:45');
+    await mount();
+    const time = screen.getByLabelText('Close at') as HTMLInputElement;
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Storage blocked'); });
+    fireEvent.change(time, { target: { value: '19:00' } });
+    expect(time.value).toBe('19:00');
+    expect(screen.getByRole('alert').textContent).toBe('Storage blocked');
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
   });
 
   it('keeps the reminder switch at its stored state until a write succeeds', async () => {
