@@ -140,6 +140,11 @@ test("the browser's Back closes an untouched Add Customer and stays on Customers
     await expect.poll(() => place(page)).toBe(before);
     await expect(page).toHaveURL(/\/customers$/);
   };
+  // The form tells the page what is typed a moment later; a Back sent before that finds the old state (#2103).
+  const type = async (text: string) => {
+    await first.fill(text);
+    await page.waitForTimeout(500);
+  };
   const asks = async () => {
     await page.goBack();
     await expect(question).toContainText('Discard changes?');
@@ -155,12 +160,12 @@ test("the browser's Back closes an untouched Add Customer and stays on Customers
 
   // Text typed and taken away again: still the one step.
   await open();
-  await first.fill('Nia');
+  await type('Nia');
   await asks();
   await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await asks();
   await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  await first.fill('');
+  await type('');
   expect(await place(page)).toBe(before + 1);
   await page.goBack();
   await closed();
@@ -176,7 +181,7 @@ test("the browser's Back closes an untouched Add Customer and stays on Customers
       await editor.getByTestId('customer-save').click();
     },
     async () => {
-      await first.fill('Nia');
+      await type('Nia');
       await asks();
       await question.getByRole('button', { name: 'Discard', exact: true }).click();
     },

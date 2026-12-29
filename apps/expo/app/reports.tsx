@@ -23,11 +23,12 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { catalogueLineJoin, countedSales, downloadCsv, localDay, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, countedSales, downloadCsv, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
+import { useLocalDay, usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 
@@ -52,7 +53,7 @@ export default function ReportsScreen() {
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="reports" key={read} {...props} retry={retry} />, [read, retry]);
   const { orders } = useOutboxContext();
   const { boundRegisterId, registers, register, registerName } = useRegister();
-  const [today] = useState(() => localDay(new Date()));
+  const today = useLocalDay();
   const [filters, setFilters] = useAreaState<SalesFilters>(session, 'reports.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     status: 'all', cashierId: null, registerId: null,
@@ -74,6 +75,8 @@ export default function ReportsScreen() {
   const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
+  // Another period counts the orders left out by hand again, as when the cashier picks one.
+  usePeriodFollowsDay(today, filters, setFilters, () => setLeftOutOrders(new Set()));
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
   const [panelExportError, setPanelExportError] = useState<string | null>(null);

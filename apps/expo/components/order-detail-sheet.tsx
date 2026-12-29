@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
-  Avatar, Dialog, DialogContent, DialogTitle, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
+  Avatar, Dialog, DialogContent, DialogTitle, Notice, OrderDetail, orderReference, OrderSyncNotices, Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -126,7 +126,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, onReadStoreOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
   /** The store's order edit, for a sent sale whose store copy is known; `tillKinds` names its payment as on the store order's sheet. */
   edit?: StoreOrderEdit; tillKinds?: readonly PaymentMethodKind[] | null;
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
@@ -143,6 +143,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   stuck?: UseOrderOutboxResult['state']['stuck'];
   /** The store's copy of this sale and this till's `pos_refunds`: Refund (ADR 0026, #569) needs both. */
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  onReadStoreOrder?: () => void; // Set when the store's copy could not be read: reads it again.
   thumbnails?: ReadonlyMap<string, string>; // By Medusa line id, matched to the till's lines through `storeOrder`.
   onReopen?: (order: StoreOrder) => void;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
@@ -243,6 +244,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             {terminalRefusalText(order) ? <Text role="alert" testID="order-detail-terminal-refusal" className="text-destructive">
               {terminalRefusalText(order)}</Text> : null}
           </OrderSyncNotices>
+          {onReadStoreOrder ? <Notice tone="bad" testID="order-store-unread"
+            title="Couldn't read this order from the store. Its refunds and some actions are missing here."
+            actions={[{ label: 'Try again', testID: 'order-store-unread-retry', onPress: onReadStoreOrder }]} /> : null}
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
