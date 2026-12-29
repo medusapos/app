@@ -147,6 +147,17 @@ test("the first screen does not wait for the till's code", async ({ page }) => {
   await expect(page.getByTestId('later-screen-loading')).toHaveCount(0);
 });
 
+test('a code file that is not there is a 404 nobody keeps, not the app', async ({ page }) => {
+  await page.goto('/demo');
+  const answer = (path: string) => page.evaluate(async url => {
+    const response = await fetch(url);
+    return { status: response.status, cache: response.headers.get('cache-control') };
+  }, path);
+  expect(await answer('/_expo/static/js/web/no-such-file-1446.js')).toEqual({ status: 404, cache: 'no-store' });
+  expect(await answer('/no-such-file-1446.js')).toEqual({ status: 404, cache: 'no-store' });
+  expect((await answer('/orders')).status).toBe(200);
+});
+
 test('once the first screen has loaded, the till sells, prints, refunds and opens every area with every script request cut', async ({ page }) => {
   await page.addInitScript(() => {
     const counted = window as Window & { __prints?: number };
