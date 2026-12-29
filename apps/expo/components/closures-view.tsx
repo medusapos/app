@@ -16,6 +16,7 @@ import { canPrintHtml, printClosure } from './register-close';
 import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
@@ -71,6 +72,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [closureFilters, setClosureFilters] = useAreaState<ClosureFilters>(session, 'closures.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), registerId: null, cashierId: null,
   }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
+  usePeriodFollowsDay(today, closureFilters, setClosureFilters);
   const [historyCashiers, setHistoryCashiers] = useState<string[]>([]);
   const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
