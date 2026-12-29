@@ -353,6 +353,14 @@ medusaIntegrationTestRunner({
       expect(await list(first)).toEqual({ ...nothing, sales: only(sale, 'unfinished', 1000, 2) })
     })
 
+    it('UL18 keeps an unfinished sale without any payment in its own session, also when another closure names it', async () => {
+      const session = await openDrawer(), other = await secondDrawer(), empty = await sell(session)
+      await change(empty, { ...draft, metadata: pg().raw(`metadata || '{"tally_payments":[]}'`) })
+      const first = await shut(session)
+      await shut(other, { orderIds: [empty.id] }, 1100, 2)
+      expect(await list(first)).toEqual({ ...nothing, sales: { count: 1, byMethod: {}, rows: [sold(empty, 'unfinished', {})] } })
+    })
+
     it('UL19 totals an unfinished sale that two closures name in the one stored first (V9)', async () => {
       const session = await openDrawer(), other = await secondDrawer(), sale = await sell(session, free)
       await change(sale, draft)
