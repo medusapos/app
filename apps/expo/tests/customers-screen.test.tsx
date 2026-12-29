@@ -1484,8 +1484,9 @@ describe('a save on a customer the store refuses with 404', () => {
     getCustomer.mockReset().mockResolvedValue(null);
   });
   afterEach(() => { paging.enabled = reading.enabled = false; });
-  async function save() {
+  async function save(query = '') {
     render(<><CustomersScreen /><PortalHost /></>);
+    if (query) typeQuery(query);
     await debounce();
     fireEvent.click(screen.getByTestId('customer-row-ada'));
     changeField('Phone number', '+44 2');
@@ -1513,6 +1514,13 @@ describe('a save on a customer the store refuses with 404', () => {
     await save();
     expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
     expect(count()).toBe('Showing 0 of 0');
+  });
+
+  it('says that no customer matches when the only match goes', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [ada], total: 1 });
+    await save('ada');
+    expect(screen.getByTestId('customers-no-match').textContent).toBe(NO_MATCH_TEXT('ada'));
+    expect(screen.queryByText(NO_CUSTOMERS_TEXT)).toBeNull();
   });
 
   it('asks the list again when it was being read, and does not show the row of the old answer', async () => {
