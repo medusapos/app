@@ -1251,8 +1251,9 @@ describe('CouponsScreen', () => {
   });
 
   describe('when the network returns', () => {
-    async function mountOffline(...answers: Array<() => Response | Promise<Response>>) {
-      vi.mocked(useNetworkOnline).mockReturnValue(false);
+    const mountOffline = (...answers: Array<() => Response | Promise<Response>>) => mountWith(false, answers);
+    async function mountWith(startsOnline: boolean, answers: Array<() => Response | Promise<Response>>) {
+      vi.mocked(useNetworkOnline).mockReturnValue(startsOnline);
       promotions.push(...answers);
       const view = render(<CouponsScreen />);
       await settle();
@@ -1273,6 +1274,15 @@ describe('CouponsScreen', () => {
       expect(promotionCalls()).toHaveLength(2);
       await network(true);
       expect(promotionCalls()).toHaveLength(3);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+
+    it('reads a failed list again when the network drops after the screen opened', async () => {
+      const network = await mountWith(true, [() => json({}, 503), () => json(listBody([save10]))]);
+      await network(false);
+      expect(promotionCalls()).toHaveLength(1);
+      await network(true);
+      expect(promotionCalls()).toHaveLength(2);
       expect(rows()).toEqual(['coupon-row-SAVE10']);
     });
 
