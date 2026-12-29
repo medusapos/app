@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Text } from '@tallyui/components';
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Text } from '@tallyui/components';
 import { refusedForPosAccess } from '../lib/pos-access';
 import { useRegister } from '../lib/register-context';
 import { shownRegisterRows, useSetAside } from '../lib/register-set-aside';
@@ -32,7 +32,7 @@ export function RefusedRegisterChip({ currency }: { currency: string }) {
     </DialogTrigger>
     <DialogContent testID="refused-updates-dialog" showClose>
       <DialogHeader><DialogTitle>Refused register updates</DialogTitle></DialogHeader>
-      {notice}
+      <DialogBody testID="refused-updates-body" keyboardShouldPersistTaps="handled">{notice}</DialogBody>
     </DialogContent>
   </Dialog>;
 }
