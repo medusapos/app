@@ -616,11 +616,14 @@ it.each(['closed', null] as const)('hands the till over without naming a drawer 
   expect(screen.queryByTestId('switch-summary-drawer')).toBeNull();
 });
 
-it('tells a named cashier to sign in, without a drawer sentence while the register is closed', async () => {
+it('hands the till to a named cashier, without a drawer sentence while the register is closed', async () => {
   noSession(); seedHandToCashiers();
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
   expect(screen.getByTestId('switch-confirm-description').textContent).toBe("You'll be signed out. Ben will need to sign in.");
+  fireEvent.click(screen.getByTestId('switch-confirm-confirm'));
+  expect(localStorage.getItem('medusapos.session')).toBeNull();
+  expect(screen.getByText('redirect:/login')).toBeTruthy();
 });
 
 it.each([0, 1])('signs out without a session with %i parked sales', async (count) => {

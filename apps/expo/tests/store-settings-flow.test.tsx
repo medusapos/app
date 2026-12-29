@@ -931,6 +931,8 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
     try {
       const { signOut } = await openGate();
       expect((await screen.findByText(text)).dataset.class).toBe('text-destructive');
+      // Read out on its own: the message is the whole alert, without the buttons.
+      expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([text]);
       expect(buttons()).toEqual([...others, 'Sign out']);
       expect(screen.getByTestId('till-sign-out')).toBe(button('Sign out'));
       expectMenuButton();
@@ -956,6 +958,7 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
     await wait(4900);
     expect(screen.getByText('Loading store settings…').dataset.class).toBe('text-muted-foreground');
     expect(buttons()).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
     expectMenuButton();
     await wait(200);
     expect(buttons()).toEqual(['Sign out']);

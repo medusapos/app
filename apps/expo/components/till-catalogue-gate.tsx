@@ -130,7 +130,7 @@ function SettingsMessage({ kind, text, actions = {}, signOut }: { kind: 'loading
     <Stack.Screen options={kind === 'demo' ? DEMO_HEADER : MENU_HEADER} />
     <EarlierSaleNote />
     <View dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4">
-      <Text className={kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{text}</Text>
+      <Text role={kind === 'failed' ? 'alert' : undefined} className={kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{text}</Text>
       {Object.entries(actions).map(([label, onPress]) => <Pressable key={label} accessibilityRole="button" onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>)}
       {kind === 'failed' ? <SignOutButton signOut={signOut} /> : null}
       {kind === 'loading' ? <SlowSignOut signOut={signOut} /> : null}

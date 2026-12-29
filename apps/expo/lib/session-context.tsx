@@ -17,6 +17,7 @@ type SessionContextValue = {
   reportUnauthorized(): void;
   reportNoPosAccess(): void;
   signOutNotice: string | null;
+  /** Prefills the sign-in page. In memory only: after a reload the page shows its defaults. */
   signedOutAs: Pick<Session, 'baseUrl' | 'email'> | null;
   /** Merges a fresh capabilities read into the session (ADR-062): an inconclusive `undefined` keeps the stored value. */
   mergeCapabilities(fresh: ServerCapabilities | undefined): void;
@@ -56,7 +57,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSignedOutAs({ baseUrl: ended.baseUrl, email: ended.email });
     } else if (!automatic) {
       setSignOutNotice(null);
-      setSignedOutAs(null);
+      // The till stays with its store; the cashier's email is never shown to the next one.
+      setSignedOutAs((known) => { const store = ended ?? known; return store && { baseUrl: store.baseUrl, email: '' }; });
     }
     if (ended) void clearProductCache(POS_CONNECTOR_ID, ended.baseUrl);
   }, []);
