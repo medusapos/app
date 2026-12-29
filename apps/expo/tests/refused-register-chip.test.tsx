@@ -54,6 +54,13 @@ it('opens the notice in a dialog and closes it when the last row is set aside', 
   const dialog = within(await screen.findByTestId('refused-updates-dialog'));
   expect(dialog.getByText('Refused register updates')).toBeTruthy();
   expect(dialog.getByTestId('register-refused-final').textContent).toBe('Register close');
+  // The notice scrolls; the title and the close button stay outside it.
+  const body = within(dialog.getByTestId('refused-updates-body'));
+  expect(body.getByTestId('register-refused-updates')).toBeTruthy();
+  expect(body.getByTestId('register-refused-set-aside')).toBeTruthy();
+  expect(body.queryByText('Refused register updates')).toBeNull();
+  expect(dialog.getByTestId('refused-updates-dialog-close')).toBeTruthy();
+  expect(body.queryByTestId('refused-updates-dialog-close')).toBeNull();
   fireEvent.click(dialog.getByTestId('register-refused-set-aside'));
   expect(screen.queryByTestId('refused-updates-dialog')).toBeNull();
   expect(screen.queryByTestId('header-refused-updates')).toBeNull();

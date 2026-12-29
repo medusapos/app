@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The "Manager approval" dialog on its own (ADR 0018, #89 review): a hung approval never locks the till.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApprovalDialog, APPROVE_OFFLINE } from '../components/register-close';
@@ -100,6 +100,51 @@ describe('the Manager approval dialog', () => {
     await act(async () => { render(<><ApprovalDialog baseUrl={baseUrl} online onResult={onResult} /><PortalHost /></>); });
     expect(screen.getByTestId('approval-password').getAttribute('autocomplete')).toBe('new-password');
     expect(screen.getByTestId('approval-email').getAttribute('autocomplete')).toBe('off');
+  });
+});
+
+// jsdom measures nothing: these say what scrolls (inside the body) and what stays put (outside it).
+describe('what scrolls in the Manager approval dialog', () => {
+  const refused = Array.from({ length: 12 }, (_, index) => ({ id: `sale-${index + 1}`, reference: `R${index + 1}`, amount: '€1.00', code: 'overpaid' }));
+  const mountRefused = (online = true) => act(async () => {
+    render(<><ApprovalDialog baseUrl={baseUrl} online={online} refused={refused} onResult={onResult} /><PortalHost /></>);
+  });
+  const dialog = () => within(screen.getByTestId('approval-dialog'));
+  const body = () => within(screen.getByTestId('approval-body'));
+
+  it('the context, all twelve refused sales and both fields scroll; the title, Approve and Cancel do not', async () => {
+    await mountRefused();
+    for (const id of ['approval-context', 'approval-refused-sale-sale-1', 'approval-refused-sale-sale-12', 'approval-email', 'approval-password']) {
+      expect(body().getByTestId(id)).toBeTruthy();
+    }
+    expect(body().getByText('Email')).toBeTruthy();
+    expect(body().getByText('Password')).toBeTruthy();
+    expect(dialog().getByText('Manager approval')).toBeTruthy();
+    expect(body().queryByText('Manager approval')).toBeNull();
+    for (const id of ['approval-approve', 'approval-cancel']) {
+      expect(dialog().getByTestId(id)).toBeTruthy();
+      expect(body().queryByTestId(id)).toBeNull();
+    }
+  });
+
+  it('a refusal shows its error under the body, above Approve and Cancel', async () => {
+    stubMedusa(async () => json({ message: 'Invalid email or password' }, 401));
+    await mountRefused();
+    fireEvent.change(field('email'), { target: { value: 'mia@store.test' } });
+    fireEvent.change(field('password'), { target: { value: 'wrong' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('approval-approve')); });
+    expect(body().queryByTestId('approval-error')).toBeNull();
+    expect(dialog().getAllByTestId(/^approval-(body|error|approve|cancel)$/).map((element) => element.getAttribute('data-testid')))
+      .toEqual(['approval-body', 'approval-error', 'approval-approve', 'approval-cancel']);
+  });
+
+  it('offline, the sales and the offline text scroll and Cancel does not', async () => {
+    await mountRefused(false);
+    expect(body().getByTestId('approval-refused-sale-sale-12')).toBeTruthy();
+    expect(body().getByTestId('approval-offline').textContent).toBe(APPROVE_OFFLINE);
+    expect(dialog().getByTestId('approval-cancel')).toBeTruthy();
+    expect(body().queryByTestId('approval-cancel')).toBeNull();
+    expect(screen.queryByTestId('approval-approve')).toBeNull();
   });
 });
 
