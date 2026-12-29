@@ -30,7 +30,7 @@ import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
 import { useLocalDay, usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
-import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
+import { loadCachedPricing, loadCachedSettings, type StoreSettings } from '../lib/store-settings';
 
 // What a printed summary says when the store's refunds were not read in full: its Refunded row may be short or missing.
 const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Refunded figure may be short.";
@@ -102,9 +102,12 @@ export default function ReportsScreen() {
   const refundsWindow = useMemo(() => ({ from: windowFrom, to: filters.range.to }), [windowFrom, filters.range.to]);
   const refundsRead = useReportStoreRefunds(session, refundsWindow, sales);
 
-  const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
+  // The settings the gate read, for a device that can't store them; only ever used for the store they came from.
+  const [handedOver, setHandedOver] = useState<{ baseUrl: string; settings: StoreSettings } | null>(null);
+  const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl)
+    ?? (handedOver?.baseUrl === session.baseUrl ? handedOver.settings : null) : null;
   const pricing = session?.baseUrl ? loadCachedPricing(defaultStorage(), session.baseUrl) : null;
-  const currency = pricing?.currency ?? settings?.currency ?? null;
+  const currency = pricing?.currency ?? settings?.currency ?? loaded?.currency ?? null;
   const storeName = settings?.storeName ?? '';
   const ctx = currency ? closureContext(currency, { name: storeName, address: settings?.location.addressLine }) : null;
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
@@ -151,14 +154,16 @@ export default function ReportsScreen() {
   const room = <ScrollView testID="reports-scroll" className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
     style={pageOpen ? { display: 'none' } : undefined}
     contentContainerStyle={{ paddingTop: 24 + topInset }}>
-    {(!loaded || loaded.owner === 'reports') && <View style={{ display: 'none' }}>
-      <StoreSettingsGate hidden key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
-        onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />
-    </View>}
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}
     {view === 'sales' && (!networkOnline || (!openMenu && account)) && <View className="flex-row justify-end">
       <OfflineMark testID="reports-offline" className="mr-auto pl-4" />
       {!openMenu && account && <AreaAccountButton />}
+    </View>}
+    {/* Without a currency the gate's message stands where the report would be; one element, so its reads go on when it hides. */}
+    {(!loaded || loaded.owner === 'reports') && <View testID="reports-settings-gate" className="py-12" style={currency === null ? undefined : { display: 'none' }}>
+      <StoreSettingsGate hidden showUntilSettings={currency === null} onSettings={(read) => setHandedOver({ baseUrl: session.baseUrl, settings: read })}
+        key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
+        onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />
     </View>}
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
@@ -209,8 +214,7 @@ export default function ReportsScreen() {
         <Text className="text-foreground">Closures</Text>
         <Text className="text-muted-foreground">›</Text>
       </Button> : null}
-      {view === 'closures' ? null : orders === null ? <Text testID="reports-loading">Loading…</Text>
-        : currency === null ? <Text testID="reports-no-currency">Store settings are not loaded yet.</Text>
+      {view === 'closures' || currency === null ? null : orders === null ? <Text testID="reports-loading">Loading…</Text>
         : ctx && summary ? <>
           <View testID="sales-room" className="gap-4">
             <SalesFiltersBar filters={filters} onFiltersChange={(next) => {

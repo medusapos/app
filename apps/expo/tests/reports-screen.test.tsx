@@ -22,9 +22,9 @@ import { createPosConnector } from '../lib/pos-connector';
 import { useRegister } from '../lib/register-context';
 import { closureDayLabel, downloadCsv, localDay } from '../lib/reports';
 import { varianceLabel } from '../lib/reports';
-import { saveSession } from '../lib/session';
-import { SessionProvider } from '../lib/session-context';
-import { saveCachedSettings } from '../lib/store-settings';
+import { login, saveSession } from '../lib/session';
+import { SessionProvider, useSession } from '../lib/session-context';
+import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
 
@@ -48,6 +48,7 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/register-context', () => ({ useRegister: vi.fn() }));
+vi.mock('../lib/session', async (importOriginal) => ({ ...await importOriginal<typeof import('../lib/session')>(), login: vi.fn() }));
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-native')>();
   return { ...actual, View: (props: React.ComponentProps<typeof actual.View>) =>
@@ -1400,6 +1401,99 @@ describe('ReportsScreen', () => {
     fireEvent.click(await screen.findByTestId('sales-filter-cashier-option-all'));
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
     expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+  });
+});
+
+describe('without stored store settings', () => {
+  const read: StoreSettings = { storeName: 'Read shop', currency: 'DKK', location: { id: 'loc', name: 'Main', countryCode: 'dk', addressLine: 'Torvet 1' } };
+  const forget = () => localStorage.removeItem(`medusapos.settings.${baseUrl}`);
+  // The gate's block: 'none' while it is out of sight.
+  const block = () => getComputedStyle(screen.getByTestId('reports-settings-gate')).display;
+  const gateProps = () => vi.mocked(StoreSettingsGate).mock.lastCall![0];
+  // Hands settings over without storing them, as on a device that refuses the write.
+  const handOver = () => act(async () => { gateProps().onSettings!(read); });
+  const expectOnlyGate = () => {
+    expect(block()).not.toBe('none');
+    expect(gateProps()).toMatchObject({ hidden: true, showUntilSettings: true });
+    for (const id of ['sales-room', 'closures-view', 'reports-loading', 'reports-no-currency']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(document.body.textContent).not.toContain('not loaded yet');
+  };
+  const expectOutOfSight = () => expect([block(), gateProps().showUntilSettings]).toEqual(['none', false]);
+
+  it('Sales shows the gate until it hands settings over, then the report in their currency, on the same gate', async () => {
+    forget();
+    await store.orders.insert(order(1200, 'cash', { currency: 'DKK' }));
+    mount();
+    expectOnlyGate();
+    await handOver();
+    const total = closureContext('DKK', { name: 'Read shop' }).formatMoney('12.00');
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(total));
+    expectOutOfSight();
+    expect(gate.mount).toHaveBeenCalledOnce();
+    expect(gate.unmount).not.toHaveBeenCalled();
+  });
+
+  it('Closures shows the gate too, then the closures under the name handed over', async () => {
+    mount();
+    await openClosures();
+    cleanup();
+    for (const mock of [gate.mount, gate.unmount]) mock.mockClear();
+    forget();
+    mount();
+    expectOnlyGate();
+    await handOver();
+    expect((await screen.findByTestId('closures-register')).textContent).toBe('Read shop · Register 1');
+    expectOutOfSight();
+    expect(gate.mount).toHaveBeenCalledOnce();
+    expect(gate.unmount).not.toHaveBeenCalled();
+  });
+
+  it('shows the gate, not Loading…, while the order store is still opening', async () => {
+    forget();
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
+    mount();
+    expectOnlyGate();
+    await handOver();
+    expect(screen.getByTestId('reports-loading')).toBeTruthy();
+    expectOutOfSight();
+  });
+
+  it('takes the currency of the Sale\'s catalogue, and mounts no gate', async () => {
+    forget();
+    publishCatalogue({ owner: 'sale', baseUrl, status: 'loading', currency: 'DKK', traits: createPosConnector().traits.product, products: [] });
+    await store.orders.insert(order(1200, 'cash', { currency: 'DKK' }));
+    mount();
+    const total = closureContext('DKK', { name: '' }).formatMoney('12.00');
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(total));
+    expect(screen.queryByTestId('reports-settings-gate')).toBeNull();
+    expect(gate.mount).not.toHaveBeenCalled();
+  });
+
+  it('with stored settings the gate stays out of sight, and they win over what it hands over and the catalogue', async () => {
+    gate.publishOnce = true;
+    saveCachedSettings(localStorage, baseUrl, { ...read, storeName: 'Stored shop', currency: 'SEK' });
+    mount();
+    expectOutOfSight();
+    await handOver();
+    expectOutOfSight();
+    await openClosures();
+    expect(screen.getByTestId('closures-register').textContent).toBe('Stored shop · Register 1');
+    fireEvent.click(screen.getByTestId('closures-back'));
+    const total = closureContext('SEK', { name: 'Stored shop' }).formatMoney('0.00');
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(total));
+  });
+
+  it('what one store handed over is not used for the next store', async () => {
+    forget();
+    let signIn!: ReturnType<typeof useSession>['signIn'];
+    function Probe() { ({ signIn } = useSession()); return null; }
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><Probe /><ReportsScreen /><PortalHost /></SessionProvider>);
+    await handOver();
+    expect(await screen.findByTestId('sales-room')).toBeTruthy();
+    vi.mocked(login).mockResolvedValueOnce({ baseUrl: `${baseUrl}.other`, email: 'admin@store.test', token: 'token' });
+    await act(async () => { await signIn(`${baseUrl}.other`, 'admin@store.test', 'secret'); });
+    expectOnlyGate();
   });
 });
 

@@ -904,7 +904,7 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
     .sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1).map((element) => element.textContent);
   const header = () => stackScreen.mock.lastCall?.[0].options;
   const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-  async function openGate(props: { hidden?: boolean; session?: typeof session } = {}) {
+  async function openGate(props: Partial<Parameters<typeof StoreSettingsGate>[0]> = {}) {
     const signOut = vi.fn();
     let view!: ReturnType<typeof render>;
     await act(async () => { view = render(<StoreSettingsGate session={session} Leaf={() => <div data-testid="till" />} signOut={signOut}
@@ -1081,5 +1081,78 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
     await wait(6000);
     expect(view.container.innerHTML).toBe('');
     expect(stackScreen).not.toHaveBeenCalled();
+  });
+
+  describe('a hidden gate that shows itself until it has settings (AUDIT 17)', () => {
+    const open = async () => {
+      const onSettings = vi.fn();
+      return { onSettings, ...await openGate({ hidden: true, showUntilSettings: true, onSettings }) };
+    };
+    afterEach(() => { expect(stackScreen).not.toHaveBeenCalled(); });
+
+    it.each<[string, string[], () => void]>([
+      ['Store unreachable', ['Retry', 'Sign out'], failedRead],
+      [NO_CURRENCY, ['Retry', 'Open Store in Medusa Admin', 'Sign out'], () => notSetUp(NO_CURRENCY, 'store')],
+    ])('"%s" shows with its buttons, and Retry reads again', async (text, expected, arrange) => {
+      arrange();
+      storeSettings.mockResolvedValue(pricing);
+      const { onSettings, signOut } = await open();
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      expect(buttons()).toEqual(expected);
+      fireEvent.click(button('Sign out'));
+      expect(signOut).toHaveBeenCalledOnce();
+      expect(onSettings).not.toHaveBeenCalled();
+      vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
+      await act(async () => { fireEvent.click(button('Retry')); });
+      expect(onSettings.mock.calls).toEqual([[settings]]);
+      expect(await screen.findByTestId('till')).toBeTruthy();
+      expect(screen.queryByText(text)).toBeNull();
+      expect(buttons()).toEqual([]);
+    });
+
+    it('shows the loading message, then nothing, and hands the settings over when the device refuses to store them', async () => {
+      let resolveRead!: (value: StoreSettings) => void;
+      vi.mocked(fetchStoreSettings).mockImplementation(() => new Promise((resolve) => { resolveRead = resolve; }));
+      storeSettings.mockImplementation(never);
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+      const { onSettings, view } = await open();
+      expect(screen.getByText('Loading store settings…')).toBeTruthy();
+      await act(async () => { resolveRead(settings); });
+      expect(onSettings.mock.calls).toEqual([[settings]]);
+      expect(view.container.innerHTML).toBe('');
+    });
+
+    it('a store that needs a region choice shows no choice and saves none', async () => {
+      storeSettings.mockRejectedValue(choiceRequired({ regions }));
+      const { onSettings, view } = await open();
+      await waitFor(() => expect(storeSettings).toHaveBeenCalled());
+      expect(onSettings).toHaveBeenCalledOnce();
+      expect(view.container.innerHTML).toBe('');
+      expect(loadSettingsChoice(localStorage, session.baseUrl)).toBeUndefined();
+    });
+
+    it.each([false, true])('a too-old plugin shows Update required only without settings (stored: %s)', async (stored) => {
+      if (stored) saveCachedSettings(localStorage, session.baseUrl, settings);
+      failedRead();
+      storeSettings.mockImplementation(never);
+      const info = vi.fn(async () => new Response(JSON.stringify({ contracts: {} })));
+      vi.stubGlobal('fetch', info);
+      const { view } = await open();
+      await waitFor(() => expect(info).toHaveBeenCalled());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      if (stored) expect(view.container.innerHTML).toBe('');
+      else expect(screen.getByTestId('update-required-screen')).toBeTruthy();
+    });
+
+    it('hands over a later read of the regions too', async () => {
+      storeSettings.mockResolvedValue(pricing);
+      let refreshRegions!: () => void;
+      const onSettings = vi.fn();
+      await openGate({ hidden: true, onSettings, Leaf: (props) => { refreshRegions = props.refreshRegions; return null; } });
+      const next = { ...settings, regions };
+      vi.mocked(fetchStoreSettings).mockResolvedValue(next);
+      await waitFor(() => refreshRegions());
+      await waitFor(() => expect(onSettings.mock.calls).toEqual([[settings], [next]]));
+    });
   });
 });

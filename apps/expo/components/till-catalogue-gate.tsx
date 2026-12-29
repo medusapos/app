@@ -43,7 +43,11 @@ export type TillCatalogueLeafProps = PricingProps & {
   onStoreReachable?: () => void;
 };
 
-type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; hidden?: boolean };
+type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; hidden?: boolean;
+  /** Lets a hidden gate show why it has no store settings yet (loading, failed, update required), never the till's setup or a header. */
+  showUntilSettings?: boolean;
+  /** Each successful read of the store settings, also when the device could not store them. */
+  onSettings?: (settings: StoreSettings) => void };
 
 export function StoreSettingsGate(props: GateProps) {
   const { session, onUnauthorized, onNoPosAccess, onCapabilities } = props;
@@ -64,11 +68,12 @@ export function StoreSettingsGate(props: GateProps) {
     return () => { mounted.current = false; };
   }, []);
   function refreshRegions() {
-    void fetchStoreSettings(session).then(({ regions }) => {
+    void fetchStoreSettings(session).then((read) => {
       if (!mounted.current) return;
+      props.onSettings?.(read);
       setSettings((current) => {
         if (!current) return current;
-        const next = { ...current, regions };
+        const next = { ...current, regions: read.regions };
         saveCachedSettings(defaultStorage(), session.baseUrl, next);
         return next;
       });
@@ -93,6 +98,7 @@ export function StoreSettingsGate(props: GateProps) {
       saveCachedSettings(defaultStorage(), session.baseUrl, next);
       setSettings(next);
       setOffline(false);
+      props.onSettings?.(next);
     }).catch((error: Error) => {
       if (!active) return;
       if (error instanceof StoreSettingsError && error.code === 'unauthorized') onUnauthorized();
@@ -104,10 +110,11 @@ export function StoreSettingsGate(props: GateProps) {
     });
     return () => { active = false; };
   }, [session, onUnauthorized, onNoPosAccess, attempt]);
+  const silent = props.hidden && (!props.showUntilSettings || settings !== null);
   // Only a conclusive too-old plugin replaces the POS; a pending or inconclusive read renders as before.
-  if (plugin.latched) return props.hidden ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
+  if (plugin.latched) return silent ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
-  if (!settings) return props.hidden ? null : <SettingsMessage kind={error === null ? 'loading' : 'failed'} text={error?.message ?? 'Loading store settings…'}
+  if (!settings) return silent ? null : <SettingsMessage header={!props.hidden} kind={error === null ? 'loading' : 'failed'} text={error?.message ?? 'Loading store settings…'}
     adminLink={error instanceof StoreSettingsError && error.page ? { baseUrl: session.baseUrl, page: error.page } : undefined}
     actions={error === null ? {} : { Retry: () => setAttempt(attempt + 1) }} signOut={props.signOut} />;
   return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline || !error ? null : error.message}
@@ -132,10 +139,10 @@ function MessageButton({ role = 'button', label, onPress }: { role?: 'button' | 
   return <Pressable accessibilityRole={role} onPress={onPress} className="rounded-md border border-border bg-card px-4 py-3"><Text className="text-center text-foreground">{label}</Text></Pressable>;
 }
 
-function SettingsMessage({ kind, text, actions = {}, adminLink, signOut }: { kind: 'loading' | 'failed' | 'demo'; text: string; actions?: Record<string, () => void>;
-  adminLink?: { baseUrl: string; page: StoreSetupPage }; signOut: () => void }) {
+function SettingsMessage({ kind, text, actions = {}, adminLink, signOut, header = true }: { kind: 'loading' | 'failed' | 'demo'; text: string; actions?: Record<string, () => void>;
+  adminLink?: { baseUrl: string; page: StoreSetupPage }; signOut: () => void; header?: boolean }) {
   return <>
-    <Stack.Screen options={kind === 'demo' ? DEMO_HEADER : MENU_HEADER} />
+    {header ? <Stack.Screen options={kind === 'demo' ? DEMO_HEADER : MENU_HEADER} /> : null}
     <EarlierSaleNote />
     <View dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4 px-6">
       <Text role={kind === 'failed' ? 'alert' : undefined} className={`text-center ${kind === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>{text}</Text>
