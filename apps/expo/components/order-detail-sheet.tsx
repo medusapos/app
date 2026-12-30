@@ -227,7 +227,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {editOrder && <TabsTrigger value="edit" testID="order-detail-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
           <TabsTrigger value="json" testID="order-detail-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
-      {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" receipt={reprintReceipt} posOrder={order}
+      {reprintReceipt ? <ReceiptReprintView testID="order-detail-receipt-view" orders={orders} receipt={reprintReceipt} posOrder={order}
         onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
         : detailReceipt && figures && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`}

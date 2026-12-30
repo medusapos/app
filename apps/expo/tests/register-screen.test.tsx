@@ -41,7 +41,7 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
-vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: () => null }));
 vi.mock('@tallyui/pos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/pos')>();
   return { ...actual, useStoreSettings: vi.fn(), useCameraScan: vi.fn(actual.useCameraScan),
