@@ -114,10 +114,10 @@ it.each([
 
 type Line = { price: string; quantity: number; discount?: string; discountInclusive?: boolean; mark?: string | null
   received?: number; dismissed?: number; requested?: number }
-type Sale = { taxInclusive: boolean; lines: Line[]; shipping?: string; refunds?: string[] }
+type Sale = { taxInclusive: boolean; lines: Line[]; shipping?: string; adminShipping?: string; refunds?: string[] }
 
 // The order as query.graph returns it, with the live totals from Medusa's own calculation (`detail` included).
-function graphOrder({ taxInclusive, lines, shipping, refunds = [] }: Sale): ReceiptOrder {
+function graphOrder({ taxInclusive, lines, shipping, adminShipping, refunds = [] }: Sale): ReceiptOrder {
   const charge = { is_tax_inclusive: taxInclusive, tax_lines: [{ rate: 19 }] }
   const rows = lines.map((line, index) => ({
     ...charge, id: `ordli_${index}`, title: `Item ${index}`, raw_quantity: { value: String(line.quantity) }, raw_unit_price: { value: line.price },
@@ -126,7 +126,8 @@ function graphOrder({ taxInclusive, lines, shipping, refunds = [] }: Sale): Rece
     detail: { return_requested_quantity: line.requested ?? 0, return_received_quantity: line.received ?? 0,
       return_dismissed_quantity: line.dismissed ?? 0 },
   }))
-  const methods = shipping ? [{ ...charge, id: 'ordsm_1', raw_amount: { value: shipping }, adjustments: [] }] : []
+  const methods = [{ value: shipping, metadata: { tally_shipping_uuid: 'uuid-shipping' } }, { value: adminShipping, metadata: null }]
+    .flatMap(({ value, metadata }, index) => value ? [{ ...charge, id: `ordsm_${index}`, raw_amount: { value }, adjustments: [], metadata }] : [])
   const live = decorateCartTotals(structuredClone({ items: rows, shipping_methods: methods }) as never)
   const raw = (amount: unknown) => ({ value: (amount as { raw: { value: string } }).raw.value })
   return {
@@ -167,6 +168,18 @@ it.each<[string, Sale, Partial<Line>, string, Record<string, number>]>([
   expect(receipt(returnedOrder)).toEqual({ ...before, refundedMinor: Math.round(Number(refund) * 100),
     items: [{ ...first, returnedQuantity: (returned.received ?? 0) + (returned.dismissed ?? 0) }, ...rest] })
   expect(returnedOrder).toEqual(queried)
+})
+
+it('leaves out the shipping Admin charged for the return, only once a unit came back', () => {
+  const sale: Sale = { taxInclusive: true, lines: [coffee], shipping: '5.95' }
+  const before = receipt(graphOrder(sale))
+  expect(before).toMatchObject({ subtotalMinor: 1339, taxTotalMinor: 255, discountTotalMinor: 0, shippingTotalMinor: 595, totalMinor: 1594 })
+  const returnedOrder = graphOrder(back({ ...sale, adminShipping: '4' }, { received: 1 }, '3.33'))
+  const queried = structuredClone(returnedOrder)
+  expect(receipt(returnedOrder)).toEqual({ ...before, refundedMinor: 333, items: [{ ...before.items[0], returnedQuantity: 1 }] })
+  expect(returnedOrder).toEqual(queried)
+  expect(receipt(graphOrder({ ...sale, adminShipping: '4' }))).toEqual({ ...before,
+    subtotalMinor: 1676, taxTotalMinor: 318, shippingTotalMinor: 995, totalMinor: 1994 })
 })
 
 // Totals no calculation gives, so a figure that was worked out again shows.

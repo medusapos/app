@@ -38,7 +38,7 @@ export type ReceiptOrder = {
   metadata?: Record<string, unknown> | null
   raw_total: Raw; raw_subtotal: Raw; raw_tax_total: Raw; raw_discount_total: Raw; raw_shipping_total: Raw
   items?: Rows<ReceiptItem>
-  shipping_methods?: Rows<Charge & { id: string; raw_amount: Raw }>
+  shipping_methods?: Rows<Charge & { id: string; raw_amount: Raw; metadata?: Record<string, unknown> | null }>
   payment_collections?: Rows<{ payments?: Rows<{ canceled_at?: unknown; refunds?: Rows<{ raw_amount: Raw }> }> }>
 }
 
@@ -90,7 +90,9 @@ function soldFigures(order: ReceiptOrder, exponent: number) {
   try {
     const sold = decorateCartTotals({
       items: items.map(item => ({ ...charge(item), id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value })),
-      shipping_methods: present(order.shipping_methods).map(method => ({ ...charge(method), id: method.id, amount: method.raw_amount.value })),
+      // Shipping without the till's mark was charged later, for the return itself, so it is not part of the sale.
+      shipping_methods: present(order.shipping_methods).filter(method => method.metadata?.tally_shipping_uuid)
+        .map(method => ({ ...charge(method), id: method.id, amount: method.raw_amount.value })),
     })
     const minor = (amount: unknown) => majorToMinor((amount as { raw: Raw }).raw.value, exponent)
     return { itemTotals: sold.items!.map(item => minor(item.total)), figures: {

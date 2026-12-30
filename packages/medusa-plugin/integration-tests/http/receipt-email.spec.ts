@@ -75,15 +75,19 @@ medusaIntegrationTestRunner({
     })
 
     it.each([
-      { tax: 'in the price', pricesIncludeTax: true, unitPriceMinor: 333, subtotalMinor: 839, taxMinor: 160, totalMinor: 999, refundMinor: 333 },
-      { tax: 'added', pricesIncludeTax: false, unitPriceMinor: 99, subtotalMinor: 297, taxMinor: 56, totalMinor: 353, refundMinor: 118 },
-    ])('emails the sale as it was sold after a return, tax $tax', async ({ pricesIncludeTax, unitPriceMinor, subtotalMinor, taxMinor, totalMinor, refundMinor }) => {
+      { tax: 'in the price', pricesIncludeTax: true, unitPriceMinor: 333, subtotalMinor: 839, taxMinor: 255, totalMinor: 1594, refundMinor: 333,
+        lineMinor: 999, shipping: [{ name: 'Delivery', amountMinor: 595, taxStatus: 'taxable' as const, taxMinor: 95 }] },
+      { tax: 'added', pricesIncludeTax: false, unitPriceMinor: 99, subtotalMinor: 297, taxMinor: 56, totalMinor: 353, refundMinor: 117,
+        lineMinor: 353, shipping: [] },
+    ])('emails the sale as it was sold after a return, tax $tax', async ({ pricesIncludeTax, unitPriceMinor, subtotalMinor, taxMinor, totalMinor, refundMinor,
+      lineMinor, shipping }) => {
       const send = (type: string, payload: unknown) => ({ ...command(), type, payload })
       const session = { sessionId: randomUUID(), registerId: randomUUID() }
       const created = await post([send('register.session.open', { ...session, openedAt: new Date().toISOString(), countedFloatMinor: 1000 }),
-        command({ pricesIncludeTax, subtotalMinor, taxMinor, totalMinor,
+        { ...command({ pricesIncludeTax, subtotalMinor, taxMinor, totalMinor,
+          ...(shipping.length ? { shipping: shipping.map(charge => ({ ...charge, clientShippingId: randomUUID() })) } : {}),
           lines: [{ clientLineId: randomUUID(), variantId: data.variantB, quantity: 3, unitPriceMinor }],
-          payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }] })])
+          payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }] }), version: shipping.length ? 5 : 1 }])
       expect(created.data.results).toMatchObject([{ status: 'applied' }, { status: 'applied' }])
       const { orderId } = created.data.results[1].serverRefs
       const emailed = async () => {
@@ -94,7 +98,8 @@ medusaIntegrationTestRunner({
       const stored = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: 'order', fields: ['total', 'items.id'], filters: { id: orderId } })).data[0]
       const before = await emailed()
-      expect(before.order).toMatchObject({ totalMinor, taxTotalMinor: taxMinor, refundedMinor: 0, items: [{ quantity: 3, totalMinor, returnedQuantity: 0 }] })
+      expect(before.order).toMatchObject({ totalMinor, taxTotalMinor: taxMinor, refundedMinor: 0,
+        shippingTotalMinor: shipping.length ? 595 : 0, items: [{ quantity: 3, totalMinor: lineMinor, returnedQuantity: 0 }] })
 
       const { total, items } = await stored()
       const refund = await post([send('order.refund', { clientRefundId: randomUUID(), orderId, ...session,
