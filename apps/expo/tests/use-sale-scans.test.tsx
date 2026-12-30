@@ -11,8 +11,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function mount(active = true) {
   const onScan = vi.fn(), onTooShort = vi.fn();
+  let listenOnly = false;
   const { result, rerender } = renderHook((callback) => {
-    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, onTooShort);
+    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, onTooShort, listenOnly);
     return useScanHub();
   }, {
     initialProps: onScan,
@@ -25,7 +26,8 @@ function mount(active = true) {
   const device = (code: string, symbology?: string) => act(() => {
     result.current.emit({ code, symbology, source: { kind: 'hid-pos' }, timestamp: Date.now() });
   });
-  return { onScan, onTooShort, device, rerender };
+  const listen = (only: boolean) => { listenOnly = only; rerender(onScan); };
+  return { onScan, onTooShort, device, rerender, listen };
 }
 
 function wedge(code: string) {
@@ -94,4 +96,35 @@ it('still warns for a short keyboard burst', () => {
   wedge('12');
   expect(onTooShort).toHaveBeenCalledExactlyOnceWith('12');
   expect(onScan).not.toHaveBeenCalled();
+});
+
+it('hears both sources while only listening, and no short code', () => {
+  const { device, listen, onScan, onTooShort } = mount();
+  listen(true);
+  wedge('AB123');
+  device('XY456');
+  wedge('12');
+  expect(onScan.mock.calls).toEqual([['AB123', undefined], ['XY456', undefined]]);
+  expect(onTooShort).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('answers a device scan once when its keyboard copy settles after the change to listenOnly=%s', (only) => {
+  const { device, listen, onScan } = mount();
+  listen(!only);
+  device('AB123');
+  for (const key of 'AB123') fireEvent.keyDown(document.body, { key });
+  listen(only);
+  act(() => { vi.advanceTimersByTime(150); });
+  expect(onScan).toHaveBeenCalledExactlyOnceWith('AB123', undefined);
+});
+
+it('drops a scan that began while only listening, wherever it ends, and hears the next one', () => {
+  const { listen, onScan } = mount();
+  listen(true);
+  for (const key of 'AB1') fireEvent.keyDown(document.body, { key });
+  listen(false);
+  wedge('23456');
+  expect(onScan).not.toHaveBeenCalled();
+  wedge('XY456');
+  expect(onScan).toHaveBeenCalledExactlyOnceWith('XY456', undefined);
 });
