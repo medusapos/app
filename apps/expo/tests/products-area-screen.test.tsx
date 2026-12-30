@@ -4026,16 +4026,26 @@ describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
   });
 
   it('U4: focus reads the variant, 12.50 and a blur writes the base price, and a save syncs the catalogue once', async () => {
-    const { productEdit, sync } = setUp();
-    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: snapshot(1250) });
+    const { productEdit, sync, catalogue } = setUp();
+    let saved!: () => void;
+    productEdit.update.mockImplementation(() => new Promise((resolve) => {
+      saved = () => resolve({ status: 'saved', snapshot: snapshot(1250) });
+    }));
     await mountRead();
     const input = await openInput(productEdit);
     await typeAndBlur(input, '12.50');
+    expect(screen.getByTestId('product-edit-busy-v1')).toBeTruthy();
+    expect(input.value).toBe('12.50');
+    await act(async () => { saved(); });
     expect(productEdit.update).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' },
       { field: 'basePrice', from: 1000, to: 1250, basis: { currency: 'EUR', taxInclusive: false } });
-    await vi.waitFor(() => expect(input.value).toBe('12.50'));
+    // The closed keypad cell reads as money before the list has caught up, and after it. The native input keeps its text.
+    expect(input.value).toBe(keypad ? '€12.50' : '12.50');
     expect(sync).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
+    const variant = { ...products[0].variants[0], prices: eur(1250) };
+    act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
+    expect(input.value).toBe(keypad ? '€12.50' : '12.50');
   });
 
   it('shows a later catalogue price after leaving the regular price unchanged', async () => {
@@ -4043,7 +4053,7 @@ describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
     await mountRead();
     const input = await openInput(productEdit);
     await leaveCell(input);
-    expect(input.value).toBe('10.00');
+    expect(input.value).toBe(keypad ? '€10.00' : '10.00');
     const variant = { ...products[0].variants[0], prices: eur(1400) };
     act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
     expect(input.value).toBe('€14.00');
@@ -4137,7 +4147,9 @@ describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
   it('U6: abc and a blur shows the error line and writes nothing', async () => {
     const { productEdit } = setUp();
     await mountRead();
-    await typeAndBlur(await openInput(productEdit), 'abc');
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, 'abc');
+    expect(input.value).toBe('abc');
     expect(screen.getByTestId('product-edit-error-v1').textContent).toBe('Enter a number.');
     expect(screen.getByTestId('product-edit-error-v1').getAttribute('role')).toBe('alert');
     expect(productEdit.update).not.toHaveBeenCalled();
@@ -4167,6 +4179,61 @@ describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
     await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
     expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
     expect(input.value).toBe('10.00');
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
+
+  it.runIf(keypad).each([['EUR', '€10.00', '10.00', 1250], ['JPY', '¥1,000', '1000', 700]] as const)(
+    'a price in %s closed without a change reads as money again, and the next press opens the plain number', async (currency, money, plain, to) => {
+      const { productEdit, catalogue } = setUp();
+      const read = { basePrice: { amount: 1000, currency, taxInclusive: false } };
+      productEdit.read.mockResolvedValue(read);
+      productEdit.update.mockResolvedValue({ status: 'saved', snapshot: read });
+      publishCatalogue({ ...catalogue, currency, products: [{ ...products[0],
+        variants: [{ ...products[0].variants[0], prices: [{ amount: 1000, currency, kind: 'base' }] }] }] });
+      await mountRead();
+      const cell = await findCell('product-edit-basePrice-v1');
+      expect(cell.value).toBe(money);
+      await enterCell(cell);
+      await leaveCell(cell);
+      expect(cell.value).toBe(money);
+      expect(productEdit.update).not.toHaveBeenCalled();
+      await enterCell(cell);
+      expect(screen.getByTestId('product-edit-basePrice-v1-value').textContent).toBe(plain);
+      await typeAndBlur(cell, currency === 'EUR' ? '12.50' : '700');
+      expect(productEdit.update.mock.calls.map(([, , edit]) => [edit.from, edit.to])).toEqual([[1000, to]]);
+    });
+
+  // 'XXX' is the currency the formatter has no text for.
+  it.runIf(keypad).each([['EUR', '€11.00'], ['XXX', '11.00']])(
+    "closed without a change, the cell shows the store's own price in %s", async (currency, shown) => {
+      const { productEdit } = setUp();
+      productEdit.read.mockResolvedValue({ basePrice: { amount: 1100, currency, taxInclusive: false } });
+      await mountRead();
+      const cell = await findCell('product-edit-basePrice-v1');
+      expect(cell.value).toBe('€10.00');
+      await enterCell(cell);
+      await leaveCell(cell);
+      expect(cell.value).toBe(shown);
+      expect(productEdit.update).not.toHaveBeenCalled();
+    });
+
+  it.runIf(keypad)('warns when the price seen on the closed cell is typed again and the store has changed it since', async () => {
+    const { productEdit } = setUp();
+    await act(async () => {
+      render(<MoneyFormatProvider format={{ decimalSeparator: ',' }}><ProductsAreaScreen /><PortalHost /></MoneyFormatProvider>);
+    });
+    const cell = await findCell('product-edit-basePrice-v1');
+    await enterCell(cell);
+    await leaveCell(cell);
+    expect(cell.value).toBe('€10,00');
+    let answer!: () => void;
+    productEdit.read.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(snapshot(1200)); }));
+    await enterCell(cell);
+    for (const key of ['1', '0', 'decimal', '0', '0']) press(`product-edit-basePrice-v1-keypad-key-${key}`);
+    await leaveCell(cell);
+    await act(async () => { answer(); });
+    expect(screen.getByTestId('product-edit-error-v1').textContent).toContain('The price changed to €12,00');
+    expect(cell.value).toBe('10,00');
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
