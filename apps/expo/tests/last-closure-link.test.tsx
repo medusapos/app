@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { of, Subject } from 'rxjs';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure, RegisterCommand } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { dayBefore } from '../lib/closure-history';
 import { localDay } from '../lib/reports';
 import { saveSession } from '../lib/session';

@@ -28,7 +28,7 @@ import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
-  from '../app/orders';
+  from '../components/orders-screen';
 import { setWindowWidth } from './window-width';
 
 const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({

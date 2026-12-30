@@ -78,7 +78,7 @@ describe('Catalogue', () => {
     const time = new Date();
     time.setHours(10, 42, 0, 0);
     const expected = formatStockSyncTime(time, undefined, hour12, time);
-    // The clock conversion is the app's now (app/index.tsx): mirror its own wiring here rather
+    // The clock conversion is the app's now (components/sale-screen.tsx): mirror its own wiring here rather
     // than Catalogue's (it just takes hour12 as given).
     const clock = getCalendars()[0]?.uses24hourClock;
     const appHour12 = clock == null ? undefined : !clock;
