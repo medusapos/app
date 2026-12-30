@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  unbindRegister, useCameraScan, voidMovement, type Closure, type LogEntry, type PosOrder,
+  unbindRegister, useCameraScan, useRegisterSession, voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
@@ -44,7 +44,8 @@ vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn(
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('@tallyui/pos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/pos')>();
-  return { ...actual, useStoreSettings: vi.fn(), useCameraScan: vi.fn(actual.useCameraScan) };
+  return { ...actual, useStoreSettings: vi.fn(), useCameraScan: vi.fn(actual.useCameraScan),
+    useRegisterSession: vi.fn(actual.useRegisterSession) };
 });
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
@@ -618,6 +619,72 @@ describe('the register on the sale screen', () => {
     await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
     expect(screen.getByTestId('cart-empty')).toBeTruthy();
     expect((await sessions().findOne(session.id).exec())!.status).toBe('open');
+  });
+
+  /** Holds each `backToSelling()` until it is settled, counts the calls, and can show the till's session under another id. */
+  function holdBackToSelling() {
+    const useReal = vi.mocked(useRegisterSession).getMockImplementation()!;
+    const held: { fail: () => void; store: () => void }[] = [];
+    const shown: { id?: string } = {};
+    vi.mocked(useRegisterSession).mockImplementation((...args) => {
+      const register = useReal(...args);
+      const backToSelling = async () => {
+        await new Promise<void>((resolve, reject) => { held.push({ store: resolve, fail: () => reject(new Error('Storage is full')) }); });
+        return register.actions.backToSelling();
+      };
+      return { ...register, session: register.session && shown.id ? { ...register.session, id: shown.id } : register.session,
+        actions: { ...register.actions, backToSelling } };
+    });
+    return { held, shown, restore: () => { vi.mocked(useRegisterSession).mockImplementation(useReal); } };
+  }
+  const locked = (id: string) => screen.getByTestId(id).getAttribute('aria-disabled') === 'true';
+  const expectLocked = (now: boolean) => waitFor(() => expect([locked('count-close'), locked('count-cancel')]).toEqual([now, now]));
+
+  it('locks the count while Cancel is being stored, takes no second Cancel, and frees the count when it fails', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    const back = holdBackToSelling();
+    try {
+      await mount();
+      const count = await startCount();
+      fireEvent.change(count.getByTestId('count-amount'), { target: { value: '90.00' } });
+      await expectLocked(false);
+      // Twice before the first press is drawn, then once more on the locked button.
+      await act(async () => { for (let press = 0; press < 2; press++) fireEvent.click(count.getByTestId('count-cancel')); });
+      expect(back.held).toHaveLength(1);
+      await expectLocked(true);
+      await act(async () => { fireEvent.click(count.getByTestId('count-cancel')); });
+      expect(back.held).toHaveLength(1);
+      expect(screen.queryByTestId('count-cancel-error')).toBeNull();
+      await act(async () => { back.held[0].fail(); });
+      expect((await screen.findByTestId('count-cancel-error')).textContent).toBe("Couldn't go back to selling. Try again.");
+      await expectLocked(false);
+      expect((count.getByTestId('count-amount') as HTMLInputElement).value).toBe('90.00');
+      await act(async () => { fireEvent.click(count.getByTestId('count-cancel')); });
+      expect(back.held).toHaveLength(2);
+      expect(screen.queryByTestId('count-cancel-error')).toBeNull();
+    } finally { back.restore(); }
+  });
+
+  it('a count opened after a stored Cancel, or for another session during one, is not locked', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    const back = holdBackToSelling();
+    try {
+      await mount();
+      const first = await startCount();
+      await act(async () => { fireEvent.click(first.getByTestId('count-cancel')); });
+      await act(async () => { back.held[0].store(); });
+      await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
+      const count = await startCount();
+      fireEvent.change(count.getByTestId('count-amount'), { target: { value: '90.00' } });
+      await expectLocked(false);
+      await act(async () => { fireEvent.click(count.getByTestId('count-cancel')); });
+      expect(back.held).toHaveLength(2);
+      await expectLocked(true);
+      back.shown.id = 'session-2';
+      // Any stored change makes the till read its session again.
+      await act(async () => { await (await sessions().findOne(session.id).exec())!.incrementalPatch({ count_note: 'x' }); });
+      await expectLocked(false);
+    } finally { back.restore(); }
   });
 
   // v2's amber "carts still open" line on the count (row 09e.2): a warning only, never a gate on Close.
