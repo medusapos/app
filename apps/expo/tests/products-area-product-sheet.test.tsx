@@ -478,7 +478,7 @@ it.each(['name', 'sku', 'basePrice'] as const)('keeps the other draft and reread
 it('reads only the price target when opening a table price with the sheet closed', async () => {
   const { catalogue, reads } = keeping();
   mount(catalogue);
-  await act(async () => { fireEvent.focus(screen.getByTestId('product-edit-basePrice-v1')); });
+  await act(async () => { fireEvent.click(screen.getByTestId('product-edit-basePrice-v1')); });
   expect(reads()).toEqual([variant]);
 });
 

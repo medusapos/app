@@ -2679,7 +2679,7 @@ export const rows: CaptureRow[] = [
       const stock = page.locator('[data-testid^="product-edit-stockOnHand-"]').first();
       await stock.click();
       await expect(page.getByTestId(/^product-edit-stock-busy-/)).toHaveCount(0);
-      await expect(stock).toHaveValue(/^\d+$/);
+      await expect(stock).toHaveText(/^\d+$/);
     } else {
       await expect(page.getByTestId('products-list')).toBeVisible();
     }
