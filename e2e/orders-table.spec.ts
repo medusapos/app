@@ -313,3 +313,39 @@ test('Orders on a phone opens on number, customer and total without scrolling si
   await row.getByRole('button', { name: /^Open order / }).click();
   await expect(page.getByTestId('order-detail-sheet')).toBeVisible();
 });
+
+test('an order made in the store shows on top of a list left open, and the rows on screen stay where they are', async ({ page }) => {
+  const web = () => createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`, WEB_BILLING);
+  const made: { id: string }[] = [];
+  for (let index = 0; index < 8; index += 1) made.unshift(await web());
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const read = made[4]!;
+  const row = page.getByTestId('orders-table').getByTestId(`orders-row-${read.id}`);
+  await expect(row).toBeVisible();
+  // Scrolled down by hand, with that row at the top of what shows.
+  await page.getByTestId('orders-scroll').hover();
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 60);
+    return page.getByTestId('orders-scroll').evaluate((element) => element.scrollTop);
+  }).toBeGreaterThan(150);
+  await page.waitForTimeout(500);
+  const before = (await row.boundingBox())!.y;
+  const late = await web();
+  const fresh = page.getByTestId('orders-table').getByTestId(`orders-row-${late.id}`);
+  await expect(fresh).toHaveCount(0);
+  // The app leaves and comes back to the front, which reads the list again at once (live-stock.spec.ts does the same).
+  for (const state of ['hidden', 'visible']) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  }
+  await expect(fresh).toHaveCount(1);
+  await page.waitForTimeout(500);
+  expect(Math.abs((await row.boundingBox())!.y - before), 'the row being read moved').toBeLessThan(3);
+  // On top: above the newest of the earlier ones.
+  const top = async (id: string) => (await page.getByTestId(`orders-row-${id}`).boundingBox())!.y;
+  expect(await top(late.id)).toBeLessThan(await top(made[0]!.id));
+});

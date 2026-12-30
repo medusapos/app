@@ -180,6 +180,8 @@ describe('Settings › Card readers', () => {
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-card-readers'));
     await screen.findByTestId('settings-payment-provider-pp_system_default');
+    // The payment methods can be listed before the plugin's contract is read, which the card readers also wait for.
+    await waitFor(() => expect(screen.queryByTestId('settings-card-readers-loading')).toBeNull());
     expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-update')).toBeNull();
     expect(screen.queryByTestId(/^settings-card-readers-(loading|read-failed|read-retry)$/)).toBeNull();

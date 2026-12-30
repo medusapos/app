@@ -155,6 +155,7 @@ test('a code file that is not there is a 404 nobody keeps, not the app', async (
   }, path);
   expect(await answer('/_expo/static/js/web/no-such-file-1446.js')).toEqual({ status: 404, cache: 'no-store' });
   expect(await answer('/no-such-file-1446.js')).toEqual({ status: 404, cache: 'no-store' });
+  expect(await answer('/fonts/no-such-file-1446.ttf')).toEqual({ status: 404, cache: 'no-store' });
   expect((await answer('/orders')).status).toBe(200);
 });
 
