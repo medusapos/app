@@ -20,7 +20,7 @@
     { "src": "/robots\\.txt", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "dest": "/robots-demo.txt", "check": true },
     { "src": "/robots\\.txt", "has": [{ "type": "host", "value": "app.medusapos.com" }], "dest": "/robots-app.txt", "check": true },
     { "src": "/sitemap\\.xml", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "dest": "/sitemap-demo.xml", "check": true },
-    { "src": "/(?:(?:_expo|assets|sqlite|scanner)/.*|[^/]*\\.(?:js|wasm))", "status": 404, "headers": { "Cache-Control": "no-store" } },
+    { "src": "/(?:(?:_expo|assets|fonts|sqlite|scanner)/.*|[^/]*\\.(?:css|js|wasm))", "status": 404, "headers": { "Cache-Control": "no-store" } },
     { "src": "/(?!robots\\.txt$|sitemap\\.xml$).*", "dest": "/index.html", "check": true },
     { "handle": "hit" },
     { "src": "/_expo/static/(.*)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "continue": true, "important": true }
