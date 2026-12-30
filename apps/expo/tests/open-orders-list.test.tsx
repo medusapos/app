@@ -2,8 +2,9 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OpenSale } from '@tallyui/pos';
-import { OpenOrdersList } from '../components/open-orders';
+import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { markUnfinished } from '../lib/open-order-row';
+import { installTabLayout, overflowTabs } from './tab-overflow';
 
 const sales: OpenSale[] = [
   { id: 'guest', itemCount: 1, totalMinor: 1000, paidMinor: 0, balanceDueMinor: 1000, current: false,
@@ -18,7 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
 function classes(node: Element): string[] {
@@ -138,4 +139,89 @@ it('an unfinished sale reads Unfinished', () => {
   render(<OpenOrdersList sales={marked} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
   expect(screen.getByTestId('open-orders-row-restarted-state').textContent).toBe('Unfinished');
   expect(screen.getByTestId('open-orders-row-ada-state').textContent).toBe('Partly paid');
+});
+
+/** The strip on its own beside another field; `show` renders it with the given sale on screen (none: a blank cart). */
+function mountStrip(listOpen: boolean) {
+  installTabLayout();
+  overflowTabs();
+  const ui = (current: string | undefined, open: boolean, shown = sales) => <>
+    <input data-testid="elsewhere" />
+    <OpenOrdersStrip sales={shown.map((sale) => ({ ...sale, current: sale.id === current }))} currency="EUR" listOpen={open}
+      onListOpenChange={vi.fn()} onSelect={vi.fn()} onNew={vi.fn()} />
+  </>;
+  const { rerender } = render(ui('current', listOpen));
+  return (current: string | undefined, open = false, shown = sales) => rerender(ui(current, open, shown));
+}
+const tab = (id: string) => screen.getByTestId(`open-sale-tab-${id}`);
+const focusOn = (node: HTMLElement) => act(() => { node.focus(); });
+
+it('the closed list gives the focus to the current tab without scrolling', () => {
+  const show = mountStrip(true);
+  expect(document.activeElement).toBe(document.body);
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  try {
+    show('current');
+    expect(document.activeElement).toBe(tab('current'));
+    show('ada');
+    expect(document.activeElement).toBe(tab('ada'));
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }], [{ preventScroll: true }]]);
+  } finally { focus.mockRestore(); }
+});
+
+it('the focus follows a switch that passes through a blank cart, then stays put', () => {
+  const show = mountStrip(true);
+  show('current');
+  show(undefined, false, sales.slice(0, 2)); // the focused tab itself goes with the switch
+  expect(document.activeElement).toBe(screen.getByTestId('new-sale-tab'));
+  show('ada');
+  expect(document.activeElement).toBe(tab('ada'));
+  show('guest');
+  expect(document.activeElement).toBe(tab('ada'));
+});
+
+it.each(['stays elsewhere', 'comes back to the tab'])('a focus that left the tab and %s does not move along', (then) => {
+  const show = mountStrip(true);
+  show('current');
+  const place = then === 'stays elsewhere' ? screen.getByTestId('elsewhere') : tab('current');
+  focusOn(screen.getByTestId('elsewhere'));
+  focusOn(place);
+  show('ada');
+  expect(document.activeElement).toBe(place);
+});
+
+it('a focus that is elsewhere when the list closes stays there', () => {
+  const show = mountStrip(true);
+  focusOn(screen.getByTestId('elsewhere'));
+  show('current');
+  show('ada');
+  expect(document.activeElement).toBe(screen.getByTestId('elsewhere'));
+});
+
+it('opening the list again, or pressing a tab, ends the moving along', () => {
+  const show = mountStrip(true);
+  const plus = screen.getByTestId('new-sale-tab');
+  show(undefined);
+  show(undefined, true);
+  show('ada', true);
+  expect(document.activeElement).toBe(plus);
+  show('ada');
+  expect(document.activeElement).toBe(plus);
+  act(() => { plus.blur(); });
+  show('ada', true);
+  show('ada');
+  expect(document.activeElement).toBe(tab('ada'));
+  act(() => { tab('guest').click(); });
+  show('guest');
+  expect(document.activeElement).toBe(tab('ada'));
+});
+
+it('a strip mounted with the list closed takes no focus, nor does a change of sale', () => {
+  const show = mountStrip(false);
+  expect(document.activeElement).toBe(document.body);
+  show('ada');
+  expect(document.activeElement).toBe(document.body);
+  focusOn(tab('ada'));
+  show('guest');
+  expect(document.activeElement).toBe(tab('ada'));
 });
