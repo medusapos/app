@@ -360,6 +360,46 @@ describe('closureReportHtml', () => {
     });
   });
 
+  describe('payments taken outside a session', () => {
+    const ctx = { ...context, i18n: { ...ENGLISH_CLOSURE_LABELS } };
+    const cash = { payment_id: 'p1', sale_id: 'S-1', method: 'cash', amount_minor: 1250, taken_at: '2026-09-11T07:30:00.000Z', counted: true };
+    const card = { payment_id: 'p2', sale_id: 'S-2', method: 'card', amount_minor: 900, taken_at: '2026-09-11T07:45:00.000Z', counted: false, discarded: true, currency: 'CHF' };
+    const lateCards = { lines: [], unknown: [{ order_id: 'o1', payment_id: 'p3', session_id: 's11', closure_number: 11, closed_at: '2026-09-10T17:00:00Z', state: 'failed', hold_released: true, amount_minor: 900 }] };
+    const html = (extra: Record<string, unknown> = {}, on: ClosureContext = ctx) => closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, ...extra } }, on), undefined, on);
+    const section = (text: string) => parse(text).querySelector('section.outside-session[data-testid="z-outside-session"]')!;
+    const cells = (scope: Element) => Array.from(scope.querySelectorAll<HTMLTableRowElement>('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent));
+
+    it('lists each payment with its method, time and note after the late cards, in the order of the document', () => {
+      const printed = section(html({ late_card_payments: lateCards, taken_outside_session: [cash, card] }));
+      expect(printed.previousElementSibling?.className).toBe('late-cards');
+      expect(printed.nextElementSibling?.className).toBe('perpetual');
+      expect(printed.querySelector('h3')?.textContent).toBe('Taken outside a session');
+      expect(cells(printed)).toEqual([
+        ['Cash taken outside a session S-1', '€12.50'],
+        [`Cash · ${formatClosureDate(cash.taken_at, ctx).datetime} · Counted in this session`],
+        ['Payment taken outside a session S-2', '9.00 CHF'],
+        [`Card · ${formatClosureDate(card.taken_at, ctx).datetime} · Not counted in this session; The sale was discarded`],
+      ]);
+      expect(cells(section(html({ taken_outside_session: [card, cash] }))).map(([first]) => first)[0]).toBe('Payment taken outside a session S-2');
+    });
+
+    it('changes nothing else on the page, whitespace included', () => {
+      const plain = html();
+      // The exact join of the page before this section existed.
+      expect(plain).toContain('</section>\n  <section class="perpetual">');
+      expect(html({ taken_outside_session: [] })).toBe(plain);
+      expect(html({ taken_outside_session: [cash, card] }).replace(/\n {2}<section class="outside-session"[\s\S]*?<\/section>/, '')).toBe(plain);
+    });
+
+    it('escapes the sale, the method, the note and the amount', () => {
+      const text = html({ taken_outside_session: [{ ...cash, sale_id: '<i>&amp;' }] }, { ...ctx, tenderLabels: { cash: '<b>A&amp;B' },
+        formatMoney: (value) => `<u>${value}&amp;`, i18n: { ...ctx.i18n, outside_session_counted: '<s>&amp;' } });
+      expect(section(text).querySelector('i, b, u, s')).toBeNull();
+      expect(cells(section(text))).toEqual([['Cash taken outside a session <i>&amp;', '<u>12.50&amp;'],
+        [`<b>A&amp;B · ${formatClosureDate(cash.taken_at, ctx).datetime} · <s>&amp;`]]);
+    });
+  });
+
   it('escapes every value it prints', () => {
     const name = '<img src=x onerror=alert(1)>';
     const address = 'A & B "Ltd"';
