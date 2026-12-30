@@ -1,9 +1,12 @@
 import {
-  mintUuid, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger, registerSessionsLogger, saleLogger, taxLogger,
+  createLogger, mintUuid, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger, registerSessionsLogger, saleLogger, taxLogger,
   posRefundsLogger, printerProfilesLogger,
   type LogEntry, type LogSink,
 } from '@tallyui/pos';
 import { defaultStorage } from './session';
+
+/** A part of the screen that threw while it drew (`components/crash-boundary.tsx`). */
+export const screenLogger = createLogger('screen');
 
 /**
  * The money path's log sinks (TallyUI ce184e6): `saleLogger` logs a save that failed for an abandoned attempt,
@@ -166,13 +169,14 @@ export function formatLogLine(entry: KeptLogEntry): string {
   return `${head} ${text.slice(0, DATA_TEXT_LIMIT)}${suffix}`;
 }
 
-/** Restores the kept entries, then adds the console sink to `saleLogger`, `outboxLogger` and `posOrdersLogger`, and the
- * recent sink to every TallyUI logger. Called once at app start (`app/_layout.tsx`); a repeat replaces them. */
+/** Restores the kept entries, then adds the console sink to `saleLogger`, `outboxLogger`, `posOrdersLogger` and `screenLogger`,
+ * and the recent sink to those and every other TallyUI logger. Called once at app start (`app/_layout.tsx`); a repeat replaces them. */
 export function installLogSinks(): void {
   recent.splice(0, recent.length, ...readKeptLogs());
   saleLogger.addSink(consoleLogSink());
   outboxLogger.addSink(consoleLogSink());
   posOrdersLogger.addSink(consoleLogSink());
+  screenLogger.addSink(consoleLogSink());
   registerFactsLogger.addSink({
     id: 'medusapos-releases', levels: ['warn'],
     write(entry) {
@@ -186,5 +190,5 @@ export function installLogSinks(): void {
     },
   });
   for (const logger of [saleLogger, outboxLogger, posOrdersLogger, registerCommandsLogger, registerFactsLogger,
-    registerSessionsLogger, taxLogger, printerProfilesLogger, posRefundsLogger]) logger.addSink(recentLogSink());
+    registerSessionsLogger, taxLogger, printerProfilesLogger, posRefundsLogger, screenLogger]) logger.addSink(recentLogSink());
 }

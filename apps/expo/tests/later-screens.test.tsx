@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CouponsRoute from '../app/coupons';
 import CustomersRoute from '../app/customers';
@@ -174,6 +174,40 @@ describe('a route of the later chunk', () => {
     expect(screen.getByTestId('later-screen-loading')).toBeTruthy();
     await succeed();
     expect(screen.getByText('OrdersScreen is open')).toBeTruthy();
+  });
+});
+
+describe('a ready screen that throws', () => {
+  let error: ReturnType<typeof vi.spyOn>;
+  const broken = (name: (typeof NAMES)[number]) => act(async () => {
+    settle.resolve({ ...screens, [name]: () => { throw new Error('price of null'); } } as unknown as LaterScreens);
+  });
+  beforeEach(() => { error = vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+  // React's own report of the caught error, and nothing else.
+  const onlyCaught = () => expect(error.mock.calls.filter((call: unknown[]) => !String(call[2]).startsWith('The above error occurred'))).toEqual([]);
+
+  it('shows the card with the reason, and what is beside it stays mounted', async () => {
+    const mounts = vi.fn();
+    const Rail = () => { useEffect(mounts, []); return <nav>Rail</nav>; };
+    render(<><Rail /><OrdersRoute /></>);
+    await broken('OrdersScreen');
+    expect(screen.getByTestId('crash-title').textContent).toBe('Something went wrong');
+    expect(screen.getByTestId('crash-reason').textContent).toBe('price of null');
+    expect(screen.queryByTestId('crash-cover')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByTestId('crash')).toBeTruthy();
+    expect(screen.getByText('Rail')).toBeTruthy();
+    expect(mounts).toHaveBeenCalledTimes(1);
+    onlyCaught();
+  });
+
+  it('shows no reason on the customer display', async () => {
+    render(<DisplayRoute />);
+    await broken('DisplayScreen');
+    expect(screen.getByTestId('crash')).toBeTruthy();
+    expect(screen.queryByTestId('crash-reason')).toBeNull();
+    expect(document.body.textContent).not.toContain('price of null');
+    onlyCaught();
   });
 });
 

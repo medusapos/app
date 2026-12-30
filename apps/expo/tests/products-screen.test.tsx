@@ -1904,8 +1904,8 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
     for (const key of ['2', '0', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
-    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−20%');
-    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([20, 10, 15]);
+    expect(screen.getByTestId('cart-settings-discount-3').textContent).toBe('−20%');
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([10, 15, 20]);
   });
 
   it('replaces the held discount with the first digit and removes an emptied key on Done', async () => {
@@ -1927,6 +1927,11 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
     for (const key of ['1', '0', '1', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
+    expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
+    expect((screen.getByLabelText('Quick discount 1') as HTMLInputElement).value).toBe('101');
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
+    fireEvent.pointerDown(screen.getByTestId('cart-settings-discounts-help'));
+    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
     expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
@@ -1979,7 +1984,7 @@ describe('ProductsScreen cart settings', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([10, 15]);
     const row = within(screen.getByTestId('cart-settings-discounts'));
-    expect(row.getAllByTestId(/^cart-settings-discount-/).map((key) => key.textContent)).toEqual(['−10%', '−15%', '']);
+    expect(row.getAllByTestId(/^cart-settings-discount-/).map((key) => key.textContent)).toEqual(['−10%', '−15%', '+']);
     expect(row.getByLabelText('Add quick discount 3')).toBe(row.getByTestId('cart-settings-discount-3'));
     fireEvent.click(screen.getByTestId('cart-settings-close'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
@@ -2023,7 +2028,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.change(field, { target: { value: '101' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
-    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
+    expect(screen.getByLabelText('Quick discount 1')).toBe(field);
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
 
@@ -2054,8 +2059,8 @@ describe('ProductsScreen cart settings', () => {
     expect(within(row).getAllByTestId(/^cart-settings-discount-/)).toEqual([keys[0], keys[2]]);
     fireEvent.change(field, { target: { value: '30' } });
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(within(row).getByTestId('cart-settings-discount-2').textContent).toBe('−30%');
-    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 30, 15]);
+    expect(within(row).getByTestId('cart-settings-discount-3').textContent).toBe('−30%');
+    expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 15, 30]);
   });
 
   it('shows the quick discounts as keys and saves an edited key on Enter', async () => {
@@ -2069,11 +2074,11 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.change(field, { target: { value: '25' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.queryByLabelText('Quick discount 2')).toBeNull();
-    expect(screen.getByTestId('cart-settings-discount-2').textContent).toBe('−25%');
+    expect(screen.getByTestId('cart-settings-discount-3').textContent).toBe('−25%');
     fireEvent.click(screen.getByTestId('cart-settings-close'));
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
-    expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−5%', '−25%', '−15%']);
+    expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−5%', '−15%', '−25%']);
   });
 
   it('saves an edited quick discount when the field loses focus', async () => {
@@ -2084,6 +2089,107 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.blur(screen.getByLabelText('Quick discount 3'));
     expect(screen.getByTestId('cart-settings-discount-3').textContent).toBe('−40%');
     expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts).toEqual([5, 10, 40]);
+  });
+
+  describe('quick discount keys: doubles, order and the free key', () => {
+    const DOUBLE = 'That discount is already a key';
+    const key = (slot: number) => screen.getByTestId(`cart-settings-discount-${slot}`);
+    const field = (slot: number) => screen.getByLabelText(`Quick discount ${slot}`) as HTMLInputElement;
+    const pad = (...names: string[]) => names.forEach((name) => fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${name}`)));
+    const texts = () => screen.getAllByTestId(/^cart-settings-discount-\d$/).map((node) => node.textContent);
+    const saved = () => loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').quickDiscounts;
+    const alert = () => screen.queryByRole('alert')?.textContent;
+    const mouse = (node: Element) => { fireEvent.pointerDown(node); fireEvent.click(node); };
+    // The popover waits for a touch's click, so the field's blur leaves the key first.
+    const touch = (node: Element) => {
+      fireEvent.pointerDown(node, { pointerType: 'touch' }); fireEvent.blur(document.activeElement!); fireEvent.click(node, { detail: 1 });
+    };
+    async function openSettings(quickDiscounts = [5, 10, 15]) {
+      saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, quickDiscounts });
+      await mount();
+      fireEvent.click(screen.getByTestId('cart-settings-button'));
+      return vi.spyOn(Storage.prototype, 'setItem');
+    }
+    const cartWrites = (setItem: { mock: { calls: unknown[][] } }) =>
+      setItem.mock.calls.filter(([name]) => String(name).startsWith('medusapos.cart.')).length;
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('refuses a double on Done with the key open, then saves the correction', async () => {
+      const setItem = await openSettings();
+      mouse(key(1)); pad('1', '0');
+      expect(field(1).getAttribute('aria-invalid')).not.toBe('true');
+      pad('done');
+      expect([alert(), field(1).value, field(1).getAttribute('aria-invalid')]).toEqual([DOUBLE, '10', 'true']);
+      expect(cartWrites(setItem)).toBe(0);
+      pad('0');
+      expect(field(1).value).toBe('100');
+      pad('backspace', 'backspace', '2', 'done');
+      expect(alert()).toBeUndefined();
+      expect(texts()).toEqual(['−10%', '−12%', '−15%']);
+      expect(saved()).toEqual([10, 12, 15]);
+    });
+
+    it('keeps the key open and focused after Enter with a double', async () => {
+      const setItem = await openSettings();
+      mouse(key(1));
+      fireEvent.change(field(1), { target: { value: '15' } });
+      fireEvent.keyDown(field(1), { key: 'Enter' });
+      // react-native-web blurs a submitted field in a timeout.
+      await act(() => new Promise<void>((resolve) => { setTimeout(resolve, 10); }));
+      expect([alert(), field(1).value]).toEqual([DOUBLE, '15']);
+      expect(document.activeElement).toBe(field(1));
+      expect(cartWrites(setItem)).toBe(0);
+    });
+
+    it('drops a double on a press outside and clears the message when a key opens', async () => {
+      const setItem = await openSettings();
+      mouse(key(1)); pad('1', '0');
+      mouse(screen.getByTestId('cart-settings-discounts-help'));
+      expect(texts()).toEqual(['−5%', '−10%', '−15%']);
+      expect(alert()).toBe(DOUBLE);
+      mouse(key(2));
+      expect(field(2).value).toBe('10');
+      expect(alert()).toBeUndefined();
+      expect(cartWrites(setItem)).toBe(0);
+    });
+
+    it.each([['a mouse', mouse], ['a touch', touch], ['a bare click', (node: Element) => { fireEvent.click(node); }]])(
+      'drops a double when %s press opens another key, and keeps the message', async (_, press) => {
+        const setItem = await openSettings();
+        mouse(key(1)); pad('1', '0');
+        press(key(3));
+        expect(key(1).textContent).toBe('−5%');
+        expect([alert(), field(3).value, field(3).getAttribute('aria-invalid') === 'true']).toEqual([DOUBLE, '15', false]);
+        fireEvent.keyDown(field(3), { key: 'Escape' });
+        expect(alert()).toBeUndefined();
+        expect(cartWrites(setItem)).toBe(0);
+      });
+
+    it('saves nothing for the same value or an empty free key', async () => {
+      const setItem = await openSettings([15, 5]);
+      mouse(key(1)); pad('1', '5', 'done');
+      expect(alert()).toBeUndefined();
+      mouse(key(3)); pad('done');
+      expect(alert()).toBeUndefined();
+      expect(texts()).toEqual(['−15%', '−5%', '+']);
+      expect(cartWrites(setItem)).toBe(0);
+    });
+
+    it('sorts after a removal and opens the next key with the value now in it', async () => {
+      await openSettings([15, 5, 10]);
+      mouse(key(1)); pad('0');
+      fireEvent.click(key(2));
+      expect(saved()).toEqual([5, 10]);
+      expect(field(2).value).toBe('10');
+    });
+
+    it.each([[[], ['+', '', '']], [[5], ['−5%', '+', '']], [[5, 10], ['−5%', '−10%', '+']], [[5, 10, 15], ['−5%', '−10%', '−15%']]])(
+      'shows "+" on the first free key only: %j', async (list, shown) => {
+        await openSettings(list);
+        expect(texts()).toEqual(shown);
+        if (list.length < 3) expect(classes(within(key(list.length + 1)).getByText('+'))).toContain('text-primary');
+        for (let slot = list.length + 1; slot <= 3; slot++) expect(screen.getByLabelText(`Add quick discount ${slot}`)).toBe(key(slot));
+      });
   });
 
   it('closes from the title X and lays the footer out as v2 does', async () => {
