@@ -8,7 +8,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
-import { LINES_REFUSAL_TEXT, TERMINAL_REFUSAL_TEXT } from '../lib/order-detail';
+import { LINES_REFUSAL_TEXT, SALE_BEFORE_2020_TEXT, TERMINAL_REFUSAL_TEXT } from '../lib/order-detail';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
@@ -138,6 +138,15 @@ describe('order detail Sync (row 10.3)', () => {
     render(sheet(sale('rejected', 'invalid_quantity')));
     expect((await screen.findByTestId('order-detail-terminal-refusal')).textContent).toBe(LINES_REFUSAL_TEXT);
     expect(screen.queryByTestId('order-detail-sync')).toBeNull();
+  });
+
+  it('a sale refused for its time shows the reason and keeps Sync', async () => {
+    render(sheet({ ...sale('rejected'), createdAt: '2019-06-01T10:00:00.000Z', error: {
+      code: 'invalid_payload', message: 'createdAt must be a time from 2020-01-01T00:00:00Z to 2026-12-31T09:00:00Z',
+    } }));
+    const line = await screen.findByTestId('order-detail-terminal-refusal');
+    expect(line.textContent).toBe(SALE_BEFORE_2020_TEXT);
+    expect(screen.getByTestId('order-detail-sync')).toBeTruthy();
   });
 
   it('an applied sale shows no Sync, and keeps Close and Receipt', async () => {

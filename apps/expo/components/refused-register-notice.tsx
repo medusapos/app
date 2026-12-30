@@ -31,6 +31,9 @@ export function RefusedRegisterNotice({ rows: refused, currency, hidden, onRetry
     <View>{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
       {label.text}{label.amountMinor === undefined ? '' : ` · ${formatMoney({ currency, amount: label.amountMinor })}`}
     </AppText>)}</View>
+    {rows.some((row) => row.refusedForTime) ? <AppText testID="register-refused-time">
+      {`The store refused ${rows.length === 1 ? 'this update for its' : 'some of these updates for their'} time. Check this till's date and time.`}
+    </AppText> : null}
     {failed ? <AppText>Couldn't retry. Try again.</AppText> : null}
   </Notice>
   {scope && finalIds.length > 0 ? <Button testID="register-refused-set-aside" variant="secondary" size="sm" onPress={() => setAside(scope, finalIds)}>

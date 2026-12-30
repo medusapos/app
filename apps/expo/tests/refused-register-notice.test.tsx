@@ -99,3 +99,20 @@ it('reports a failed retry without exposing the store error', async () => {
   expect(await screen.findByText("Couldn't retry. Try again.")).toBeTruthy();
   expect(screen.getByTestId('register-refused-updates').textContent).not.toContain('raw store error');
 });
+
+it('says once under the rows that the store refused updates for their time', () => {
+  const timed = { ...payIn, refusedForTime: true as const };
+  const notice = (rows: (typeof payIn)[]) => <RefusedRegisterNotice currency="USD" rows={rows} hidden={false} onRetry={vi.fn()} />;
+  const { rerender } = render(notice([timed]));
+  const line = screen.getByTestId('register-refused-time');
+  expect(line.textContent).toBe("The store refused this update for its time. Check this till's date and time.");
+  expect(screen.getByTestId('register-refused-pay').compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByTestId('register-refused-retry')).toBeTruthy();
+  for (const rows of [[timed, superseded], [timed, { ...timed, commandId: 'second' }]]) {
+    rerender(notice(rows));
+    expect(screen.getAllByTestId('register-refused-time').map((node) => node.textContent))
+      .toEqual(["The store refused some of these updates for their time. Check this till's date and time."]);
+  }
+  rerender(notice([payIn, superseded]));
+  expect(screen.queryByTestId('register-refused-time')).toBeNull();
+});
