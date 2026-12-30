@@ -100,7 +100,11 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
       + (note ? `<tr><td colspan="2" style="text-align: left">${escapeHtml(note)}</td></tr>` : '')).join('')}
   </tbody></table>` : ''}${lateCards.unknown.map((card) => `<table class="rows"><tbody>
     ${row(card.label, card.value)}
-  </tbody></table><p class="note">${escapeHtml(card.note)}</p>`).join('')}<p class="note">${escapeHtml(lateCards.note)}</p></section>` : ''}
+  </tbody></table><p class="note">${escapeHtml(card.note)}</p>`).join('')}<p class="note">${escapeHtml(lateCards.note)}</p></section>` : ''}${z.taken_outside_session?.length ? `
+  <section class="outside-session" data-testid="z-outside-session"><h3>Taken outside a session</h3><table class="rows"><tbody>
+    ${z.taken_outside_session.map((entry) => row(entry.name, entry.amount_display)
+      + `<tr><td colspan="2" style="text-align: left">${escapeHtml([entry.method_name, entry.taken_at.datetime, entry.note].join(' · '))}</td></tr>`).join('')}
+  </tbody></table></section>` : ''}
   ${z.has_perpetual ? `<section class="perpetual"><h3>Perpetual totals</h3><table class="rows"><tbody>
     ${row('Perpetual sales', z.perpetual_sales_total_display)}
     ${row('Perpetual refunds', z.perpetual_refunds_total_display)}
