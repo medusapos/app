@@ -349,7 +349,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
   const cashierStatus = { off: null, resolving: 'Looking for your customer in Medusa…',
     found: `New sales start on ${cashier.customer?.name}, the customer in Medusa with your email.`,
     none: `No customer in Medusa has your email, ${session.email}. New sales start on the default customer above.`,
-    offline: `Couldn't check Medusa. New sales start on ${cashier.customer?.name}.` }[cashier.status];
+    offline: `Couldn't check Medusa. New sales start on ${cashier.customer?.name ?? 'the default customer above'}.` }[cashier.status];
   const name = customer?.name ?? 'Guest';
   const available = !!connector.searchCustomers;
   // v2 greys out the default customer field while the cashier switch is on.
