@@ -256,6 +256,20 @@ test('the paid receipt prints whole on a short window', async ({ page }) => {
   await expect(page.getByTestId('paid-pane').getByText('Change', { exact: true })).toBeVisible();
 });
 
+test('the paid receipt prints at the full width of 58 mm paper', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await paidWithChange(page);
+  // 58 mm paper with 3 mm margins; the screen's padding around the preview stays off the page.
+  await page.setViewportSize({ width: 197, height: 800 });
+  await page.emulateMedia({ media: 'print' });
+  const card = page.getByTestId('receipt-order').locator('..');
+  await expect.poll(async () => Math.abs(((await card.boundingBox())?.width ?? 0) - 197)).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ media: 'screen' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // The scroller's frame, then the pane's wrapper around the preview.
+  await expect(page.getByTestId('paid-scroll').locator('../..')).toHaveCSS('padding-left', '12px');
+});
+
 test('a receipt sent to a long address stays inside the phone', async ({ page }) => {
   // The store's send, stubbed: a 200 that the app's cross-origin fetch accepts.
   await page.route('**/receipt-email', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
