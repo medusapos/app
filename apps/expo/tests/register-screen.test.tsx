@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The register on the sale screen (ADR 0017): a real RegisterProvider, useRegisterSession and TallyUI register
 // components over a real order store (memory storage); the outbox is a stand-in whose record inserts into it.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
@@ -1754,7 +1754,17 @@ describe('a scan during payment', () => {
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
   // The pane takes digits only from inside itself, as after a tap on it.
   const press = (key: string) => fireEvent.keyDown(screen.getByTestId('tender-pane'), { key });
-  const wedge = async (code: string) => { for (const key of [...code, 'Enter']) press(key); await settle(); };
+  // A browser stamps a key when it arrives, so a slow redraw between two keys does not slow the scan down.
+  const wedge = async (code: string) => {
+    const at = performance.now();
+    for (const key of [...code, 'Enter']) {
+      const pane = screen.getByTestId('tender-pane');
+      const event = createEvent.keyDown(pane, { key });
+      Object.defineProperty(event, 'timeStamp', { value: at });
+      fireEvent(pane, event);
+    }
+    await settle();
+  };
   const device = async (code: string) => {
     act(() => { hub.current!.emit({ code, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
     await settle();
