@@ -6,18 +6,21 @@ const oldest = <T extends Dated>(entries: T[]): T | undefined => [...entries].so
 
 /**
  * The payments that paid the sale; one recorded later in Medusa Admin is refunded there. A till sale has its reader payments and, unless
- * the reader took every tender, its oldest other payment. Without the till's tenders (null) that one always counts. Any other order has one: its oldest.
+ * the reader took every tender that has an amount, its oldest other payment. Without the till's tenders (null) that one always counts. Any
+ * other order has one: its oldest. `reader` has the tender of each card reader row, whatever that row's state, and its payment if that is live.
  */
 export function paymentsOfSale<T extends RefundPayment & Dated>(payments: T[],
-  sale: { atTill: boolean; tenderIds: unknown[] | null; terminalTenderIds: unknown[] }): T[] {
-  const byReader = sale.atTill && sale.tenderIds?.every(id => sale.terminalTenderIds.includes(id))
-  const own = byReader ? undefined : oldest(sale.atTill ? payments.filter(payment => !payment.terminalClientPaymentId) : payments)
-  return payments.filter(payment => payment === own || (sale.atTill && payment.terminalClientPaymentId))
+  sale: { atTill: boolean; tenders: { id: unknown; amountMinor?: unknown }[] | null; reader: { paymentId?: string; tenderId: string }[] }): T[] {
+  const byReader = (payment: T) => sale.atTill && sale.reader.some(entry => entry.paymentId === payment.id)
+  const readerOnly = sale.atTill && sale.tenders?.every(tender => tender.amountMinor === 0 || sale.reader.some(entry => entry.tenderId === tender.id))
+  const own = readerOnly ? undefined : oldest(payments.filter(payment => !byReader(payment)))
+  return payments.filter(payment => payment === own || byReader(payment))
 }
 
 /**
  * Whether a shipping method was sold with the order: its first `order_shipping` version is the order's first. An order not made at a till also
- * sold what it had when its payment was made, because a draft order gets its shipping by an edit.
+ * sold what it had when its payment was made, because a draft order gets its shipping by an edit. The shipping of a return, an exchange or a
+ * claim never is, whatever its version.
  */
-export const soldWithOrder = (method: Dated, firstVersion: number | undefined, sale: { atTill: boolean; payment: Dated | null }): boolean =>
-  firstVersion === 1 || (!sale.atTill && sale.payment !== null && time(method) <= time(sale.payment))
+export const soldWithOrder = (method: Dated, row: { first: number; ofReturn: boolean } | undefined, sale: { atTill: boolean; payment: Dated | null }): boolean =>
+  !row?.ofReturn && (row?.first === 1 || (!sale.atTill && sale.payment !== null && time(method) <= time(sale.payment)))

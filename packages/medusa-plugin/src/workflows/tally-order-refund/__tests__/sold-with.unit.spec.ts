@@ -3,8 +3,12 @@ import { paymentsOfSale, soldWithOrder } from '../sold-with'
 const at = (minute: number) => `2026-01-01T08:0${minute}:00.000Z`
 const system = (id: string, minute: number) => ({ id, providerId: 'pp_system_default', amountMinor: 1000, capturedMinor: 1000, refundedMinor: 0, createdAt: at(minute) })
 const card = (id: string, minute: number) => ({ ...system(id, minute), providerId: 'pp_stripe_terminal', terminalClientPaymentId: `tender_${id}` })
-const till = (tenderIds: string[] | null, terminalTenderIds: string[] = []) => ({ atTill: true, tenderIds, terminalTenderIds })
-const web = { atTill: false, tenderIds: null, terminalTenderIds: [] }
+/** A card payment whose reader row is not recorded for this order: it has no tender to refund. */
+const authorized = (id: string, minute: number) => ({ ...system(id, minute), providerId: 'pp_stripe_terminal' })
+/** The reader took the payments in `reader`; the tender of payment x is `tender_x`. */
+const till = (tenderIds: string[] | null, reader: string[] = [], amountMinor: unknown = 1000) => ({ atTill: true,
+  tenders: tenderIds && tenderIds.map(id => ({ id, amountMinor })), reader: reader.map(paymentId => ({ paymentId, tenderId: `tender_${paymentId}` })) })
+const web = { atTill: false, tenders: null, reader: [] }
 const ids = (payments: { id: string }[]) => payments.map(payment => payment.id)
 
 describe('the payments of the sale', () => {
@@ -17,31 +21,57 @@ describe('the payments of the sale', () => {
     expect(ids(paymentsOfSale([system('a', 1), system('b', 1)], web))).toEqual(['a'])
   })
   it('takes no other payment for a till sale the reader took all of', () => {
-    expect(ids(paymentsOfSale([system('later', 2), card('x', 1), card('y', 1)], till(['tender_x', 'tender_y'], ['tender_x', 'tender_y'])))).toEqual(['x', 'y'])
+    expect(ids(paymentsOfSale([system('later', 2), card('x', 1), card('y', 1)], till(['tender_x', 'tender_y'], ['x', 'y'])))).toEqual(['x', 'y'])
   })
   it('takes every reader payment and the oldest other one for a split till sale', () => {
-    expect(ids(paymentsOfSale([system('later', 3), system('cash', 2), card('x', 1)], till(['tender_x', 'cash'], ['tender_x'])))).toEqual(['cash', 'x'])
+    expect(ids(paymentsOfSale([system('later', 3), system('cash', 2), card('x', 1)], till(['tender_x', 'cash'], ['x'])))).toEqual(['cash', 'x'])
+  })
+  const cash = system('cash', 3), later = system('later', 4)
+  it.each([
+    ['card and cash', [authorized('x', 1), cash], ['tender_x', 'cash'], ['x'], ['x', 'cash']],
+    ['card, then a later payment', [authorized('x', 1), later], ['tender_x'], ['x'], ['x']],
+    ['card and cash, then a later payment', [authorized('x', 1), cash, later], ['tender_x', 'cash'], ['x'], ['x', 'cash']],
+    ['a recorded card, another card and cash', [card('x', 1), authorized('y', 2), cash], ['tender_x', 'tender_y', 'cash'], ['x', 'y'], ['x', 'y', 'cash']],
+  ])('knows a reader payment whose row is not recorded: %s', (_name, payments, tenderIds, reader, own) => {
+    expect(ids(paymentsOfSale(payments, till(tenderIds, reader)))).toEqual(own)
+  })
+  it.each([
+    ['a card sale', ['tender_x'], [later], []],
+    ['a card and cash sale', ['tender_x', 'cash'], [cash, later], ['cash']],
+  ])('keeps the tender of a reader payment that is no longer live: %s', (_name, tenderIds, payments, own) => {
+    expect(ids(paymentsOfSale(payments, { ...till(tenderIds), reader: [{ tenderId: 'tender_x' }] }))).toEqual(own)
+  })
+  it('takes no payment for a till sale whose every tender is 0', () => {
+    expect(paymentsOfSale([later], till(['cash'], [], 0))).toEqual([])
+    expect(paymentsOfSale([], till(['cash'], [], 0))).toEqual([])
+    expect(ids(paymentsOfSale([cash, later], till(['cash'], [], undefined)))).toEqual(['cash'])
   })
   it('takes none when there is none', () => expect(paymentsOfSale([], web)).toEqual([]))
 })
 
 describe('shipping sold with the order', () => {
   const method = { id: 'sm', createdAt: at(2) }
+  const version = (first: number) => ({ first, ofReturn: false })
   it('is there from the first version of the order', () => {
     for (const atTill of [true, false]) {
-      expect(soldWithOrder(method, 1, { atTill, payment: null })).toBe(true)
-      expect(soldWithOrder(method, 1, { atTill, payment: system('early', 1) })).toBe(true)
+      expect(soldWithOrder(method, version(1), { atTill, payment: null })).toBe(true)
+      expect(soldWithOrder(method, version(1), { atTill, payment: system('early', 1) })).toBe(true)
+    }
+  })
+  it('is never the shipping of a return, an exchange or a claim', () => {
+    for (const atTill of [true, false]) for (const first of [1, 2]) {
+      expect(soldWithOrder(method, { first, ofReturn: true }, { atTill, payment: system('pay', 3) })).toBe(false)
     }
   })
   it('is not shipping of a later version of a till order, whenever it was paid', () => {
-    expect(soldWithOrder(method, 2, { atTill: true, payment: system('pay', 3) })).toBe(false)
+    expect(soldWithOrder(method, version(2), { atTill: true, payment: system('pay', 3) })).toBe(false)
   })
   it('is not shipping of a later version of an order nobody paid', () => {
-    expect(soldWithOrder(method, 2, { atTill: false, payment: null })).toBe(false)
+    expect(soldWithOrder(method, version(2), { atTill: false, payment: null })).toBe(false)
   })
   it.each([['after', 3, true], ['when', 2, true], ['before', 1, false]])('of a later version, other order: paid %s it was added', (_name, minute, sold) => {
     const sale = { atTill: false, payment: system('pay', minute) }
-    expect(soldWithOrder(method, 2, sale)).toBe(sold)
-    expect(soldWithOrder({ ...method, createdAt: new Date(method.createdAt) }, 2, sale)).toBe(sold)
+    expect(soldWithOrder(method, version(2), sale)).toBe(sold)
+    expect(soldWithOrder({ ...method, createdAt: new Date(method.createdAt) }, version(2), sale)).toBe(sold)
   })
 })

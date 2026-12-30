@@ -57,10 +57,10 @@ medusaIntegrationTestRunner({
       expect((await send('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })).results[0].status).toBe('applied')
       return session
     }
-    /** 3 × 10.00 EUR, 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own shipping. */
-    async function sell(cardMinor = 0, shippingMinor = 0) {
+    /** 3 × 10.00 EUR (or `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own shipping. */
+    async function sell(cardMinor = 0, shippingMinor = 0, unitMinor = 1000) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), payments: Row[] = []
-      const totalMinor = 3000 + shippingMinor, netMinor = Math.round(totalMinor / 1.19), taxMinor = totalMinor - netMinor
+      const linesMinor = 3 * unitMinor, totalMinor = linesMinor + shippingMinor, netMinor = Math.round(totalMinor / 1.19), taxMinor = totalMinor - netMinor
       if (cardMinor) {
         const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
         fakeStripe.present('tmr_A', '4242424242424242')
@@ -68,15 +68,15 @@ medusaIntegrationTestRunner({
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
         payments.push({ clientPaymentId: cardId, method: 'external', amountMinor: cardMinor, reference: collect.paymentIntentId })
       }
-      if (totalMinor > cardMinor) payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor })
+      if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
-        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: 1000 }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: 2521, taxMinor, totalMinor, payments,
-        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 3000, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
-          lines: [{ clientLineId, amountMinor: 3000, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
+        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
+          lines: [{ clientLineId, amountMinor: linesMinor, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, shippingMinor ? 5 : 3)
       expect(sale).toMatchObject({ status: 'applied' })
-      return described(session, sale.serverRefs.orderId, 1000)
+      return described(session, sale.serverRefs.orderId, unitMinor)
     }
     async function described(session: { sessionId: string; registerId: string }, orderId: string, unitMinor: number) {
       const { items, payments, methods } = await read(orderId)
@@ -135,7 +135,7 @@ medusaIntegrationTestRunner({
         const { code, message, data: details } = result.error ?? result
         expect(result).toMatchObject({ status: 'rejected', error: { message: expected } })
         if (expected === inAdmin) expect({ code, details }).toEqual({ code: 'order_state', details: { reason: 'shipping_added_later' } })
-        expect(quoted).toMatchObject({ ok: false, code, message: quotedText, ...(code !== 'amount_mismatch' && { data: details }) })
+        expect(quoted).toMatchObject({ ok: false, code, message: quotedText, ...(details && code !== 'amount_mismatch' && { data: details }) })
         expect(after).toEqual(before)
       }
       return result
@@ -166,14 +166,49 @@ medusaIntegrationTestRunner({
       const sale = await sell(0, 500)
       await edit(sale)
       await payInAdmin(sale.orderId)
-      // Medusa keeps the method's version 1 row after the edit.
+      // The sale's fulfilment made version 2 and the edit version 3. Medusa keeps the sold method's version 1 row.
       const versions = async (ids: string[]) => (await db()('order_shipping').whereIn('shipping_method_id', ids).whereNull('deleted_at').orderBy('version')).map(row => row.version)
       const added = (await read(sale.orderId)).methods.map((method: Row) => method.id).filter((id: string) => !sale.methods.includes(id))
-      expect([await versions(sale.methods), await versions(added)]).toEqual([[1, 2], [2]])
+      expect([await versions(sale.methods), await versions(added)]).toEqual([[1, 2, 3], [3]])
       await ask(sale, 0, 976, inAdmin)
       await ask(sale, 0, 500, 500)
       await ask(sale, 3, 0, 3000)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 35 })
+    })
+
+    /** The requests of a storefront. */
+    async function storefront() {
+      const { api_key: key } = await admin('api-keys', { title: 'Storefront', type: 'publishable' })
+      await admin(`api-keys/${key.id}/sales-channels`, { add: [data.channelId] })
+      return async (url: string, body: Row) => (await api.post(`/store/${url}`, body, { headers: { 'x-publishable-api-key': key.token } })).data
+    }
+    /** A return made in the storefront, with 4.00 return shipping. */
+    async function returnInStore(sale: Sale) {
+      const { return: made } = await (await storefront())('returns', { order_id: sale.orderId, items: [{ id: sale.lineId, quantity: 1 }],
+        return_shipping: { option_id: data.berlinShippingOptionId, price: 4 } })
+      expect(made).toMatchObject({ order_id: sale.orderId, status: 'requested' })
+    }
+
+    it('R1: the shipping of a storefront return is refunded in Medusa Admin', async () => {
+      const sale = await sell()
+      await returnInStore(sale)
+      await ask(sale, 0, 400, inAdmin)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
+    it('R2: a till sale with its own shipping refunds that shipping, not the shipping of a storefront return', async () => {
+      const sale = await sell(0, 500)
+      await returnInStore(sale)
+      await ask(sale, 0, 500, 500)
+      await ask(sale, 0, 400, inAdmin)
+      expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 5 }, units: 0, rows: ['applied'] })
+    })
+
+    it('R3: a till sale of total 0 has no payment of its own', async () => {
+      const sale = await sell(0, 0, 0)
+      await edit(sale)
+      await payInAdmin(sale.orderId)
+      await ask(sale, 0, 0, 'There is nothing to refund on this order.', { adjustmentMinor: 476, totalMinor: 476 })
     })
 
     it('T1: till sale, shipping added by a return in Admin', async () => {
@@ -220,7 +255,7 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30, [later]: 4.76 })
     })
 
-    it.each([['paid in Admin', true], ['not paid', false]])('T11: a product added by an order edit, %s', async (_name, paid) => {
+    it.each([['paid in Admin', true], ['not paid', false]])('T11: with a product added by an order edit, %s, a sold unit is refunded in Medusa Admin', async (_name, paid) => {
       const sale = await sell()
       await edit(sale, 'items')
       const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })
@@ -233,9 +268,7 @@ medusaIntegrationTestRunner({
     /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */
     async function storeOrder() {
       await admin(`shipping-options/${data.berlinShippingOptionId}`, { prices: [{ currency_code: 'eur', amount: 5 }, { region_id: data.regionId, amount: 5 }] })
-      const { api_key: key } = await admin('api-keys', { title: 'Storefront', type: 'publishable' })
-      await admin(`api-keys/${key.id}/sales-channels`, { add: [data.channelId] })
-      const store = async (url: string, body: Row) => (await api.post(`/store/${url}`, body, { headers: { 'x-publishable-api-key': key.token } })).data
+      const store = await storefront()
       const { cart } = await store('carts', { region_id: data.regionId, email: 'web@example.com', items: [{ variant_id: data.variantA, quantity: 2 }], shipping_address: address })
       await store(`carts/${cart.id}/shipping-methods`, { option_id: data.berlinShippingOptionId })
       const { payment_collection: collection } = await store('payment-collections', { cart_id: cart.id })

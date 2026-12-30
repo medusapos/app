@@ -109,9 +109,12 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     }
   }
   const tenders = tillId && Array.isArray(metadata.tally_payments) ? metadata.tally_payments as Record<string, unknown>[] : []
-  const rows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
-    .where({ order_id: orderId, state: 'recorded' }).whereNull('deleted_at').select('client_payment_id', 'payment_session_id') : []
   const live = (order.payment_collections ?? []).flatMap(collection => collection?.payments ?? []).filter((payment): payment is NonNullable<typeof payment> => !!payment && payment.canceled_at == null)
+  // The payment session tells which payments the card reader took. Only a row recorded for this order gives its payment a tender to refund.
+  const readerRows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
+    .where(row => row.where({ order_id: orderId, state: 'recorded' }).orWhereIn('payment_session_id', live.map(payment => payment.payment_session_id)))
+    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state') : []
+  const rows = readerRows.filter(row => row.order_id === orderId && row.state === 'recorded')
   const payments = live.map(payment => ({
     id: payment.id, createdAt: payment.created_at as Date | string, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
     amountMinor: medusaSumMinor(decimals, [(payment.raw_amount as unknown as Raw).value]),
@@ -119,16 +122,18 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)),
   }))
   const terminalTenderIds: string[] = rows.map(row => row.client_payment_id)
-  const salePayments = paymentsOfSale(payments, { atTill: !!tillId, terminalTenderIds,
-    tenderIds: Array.isArray(metadata.tally_payments) ? tenders.map(tender => tender.clientPaymentId ?? tender.id) : null })
+  const salePayments = paymentsOfSale(payments, { atTill: !!tillId,
+    reader: readerRows.map(row => ({ tenderId: row.client_payment_id, paymentId: live.find(payment => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.id })),
+    tenders: Array.isArray(metadata.tally_payments) ? tenders.map(tender => ({ id: tender.clientPaymentId ?? tender.id, amountMinor: tender.amountMinor })) : null })
   const payment = (tillId ? salePayments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : salePayments[0]) ?? null
   // Medusa copies a shipping method's row to each new order version, so its lowest version is the one that added it.
   const methods = (order.shipping_methods ?? []).filter(method => method !== null)
-  const versions = methods.length ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('order_shipping').where({ order_id: order.id })
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const versions: { shipping_method_id: string; first: number; ofReturn: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })
     .whereIn('shipping_method_id', methods.map(method => method.id)).whereNull('deleted_at').groupBy('shipping_method_id')
-    .select('shipping_method_id').min('version as first') : []
+    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"')).min('version as first') : []
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
-    versions.find(row => row.shipping_method_id === method.id)?.first, { atTill: !!tillId, payment }))
+    versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings: tillId ? storedCashRoundings(metadata) : [],
