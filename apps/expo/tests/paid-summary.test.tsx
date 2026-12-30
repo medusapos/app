@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { TextProps, ViewProps } from 'react-native';
+import type { ScrollViewProps, TextProps, ViewProps } from 'react-native';
 import { orderReference } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptData, couponPricingBasis, createOrderBuilder, type Discount, displayLineTotalMinor, finalizeOrder } from '@tallyui/pos';
@@ -12,6 +12,8 @@ vi.mock('react-native', async (original) => {
   const actual = await original<typeof import('react-native')>();
   return { ...actual,
     View: (props: ViewProps) => <actual.View {...props} dataSet={{ ...props.dataSet, class: props.className ?? '' }} />,
+    ScrollView: (props: ScrollViewProps) => <actual.ScrollView {...props}
+      {...{ dataSet: { class: `${props.className} ${props.contentContainerClassName}` } }} />,
     Text: (props: TextProps) => <actual.Text {...props} {...{ dataSet: { class: props.className } }} />,
   };
 });
@@ -95,6 +97,26 @@ it('scrolls the items through Paid in full below the fixed title and column head
   expect(scroll.getByTestId('paid-in-full')).toBeTruthy();
   expect(scroll.queryByTestId('paid-summary-title')).toBeNull();
   expect(scroll.queryAllByRole('columnheader')).toHaveLength(0);
+});
+
+it('runs the heads and lines edge to edge, with the title and totals 12 px in', () => {
+  const { order, props, rerender, summary } = renderSummary(undefined, [{ ratePpm: 200000 }]);
+  const charge = { id: 'charge', name: 'Wrapping', amountMinor: 125 };
+  rerender(<PaidSummary {...props} order={{ ...order, display: { ...order.display, fees: [charge], shipping: [charge] } }} />);
+  const outer = screen.getByTestId('paid-summary');
+  /** The side padding classes from an element's container out to the summary's outer view. */
+  const sides = (element: HTMLElement) => {
+    let classes = '';
+    for (let at = element.parentElement!; at !== outer.parentElement; at = at.parentElement!) classes += ` ${at.getAttribute('data-class') ?? ''}`;
+    return classes.split(/\s+/).filter(name => /^-?[pm][xlrse]?-/.test(name));
+  };
+  expect(outer.getAttribute('data-class')?.split(' ')).toEqual(expect.arrayContaining(['bg-card', 'border-l', 'py-4']));
+  const lines = [...order.lineItems.map(line => `paid-summary-line-${line.id}`), 'paid-summary-fee-0', 'paid-summary-shipping-0'];
+  for (const row of [summary.getAllByRole('columnheader')[0], ...lines.map(id => summary.getByTestId(id))]) expect(sides(row)).toEqual([]);
+  // TallyUI's CheckoutTitle adds px-2 of its own to the wrapper's px-1.
+  expect(sides(summary.getByTestId('paid-summary-title'))).toEqual(['px-2', 'px-1']);
+  for (const row of [...['Subtotal', 'Fees', 'Shipping'].map(label => summary.getByText(label)),
+    ...['paid-summary-tax-0', 'summary-total', 'paid-in-full'].map(id => summary.getByTestId(id))]) expect(sides(row)).toEqual(['px-3']);
 });
 
 it('strikes the regular price only on the sale line, alongside its unit price', () => {
