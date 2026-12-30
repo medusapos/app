@@ -468,6 +468,7 @@ medusaIntegrationTestRunner({
       } else expect(entry.needs_admin_reason).toEqual(reason)
       const units = prior.lines.reduce((sum, line) => sum + line.quantity, 0)
       const warning = goods === 'same' ? 'Before you resume, check that the customer was not already paid another way.'
+        : id.startsWith('ful_') ? `Resume will return ${units === 1 ? 'one more unit and pay for it' : `${units} more units and pay for them`}. Use other only when all of this refund's units are part of another fulfillment that still stands.`
         : units === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
         : `Resume will return ${units} more units and pay for them.`
       for (const text of [id, goods === 'same' ? 'Goods recorded from return' : 'recorded as other goods', 'moved no money and no stock', resume, warning])
@@ -1795,7 +1796,7 @@ medusaIntegrationTestRunner({
       const run = `tally-ledger-resolve ${item.id}`
       for (const id of ids) {
         expect(message).toContain(`Fulfillment ${id} with units of this refund's lines was cancelled.`)
-        expect(message).toContain(`If this refund's units are part of a new fulfillment, use ${run} return ${id} other. If not, they are already back in stock and must not go in again: never run resume or receive for this refund, but settle the rest in Medusa Admin, then run ${run} end <who> <reason>.`)
+        expect(message).toContain(`If all of this refund's units are part of another fulfillment that still stands, use ${run} return ${id} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. Return only the units of another fulfillment that still stands, in Medusa Admin and without a refund, and settle the rest in Medusa Admin, then run ${run} end <who> <reason>.`)
         expect(message).not.toContain(`return ${id} same`)
       }
       expect(message).toContain(`Once other is noted for everything listed, run ${run} resume, or ${run} receive if the customer was already paid: it records the goods and pays nothing.`)
@@ -1945,6 +1946,39 @@ medusaIntegrationTestRunner({
       await fulfill(sale, 1, lineId, 0) // Medusa takes back only fulfilled units.
       await applied(sale, item, 0)
       expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([10])
+    })
+
+    /** A sale of 3 units in fulfillment `x` with 1 and `y` with 2. A refund of `quantity` units stops, then `y` is cancelled. */
+    async function halfCancelled(quantity: number) {
+      const sale = await cashSale(), [first] = await fulfillments(sale)
+      await cancelFulfillment(sale, first)
+      await cancelledEarlier(first, 10)
+      const x = await fulfill(sale, 1), y = await fulfill(sale, 2), item = await stop(sale, refund(sale, quantity, quantity * 1000)), before = await stock()
+      await cancelFulfillment(sale, y)
+      const start = await stock()
+      expect(start).toBe(before + 2)
+      const message = await parked(sale, item)
+      cancelledDirections(message, item, [y])
+      expect(message).not.toContain(x)
+      expect(await effects(sale)).toEqual({ stock: start, returns: [], money: [], stripe: [] })
+      return { sale, item, y, start }
+    }
+
+    it("L10: the refund's unit is in a fulfillment that still stands", async () => {
+      const { sale, item, y, start } = await halfCancelled(1)
+      await mark(sale, item, y, 'other') // It checks what the command prints.
+      await applied(sale, item)
+      expect(await stock()).toBe(start + 1)
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([10])
+    })
+
+    it("L11: the refund's units are in both", async () => {
+      const { sale, item, start } = await halfCancelled(2), id = await adminReturn(sale)
+      expect(await stock()).toBe(start + 1)
+      await resolve(item.id, 'end', 'Dana', 'settled', 'in', 'Admin')
+      expect(await ledger(item.id)).toMatchObject({ status: 'rejected', result: { released: true } })
+      expect(await row(item.id)).toBeUndefined()
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [], stripe: [] })
     })
   },
 })

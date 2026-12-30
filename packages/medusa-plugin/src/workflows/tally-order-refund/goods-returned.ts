@@ -181,8 +181,9 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
         await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
-      warning = count === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
-        : `Resume will return ${count} more units and pay for them. Use other only when the customer brought back ${count} other units.`
+      const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
+        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
+      warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
       if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}`
     }
 

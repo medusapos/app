@@ -297,8 +297,15 @@ The park uses the reasons that exist. A sale with a payment the plugin does not 
 
 Medusa puts the units of a fulfillment back into stock when it is cancelled, and leaves them on the order as units the customer still has. A refund that was cut off and continued after that began its own return and added the same units again (#1987).
 
-A continued refund therefore also looks for fulfillments of its order that were cancelled since it began, five minutes of clock difference allowed as for returns, and that hold stock-managed units of its lines. It parks as `goods_returned` and names them. A cancelled fulfillment has no countable units: Medusa doesn't say which unit of a line it was, so it always asks, like an order edit. `other` records that this refund's units went out again. `same` is refused, because the refund would take the fulfillment for a return.
+A continued refund therefore also looks for fulfillments of its order that were cancelled since it began, five minutes of clock difference allowed as for returns, and that hold stock-managed units of its lines. It parks as `goods_returned` and names them. A cancelled fulfillment has no countable units: Medusa doesn't say which unit of a line it was, so it always asks, like an order edit. `other` records that all of this refund's units are part of another fulfillment that still stands. `same` is refused, because the refund would take the fulfillment for a return.
 
 The way on is `end`. A return in Medusa Admin would put the units into stock again, so `end` names an order edit instead, and says that later refunds of the order may have to go through Medusa Admin after it.
 
-What stays open: the first attempt of a refund isn't checked, and a fulfillment cancelled after the refund's own return was received isn't seen.
+When only some of the refund's units are in a fulfillment that still stands, those are returned in Medusa Admin without a refund, and the rest is settled there before `end`.
+
+What stays open:
+
+- The first attempt of a refund isn't checked.
+- Once the refund's own return is received, a cancelled fulfillment isn't seen, whichever came first and whether the refund or somebody in Medusa Admin received it.
+- A fulfillment cancelled by itself through the API, not through its order, moves no stock in Medusa. The refund asks all the same, and its message says the units are back.
+- An `other` noted for a fulfillment by mistake can't be taken back, because `same` is refused.
