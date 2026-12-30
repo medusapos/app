@@ -963,6 +963,32 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByText('Prices exclude tax')).toBeTruthy();
     });
 
+    it('the open mark names the rates stored meanwhile for this store, and not for another', async () => {
+      sessionState.session = session;
+      saveCachedSettings(localStorage, session.baseUrl, { ...settings, taxRates: [{ name: 'VAT', rate: 25, isDefault: true }] });
+      saveCachedPricing(localStorage, session.baseUrl, pricing);
+      publishCatalogue(sale());
+      mount();
+      fireEvent.click(screen.getByTestId('products-tax-based-on'));
+      expect(screen.getByText('25% · Default')).toBeTruthy();
+      const next = { ...settings, taxRates: [{ name: 'VAT', rate: 20, isDefault: true }] };
+      await act(async () => { saveCachedSettings(localStorage, 'https://other.test', next); });
+      expect(screen.getByText('25% · Default')).toBeTruthy();
+      await act(async () => { saveCachedSettings(localStorage, session.baseUrl, next); });
+      expect(screen.getByText('20% · Default')).toBeTruthy();
+      expect(screen.queryByText('25% · Default')).toBeNull();
+    });
+
+    it('without the stored settings, refused by the browser, shows just the count', () => {
+      const { getItem } = localStorage;
+      vi.stubGlobal('localStorage', { ...localStorage, getItem: (key: string) => { if (/^medusapos\.(settings|pricing)\./.test(key)) throw new Error('Storage refused'); return getItem.call(localStorage, key); } });
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.queryByTestId('products-tax-based-on')).toBeNull();
+      expect(footer()).toBe('Showing 2 of 2');
+    });
+
     it('on a tablet the table sits in a card, with Showing n of m under it', () => {
       sessionState.session = session;
       publishCatalogue(sale());

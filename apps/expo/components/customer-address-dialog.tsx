@@ -6,6 +6,7 @@ import { useDiscardQuestion } from './discard-question';
 import { CustomerEditor } from './customer-editor';
 import { CUSTOMER_GONE, saveCustomerEdits } from '../lib/save-customer-edits';
 import { useFrameRail } from '../lib/frame-rail';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 
 export const CUSTOMER_LOADING = 'Loading customer…';
@@ -34,6 +35,7 @@ export function CustomerAddressDialog({ customerId, onClose: close, getCustomer,
   const [attempt, setAttempt] = useState(0);
   const currentId = useRef(customerId); // the save outlives its render, so it reads the dialog's customer now
   currentId.current = customerId;
+  const refused = useRef(false);
   useEffect(() => {
     setLoaded(null);
     if (customerId === null) return;
@@ -41,11 +43,20 @@ export function CustomerAddressDialog({ customerId, onClose: close, getCustomer,
     getCustomer(customerId).then((customer) => { if (live) setLoaded({ id: customerId, customer }); }, (error) => {
       if (!live) return;
       setLoaded({ id: customerId, customer: 'failed' });
-      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      refused.current = error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized';
+      if (refused.current) onUnauthorized();
     });
     return () => { live = false; };
   }, [customerId, attempt]);
   const customer = loaded && loaded.id === customerId ? loaded.customer : undefined;
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // When the network comes back, press Retry for a customer that couldn't load, unless the sign-in was refused.
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned && customer === 'failed' && !refused.current) setAttempt((previous) => previous + 1);
+  }, [online]);
   const { ask, question, onUnsavedChange } = useDiscardQuestion(customerId ?? undefined, 'customer-discard', close, false);
   const onClose = () => ask('close');
   const edge = sheetEdge(cartSide, phone);

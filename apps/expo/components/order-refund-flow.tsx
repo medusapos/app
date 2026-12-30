@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatMoney, type ServerCapabilities, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import { mintUuid, type PosOrder, type PosRefund, type PosRefundCollection } from '@tallyui/pos';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { refundFormInput, refundQuoteOffered, refundVersion, type RefundFormInput } from '../lib/refund';
 import { useSession } from '../lib/session-context';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
 import { OrderRefundModal } from './order-refund-modal';
 import { RefundProcessedToast, refundProcessedText, useRefundProcessedToast } from './refund-processed-toast';
@@ -46,14 +47,27 @@ export function unlandedRefunds(records: readonly PosRefund[], storeRefunds: rea
 export const refundsOffered = (capabilities?: ServerCapabilities) =>
   (capabilities?.orderRefund ?? 0) >= 1 && (capabilities?.pluginContract ?? 0) >= PARTIAL_REFUND_PLUGIN_CONTRACT;
 
+/** Runs `run` each time the connection comes back while mounted, never for coming up online. */
+export function useOnReconnect(run: () => void) {
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned) run();
+  }, [online]);
+}
+
 /**
  * Refund (ADR 0026, #569) for a sheet: the form, the resume of a refund sent without a final answer, and the hold while
  * this till's applied refunds have not landed on the store's copy. `tenders` undefined offers nothing. `overlays` go
  * beside the sheet's Dialog, as user-sheet's SwitchConfirm: a dialog inside DialogContent never shows on web.
+ * Refund `details` that failed are read again when the connection returns, but never under an open form.
  */
-export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings, resetKey, roundingUnknown, ownPayment }: {
+export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings, resetKey, roundingUnknown, ownPayment, details, onRetryDetails }: {
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection; tenders?: PosOrder['payments'];
   cashRoundings?: PosOrder['cashRoundings']; resetKey?: string; roundingUnknown?: boolean; ownPayment?: boolean;
+  details?: 'loading' | 'failed'; onRetryDetails?: () => void;
 }): { onRefund?: () => void; refundedMinor: number | null; pendingRefunds: PosRefund[]; refusal?: Extract<RefundFormInput, { offered: false }>['reason']; overlays: ReactNode } {
   const { session } = useSession();
   const toast = useRefundProcessedToast();
@@ -81,8 +95,10 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   useEffect(() => { if (canResume && resume) setRefunding((open) => open ?? resume); }, [resetKey, resume?.id, canResume]);
   const refundedParts = [...(storeOrder?.refunds.map((refund) => refund.amountMinor) ?? []), ...unlanded.map(exactRefundMinor)];
   const refundedMinor = refundedParts.length ? refundedParts.reduce((total, amount) => total + amount, 0) : null;
+  const formOpen = typeof refunding === 'string' && tenders && storeOrder && refunds && input?.offered;
+  useOnReconnect(() => { if (details === 'failed' && !formOpen) onRetryDetails?.(); });
   const overlays = <>
-    {typeof refunding === 'string' && tenders && storeOrder && refunds && input?.offered ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
+    {formOpen ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
       tenders={tenders} refunds={refunds} input={input} onApplied={onApplied} onClose={() => setRefunding(null)}
       onUnanswered={(message, record) => { setHandoff(message); setRefunding(record); }} /> : null}
     {refunding && typeof refunding === 'object' && tenders && storeOrder && refunds && records !== null ? <OrderRefundDialog key={refunding.id} order={storeOrder}

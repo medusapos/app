@@ -54,6 +54,34 @@ it('gives only the paid split start pane the full print width', () => {
     && start.matches(rule.selectorText) && !end.matches(rule.selectorText))).toBe(true);
 });
 
+it('drops the preview padding around the printed receipt, in the paid pane only', () => {
+  injectPaidPrintStyle();
+  const sheet = (document.getElementById(styleId) as HTMLStyleElement).sheet!;
+  expect(sheet.cssRules).toHaveLength(1);
+  const media = sheet.cssRules[0] as CSSMediaRule;
+  expect(media.conditionText).toBe('print');
+  const unpadded = (Array.from(media.cssRules) as CSSStyleRule[]).filter((rule) =>
+    /^0(px)?$/.test(rule.style.getPropertyValue('padding')) && rule.style.getPropertyPriority('padding') === 'important');
+  const matches = (element: Element) => unpadded.some((rule) => element.matches(rule.selectorText));
+  // The paid pane's tree: the wrapper, the preview's frame and scroller, the scroller's content, the receipt.
+  const tree = (mark: string) => {
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.dataset.print = mark;
+    const wrapper = pane.appendChild(document.createElement('div'));
+    const frame = wrapper.appendChild(document.createElement('div'));
+    const scroll = frame.appendChild(document.createElement('div'));
+    frame.dataset.print = scroll.dataset.print = 'scroll';
+    const content = scroll.appendChild(document.createElement('div'));
+    const receipt = content.appendChild(document.createElement('article'));
+    return { pane, wrapper, content, receipt };
+  };
+  const paid = tree(PAID_PANE_PRINT_MARK);
+  expect(matches(paid.wrapper)).toBe(true);
+  expect(matches(paid.content)).toBe(true);
+  const other = tree('other');
+  for (const element of [paid.pane, paid.receipt, ...Object.values(other)]) expect(matches(element)).toBe(false);
+});
+
 it('keeps the paid print style only while active and mounted', () => {
   const { rerender, unmount } = renderHook(({ active }) => usePaidPrintStyle(active), { initialProps: { active: true } });
   expect(document.querySelectorAll(`#${styleId}`)).toHaveLength(1);

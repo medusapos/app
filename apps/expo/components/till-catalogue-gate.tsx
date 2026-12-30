@@ -16,7 +16,7 @@ import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { defaultStorage, type Session } from '../lib/session';
 import {
-  clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice, saveCachedPricing,
+  clearSettingsRegion, fetchStoreSettings, fetchTaxRates, loadCachedPricing, loadCachedSettings, loadSettingsChoice, saveCachedPricing,
   saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, type StoreSetupPage,
 } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -35,7 +35,7 @@ const DEMO_HEADER = { headerLeft: () => null };
 type SignedInProps = { session: Session; signOut: () => void; onUnauthorized: () => void; onNoPosAccess: () => void;
   onCapabilities: (fresh: ServerCapabilities | undefined) => void };
 
-type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null; refreshRegions: () => void; retrySettings?: () => void };
+type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null; refreshRegions: () => void; refreshTaxRates: (country: string) => void; retrySettings?: () => void };
 
 /** What the gate renders inside the store's TaxProvider: the Sale, or the Products area's own catalogue read. */
 export type TillCatalogueLeafProps = PricingProps & {
@@ -81,6 +81,17 @@ export function StoreSettingsGate(props: GateProps) {
       });
     }).catch(() => {});
   }
+  const listRead = useRef(0); // Counts the reads of the tax rate list, the start's too: only the newest one's answer is used.
+  function refreshTaxRates(country: string) {
+    const read = ++listRead.current;
+    void fetchTaxRates(session, country).then((taxRates) => {
+      if (!taxRates || !mounted.current || read !== listRead.current) return;
+      const changed = (held: StoreSettings | null) => held?.location.countryCode.toLowerCase() === country && JSON.stringify(held.taxRates) !== JSON.stringify(taxRates) ? { ...held, taxRates } : held;
+      const stored = loadCachedSettings(defaultStorage(), session.baseUrl), next = changed(stored);
+      if (next && next !== stored) saveCachedSettings(defaultStorage(), session.baseUrl, next);
+      setSettings(changed);
+    });
+  }
   const [error, setError] = useState<Error | null>(null);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -94,11 +105,14 @@ export function StoreSettingsGate(props: GateProps) {
   const plugin = usePluginContract(session);
   useEffect(() => {
     let active = true;
+    const read = ++listRead.current;
     setError(null);
     void fetchStoreSettings(session).then((next) => {
       if (!active) return;
-      saveCachedSettings(defaultStorage(), session.baseUrl, next);
-      setSettings(next);
+      // A newer read of the tax rate list has the say on it; the rest of this answer stands.
+      const merge = (held: StoreSettings | null) => read !== listRead.current && held?.location.countryCode === next.location.countryCode ? { ...next, taxRates: held.taxRates } : next;
+      saveCachedSettings(defaultStorage(), session.baseUrl, merge(loadCachedSettings(defaultStorage(), session.baseUrl)));
+      setSettings(merge);
       setOffline(false);
       props.onSettings?.(next);
     }).catch((error: Error) => {
@@ -119,7 +133,7 @@ export function StoreSettingsGate(props: GateProps) {
   if (!settings) return silent ? null : <SettingsMessage header={!props.hidden} kind={error === null ? 'loading' : 'failed'} text={error?.message ?? 'Loading store settings…'}
     adminLink={error instanceof StoreSettingsError && error.page ? { baseUrl: session.baseUrl, page: error.page } : undefined}
     actions={error === null ? {} : { Retry: () => setAttempt(attempt + 1) }} signOut={props.signOut} />;
-  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline || !error ? null : error.message}
+  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} refreshTaxRates={refreshTaxRates} settingsStatus={offline || !error ? null : error.message}
     retrySettings={error !== null ? () => setAttempt((n) => n + 1) : undefined} />;
 }
 
@@ -197,6 +211,9 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     if (!wasOnline.current && online && store.state === 'error') store.retry();
     wasOnline.current = online;
   }, [online, store]);
+  // TallyUI is `refreshing` only while it really asks the store; the list of rates on display is read along with it.
+  const refreshing = store.state === 'ready' && store.refreshing;
+  useEffect(() => { if (refreshing) props.refreshTaxRates(country); }, [refreshing]);
   const pricing = useMemo(() => {
     const previous = shown.current?.pricing ?? null;
     if (store.state === 'ready') return previous && JSON.stringify(previous) === JSON.stringify(store.settings) ? previous : store.settings;

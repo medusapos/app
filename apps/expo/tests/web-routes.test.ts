@@ -28,11 +28,12 @@ describe('web routes (apps/expo/vercel.json)', () => {
   it.each([
     '/_expo/static/js/web/no-such-file-1446.js', '/_expo/static/css/no-such-file.css', '/assets/no-such-file.ttf',
     '/sqlite/no-such-file.wasm', '/scanner/no-such-file.wasm', '/no-such-file.js', '/no-such-file.wasm',
+    '/fonts/no-such-file.ttf', '/no-such-file.css',
   ])('answers a missing %s with a 404 that is not kept', path => {
     expect(missing(path)).toEqual(NOT_FOUND);
   });
 
-  it.each(['/', '/orders', '/orders/abc.def', '/demo', '/login', '/display', '/products/x.js/y'])('answers %s with the app', path => {
+  it.each(['/', '/orders', '/orders/abc.def', '/demo', '/login', '/display', '/products/x.js/y', '/fonts'])('answers %s with the app', path => {
     expect(missing(path)).toEqual(HTML);
   });
 
