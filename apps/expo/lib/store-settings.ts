@@ -15,8 +15,9 @@ export type StoreSettings = {
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
 
-export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number]): string {
-  return `${rate !== undefined ? `${rate}%` : '—'}${isDefault ? ' · Default' : ''}`;
+// For the screen only: `locale` gives the till's decimal sign.
+export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number], locale: string): string {
+  return `${rate !== undefined ? `${rate.toLocaleString(locale, { maximumFractionDigits: 4, useGrouping: false })}%` : '—'}${isDefault ? ' · Default' : ''}`;
 }
 
 // A tax row's words: the store's name for the rate with its percent, or the name alone when it already has one.

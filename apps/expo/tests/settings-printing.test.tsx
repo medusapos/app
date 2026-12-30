@@ -1210,6 +1210,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(report.printer.name).toBe(counter.name);
     expect(report.lastTest).toBeNull();
     expect(screen.getByTestId('settings-printer-counter-report-status').textContent).toBe('Setup report copied.');
+    expect(screen.getByTestId('settings-printer-counter-report-status').getAttribute('aria-live')).toBe('polite');
     vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
     expect(screen.queryByTestId('settings-printer-counter-report-status')).toBeNull();

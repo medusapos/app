@@ -5,6 +5,7 @@ import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import { cn, type ScaleStep } from '@tallyui/theme';
+import { getLocales } from 'expo-localization';
 import { WEDGE_END_OF_SCAN_MS, analyzeScanTrace, useTillDisplays, useTillPairing, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
@@ -251,6 +252,7 @@ function StoreSection({ session }: { session: Session }) {
 function TaxSection({ session }: { session: Session }) {
   const [held] = useState(() => ({ settings: loadCachedSettings(defaultStorage(), session.baseUrl), pricing: loadCachedPricing(defaultStorage(), session.baseUrl) }));
   const taxRates = held.settings?.taxRates;
+  const locale = getLocales()[0]?.languageTag ?? 'en';
   return <View testID="settings-tax" className="gap-6">
     <SettingsGroup title="Calculation" description="Read-only. Set per region in Medusa Admin.">
       <SettingsRow label="Region" action={
@@ -262,7 +264,7 @@ function TaxSection({ session }: { session: Session }) {
     </SettingsGroup>
     <SettingsGroup divider title="Tax Rates" testID="settings-tax-rates">
       {taxRates?.length ? taxRates.map((taxRate, index) => <SettingsRow key={index} label={taxRate.name} divider={index > 0} action={
-        <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{formatTaxRate(taxRate)}</Text>
+        <Text testID={`settings-tax-rate-${index}`} className="max-w-40 text-right text-sm text-foreground">{formatTaxRate(taxRate, locale)}</Text>
       } aside={<AdminLink session={session} label={taxRate.name} page="taxRegions" testID={`settings-tax-rate-${index}-admin`} />} />) : <SettingsRow label="Tax rates" action={
         <Text testID="settings-tax-rates-none" className="max-w-40 text-right text-sm text-foreground">{taxRates ? 'None' : UNKNOWN}</Text>
       } aside={<AdminLink session={session} label="Tax rates" page="taxRegions" testID="settings-tax-rates-admin" />} />}
@@ -349,7 +351,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
   const cashierStatus = { off: null, resolving: 'Looking for your customer in Medusa…',
     found: `New sales start on ${cashier.customer?.name}, the customer in Medusa with your email.`,
     none: `No customer in Medusa has your email, ${session.email}. New sales start on the default customer above.`,
-    offline: `Couldn't check Medusa. New sales start on ${cashier.customer?.name}.` }[cashier.status];
+    offline: `Couldn't check Medusa. New sales start on ${cashier.customer?.name ?? 'the default customer above'}.` }[cashier.status];
   const name = customer?.name ?? 'Guest';
   const available = !!connector.searchCustomers;
   // v2 greys out the default customer field while the cashier switch is on.
@@ -495,7 +497,7 @@ function StoreReadersGroup({ store, choice, onChoose, onRetry, methodName }: { s
             : null}
       </View>;
     }) : <View className="items-start gap-2 px-4 pb-4">
-      <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
+      <Text testID="settings-card-readers-failed" role="alert" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
       <Button variant="ghost" className="min-h-11" testID="settings-card-readers-retry" disabled={retrying}
         onPress={() => { setRetrying(true); void onRetry().finally(() => setRetrying(false)); }}>
         <TallyText>Retry</TallyText>

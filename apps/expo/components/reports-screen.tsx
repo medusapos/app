@@ -100,7 +100,9 @@ export default function ReportsScreen() {
     return () => subscription.unsubscribe();
   }, [orders, windowFrom]);
   const refundsWindow = useMemo(() => ({ from: windowFrom, to: filters.range.to }), [windowFrom, filters.range.to]);
-  const refundsRead = useReportStoreRefunds(session, refundsWindow, sales);
+  const networkOnline = useNetworkOnline();
+  const inFront = usePathname() === '/reports';
+  const refundsRead = useReportStoreRefunds(session, refundsWindow, sales, { period: filters.range, active: inFront, online: networkOnline });
 
   // The settings the gate read, for a device that can't store them; only ever used for the store they came from.
   const [handedOver, setHandedOver] = useState<{ baseUrl: string; settings: StoreSettings } | null>(null);
@@ -113,11 +115,10 @@ export default function ReportsScreen() {
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   const account = useFrameAccount();
-  const networkOnline = useNetworkOnline();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const pageOpen = width < PHONE_BREAKPOINT && openCard !== null && view === 'sales' && orders !== null && !!ctx && !!session;
-  const canGoBack = usePathname() === '/reports' && pageOpen && panelPrintPage === null;
+  const canGoBack = inFront && pageOpen && panelPrintPage === null;
   useHardwareBack(canGoBack, closeCard);
   useEscapeBack(canGoBack, closeCard);
   if (!session) return <Redirect href="/login" />;
@@ -302,6 +303,7 @@ export default function ReportsScreen() {
       <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={null}
         printWaiting={refundsRead.state === 'reading' && (openCard === 'refunds' || openCard === 'products' || openCard === 'categories')
           ? PRINT_WAITING_REFUNDS : null}
+        onRetryRefunds={openCard === 'refunds' && refundsRead.state === 'failed' ? refundsRead.retry : undefined}
         {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
         onToggleRow={(id) => setLeftOutOrders((current) => {
           const next = new Set(current);

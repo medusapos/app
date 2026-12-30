@@ -16,6 +16,7 @@ import { draftsCollection, refundsCollection, registerCollections, type Register
 import { refusedForPosAccess } from './pos-access';
 import { authHeaders } from './pos-connector';
 import { refusedRegisterUpdates, type RefusedRegisterRow } from './refused-register-updates';
+import { closeErrorText } from './register-error-text';
 import { defaultStorage } from './session';
 import { useSession } from './session-context';
 import { loadCachedPricing } from './store-settings';
@@ -202,7 +203,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
       } catch (error) {
         // The card shows its own run's error itself; only the count's would otherwise go unseen.
         if (fromCount && storeTurn.current === turn) {
-          setCloseError({ storeKey, message: error instanceof Error ? error.message : String(error) });
+          setCloseError({ storeKey, message: closeErrorText(error) });
         }
         throw error;
       }

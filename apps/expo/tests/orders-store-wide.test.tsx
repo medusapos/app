@@ -2687,6 +2687,106 @@ describe('Orders states', () => {
   });
 });
 
+describe('Orders when the connection returns (AUDIT 18)', () => {
+  const offline = () => new CustomerServiceError('network', 'offline');
+  const refused = () => new ConnectorUnauthorizedError('unauthorized', 401);
+  async function network(view: Awaited<ReturnType<typeof mount>>, ...states: boolean[]) {
+    for (const online of states) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    }
+  }
+  const loadMore = async () => { fireEvent.click(screen.getByTestId('orders-load-more')); await settle(); };
+
+  it.each([['opened offline', false], ['opened online', true]])('%s, a failed first page is read again once', async (_, online) => {
+    vi.mocked(useNetworkOnline).mockReturnValue(online);
+    listOrders.mockRejectedValueOnce(offline()).mockResolvedValue(page([storeOrder(1)]));
+    const view = await mount();
+    await network(view, false);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    await network(view, true, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(listOrders.mock.calls[1]).toEqual(listOrders.mock.calls[0]);
+    expect(openButtons()).toEqual(['Open order #1001']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the search text and the filters', async () => {
+    connector.orderFilters = ['status'];
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-completed'));
+    await settle();
+    const before = listOrders.mock.calls.length;
+    expect(listOrders.mock.lastCall![1]).toMatchObject({ page: 1, search: 'ada', status: 'completed' });
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(before + 1);
+    expect(listOrders.mock.calls[before]).toEqual(listOrders.mock.calls[before - 1]);
+  });
+
+  it('a failed next page is asked for once and added to the rows', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValueOnce(offline())
+      .mockResolvedValue(page([storeOrder(2)]));
+    const view = await mount();
+    await loadMore();
+    await network(view, false);
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    await network(view, true);
+    expect(listOrders.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2]);
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+  });
+
+  it('a loaded list is left alone', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)], { hasMore: true }));
+    await network(await mount(), false, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed first page is left alone while the connection stays', async () => {
+    listOrders.mockRejectedValue(offline());
+    await network(await mount(), true, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+  });
+
+  it('a refused first page is left alone, also when an earlier read had failed', async () => {
+    listOrders.mockRejectedValueOnce(offline()).mockRejectedValue(refused());
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-retry'));
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused next page is left alone', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValue(refused());
+    const view = await mount();
+    await loadMore();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so again when the new read fails, and the next return tries again', async () => {
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(3);
+    expect(openButtons()).toEqual(['Open order #1001']);
+  });
+});
+
 describe('Billing Address column and day headers (row 10.1)', () => {
   const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString();
   const table = () => screen.getByTestId('orders-table');

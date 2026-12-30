@@ -33,12 +33,14 @@ function LogLevel({ level, active, onPress, table }: {
   </Pressable>;
 }
 
-function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
-  return <View className="flex-row items-center gap-2">
+function LogScope({ entry: { scope, count = 1, lastSeen }, now }: { entry: KeptLogEntry; now: number }) {
+  return <View className="flex-row flex-wrap items-center gap-x-2">
     <Text testID="settings-health-log-scope" className="font-mono text-xs text-muted-foreground">{scope}</Text>
     {count > 1 && <View className="rounded-full bg-muted px-2">
       <Text testID="settings-health-log-count" className="text-xs text-muted-foreground">×{count.toLocaleString()}</Text>
     </View>}
+    {count > 1 && lastSeen !== undefined &&
+      <Text testID="settings-health-log-last" className="text-xs text-muted-foreground">last {logTime(lastSeen, now)}</Text>}
   </View>;
 }
 
@@ -107,7 +109,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
       {levelButton}
       <View className="flex-1">
         <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-        <LogScope entry={entry} />
+        <LogScope entry={entry} now={now} />
       </View>
       <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
     </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
@@ -118,7 +120,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
         {status}
       </View>
       <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-      <LogScope entry={entry} />
+      <LogScope entry={entry} now={now} />
     </View>;
   });
   return <View className={fill ? 'flex-1 min-h-0 gap-3 px-4 py-3' : 'gap-3 px-4 py-3'}>

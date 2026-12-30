@@ -300,6 +300,18 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await first.click();
       await expect(list).toHaveCount(0);
       await expect(page.getByTestId('cart-checkout')).toContainText(total);
+      // The list is gone and nothing held the focus: the tab of the sale on screen has it.
+      const current = page.getByTestId('open-sale-tabs').getByRole('tab', { selected: true });
+      await expect(current).toHaveCount(1);
+      await expect(current).toBeFocused();
+      // The same after closing it with the keyboard.
+      await count.focus();
+      await page.keyboard.press('Enter');
+      await expect(list).toBeVisible();
+      await page.getByTestId('open-orders-close').focus();
+      await page.keyboard.press('Enter');
+      await expect(list).toHaveCount(0);
+      await expect(current).toBeFocused();
     });
   });
 }

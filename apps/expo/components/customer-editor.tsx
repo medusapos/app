@@ -139,7 +139,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     }
   }
   const addressError = billingStatus === 'failed' && <>
-    <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
+    <Text role="alert" className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
     <Button variant="outline" className="self-start" testID="customer-addresses-retry" onPress={() => setAddressAttempt(addressAttempt + 1)}>
       <Text>Retry</Text>
     </Button>

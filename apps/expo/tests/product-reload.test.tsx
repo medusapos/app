@@ -11,6 +11,7 @@ import { setWindowWidth } from './window-width';
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
 let productId: string | string[] | undefined;
 let variantId: string | string[] | undefined;
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
   useLocalSearchParams: () => ({ productId, variantId }), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));

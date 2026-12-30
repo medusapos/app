@@ -1303,6 +1303,15 @@ describe('closing the register', () => {
     expect(await closures()).toHaveLength(1);
   });
 
+  it.each(['invalid_session_transition:closed->closed', ''])('a count close that fails with %j says to press Finish closing', async (message) => {
+    registerCollections(store.orders).closures.preInsert(() => { throw new Error(message); }, false);
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await closeWith(await startCount(), '100.00');
+    await screen.findByTestId('register-column-finish-close');
+    expect(screen.getByTestId('close-error').textContent).toBe("The close didn't finish. Press Finish closing.");
+  });
+
   /** Signs out, then in to `target`: another store bound to the same register (so it sees the same session and
    *  closures), or the same store again; RegisterProvider stays mounted, as on native. */
   async function switchStore(target: 'another store' | 'the same store') {
@@ -1571,8 +1580,8 @@ describe('the phone Products view (row 17a.3)', () => {
 // The Front desk (2026-09-28): on a phone the status line shares its row with the product settings button, so it is short.
 describe('the catalogue status line', () => {
   it.each([
-    [1280, 'Showing 1 of 1 · Up to date · 1 product · 2 not sold in this channel · Failed to fetch'],
-    [360, 'Showing 1 of 1 · Up to date · Failed to fetch · 1 product'],
+    [1280, "Showing 1 of 1 · Couldn't update · 1 product · 2 not sold in this channel"],
+    [360, "Showing 1 of 1 · Couldn't update · 1 product"],
   ])('at %i reads %j', async (width, text) => {
     setWindowWidth(width);
     vi.mocked(useReplicatedProducts).mockReturnValue({ products: [shirt], state: 'synced', error: 'Failed to fetch', lastSyncedAt: null,
