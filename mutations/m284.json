@@ -1,0 +1,35 @@
+{
+ "kind": "app",
+ "sha": "27b05d843a5062512372bc5c56bcb92174543360",
+ "tests": [
+  "apps/expo/tests/order-refund.test.tsx",
+  "apps/expo/tests/store-order-refund.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "nw-modal-raw",
+   "file": "apps/expo/components/order-refund-modal.tsx",
+   "find": "setMessage(REFUND_NOT_SAVED);",
+   "replace": "setMessage(error instanceof Error ? error.message : String(error));"
+  },
+  {
+   "name": "nw-dialog-raw",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "setMessage(REFUND_NOT_SAVED);",
+   "replace": "setMessage(error instanceof Error ? error.message : String(error));"
+  },
+  {
+   "name": "nw-modal-pending",
+   "file": "apps/expo/components/order-refund-modal.tsx",
+   "find": "if (error instanceof RefundAnswerPendingError) return",
+   "replace": "if (Math.random() > 2 && error instanceof RefundAnswerPendingError) return"
+  },
+  {
+   "name": "nw-dialog-pending",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "if (error instanceof RefundAnswerPendingError) return",
+   "replace": "if (Math.random() > 2 && error instanceof RefundAnswerPendingError) return"
+  }
+ ]
+}

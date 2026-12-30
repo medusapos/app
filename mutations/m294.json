@@ -1,0 +1,22 @@
+{
+ "kind": "app",
+ "sha": "933328dd26777e2b9a1f5c014fdd6e0d4b8ce722",
+ "tests": [
+  "apps/expo/tests/receipt-columns.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "paid-stacked",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": " itemLayout=\"columns\"",
+   "replace": ""
+  },
+  {
+   "name": "reprint-stacked",
+   "file": "apps/expo/components/receipt-reprint-view.tsx",
+   "find": " itemLayout=\"columns\"",
+   "replace": ""
+  }
+ ]
+}

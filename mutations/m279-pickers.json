@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "4cb8df6cb9d7b5a66b7639e4710466eeeebec214",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pk-panel",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "sheetScroll={false}",
+   "replace": "sheet={false}"
+  },
+  {
+   "name": "pk-scroll-all",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": " sheetScroll={false}",
+   "replace": ""
+  },
+  {
+   "name": "pk-cap-always",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "phone ? { flexGrow: 0, flexShrink: 1 } : { maxHeight: 280 }",
+   "replace": "{ maxHeight: 280 }"
+  },
+  {
+   "name": "pk-cap-never",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "phone ? { flexGrow: 0, flexShrink: 1 } : { maxHeight: 280 }",
+   "replace": "{ flexGrow: 0, flexShrink: 1 }"
+  },
+  {
+   "name": "pk-no-focus",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "<SearchInput autoFocus ",
+   "replace": "<SearchInput "
+  },
+  {
+   "name": "pk-width",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "style={{ width: 320 }}",
+   "replace": "style={{ width: 300 }}"
+  },
+  {
+   "name": "pk-search-kept",
+   "file": "apps/expo/components/products-tags-chip.tsx",
+   "find": "if (next) setSearch('');",
+   "replace": ""
+  }
+ ]
+}

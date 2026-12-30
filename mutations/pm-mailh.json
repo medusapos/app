@@ -1,0 +1,66 @@
+{
+ "kind": "plugin",
+ "sha": "ba6cf747432afbe3692a20e84f16f08f45c167bf",
+ "suite": "http",
+ "tests": [
+  "terminal-order-create"
+ ],
+ "testName": "receipt email lists",
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "ids-not-handed-over",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "uncaptured.map(record => record.client_payment_id)",
+   "replace": "[]"
+  },
+  {
+   "name": "unlinked-not-counted",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "$or: [{ order_id: order.id }, { order_id: null }]",
+   "replace": "order_id: order.id"
+  },
+  {
+   "name": "any-order-counts",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": ", $or: [{ order_id: order.id }, { order_id: null }]",
+   "replace": " as object"
+  },
+  {
+   "name": "ids-not-used",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "client_payment_id: paymentIds, ",
+   "replace": ""
+  },
+  {
+   "name": "only-authorized",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "capture_state: { $ne: 'captured' }",
+   "replace": "capture_state: { $ne: 'captured' }, state: 'authorized'"
+  },
+  {
+   "name": "only-failed",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "capture_state: { $ne: 'captured' }",
+   "replace": "capture_state: 'failed'"
+  },
+  {
+   "name": "captured-too",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": ", capture_state: { $ne: 'captured' }",
+   "replace": ""
+  },
+  {
+   "name": "none-not-counted",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "capture_state: { $ne: 'captured' }",
+   "replace": "capture_state: ['failed', 'uncertain']"
+  },
+  {
+   "name": "reads-without-ids",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "uncaptured = paymentIds.length && req",
+   "replace": "uncaptured = req"
+  }
+ ]
+}

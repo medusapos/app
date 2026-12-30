@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "939ebab1e71caa2b7edd67aea2b121e2b47925cd",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cl-no-lock",
+   "file": "apps/expo/components/register.tsx",
+   "find": " disabled={!!session && cancelling === session.id}",
+   "replace": ""
+  },
+  {
+   "name": "cl-second-press",
+   "file": "apps/expo/components/register.tsx",
+   "find": "if (!id || cancelPending.current === id) return;",
+   "replace": "if (!id) return;"
+  },
+  {
+   "name": "cl-never-free",
+   "file": "apps/expo/components/register.tsx",
+   "find": "      setCancelling(undefined);\n",
+   "replace": ""
+  },
+  {
+   "name": "cl-pending-kept",
+   "file": "apps/expo/components/register.tsx",
+   "find": "      cancelPending.current = undefined;\n",
+   "replace": ""
+  },
+  {
+   "name": "cl-any-session",
+   "file": "apps/expo/components/register.tsx",
+   "find": "disabled={!!session && cancelling === session.id}",
+   "replace": "disabled={!!cancelling}"
+  },
+  {
+   "name": "cl-silent",
+   "file": "apps/expo/components/register.tsx",
+   "find": "register.actions.backToSelling().catch(() => setCancelFailed(true))",
+   "replace": "register.actions.backToSelling().catch(() => undefined)"
+  },
+  {
+   "name": "cl-error-stays",
+   "file": "apps/expo/components/register.tsx",
+   "find": "    setCancelling(id);\n    setCancelFailed(false);\n",
+   "replace": "    setCancelling(id);\n"
+  }
+ ]
+}
