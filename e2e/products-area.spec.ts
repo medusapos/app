@@ -195,6 +195,27 @@ test('the Products area narrows by the Tags chip and clears the tag on page load
   await expect(tags).toHaveText('Organic');
 });
 
+test('on a phone the Tags list is a bottom sheet that takes typing at once, and a pick closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await openArea(page, 'Products');
+  const tags = page.getByTestId('products-tags');
+  await tags.click();
+  const menu = page.getByTestId('products-tags-menu');
+  await expect(menu.getByRole('radio')).toHaveCount(2);
+  await expect(menu.getByTestId('products-tags-search')).toBeFocused();
+  // The sheet slides in: as wide as the window and on its bottom edge once it rests.
+  await expect.poll(async () => {
+    const box = (await menu.boundingBox())!;
+    return [box.x, box.width, Math.round(box.y + box.height)];
+  }).toEqual([0, 390, 844]);
+  await page.keyboard.type('org');
+  await expect(menu.getByRole('radio')).toHaveCount(1);
+  await menu.getByRole('radio', { name: 'Organic', exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(tags).toHaveText('Organic');
+});
+
 // The seed puts E2E product 2 alone in the Featured collection; its title comes from the store API.
 test('the Products area narrows by the Collections chip, and its cross takes it off', async ({ page }) => {
   await signIn(page);

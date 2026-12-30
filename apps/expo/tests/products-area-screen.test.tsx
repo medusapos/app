@@ -1278,15 +1278,48 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 2 of 3');
     });
 
-    it('on a phone the tag list is no bottom sheet and its search box has the focus', () => {
+    // The list's panel, and the areas in and around it that scroll its search box or its rows.
+    const picker = (id: string) => {
+      const menu = screen.getByTestId(`${id}-menu`);
+      const scrollers = Array.from(menu.querySelectorAll<HTMLElement>('*')).filter((node) => getComputedStyle(node).overflowY === 'auto');
+      return { menu, scrollers, search: screen.getByTestId(`${id}-search`) };
+    };
+    const pickers = [['products-tags', 'products-tag-tag_organic'], ['products-categories', 'products-category-cat_food']];
+
+    it.each(pickers)('on a phone the %s list is a bottom sheet with its focused search box above the one scrolling list', async (id, row) => {
       setWindowWidth(390, 844);
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
       mountTags();
-      press('products-tags');
-      expect(document.activeElement).toBe(screen.getByTestId('products-tags-search'));
-      // TallyUI's sheet drops the list's own width for the window's.
-      expect(getComputedStyle(screen.getByTestId('products-tags-menu')).width).toBe('320px');
+      const trigger = screen.getByTestId(id);
+      act(() => { trigger.focus(); });
+      press(id);
+      const { menu, scrollers, search } = picker(id);
+      expect(document.activeElement).toBe(search);
+      expect(classes(menu)).toContain('bottom-0');
+      expect(menu.style.width).toBe('');
+      expect(scrollers).toHaveLength(1);
+      expect(scrollers[0].contains(screen.getByTestId(row))).toBe(true);
+      expect(scrollers[0].contains(search)).toBe(false);
+      expect(getComputedStyle(scrollers[0]).maxHeight).not.toBe('280px');
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(menu.querySelector('[role="radio"], [role="checkbox"]'));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId(`${id}-menu`)).toBeNull());
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it.each(pickers)('at 1280 the %s list stays the anchored panel, 320 wide and its rows at most 280 high', (id) => {
+      setWindowWidth(1280);
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      press(id);
+      const { menu, scrollers, search } = picker(id);
+      expect(document.activeElement).toBe(search);
+      expect(classes(menu)).not.toContain('bottom-0');
+      expect(getComputedStyle(menu).width).toBe('320px');
+      expect(scrollers.map((node) => getComputedStyle(node).maxHeight)).toEqual(['280px']);
     });
 
     it('the search box narrows the tag list, says when no tag matches, and is empty again on the next opening', () => {
