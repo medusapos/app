@@ -3,6 +3,7 @@ import { Button, DialogClose, DialogFooter, OrderEditForm, Text } from '@tallyui
 import type { OrderEditField, PaymentMethodKind, StoreOrder, SyncContext, TallyConnector } from '@tallyui/core';
 import { useOrderEdit, type PosOrder } from '@tallyui/pos';
 import { storeOrderTableCells } from '../lib/orders-table';
+import { useOnReconnect } from './order-refund-flow';
 
 export type StoreOrderEdit = {
   connector: Pick<TallyConnector, 'orderEdit' | 'getOrders'>; context: SyncContext;
@@ -21,6 +22,8 @@ export function EditView({ testIDPrefix, order, edit, cashier, tillKinds, onUnsa
   const phone = useWindowDimensions().width < 600;
   const { connector, context, lock, editable } = edit;
   const { edit: view, refresh } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
+  // Only a failed read: an open form keeps what is typed in it.
+  useOnReconnect(() => { if (view.kind === 'read_failed') refresh(); });
   if (view.kind === 'none') return null;
   const footer = <DialogFooter bordered className="px-4 pb-4">
     <DialogClose asChild>

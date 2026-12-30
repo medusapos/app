@@ -2785,6 +2785,71 @@ describe('Orders when the connection returns (AUDIT 18)', () => {
     expect(listOrders).toHaveBeenCalledTimes(3);
     expect(openButtons()).toEqual(['Open order #1001']);
   });
+
+  describe.each([['a store order', 'store-order-refunds', false], ["this till's sale", 'order-refunds', true]])('the refund details of %s', (_, section, till) => {
+    const getOrders = vi.fn<(context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>>();
+    const mine = sale('Till sale', 'applied');
+    const refund = { id: 'ref_1', amountMinor: 500 };
+    const listed = storeOrder(1, { clientOrderId: till ? mine.id : 'sale-1', refunds: [refund] });
+    const read = [{ ...listed, refunds: [{ ...refund, lines: [] }] }];
+    const reads = () => getOrders.mock.calls.filter(([context]) => (context as { signal?: AbortSignal }).signal !== undefined).length;
+    const failed = () => screen.queryByTestId(`${section}-failed`);
+    // Mounted online; the order is opened after the connection went to `online`.
+    async function open(online: boolean) {
+      sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+      connector.getOrders = getOrders;
+      if (till) withSales(mine);
+      listOrders.mockResolvedValue(page([listed]));
+      const view = await mount();
+      await network(view, online);
+      fireEvent.click(screen.getByRole('button', { name: `Open order ${till ? orderReference(mine) : '#1001'}` }));
+      await settle();
+      expect(screen.getByTestId(section)).toBeTruthy();
+      expect(reads()).toBe(1);
+      return view;
+    }
+    beforeEach(() => { getOrders.mockReset().mockRejectedValue(offline()); });
+
+    it('that failed are read once, and not again while it stays', async () => {
+      const view = await open(false);
+      expect(failed()).toBeTruthy();
+      getOrders.mockResolvedValue(read);
+      await network(view, true, true);
+      expect(reads()).toBe(2);
+      expect(failed()).toBeNull();
+      await network(view, false, true);
+      expect(reads()).toBe(2);
+    });
+
+    it('that fail again say so and keep Retry, and the next return tries again', async () => {
+      const view = await open(false);
+      await network(view, true, true);
+      expect(reads()).toBe(2);
+      expect(failed()!.textContent).toContain('Could not load refund details.');
+      expect(screen.getByTestId(`${section}-retry`)).toBeTruthy();
+      await network(view, false, true);
+      expect(reads()).toBe(3);
+    });
+
+    it('that failed online are left alone until the connection was gone', async () => {
+      const view = await open(true);
+      await network(view, true, true);
+      expect(failed()).toBeTruthy();
+      expect(reads()).toBe(1);
+      await network(view, false, true);
+      expect(reads()).toBe(2);
+    });
+
+    it('that are being read are not asked for twice', async () => {
+      const view = await open(false);
+      getOrders.mockReturnValue(new Promise(() => {}));
+      fireEvent.click(screen.getByTestId(`${section}-retry`));
+      await settle();
+      expect(screen.getByTestId(`${section}-loading`)).toBeTruthy();
+      await network(view, true);
+      expect(reads()).toBe(2);
+    });
+  });
 });
 
 describe('Billing Address column and day headers (row 10.1)', () => {

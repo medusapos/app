@@ -1,12 +1,26 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRxDatabase, randomToken } from 'rxdb';
+import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
-import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
+import { addPosRefundCollection, createOrderBuilder, finalizeOrder, type PaymentLegStatus, type PosOrder, type PosRefund } from '@tallyui/pos';
+import { PortalHost } from '@tallyui/primitives';
+import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { useRegister } from '../lib/register-context';
+import { openRegisterFixture } from './register-fixture';
 import { exactRefundMinor, unlandedRefunds } from '../components/order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from '../components/order-refunds-section';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('../lib/session-context', () => {
+  const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't', capabilities: { orderRefund: 1, pluginContract: 7 } };
+  return { useSession: () => ({ session }) };
+});
+vi.mock('../lib/register-context', async (original) => ({
+  ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
+}));
 
 // v2's Refunds section (AUDIT 19 · DEMO 10.3): the combination table's rows 2-8, rendered straight from built fixtures.
 const money = (minor: number) => formatMoney({ amount: minor, currency: 'EUR' }) ?? '';
@@ -419,4 +433,53 @@ describe('OrderRefundsSection', () => {
     show(order([watch('refund_01', 1)], 4000), { refundedMinor: 4500 });
     expect(text('net')).toBe(`−${money(500)}`);
   });
+});
+
+it('an open refund form keeps its typed quantity when the connection returns, and failed details are read once it is closed', async () => {
+  const db = await createRxDatabase({ name: `refunds${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  try {
+    vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+    const refunds = await addPosRefundCollection(db);
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'watch', variantId: 'watch', name: 'Aim Analog Watch', unitPrice: { amount: 9000, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: 9000 });
+    const sale: PosOrder = { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied' };
+    const store = order([watch('refund_01', 1)]);
+    store.lines = [{ ...store.lines[0], clientLineId: 'line-1' }];
+    const onRetry = vi.fn();
+    const sheet = (details?: 'failed') => <><OrderDetailSheet order={sale} storeOrder={store} refunds={refunds} refundDetails={details}
+      onRetryRefundDetails={onRetry} onClose={vi.fn()} formatDate={iso => iso} onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></>;
+    const network = async (event: 'offline' | 'online') => { await act(async () => { window.dispatchEvent(new Event(event)); }); };
+    const quantity = () => screen.getByTestId('refund-qty-line_1').textContent;
+    const { rerender } = render(sheet());
+    fireEvent.click(await screen.findByTestId('order-detail-refund'));
+    await screen.findByTestId('refund-modal');
+    const untouched = quantity();
+    fireEvent.click(screen.getByTestId('refund-qty-line_1').querySelector('button, [role="button"]')!);
+    fireEvent.click(screen.getByTestId('count-popover-step-up'));
+    fireEvent.click(screen.getByTestId('count-popover-done'));
+    const typed = quantity();
+    expect(typed).not.toBe(untouched);
+    await network('offline');
+    rerender(sheet('failed'));
+    await network('online');
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(quantity()).toBe(typed);
+    expect(text('order-refunds-failed')).toContain('Could not load refund details.');
+    expect(screen.getByTestId('order-refunds-retry')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('refund-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect(onRetry).not.toHaveBeenCalled();
+    await network('offline');
+    await network('online');
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // A sheet that comes up online over failed details starts no read of its own.
+    cleanup();
+    render(sheet('failed'));
+    await screen.findByTestId('order-detail-refund');
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  } finally {
+    cleanup();
+    await db.remove();
+  }
 });
