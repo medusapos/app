@@ -1,0 +1,292 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
+import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { loadRefundOrder } from '../../src/workflows/tally-order-refund/execute'
+import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
+import { seed } from './seed'
+
+jest.setTimeout(240000)
+FeatureFlag.setFlag('rbac', true)
+const openedAt = '2026-01-01T08:00:00.000Z'
+const inAdmin = 'This shipping was added in Medusa Admin. Refund it there.'
+const outside = 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.'
+const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
+const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
+const overShipping = 'The shipping refunded is more than the order has left to refund.'
+type Row = Record<string, any>
+
+// Shipping added after the sale is refunded in Medusa Admin; the till refunds what the sale itself took.
+medusaIntegrationTestRunner({
+  cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer, data: Awaited<ReturnType<typeof seed>>, headers: Record<string, string>, restoreFetch: () => void
+    beforeAll(() => { restoreFetch = installFakeStripeFetch() })
+    afterAll(() => restoreFetch())
+    beforeEach(async () => {
+      fakeStripe.reset()
+      fakeStripe.addReader('tmr_A', { location: 'tml_test' })
+      container = getContainer()
+      data = await seed(container)
+      const email = `refund-${randomUUID()}@example.com`, password = 'integration-test-password'
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const auth = container.resolve(Modules.AUTH)
+      const { authIdentity } = await auth.register('emailpass', { body: { email, password } })
+      await auth.updateAuthIdentities({ id: authIdentity!.id, app_metadata: { user_id: user.id } })
+      await container.resolve(ContainerRegistrationKeys.LINK).create({ [Modules.USER]: { user_id: user.id }, [Modules.RBAC]: { rbac_role_id: 'role_super_admin' } })
+      const login = await api.post('/auth/user/emailpass', { email, password })
+      headers = { Authorization: `Bearer ${login.data.token}`, 'X-Tally-Protocol': '1' }
+    })
+
+    const db = () => container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const send = async (type: string, payload: Row, version = 1) => (await api.post('/tally/v1/commands', { commands: [
+      { id: randomUUID(), type, version, payload, createdAt: openedAt, deviceId: 'test-refund', attempt: 1 }] }, { headers, validateStatus: () => true })).data
+    async function admin(url: string, body: Row = {}): Promise<Row> {
+      const response = await api.post(`/admin/${url}`, body, { headers, validateStatus: () => true })
+      expect({ url, status: response.status, message: response.data.message }).toEqual({ url, status: 200, message: undefined })
+      return response.data
+    }
+    async function read(orderId: string): Promise<Row> {
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId }, fields: ['items.id',
+        'shipping_methods.id', 'payment_collections.payments.id', 'payment_collections.payments.provider_id'] })
+      return { items: order.items, methods: order.shipping_methods, payments: order.payment_collections!.flatMap(collection => collection!.payments!) }
+    }
+    async function openSession() {
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }
+      expect((await send('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })).results[0].status).toBe('applied')
+      return session
+    }
+    /** 3 × 10.00 EUR, 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own shipping. */
+    async function sell(cardMinor = 0, shippingMinor = 0) {
+      const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), payments: Row[] = []
+      const totalMinor = 3000 + shippingMinor, netMinor = Math.round(totalMinor / 1.19), taxMinor = totalMinor - netMinor
+      if (cardMinor) {
+        const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
+        fakeStripe.present('tmr_A', '4242424242424242')
+        const query = new URLSearchParams({ clientPaymentId: cardId, paymentIntentId: collect.paymentIntentId })
+        expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
+        payments.push({ clientPaymentId: cardId, method: 'external', amountMinor: cardMinor, reference: collect.paymentIntentId })
+      }
+      if (totalMinor > cardMinor) payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor })
+      const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
+      const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
+        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: 1000 }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: 2521, taxMinor, totalMinor, payments,
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 3000, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
+          lines: [{ clientLineId, amountMinor: 3000, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, shippingMinor ? 5 : 3)
+      expect(sale).toMatchObject({ status: 'applied' })
+      return described(session, sale.serverRefs.orderId, 1000)
+    }
+    async function described(session: { sessionId: string; registerId: string }, orderId: string, unitMinor: number) {
+      const { items, payments, methods } = await read(orderId)
+      const id = (provider: string): string => payments.find((part: Row) => part.provider_id === provider)?.id
+      return { ...session, orderId, unitMinor, lineId: items[0].id as string, own: id('pp_system_default'), card: id('pp_stripe_terminal'), methods: methods.map((method: Row) => method.id) as string[] }
+    }
+    type Sale = Awaited<ReturnType<typeof sell>>
+
+    async function edit(sale: Sale, kind: 'shipping-method' | 'items' = 'shipping-method') {
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/${kind}`, kind === 'items' ? { items: [{ variant_id: data.variantB, quantity: 1 }] }
+        : { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+      await admin(`order-edits/${sale.orderId}/confirm`)
+    }
+    /** A payment recorded in Medusa Admin; answers its id. */
+    async function payInAdmin(orderId: string, amount = 4.76): Promise<string> {
+      const before = (await read(orderId)).payments.map((part: Row) => part.id)
+      const { payment_collection: { id } } = await admin('payment-collections', { order_id: orderId, amount })
+      await admin(`payment-collections/${id}/mark-as-paid`, { order_id: orderId })
+      return (await read(orderId)).payments.find((part: Row) => !before.includes(part.id)).id
+    }
+    async function returnInAdmin(sale: Sale, shipping: boolean) {
+      const { return: { id } } = await admin('returns', { order_id: sale.orderId, location_id: data.berlinId }), items = { items: [{ id: sale.lineId, quantity: 1 }] }
+      await admin(`returns/${id}/request-items`, items)
+      if (shipping) await admin(`returns/${id}/shipping-method`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+      await admin(`returns/${id}/request`)
+      await admin(`returns/${id}/receive`)
+      await admin(`returns/${id}/receive-items`, items)
+      await admin(`returns/${id}/receive/confirm`)
+    }
+
+    /** Money refunded per Medusa payment, units received back, and refund rows. */
+    async function state(orderId: string) {
+      const paid: Record<string, number> = {}
+      for (const refund of await db()('refund').whereIn('payment_id', (await read(orderId)).payments.map((part: Row) => part.id)).whereNull('deleted_at')) {
+        paid[refund.payment_id] = Math.round((paid[refund.payment_id] ?? 0) * 100 + Number(refund.amount) * 100) / 100
+      }
+      const { data: returns } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'return', fields: ['items.received_quantity'], filters: { order_id: orderId } })
+      const units = returns.flatMap(entry => entry!.items!).reduce((sum, item) => sum + Number(item!.received_quantity), 0)
+      return { paid, units, rows: (await db()('tally_refund').where({ order_id: orderId }).select('status')).map(row => row.status) }
+    }
+    /** Asks the quote route and then the command. A number is the total both must give; a text is the refusal both must give.
+     * A quote asks once more with the store's own total, so its amount_mismatch can carry another figure, or `quotedText`. */
+    async function ask(sale: Sale, units: number, shippingMinor: number, expected: number | string, extra: Row = {}, quotedText = expected) {
+      const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor, adjustmentMinor: 0,
+        lines: units ? [{ orderLineId: sale.lineId, quantity: units, restock: true }] : [], totalMinor: units * sale.unitMinor + shippingMinor,
+        destination: 'original_method', reason: 'Wrong size', createdAt: openedAt, ...extra }
+      const before = await state(sale.orderId)
+      const quoted = (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })).data
+      const answer = await send('order.refund', payload), result = answer.results?.[0] ?? answer, after = await state(sale.orderId)
+      if (typeof expected === 'number') {
+        expect(result).toMatchObject({ status: 'applied', refund: { totalMinor: expected } })
+        expect(quoted).toMatchObject({ ok: true, totalMinor: expected })
+        expect([after.units, after.rows]).toEqual([before.units + units, [...before.rows, 'applied']])
+      } else {
+        const { code, message, data: details } = result.error ?? result
+        expect(result).toMatchObject({ status: 'rejected', error: { message: expected } })
+        if (expected === inAdmin) expect({ code, details }).toEqual({ code: 'order_state', details: { reason: 'shipping_added_later' } })
+        expect(quoted).toMatchObject({ ok: false, code, message: quotedText, ...(code !== 'amount_mismatch' && { data: details }) })
+        expect(after).toEqual(before)
+      }
+      return result
+    }
+
+    it.each([['T3: not paid', 0], ['T4: partly paid in Admin', 4]])('till sale, shipping added by an order edit, %s', async (_name, amount) => {
+      const sale = await sell()
+      await edit(sale)
+      if (amount) await payInAdmin(sale.orderId, amount)
+      await ask(sale, 0, 400, inAdmin)
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 2, 0, 2000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
+    })
+
+    it('T6: till sale, added shipping all paid in Admin', async () => {
+      const sale = await sell()
+      await edit(sale)
+      await payInAdmin(sale.orderId)
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 0, 476, inAdmin)
+      await ask(sale, 2, 0, 2000)
+      await ask(sale, 0, 0, 'The refund is more than the money the order has left to refund.', { adjustmentMinor: 100, totalMinor: 100 }, "The refund total differs from the store's.")
+      expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 30 }, units: 3, rows: ['applied', 'applied'] })
+    })
+
+    it('T7: a till sale with its own shipping refunds that shipping only', async () => {
+      const sale = await sell(0, 500)
+      await edit(sale)
+      await payInAdmin(sale.orderId)
+      // Medusa keeps the method's version 1 row after the edit.
+      const versions = async (ids: string[]) => (await db()('order_shipping').whereIn('shipping_method_id', ids).whereNull('deleted_at').orderBy('version')).map(row => row.version)
+      const added = (await read(sale.orderId)).methods.map((method: Row) => method.id).filter((id: string) => !sale.methods.includes(id))
+      expect([await versions(sale.methods), await versions(added)]).toEqual([[1, 2], [2]])
+      await ask(sale, 0, 976, inAdmin)
+      await ask(sale, 0, 500, 500)
+      await ask(sale, 3, 0, 3000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 35 })
+    })
+
+    it('T1: till sale, shipping added by a return in Admin', async () => {
+      const sale = await sell()
+      await returnInAdmin(sale, true)
+      await ask(sale, 2, 0, 2000)
+      await ask(sale, 0, 400, inAdmin)
+      expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 20 }, units: 3, rows: ['applied'] })
+    })
+
+    it('T5: a return in Admin that Admin paid out keeps its refusal', async () => {
+      const sale = await sell()
+      await returnInAdmin(sale, true)
+      await admin(`payments/${sale.own}/refund`, { amount: 5.24 })
+      await ask(sale, 2, 0, outside)
+      await ask(sale, 0, 400, outside)
+      expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 5.24 }, units: 1, rows: [] })
+    })
+
+    it('T8: a sale paid on the card reader is refunded to the card only', async () => {
+      const sale = await sell(3000)
+      await edit(sale)
+      await payInAdmin(sale.orderId)
+      expect(await loadRefundOrder(container, sale.orderId)).toMatchObject({ payment: null, shippingMinor: 0, chargeCount: 0, linesMoneyMinor: 3000 })
+      await ask(sale, 0, 476, inAdmin)
+      await ask(sale, 3, 0, 3000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 30 })
+    })
+
+    it('T9: a sale paid by card and cash is refunded as it was split', async () => {
+      const sale = await sell(1200)
+      await edit(sale)
+      await payInAdmin(sale.orderId)
+      await ask(sale, 3, 0, 3000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 12, [sale.own]: 18 })
+    })
+
+    it('T10: a payment Admin took and gave back leaves the sale refundable', async () => {
+      const sale = await sell()
+      await edit(sale)
+      const later = await payInAdmin(sale.orderId)
+      await admin(`payments/${later}/refund`, { amount: 4.76 })
+      await ask(sale, 3, 0, 3000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30, [later]: 4.76 })
+    })
+
+    it.each([['paid in Admin', true], ['not paid', false]])('T11: a product added by an order edit, %s', async (_name, paid) => {
+      const sale = await sell()
+      await edit(sale, 'items')
+      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })
+      expect(order.summary.pending_difference).toBeGreaterThan(0)
+      if (paid) await payInAdmin(sale.orderId, order.summary.pending_difference)
+      await ask(sale, 1, 0, drift)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
+    /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */
+    async function storeOrder() {
+      await admin(`shipping-options/${data.berlinShippingOptionId}`, { prices: [{ currency_code: 'eur', amount: 5 }, { region_id: data.regionId, amount: 5 }] })
+      const { api_key: key } = await admin('api-keys', { title: 'Storefront', type: 'publishable' })
+      await admin(`api-keys/${key.id}/sales-channels`, { add: [data.channelId] })
+      const store = async (url: string, body: Row) => (await api.post(`/store/${url}`, body, { headers: { 'x-publishable-api-key': key.token } })).data
+      const { cart } = await store('carts', { region_id: data.regionId, email: 'web@example.com', items: [{ variant_id: data.variantA, quantity: 2 }], shipping_address: address })
+      await store(`carts/${cart.id}/shipping-methods`, { option_id: data.berlinShippingOptionId })
+      const { payment_collection: collection } = await store('payment-collections', { cart_id: cart.id })
+      await store(`payment-collections/${collection.id}/payment-sessions`, { provider_id: 'pp_system_default' })
+      const { order } = await store(`carts/${cart.id}/complete`, {})
+      await admin(`payments/${(await read(order.id)).payments[0].id}/capture`)
+      return handedOver(order.id)
+    }
+    const address = { first_name: 'Web', last_name: 'Order', address_1: 'Alexanderplatz 3', city: 'Berlin', postal_code: '10178', country_code: 'de' }
+    async function handedOver(orderId: string) {
+      const sale = await described(await openSession(), orderId, 1190)
+      await admin(`orders/${orderId}/fulfillments`, { location_id: data.berlinId, items: [{ id: sale.lineId, quantity: 2 }] })
+      return sale
+    }
+    /** The order's own 5.95 shipping: refused while the order owes nothing, refundable once it owes the customer money. */
+    async function ownWebShipping(sale: Sale) {
+      await ask(sale, 0, 595, storeCredit)
+      await returnInAdmin(sale, false)
+      expect((await ask(sale, 0, 596, overShipping)).error).toMatchObject({ code: 'amount_mismatch', data: { expectedMinor: 596, serverMinor: 595 } })
+      await ask(sale, 0, 595, 595)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 5.95 })
+    }
+
+    it('W1: a web order refunds the shipping of its checkout', async () => { await ownWebShipping(await storeOrder()) })
+
+    it("W2: a web order with shipping added later refunds from the sale's own payment", async () => {
+      const sale = await storeOrder()
+      await edit(sale)
+      const later = await payInAdmin(sale.orderId)
+      await db()('payment').where({ id: later }).update({ provider_id: 'pp_paypal_paypal' })
+      await ask(sale, 0, 595 + 476, inAdmin)
+      await ask(sale, 2, 0, 2380)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 23.8 })
+    })
+
+    it('W3: a web order without shipping, shipping added by an order edit', async () => {
+      const sale = await sell()
+      await db()('order').where({ id: sale.orderId }).update({ metadata: null })
+      await edit(sale)
+      await ask(sale, 0, 400, inAdmin)
+    })
+
+    it('W4: a draft order refunds the shipping it had when it was paid', async () => {
+      const { draft_order: { id } } = await admin('draft-orders', { email: 'draft@example.com', region_id: data.regionId, sales_channel_id: data.channelId,
+        shipping_address: address, items: [{ variant_id: data.variantA, quantity: 2 }] })
+      await admin(`draft-orders/${id}/edit`)
+      await admin(`draft-orders/${id}/edit/shipping-methods`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 5 })
+      await admin(`draft-orders/${id}/edit/confirm`)
+      await admin(`draft-orders/${id}/convert-to-order`)
+      await payInAdmin(id, 29.75)
+      await ownWebShipping(await handedOver(id))
+    })
+  },
+})
