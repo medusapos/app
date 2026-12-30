@@ -71,8 +71,12 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     ]
     const hits = [...recordedMoney, ...unrecorded]
     const plain = plainReturn(row)
-    if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain
-      ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+    // Medusa put these units back into stock itself (#1987), so a return would add them a second time.
+    const putBack = outside.filter(goods => goods.status === 'fulfillment'
+      && !goods.notes?.some(note => note.returnId === goods.id && note.refundId === row.id && note.goods === 'other')).map(goods => goods.id)
+    if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain && putBack.length
+      ? `If that money was for this refund, don't return its goods again: Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled. If this refund's units are part of a new fulfillment, run ${putBack.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If they are not, the till could pay them again: take them off the order with an order edit in Medusa Admin, unless one already did, or leave this refund parked. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once the units are off the order, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      : plain ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
       : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} end <who> other-money <reason>.`)
 
     const cancelled: string[] = []
