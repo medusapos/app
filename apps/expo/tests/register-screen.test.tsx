@@ -1754,14 +1754,19 @@ describe('a scan during payment', () => {
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
   // The pane takes digits only from inside itself, as after a tap on it.
   const press = (key: string) => fireEvent.keyDown(screen.getByTestId('tender-pane'), { key });
-  // A browser stamps a key when it arrives, so a slow redraw between two keys does not slow the scan down.
+  // The clocks stand still during the scan, so its pace does not depend on how fast this machine redraws.
   const wedge = async (code: string) => {
     const at = performance.now();
-    for (const key of [...code, 'Enter']) {
-      const pane = screen.getByTestId('tender-pane');
-      const event = createEvent.keyDown(pane, { key });
-      Object.defineProperty(event, 'timeStamp', { value: at });
-      fireEvent(pane, event);
+    const clocks = [vi.spyOn(performance, 'now').mockReturnValue(at), vi.spyOn(Date, 'now').mockReturnValue(Date.now())];
+    try {
+      for (const key of [...code, 'Enter']) {
+        const pane = screen.getByTestId('tender-pane');
+        const event = createEvent.keyDown(pane, { key });
+        Object.defineProperty(event, 'timeStamp', { value: at });
+        fireEvent(pane, event);
+      }
+    } finally {
+      for (const clock of clocks) clock.mockRestore();
     }
     await settle();
   };
