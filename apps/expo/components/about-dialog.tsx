@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, Text } from '@tallyui/components';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, Text } from '../lib/first-screen';
 import { version as appVersion } from '../package.json';
 import { refreshPluginSummary, usePluginSummary } from '../lib/plugin-summary';
 import type { Session } from '../lib/session';

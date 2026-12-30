@@ -6,7 +6,7 @@ import { buildReceiptData, networkSinkFor, resolvePrinter, type PosOrder, type P
 import { RECEIPT_TEMPLATES, receiptTemplatePage, type ReceiptTemplateId } from '../lib/receipt-templates';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
-// Matches the till's PHONE_MAX_WIDTH in apps/expo/app/index.tsx.
+// Matches the till's PHONE_MAX_WIDTH in apps/expo/components/sale-screen.tsx.
 const PHONE_MAX_WIDTH = 768;
 
 // The built-in's words, as Settings › Printing shows them.
