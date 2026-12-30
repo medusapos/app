@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, ListRow, SearchIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, TrashIcon, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
+import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
 import {
   anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, sameSort, savedButtonLit, type SavedFilterButton, type SavedFilters,
 } from '../lib/saved-filter-buttons';
@@ -19,6 +20,7 @@ type Editing = {
 };
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
+const SortIcon = createSvgIcon('SortIcon', () => <Path d="M3 9l4-4 4 4M7 5v14M21 15l-4 4-4-4M17 19V5" />);
 export type MatchNames = (filters: SavedFilters, search?: string, sort?: ProductSort | null) => string[];
 export const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
 
@@ -97,7 +99,7 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
   </>;
 }
 
-const orderOf = ({ sort }: SavedFilterButton) => QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, sort));
+const orderOf = ({ sort }: { sort?: ProductSort | null }) => QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, sort));
 
 // v2's Edit sheet: each change saves as it is made. The ticked rows are the conditions the button held when the sheet opened.
 function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onRemove, onClose }: {
@@ -224,7 +226,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   labels: Labels;
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
   onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
-  onAdd: (name: string, filters: SavedFilters, search?: string) => void;
+  onAdd: (name: string, filters: SavedFilters, search?: string, sort?: ProductSort) => void;
   // v2's Customise filter bar in each saved button's menu opens the Filter bar sheet.
   onCustomise?: () => void;
 }) {
@@ -233,11 +235,16 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   const [name, setName] = useState('');
   const [unchecked, setUnchecked] = useState<(keyof SavedFilters)[]>([]);
   const [searchTicked, setSearchTicked] = useState(false);
+  const [sortTicked, setSortTicked] = useState(false);
   const term = query.trim();
   const active = livePicks(current);
   const kept = { categoryId: unchecked.includes('categoryId') ? null : active.categoryId,
     onSale: active.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : active.tag,
     collection: unchecked.includes('collection') ? null : active.collection };
+  // v2 offers the grid's order only when it is not the usual one, and leaves it unticked.
+  const order = sameSort(sort, DEFAULT_CATALOGUE_SORT) ? undefined : orderOf({ sort });
+  const orderText = order && `Ordered by ${order.label} (the grid's order right now)`;
+  const keptSort = sortTicked && order?.sort ? order.sort : undefined;
   const namePlaceholder = 'e.g. Sale wines';
   const rows = [
     ['categoryId', `In category: ${labels.category ?? active.categoryId}`, FolderIcon], ['onSale', 'On Sale', CoinIcon],
@@ -253,7 +260,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
         onEdit={() => setEditing(button)} onCustomise={onCustomise} onRemove={() => onRemove(button.id)} />;
     })}
     {(anyFilter(active) || term !== '') && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
-      setName(''); setUnchecked([]); setSearchTicked(false); setOpen(true);
+      setName(''); setUnchecked([]); setSearchTicked(false); setSortTicked(false); setOpen(true);
     }}><View className="text-muted-foreground"><BookmarkIcon size={16} /></View></IconButton>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="save-as-sheet" className="flex-col gap-4">
@@ -287,13 +294,19 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
             <View className="text-foreground"><SearchIcon size={16} /></View>
             <Text>{`Search: ${term}`}</Text>
           </View>}
+          {orderText && <View className="flex-row items-center gap-3 py-3 border-b border-border">
+            <Checkbox testID="save-as-row-sort" accessibilityLabel={orderText} checked={sortTicked} onCheckedChange={setSortTicked} />
+            <View className="text-foreground"><SortIcon size={16} /></View>
+            <Text className="min-w-0 shrink">{orderText}</Text>
+          </View>}
         </View>
-        <QuickFilterMatches testID="save-as-matches" matchNames={matchNames} filters={kept} search={searchTicked ? term : undefined} />
+        <QuickFilterMatches testID="save-as-matches" matchNames={matchNames} filters={kept} search={searchTicked ? term : undefined} sort={keptSort} />
         </ScrollView>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="save-as-cancel" onPress={() => setOpen(false)}><Text>Cancel</Text></Button>
-          <Button testID="save-as-add" disabled={!name.trim() || (!anyFilter(kept) && !searchTicked)} onPress={() => {
-            if (searchTicked) onAdd(name.trim(), kept, term); else onAdd(name.trim(), kept);
+          <Button testID="save-as-add" disabled={!name.trim() || (!anyFilter(kept) && !searchTicked && !keptSort)} onPress={() => {
+            if (keptSort) onAdd(name.trim(), kept, searchTicked ? term : undefined, keptSort);
+            else if (searchTicked) onAdd(name.trim(), kept, term); else onAdd(name.trim(), kept);
             setOpen(false);
           }}>
             <Text>Add to bar</Text>
