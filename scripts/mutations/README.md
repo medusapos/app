@@ -11,10 +11,10 @@ A mutation is one small change to the code; the tests must notice it. Commit one
 - `kind` is `app` (no `suite`) or `plugin` (`suite` is `unit` or `http`). `tests` are file patterns: from the root for the app, from `packages/medusa-plugin` for the plugin. `testName` (optional) is passed on as `-t`, a regular expression.
 - `baseline` (optional) names the patterns of the first run, on the untouched commit. Let it cover `tests`: a test that is red without a mutation looks like KILLED.
 - `find` must occur exactly once in `file`, byte for byte. `perJob` is the number of mutations in one job (1 to 30, 8 if left out); a job ends after 60 minutes, so use fewer for slow tests.
-- After every run that succeeds, each pattern must occur, as plain text, in the path of a test file that ran. A misspelt pattern, or a file whose tests were all skipped, stops the job with a message that names the pattern. So does a plugin file with `todo` tests: jest would call it passed although nothing ran.
+- After every run that succeeds, each pattern must occur, as plain text, in the path of a test file that ran. Give the whole path: a short pattern is also satisfied by another file whose path contains it. A misspelt pattern, or a file whose tests were all skipped, stops the job with a message that names the pattern. So does a plugin file with a `todo` test: jest calls a file with nothing else passed.
 - One run takes 60 jobs at most, all lists together; raise `perJob` for more mutations.
 - One run at a time in the whole repository. **A waiting run is replaced by a newer one**, so put several lists on one branch.
-- There is no RxDB Premium licence here. App tests run with a stand-in of our own (`premium_stand_in.py`) that loads and can do nothing. A list whose tests need the real package, or more collections than RxDB allows without it, stops with "baseline not green".
+- There is no RxDB Premium licence here. App tests run with a stand-in of our own (`premium_stand_in.py`) that loads and can do nothing. A list whose tests need the real package, or more collections than RxDB allows without it, stops with "baseline not green". A mutation that keeps a store from closing can reach that limit too and look like KILLED: run such a one again on a machine that has the package.
 
 | Verdict | Meaning | Fails the job |
 | --- | --- | --- |

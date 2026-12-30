@@ -358,6 +358,11 @@ class OutputTests(unittest.TestCase):
                     contextlib.nullcontext() if line in ran else self.assertRaisesRegex(run.Stop, "'x.test'"):
                 run.check_ran(["x.test"], clean)
 
+    def test_every_pattern_counts_whatever_its_place(self):
+        for patterns in (["apps/gone.test.ts", "apps/x.test.ts"], ["apps/x.test.ts", "apps/gone.test.ts"]):
+            with self.subTest(patterns=patterns), self.assertRaisesRegex(run.Stop, "'apps/gone.test.ts'"):
+                run.check_ran(patterns, " ✓ apps/x.test.ts (2 tests) 5ms\n")
+
     def test_the_commands(self):
         http = a_list(kind="plugin", suite="http", testName="a b")
         self.assertEqual(run.command(a_list(), ["x"], True), (["pnpm", "exec", "vitest", "run", "--maxWorkers=2", "x"], "."))
