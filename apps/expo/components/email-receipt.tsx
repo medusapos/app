@@ -17,8 +17,14 @@ export function EmailReceiptQueued({ email }: { email: string }) {
   return <Text testID="receipt-email-queued" accessibilityRole="alert" className="w-full">{`Receipt to ${email} is queued and sent when the till is online.`}</Text>;
 }
 
+const GAVE_UP = / \(gave up after \d+ tries\)$/;
+
+/** A queued email that stopped trying. Our own general sentence is no reason, so it is left out; a store's refusal
+ * (no "gave up") stands alone, as another try doesn't mend it. */
 export function EmailReceiptFailed({ email, reason }: { email: string; reason: string }) {
-  return <Text testID="receipt-email-failed" accessibilityRole="alert" className="w-full text-destructive">{`Couldn't send the receipt to ${email}: ${reason}`}</Text>;
+  const general = reason.replace(GAVE_UP, '') === RECEIPT_EMAIL_FAILED;
+  const again = general || GAVE_UP.test(reason) ? '. Send it again in Settings › Health.' : '';
+  return <Text testID="receipt-email-failed" accessibilityRole="alert" className="w-full text-destructive">{`Couldn't send the receipt to ${email}${general ? '' : `: ${reason}`}${again}`}</Text>;
 }
 
 /** Opens the paid screen's Email Receipt dialog. A successful send reports the address through `onSentChange`;
