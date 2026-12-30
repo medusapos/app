@@ -89,7 +89,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   } : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
-    tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
+    tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment,
+    details: refundDetails, onRetryDetails: onRetryRefundDetails });
   const paidMinor = order ? order.payments.reduce((total, payment) => total + payment.amountMinor, 0) : 0;
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? REFUND_ADMIN_TEXT.lines_unknown
