@@ -1239,6 +1239,47 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(JSON.parse(writeText.mock.calls[0]![0]).lastTest).toEqual({ status: 'failed', message: NETWORK_PRINT_FAILED });
   });
 
+  it("an open cover says so on the printer's row and in its setup report", async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    vi.mocked(printTestReceipt).mockRejectedValueOnce(new PrintError('failed', 'Epson print failed (code: EPTR_COVER_OPEN)'));
+    const testPrint = await screen.findByTestId('settings-printer-counter-test-print');
+    await act(async () => { fireEvent.click(testPrint); });
+    const text = 'Check the paper and close the cover, then try again.';
+    expect(screen.getByTestId('settings-printer-counter-print-status-title').textContent).toBe(text);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(screen.getByTestId('settings-printer-counter-menu'));
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-copy-report')); });
+    expect(JSON.parse(writeText.mock.calls[0]![0]).lastTest).toEqual({ status: 'failed', message: text });
+  });
+
+  it('each printer keeps its own Test print failure, and a good second try clears only its own', async () => {
+    await printers.bulkInsert([counter, { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false }]);
+    await openPrinting();
+    const title = (id: string) => screen.queryByTestId(`settings-printer-${id}-print-status-title`)?.textContent;
+    const testPrint = async (id: string) => {
+      const button = await screen.findByTestId(`settings-printer-${id}-test-print`);
+      await act(async () => { fireEvent.click(button); });
+    };
+    const cover = 'Check the paper and close the cover, then try again.';
+    const refused = 'The printer refused the connection. Check its network settings, then try again.';
+    vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('EPTR_COVER_OPEN')).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await testPrint('counter');
+    await testPrint('kitchen');
+    expect([title('counter'), title('kitchen')]).toEqual([cover, refused]);
+    // The built-in print dialog keeps its own sentence, whatever the error says.
+    vi.mocked(printTestPage).mockRejectedValueOnce(new Error('EPTR_COVER_OPEN'));
+    await testPrint('system');
+    expect([title('system'), title('counter'), title('kitchen')]).toEqual(["Couldn't print. Try again.", cover, refused]);
+    let finish!: () => void;
+    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await testPrint('counter');
+    expect([title('counter'), title('kitchen')]).toEqual([undefined, refused]);
+    await act(async () => { finish(); });
+    expect([title('counter'), title('kitchen')]).toEqual([undefined, refused]);
+  });
+
   it.each(['success', 'failure'])('shows a loader only on the tested printer until %s', async (outcome) => {
     await printers.bulkInsert([counter, { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false }]);
     const group = within(await openPrinting());
