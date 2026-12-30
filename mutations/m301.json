@@ -1,0 +1,114 @@
+{
+ "kind": "app",
+ "sha": "199e8665e0b1c024a9b4b619a3111b57d2eb9813",
+ "tests": [
+  "apps/expo/tests/crash-boundary.test.tsx",
+  "apps/expo/tests/later-screens.test.tsx",
+  "apps/expo/tests/root-layout-display.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cr-screen-bare",
+   "file": "apps/expo/components/later-screen.tsx",
+   "find": "<CrashBoundary reason={signedIn}><Screen /></CrashBoundary>",
+   "replace": "<Screen />"
+  },
+  {
+   "name": "cr-screen-reason",
+   "file": "apps/expo/components/later-screen.tsx",
+   "find": "<CrashBoundary reason={signedIn}>",
+   "replace": "<CrashBoundary>"
+  },
+  {
+   "name": "cr-dialog-bare",
+   "file": "apps/expo/app/_layout.tsx",
+   "find": "<CrashBoundary cover><PortalHost /></CrashBoundary>",
+   "replace": "<PortalHost />"
+  },
+  {
+   "name": "cr-display-dialog-bare",
+   "file": "apps/expo/app/_layout.tsx",
+   "find": "<CrashBoundary cover reason={false}><PortalHost /></CrashBoundary>",
+   "replace": "<PortalHost />"
+  },
+  {
+   "name": "cr-display-dialog-reason",
+   "file": "apps/expo/app/_layout.tsx",
+   "find": "<CrashBoundary cover reason={false}>",
+   "replace": "<CrashBoundary cover>"
+  },
+  {
+   "name": "cr-display-last-reason",
+   "file": "apps/expo/app/_layout.tsx",
+   "find": "<AppIconSetProvider><CrashBoundary reason={false}>",
+   "replace": "<AppIconSetProvider><CrashBoundary>"
+  },
+  {
+   "name": "cr-retry-keeps",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "onPress: () => this.setState({ caught: null })",
+   "replace": "onPress: () => undefined"
+  },
+  {
+   "name": "cr-no-log",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "screenLogger.error(",
+   "replace": "screenLogger.debug("
+  },
+  {
+   "name": "cr-no-cut",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "message.trim().slice(0, REASON_LIMIT)",
+   "replace": "message.trim()"
+  },
+  {
+   "name": "cr-stack-no-cut",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": ".trim().slice(0, STACK_LIMIT)",
+   "replace": ".trim()"
+  },
+  {
+   "name": "cr-no-reload",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "Platform.OS === 'web' ? {",
+   "replace": "Math.random() > 2 ? {"
+  },
+  {
+   "name": "cr-reload-nothing",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "window.location.reload()",
+   "replace": "undefined"
+  },
+  {
+   "name": "cr-no-cover",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "this.props.cover ? <View",
+   "replace": "Math.random() > 2 ? <View"
+  },
+  {
+   "name": "cr-null-lost",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "if (!caught) return",
+   "replace": "if (!caught?.error) return"
+  },
+  {
+   "name": "cr-log-breaks-card",
+   "file": "apps/expo/components/crash-boundary.tsx",
+   "find": "} catch {\n      // A failing log must not take the card down.\n    }",
+   "replace": "} finally { /* none */ }"
+  },
+  {
+   "name": "cr-not-kept",
+   "file": "apps/expo/lib/logging.ts",
+   "find": "posRefundsLogger, screenLogger]",
+   "replace": "posRefundsLogger]"
+  },
+  {
+   "name": "cr-not-on-console",
+   "file": "apps/expo/lib/logging.ts",
+   "find": "  screenLogger.addSink(consoleLogSink());\n",
+   "replace": ""
+  }
+ ]
+}

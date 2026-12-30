@@ -1,0 +1,40 @@
+{
+ "kind": "app",
+ "sha": "c7292f003fbd49b203ee2f071edc838e500f8c1f",
+ "tests": [
+  "apps/expo/tests/settings-printing.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "tp-row-fixed",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "title={failures[profile.id] ?? PRINT_FAILED}",
+   "replace": "title={PRINT_FAILED}"
+  },
+  {
+   "name": "tp-report-fixed",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "failures[printer.id] ?? PRINT_FAILED }",
+   "replace": "PRINT_FAILED }"
+  },
+  {
+   "name": "tp-one-text-for-all",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "setFailures((current) => ({ ...current, [profile.id]: failure }));",
+   "replace": "setFailures(Object.fromEntries([...profiles, { id: 'system' }].map((each) => [each.id, failure])));"
+  },
+  {
+   "name": "tp-system-reads-error",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "system ? PRINT_FAILED : testPrintFailureText(error)",
+   "replace": "testPrintFailureText(error)"
+  },
+  {
+   "name": "tp-network-general",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "system ? PRINT_FAILED : testPrintFailureText(error)",
+   "replace": "PRINT_FAILED"
+  }
+ ]
+}

@@ -1,0 +1,106 @@
+{
+ "kind": "app",
+ "sha": "bd9e55584dad4ffe370523795427cbe3b9045b16",
+ "tests": [
+  "apps/expo/tests/products-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "qk-double-allowed",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (double) throw new Error('That discount is already a key');",
+   "replace": ""
+  },
+  {
+   "name": "qk-own-value-double",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "value !== settings.quickDiscounts[editing] && settings",
+   "replace": "settings"
+  },
+  {
+   "name": "qk-unsorted",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "list.sort((a, b) => a - b)",
+   "replace": "list"
+  },
+  {
+   "name": "qk-sorted-as-text",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "list.sort((a, b) => a - b)",
+   "replace": "list.sort()"
+  },
+  {
+   "name": "qk-refused-closes",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (stay && refused) return settings.quickDiscounts;",
+   "replace": ""
+  },
+  {
+   "name": "qk-refused-never-closes",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (stay && refused)",
+   "replace": "if (refused)"
+  },
+  {
+   "name": "qk-plus-everywhere",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "i === settings.quickDiscounts.length) && <Text",
+   "replace": "i >= settings.quickDiscounts.length) && <Text"
+  },
+  {
+   "name": "qk-plus-nowhere",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "(value !== undefined || i === settings.quickDiscounts.length) && <Text",
+   "replace": "value !== undefined && <Text"
+  },
+  {
+   "name": "qk-old-message-stays",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (!refusedByPress.current) setError(null);",
+   "replace": ""
+  },
+  {
+   "name": "qk-message-gone-on-next-key",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (!refusedByPress.current) setError(null);",
+   "replace": "setError(null);"
+  },
+  {
+   "name": "qk-enter-leaves",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "onSubmitEditing={() => commit(true)}",
+   "replace": "onSubmitEditing={() => commit()}"
+  },
+  {
+   "name": "qk-enter-blurs",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "blurOnSubmit={false} ",
+   "replace": ""
+  },
+  {
+   "name": "qk-same-value-saved",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (value !== (settings.quickDiscounts[editing] ?? 0)) save",
+   "replace": "save"
+  },
+  {
+   "name": "qk-old-list-opens",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "String(commit()[i] ?? '')",
+   "replace": "String((commit(), settings.quickDiscounts)[i] ?? '')"
+  },
+  {
+   "name": "qk-not-marked-invalid",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": " aria-invalid={error !== null && refused}",
+   "replace": ""
+  },
+  {
+   "name": "qk-escape-keeps-message",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "setEditing(null); setError(null); }}",
+   "replace": "setEditing(null); }}"
+  }
+ ]
+}
