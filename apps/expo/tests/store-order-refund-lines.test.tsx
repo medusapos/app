@@ -157,4 +157,28 @@ describe('useStoreOrderWithRefundLines', () => {
     expect(result.current.order).toBe(second);
     expect(result.current.details).toBe('loading');
   });
+
+  it('L9: a list copy whose line has another quantity reads again and uses the answer', async () => {
+    const edited = (order: StoreOrder): StoreOrder => ({ ...order, lines: [{ ...line, quantity: 5 }] });
+    const second = edited(withLines());
+    getOrders.mockResolvedValueOnce([withLines()]).mockResolvedValueOnce([second]);
+    const { result, rerender } = renderHook(({ listed }) => useStoreOrderWithRefundLines(SESSION_6, listed, 0),
+      { initialProps: { listed: storeOrder() } });
+    await act(async () => {});
+    rerender({ listed: edited(storeOrder()) });
+    expect(getOrders).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.order).toBe(second));
+  });
+
+  it('L10: a new list copy with equal figures starts no read', async () => {
+    const read = withLines();
+    getOrders.mockResolvedValue([read]);
+    const { result, rerender } = renderHook(({ listed }) => useStoreOrderWithRefundLines(SESSION_6, listed, 0),
+      { initialProps: { listed: storeOrder() } });
+    await waitFor(() => expect(result.current.order).toBe(read));
+    rerender({ listed: structuredClone(storeOrder()) });
+    await act(async () => {});
+    expect(getOrders).toHaveBeenCalledTimes(1);
+    expect(result.current.order).toBe(read);
+  });
 });

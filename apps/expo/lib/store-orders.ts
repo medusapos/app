@@ -61,10 +61,16 @@ export function withTaxPercents(order: StoreOrder): StoreOrder {
     label: taxNameWithPercent(/^([\d.]+%)?$/.test(line.label) ? 'Tax' : line.label, line.ratePpm) })) };
 }
 
+// The lines' live figures, which the list copy and the reread both carry, in any order of the lines.
+const liveLinesKey = (order: StoreOrder) =>
+  order.lines.map((line) => JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])).sort().join();
+
 // The order to draw: the list copy with each line's sold figures from the reread of the same order (Medusa's live line
-// totals shrink on a return). TallyUI restores the sale from them; everything else stays the list copy's.
+// totals shrink on a return). TallyUI restores the sale from them; everything else stays the list copy's. The two are read at
+// different times: when their lines differ (an edit or a return in between), the list copy itself is drawn.
 export function withSoldFigures(order: StoreOrder, reread?: StoreOrder | null): StoreOrder {
   if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;
+  if (liveLinesKey(order) !== liveLinesKey(reread)) return order;
   const read = new Map(reread.lines.map((line) => [line.id, line]));
   return { ...order, lines: order.lines.map((line) => {
     const { soldTotalMinor, soldTaxMinor, returnedQuantity, taxLines } = read.get(line.id) ?? {};
@@ -382,13 +388,14 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 // Reread the open order with capabilities for refund lines at contract 6, and for sold figures and returned quantities
 // at 7 even without a till refund. Until the first read arrives or if it fails, the form refuses any missing figures on the
 // list copy. A failed reread keeps the last good read, so an open refund form keeps the cashier's entries (#647).
+// A list copy whose lines changed (an edit in Medusa Admin) reads again, as another refund does.
 export function useStoreOrderWithRefundLines(session: Session, storeOrder: StoreOrder | null, appliedCount: number) {
   const connector = useMemo(() => createPosConnector(), []);
   const id = storeOrder?.id;
   const refundCount = storeOrder?.refunds.length ?? 0;
   const contract = session.capabilities?.pluginContract ?? 0;
   const wanted = !!id && (contract >= PARTIAL_REFUND_PLUGIN_CONTRACT || (refundCount > 0 && contract >= REFUND_LINES_PLUGIN_CONTRACT));
-  const key = `${id}\n${refundCount}\n${appliedCount}`;
+  const key = `${id}\n${refundCount}\n${appliedCount}\n${storeOrder ? liveLinesKey(storeOrder) : ''}`;
   const [read, setRead] = useState<StoreOrder | null>(null);
   const [status, setStatus] = useState<{ id: string; details: 'loading' | 'failed' }>();
   const [retries, setRetries] = useState(0);
