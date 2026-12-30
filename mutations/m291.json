@@ -1,0 +1,54 @@
+{
+ "kind": "app",
+ "sha": "61d21f9165b1487bfac98a3391f457b2607f4a88",
+ "tests": [
+  "apps/expo/tests/closures-tabs.test.tsx",
+  "apps/expo/tests/area-state-reports.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ct-all-chosen",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "recordTabTriggerClasses(value === tab.value)",
+   "replace": "recordTabTriggerClasses(true)"
+  },
+  {
+   "name": "ct-none-chosen",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "recordTabTriggerClasses(value === tab.value)",
+   "replace": "recordTabTriggerClasses(false)"
+  },
+  {
+   "name": "ct-press-always",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "testID={`closures-tab-${tab.value}`}",
+   "replace": "testID={`closures-tab-${tab.value}`} onPress={() => onChange(tab.value)}"
+  },
+  {
+   "name": "ct-press-dropped",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "onValueChange={(next) => onChange(next as ClosuresTab)}",
+   "replace": "onValueChange={() => {}}"
+  },
+  {
+   "name": "ct-value-fixed",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "<Tabs value={value}",
+   "replace": "<Tabs value=\"all\""
+  },
+  {
+   "name": "ct-full-width",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": "`${recordTabListClasses} w-auto`",
+   "replace": "recordTabListClasses"
+  },
+  {
+   "name": "ct-stretched",
+   "file": "apps/expo/components/closures-tabs.tsx",
+   "find": " min-h-11 flex-none`",
+   "replace": "`"
+  }
+ ]
+}

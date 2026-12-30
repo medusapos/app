@@ -1,0 +1,53 @@
+{
+ "kind": "plugin",
+ "sha": "5ad3cf056bb1db2a3993be04d5481574ee6a80ae",
+ "suite": "http",
+ "tests": [
+  "refund-end"
+ ],
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "noted-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "goods.status === 'fulfillment'\n      && !goods.notes?.some(note => note.returnId === goods.id && note.refundId === row.id && note.goods === 'other'))",
+   "replace": "goods.status === 'fulfillment')"
+  },
+  {
+   "name": "anyones-note",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "note.returnId === goods.id && note.refundId === row.id &&",
+   "replace": "note.returnId === goods.id &&"
+  },
+  {
+   "name": "every-status",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "goods.status === 'fulfillment'\n      && !goods",
+   "replace": "goods.status !== 'x'\n      && !goods"
+  },
+  {
+   "name": "always-old-refusal",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "plain && putBack.length",
+   "replace": "plain && putBack.length > 99"
+  },
+  {
+   "name": "not-only-plain",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "plain && putBack.length",
+   "replace": "putBack.length"
+  },
+  {
+   "name": "always-old-closing",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "...(row.lines.length ? [putBack.length\n",
+   "replace": "...(row.lines.length ? [putBack.length > 99\n"
+  },
+  {
+   "name": "closing-old-words",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "settle only this refund's units in Medusa Admin before anyone refunds them again. ",
+   "replace": ""
+  }
+ ]
+}

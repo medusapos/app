@@ -1,0 +1,111 @@
+{
+ "kind": "app",
+ "sha": "7d244b0eff3ec536e9a547b7135f46f333af746c",
+ "tests": [
+  "apps/expo/tests/coupons-table.test.tsx",
+  "apps/expo/tests/coupons-screen.test.tsx",
+  "apps/expo/tests/customers-table.test.tsx",
+  "apps/expo/tests/customers-screen.test.tsx",
+  "apps/expo/tests/table-column-resize.test.tsx",
+  "apps/expo/tests/health-performance.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "nt-code-share-wide",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "shares: { code: 2,",
+   "replace": "shares: { code: 1,"
+  },
+  {
+   "name": "nt-code-share-compact",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "shares: { code: 5, description: 3 }",
+   "replace": "shares: { code: 3, description: 3 }"
+  },
+  {
+   "name": "nt-table-min-width",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "min-w-[640px]",
+   "replace": "min-w-[656px]"
+  },
+  {
+   "name": "nt-type-width",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "w-[104px] flex-none",
+   "replace": "w-[120px] flex-none"
+  },
+  {
+   "name": "nt-code-two-lines",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "<Text numberOfLines={1} className=\"font-semibold text-foreground\">{coupon.code}",
+   "replace": "<Text className=\"font-semibold text-foreground\">{coupon.code}"
+  },
+  {
+   "name": "nt-code-not-bold",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "<Text numberOfLines={1} className=\"font-semibold text-foreground\">{coupon.code}",
+   "replace": "<Text numberOfLines={1} className=\"text-foreground\">{coupon.code}"
+  },
+  {
+   "name": "nt-icon-back",
+   "file": "apps/expo/components/health-performance.tsx",
+   "find": "<Text testID=\"performance-status\" ",
+   "replace": "{!normal && <svg />}<Text testID=\"performance-status\" "
+  },
+  {
+   "name": "nt-row-not-centred",
+   "file": "apps/expo/components/coupons-table.tsx",
+   "find": "`} className=\"items-center\">",
+   "replace": "`}>"
+  },
+  {
+   "name": "nt-names-share",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "firstName: 1.5, lastName: 1.5",
+   "replace": "firstName: 1, lastName: 1"
+  },
+  {
+   "name": "nt-date-share",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "createdAt: 1.6",
+   "replace": "createdAt: 1"
+  },
+  {
+   "name": "nt-compact-everywhere",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "width < WIDE_TABLE_MIN_WIDTH ?",
+   "replace": "width < 9999 ?"
+  },
+  {
+   "name": "nt-compact-never",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "width < WIDE_TABLE_MIN_WIDTH ?",
+   "replace": "width < 0 ?"
+  },
+  {
+   "name": "nt-compact-at-1024",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "width < WIDE_TABLE_MIN_WIDTH ?",
+   "replace": "width <= WIDE_TABLE_MIN_WIDTH ?"
+  },
+  {
+   "name": "nt-first-two-lines",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "<Text numberOfLines={1} className=\"text-foreground\">{customer.firstName",
+   "replace": "<Text className=\"text-foreground\">{customer.firstName"
+  },
+  {
+   "name": "nt-last-two-lines",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "<Text numberOfLines={1} className=\"text-foreground\">{customer.lastName",
+   "replace": "<Text className=\"text-foreground\">{customer.lastName"
+  },
+  {
+   "name": "nt-date-two-lines",
+   "file": "apps/expo/components/customers-table.tsx",
+   "find": "<Text numberOfLines={1} className=\"text-foreground\">{formatShortDay",
+   "replace": "<Text className=\"text-foreground\">{formatShortDay"
+  }
+ ]
+}

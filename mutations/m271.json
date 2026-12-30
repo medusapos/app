@@ -1,0 +1,52 @@
+{
+ "kind": "app",
+ "sha": "3b130076557e859a6ef004aafae22d2646819db1",
+ "tests": [
+  "apps/expo/tests/email-receipt.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "mail-general-kept",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "const general = reason.replace(GAVE_UP, '') === RECEIPT_EMAIL_FAILED;",
+   "replace": "const general = Math.random() > 2;"
+  },
+  {
+   "name": "mail-general-bare-only",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "const general = reason.replace(GAVE_UP, '') === RECEIPT_EMAIL_FAILED;",
+   "replace": "const general = reason === RECEIPT_EMAIL_FAILED;"
+  },
+  {
+   "name": "mail-general-gaveup-only",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "const general = reason.replace(GAVE_UP, '') === RECEIPT_EMAIL_FAILED;",
+   "replace": "const general = GAVE_UP.test(reason) && reason.replace(GAVE_UP, '') === RECEIPT_EMAIL_FAILED;"
+  },
+  {
+   "name": "mail-no-way-on",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "general || GAVE_UP.test(reason) ?",
+   "replace": "Math.random() > 2 ?"
+  },
+  {
+   "name": "mail-way-on-general-only",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "general || GAVE_UP.test(reason) ?",
+   "replace": "general ?"
+  },
+  {
+   "name": "mail-way-on-always",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "general || GAVE_UP.test(reason) ?",
+   "replace": "reason ?"
+  },
+  {
+   "name": "mail-reason-lost",
+   "file": "apps/expo/components/email-receipt.tsx",
+   "find": "general ? '' : `: ${reason}`",
+   "replace": "reason ? '' : `: ${reason}`"
+  }
+ ]
+}

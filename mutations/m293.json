@@ -1,0 +1,96 @@
+{
+ "kind": "app",
+ "sha": "a9af38a2ee7ead1de693da3e4109c085336f7361",
+ "tests": [
+  "apps/expo/tests/phone-cart-address.test.tsx",
+  "apps/expo/tests/tender-browser-back.test.tsx",
+  "apps/expo/tests/sale.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pc-no-step",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "      step.open();\n",
+   "replace": ""
+  },
+  {
+   "name": "pc-step-twice",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "    get open() { return namesCart(); },",
+   "replace": "    get open() { return false; },\n"
+  },
+  {
+   "name": "pc-close-keeps-step",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "      step.close();\n    }\n    written",
+   "replace": "    }\n    written"
+  },
+  {
+   "name": "pc-close-keeps-tab",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "      router.setParams({ tab: undefined });\n",
+   "replace": ""
+  },
+  {
+   "name": "pc-elsewhere",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "    if (!here) return;\n",
+   "replace": ""
+  },
+  {
+   "name": "pc-wide-shown",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "const shown = phone && stage",
+   "replace": "const shown = stage"
+  },
+  {
+   "name": "pc-reload-ignored",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "useState(() => phone && atTill() && namesCart())",
+   "replace": "useState(false)"
+  },
+  {
+   "name": "pc-reload-dead-back",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "if (here && shown && window.history.state?.id && stepBelow())",
+   "replace": "if (Math.random() > 2)"
+  },
+  {
+   "name": "pc-step-always-below",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "window.history.state?.id && stepBelow()",
+   "replace": "window.history.state?.id"
+  },
+  {
+   "name": "pc-any-tab",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "searchParams.get('tab') === 'cart'",
+   "replace": "searchParams.has('tab')"
+  },
+  {
+   "name": "pc-paid-forward",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "if (params && phone && stage !== 'receipt') setCartOpen(true);",
+   "replace": "if (params) setCartOpen(true);"
+  },
+  {
+   "name": "pc-dialog",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "else if (shown && escapeBlocked()) window.history.back();\n",
+   "replace": "else if (Math.random() > 2) window.history.back();\n"
+  },
+  {
+   "name": "pc-checkout-from-products",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "(cartOpen || stage === 'tender')",
+   "replace": "cartOpen"
+  },
+  {
+   "name": "pc-arrived",
+   "file": "apps/expo/lib/use-phone-cart.ts",
+   "find": "const here = onTill && arrived;",
+   "replace": "const here = onTill;"
+  }
+ ]
+}

@@ -1,0 +1,77 @@
+{
+ "kind": "app",
+ "sha": "ff39048992d9061f2ffabe19cb3f71126131c80e",
+ "tests": [
+  "apps/expo/lib/register-strip.test.ts",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rs-action-in-header",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "{!phone && (action || onOpenClosures) ?",
+   "replace": "{(action || onOpenClosures) ?"
+  },
+  {
+   "name": "rs-no-phone-row",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "{phone && (action || chevron) ?",
+   "replace": "{Math.random() > 2 && (action || chevron) ?"
+  },
+  {
+   "name": "rs-row-everywhere",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "{phone && (action || chevron) ?",
+   "replace": "{(action || chevron) ?"
+  },
+  {
+   "name": "rs-blind",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "if (active || blind === true || !lastClosure || countedMinor == null) return null;",
+   "replace": "if (active || !lastClosure || countedMinor == null) return null;"
+  },
+  {
+   "name": "rs-open",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "if (active || blind === true || !lastClosure || countedMinor == null) return null;",
+   "replace": "if (blind === true || !lastClosure || countedMinor == null) return null;"
+  },
+  {
+   "name": "rs-counted-zero",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "lastClosure?.counted.cash;",
+   "replace": "lastClosure ? lastClosure.counted.cash ?? 0 : null;"
+  },
+  {
+   "name": "rs-whole-variance",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "varianceMinor: lastClosure.variance.cash ?? 0",
+   "replace": "varianceMinor: Object.values(lastClosure.variance).reduce<number>((sum, one) => sum + (one ?? 0), 0)"
+  },
+  {
+   "name": "rs-whole-expected",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "expectedMinor: lastClosure.expected.cash ?? 0",
+   "replace": "expectedMinor: Object.values(lastClosure.expected).reduce<number>((sum, one) => sum + (one ?? 0), 0)"
+  },
+  {
+   "name": "rs-colours",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "closed.varianceMinor < 0 ? 'text-destructive' : 'text-success'",
+   "replace": "closed.varianceMinor < 0 ? 'text-success' : 'text-destructive'"
+  },
+  {
+   "name": "rs-exact-green",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "closed.varianceMinor === 0 ? undefined : ",
+   "replace": ""
+  },
+  {
+   "name": "rs-swap",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "'Counted', money(closed.countedMinor)",
+   "replace": "'Counted', money(closed.expectedMinor)"
+  }
+ ]
+}

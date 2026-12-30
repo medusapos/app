@@ -1,0 +1,85 @@
+{
+ "kind": "app",
+ "sha": "4cb26adc77c1472ea10e5d7c510001adfe67e4ef",
+ "tests": [
+  "apps/expo/tests/order-detail-sync.test.tsx",
+  "apps/expo/tests/refused-register-notice.test.tsx",
+  "apps/expo/tests/refused-register-updates.test.ts",
+  "apps/expo/lib/order-detail.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "tm-any-code",
+   "file": "apps/expo/lib/refused-register-updates.ts",
+   "find": "error?.code === 'invalid_payload' && typeof",
+   "replace": "typeof"
+  },
+  {
+   "name": "tm-first-only",
+   "file": "apps/expo/lib/refused-register-updates.ts",
+   "find": "error.message.includes(",
+   "replace": "error.message.startsWith("
+  },
+  {
+   "name": "tm-no-string-check",
+   "file": "apps/expo/lib/refused-register-updates.ts",
+   "find": "typeof error.message === 'string' && error.message.includes(TIME_RANGE_WORDS)",
+   "replace": "(error.message as string).includes(TIME_RANGE_WORDS)"
+  },
+  {
+   "name": "tm-row-unmarked",
+   "file": "apps/expo/lib/refused-register-updates.ts",
+   "find": "...(isTimeRefusal(error) ? { refusedForTime: true as const } : {}),",
+   "replace": ""
+  },
+  {
+   "name": "tm-edge",
+   "file": "apps/expo/lib/order-detail.ts",
+   "find": "< Date.UTC(2020, 0, 1) ?",
+   "replace": "<= Date.UTC(2020, 0, 1) ?"
+  },
+  {
+   "name": "tm-year",
+   "file": "apps/expo/lib/order-detail.ts",
+   "find": "Date.UTC(2020, 0, 1)",
+   "replace": "Date.UTC(2019, 0, 1)"
+  },
+  {
+   "name": "tm-swapped",
+   "file": "apps/expo/lib/order-detail.ts",
+   "find": "? SALE_BEFORE_2020_TEXT : SALE_AHEAD_TEXT",
+   "replace": "? SALE_AHEAD_TEXT : SALE_BEFORE_2020_TEXT"
+  },
+  {
+   "name": "tm-pending-too",
+   "file": "apps/expo/lib/order-detail.ts",
+   "find": "if (order.syncStatus !== 'rejected') return undefined;",
+   "replace": ""
+  },
+  {
+   "name": "tm-every",
+   "file": "apps/expo/components/refused-register-notice.tsx",
+   "find": "rows.some((row) => row.refusedForTime)",
+   "replace": "rows.every((row) => row.refusedForTime)"
+  },
+  {
+   "name": "tm-always",
+   "file": "apps/expo/components/refused-register-notice.tsx",
+   "find": "rows.some((row) => row.refusedForTime)",
+   "replace": "rows.length > 0"
+  },
+  {
+   "name": "tm-plural",
+   "file": "apps/expo/components/refused-register-notice.tsx",
+   "find": "rows.length === 1 ? 'this update for its'",
+   "replace": "rows.filter((row) => row.refusedForTime).length === 1 ? 'this update for its'"
+  },
+  {
+   "name": "tm-plugin-words",
+   "file": "packages/medusa-plugin/src/workflows/client-time.ts",
+   "find": "must be a time from",
+   "replace": "must be a moment from"
+  }
+ ]
+}

@@ -1,0 +1,154 @@
+{
+ "kind": "app",
+ "sha": "1c58ea434919e9c22ca44973d6935caf141bdc57",
+ "tests": [
+  "apps/expo/lib/store-orders.test.ts",
+  "apps/expo/tests/store-order-refund-lines.test.tsx",
+  "apps/expo/tests/store-order-receipt.test.tsx",
+  "apps/expo/tests/orders-store-wide.test.tsx",
+  "apps/expo/tests/order-refund.test.tsx",
+  "apps/expo/tests/order-detail-meta.test.tsx",
+  "apps/expo/tests/store-order-refund.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sf-never",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;",
+   "replace": "if (Math.random() < 2) return order;\n  if (!reread) return order;"
+  },
+  {
+   "name": "sf-no-id-check",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;",
+   "replace": "if (!reread || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;"
+  },
+  {
+   "name": "sf-no-sold-check",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;",
+   "replace": "if (reread?.id !== order.id) return order;"
+  },
+  {
+   "name": "sf-no-taxlines",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "...(taxLines ? { taxLines } : {}) };\n  }) };",
+   "replace": "};\n  }) };"
+  },
+  {
+   "name": "sf-status-reread",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "return { ...order, lines: order.lines.map((line) => {\n    const { soldTotalMinor",
+   "replace": "return { ...order, status: reread.status, lines: order.lines.map((line) => {\n    const { soldTotalMinor"
+  },
+  {
+   "name": "sf-receipt-order",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "buildReceiptDataFromStoreOrder(withTaxPercents(drawn)",
+   "replace": "buildReceiptDataFromStoreOrder(withTaxPercents(order!)"
+  },
+  {
+   "name": "sf-figures-order",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "storeOrderDetailFigures(drawn, thumbnails)",
+   "replace": "storeOrderDetailFigures(order, thumbnails)"
+  },
+  {
+   "name": "sf-key-no-quantity",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])",
+   "replace": "JSON.stringify([line.id, line.totalMinor, line.taxMinor])"
+  },
+  {
+   "name": "sf-key-no-total",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])",
+   "replace": "JSON.stringify([line.id, line.quantity, line.taxMinor])"
+  },
+  {
+   "name": "sf-key-no-tax",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])",
+   "replace": "JSON.stringify([line.id, line.quantity, line.totalMinor])"
+  },
+  {
+   "name": "sf-key-no-sort",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])).sort().join()",
+   "replace": "JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])).join()"
+  },
+  {
+   "name": "sf-hook-key-no-lines",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "\\n${linesKey}`;",
+   "replace": "`;"
+  },
+  {
+   "name": "sf-common-lines-only",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (orderedLinesKey(order) !== orderedLinesKey(reread)) return order;",
+   "replace": "const both = (a: StoreOrder, b: StoreOrder) => orderedLinesKey({ ...a, lines: a.lines.filter((line) => b.lines.some((other) => other.id === line.id)) });\n  if (both(order, reread) !== both(reread, order)) return order;"
+  },
+  {
+   "name": "sf-no-ordered-rule",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (orderedLinesKey(order) !== orderedLinesKey(reread)) return order;",
+   "replace": ""
+  },
+  {
+   "name": "sf-no-live-rule",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (!fromThisCopy && liveLinesKey(order) !== liveLinesKey(reread)) return order;",
+   "replace": ""
+  },
+  {
+   "name": "sf-2b-dropped",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (!fromThisCopy && liveLinesKey(order) !== liveLinesKey(reread)) return order;",
+   "replace": "if (liveLinesKey(order) !== liveLinesKey(reread)) return order;"
+  },
+  {
+   "name": "sf-2b-always",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "fromThisCopy: order === read.order && read.linesKey === linesKey",
+   "replace": "fromThisCopy: order === read.order"
+  },
+  {
+   "name": "sf-2b-never",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "fromThisCopy: order === read.order && read.linesKey === linesKey",
+   "replace": "fromThisCopy: Math.random() > 2"
+  },
+  {
+   "name": "sf-2b-arrival-key",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "  const key = `${id}\\n${refundCount}\\n${appliedCount}\\n${linesKey}`;\n  const [read, setRead] = useState<{ order?: StoreOrder; linesKey: string }>({ linesKey: '' });\n  const [status, setStatus] = useState<{ id: string; details: 'loading' | 'failed' }>();\n  const [retries, setRetries] = useState(0);\n  useEffect(() => {\n    const getOrders = connector.getOrders;\n    if (!wanted || !id || !getOrders) return;\n    const controller = new AbortController();\n    setStatus({ id, details: 'loading' });\n    getOrders({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token),\n      capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {\n      if (controller.signal.aborted) return;\n      setRead({ order: orders.find((order) => order.id === id), linesKey });",
+   "replace": "  const latest = useRef(linesKey);\n  latest.current = linesKey;\n  const key = `${id}\\n${refundCount}\\n${appliedCount}\\n${linesKey}`;\n  const [read, setRead] = useState<{ order?: StoreOrder; linesKey: string }>({ linesKey: '' });\n  const [status, setStatus] = useState<{ id: string; details: 'loading' | 'failed' }>();\n  const [retries, setRetries] = useState(0);\n  useEffect(() => {\n    const getOrders = connector.getOrders;\n    if (!wanted || !id || !getOrders) return;\n    const controller = new AbortController();\n    setStatus({ id, details: 'loading' });\n    getOrders({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token),\n      capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {\n      if (controller.signal.aborted) return;\n      setRead({ order: orders.find((order) => order.id === id), linesKey: latest.current });"
+  },
+  {
+   "name": "sf-2b-applied-count",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "const linesKey = storeOrder ? liveLinesKey(storeOrder) : '';",
+   "replace": "const linesKey = storeOrder ? `${appliedCount}${liveLinesKey(storeOrder)}` : '';"
+  },
+  {
+   "name": "sf-hook-key-quantities",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "\\n${linesKey}`;",
+   "replace": "\\n${storeOrder ? orderedLinesKey(storeOrder) : ''}`;"
+  },
+  {
+   "name": "sf-sheet-constant-false",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "withSoldFigures(order, refundOrder, refundOrderFromThisCopy)",
+   "replace": "withSoldFigures(order, refundOrder, false)"
+  },
+  {
+   "name": "sf-sheet-constant-true",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "withSoldFigures(order, refundOrder, refundOrderFromThisCopy)",
+   "replace": "withSoldFigures(order, refundOrder, true)"
+  }
+ ]
+}

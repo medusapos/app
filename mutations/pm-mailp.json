@@ -1,0 +1,113 @@
+{
+ "kind": "plugin",
+ "sha": "c72a625548c27e76882da845b5577e070efa8b9c",
+ "suite": "unit",
+ "tests": [
+  "__tests__/receipt-email.unit.spec.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "reference-kept",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "    return [{ method, methodId: typeof",
+   "replace": "    return [{ ...entry, method, methodId: typeof"
+  },
+  {
+   "name": "method-id-any-type",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "typeof methodId === 'string' ? methodId : null",
+   "replace": "(methodId as string) ?? null"
+  },
+  {
+   "name": "text-amount",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "Number.isSafeInteger(value) ? value as number : null",
+   "replace": "Number.isFinite(Number(value)) ? Number(value) : null"
+  },
+  {
+   "name": "fraction-amount",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "Number.isSafeInteger(value) ? value as number",
+   "replace": "typeof value === 'number' ? value as number"
+  },
+  {
+   "name": "empty-method",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "typeof method !== 'string' || !method || amountMinor",
+   "replace": "typeof method !== 'string' || amountMinor"
+  },
+  {
+   "name": "no-amount-kept",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": " || amountMinor === null) return []",
+   "replace": ") return []"
+  },
+  {
+   "name": "tendered-is-amount",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "tenderedMinor: minor(entry.tenderedMinor)",
+   "replace": "tenderedMinor: minor(entry.tenderedMinor) ?? amountMinor"
+  },
+  {
+   "name": "change-dropped",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "changeMinor: minor(entry.changeMinor)",
+   "replace": "changeMinor: null"
+  },
+  {
+   "name": "blank-note",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "metadata.tally_note === 'string' && metadata.tally_note.trim() ?",
+   "replace": "metadata.tally_note === 'string' ?"
+  },
+  {
+   "name": "note-trimmed",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "metadata.tally_note.trim() ? metadata.tally_note :",
+   "replace": "metadata.tally_note.trim() ? metadata.tally_note.trim() :"
+  },
+  {
+   "name": "address-first",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "= isPlainObject(stored)\n",
+   "replace": "= isPlainObject(stored) && !address?.last_name\n"
+  },
+  {
+   "name": "mixed-sources",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "[stored.firstName, stored.lastName, stored.company]",
+   "replace": "[stored.firstName, stored.lastName, stored.company ?? address?.company]"
+  },
+  {
+   "name": "snake-keys",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "[stored.firstName, stored.lastName, stored.company]",
+   "replace": "[stored.first_name, stored.last_name, stored.company]"
+  },
+  {
+   "name": "name-not-trimmed",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "typeof value === 'string' ? value.trim() : ''",
+   "replace": "typeof value === 'string' ? value : ''"
+  },
+  {
+   "name": "uncaptured-kept",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "if (uncaptured.includes(entry.clientPaymentId as string)) return []",
+   "replace": "if (Math.random() > 2) return []"
+  },
+  {
+   "name": "card-by-method",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "if (uncaptured.includes(entry.clientPaymentId as string)) return []",
+   "replace": "if (uncaptured.length && method !== 'cash') return []"
+  },
+  {
+   "name": "zero-entry",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "if (uncaptured.includes(entry.clientPaymentId as string)) return []",
+   "replace": "if (uncaptured.includes(entry.clientPaymentId as string)) return [{ method: String(method), methodId: null, amountMinor: 0, tenderedMinor: null, changeMinor: null }]"
+  }
+ ]
+}

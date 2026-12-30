@@ -1,0 +1,101 @@
+{
+ "kind": "plugin",
+ "sha": "f6360d96325c32eec5f381d5610f383a995d66d4",
+ "suite": "unit",
+ "tests": [
+  "__tests__/receipt-email.unit.spec.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "detail-kept",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value }",
+   "replace": "id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value, detail: item.detail }"
+  },
+  {
+   "name": "quantity-after-return",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "quantity: item.raw_quantity.value })),\n      // Shipping",
+   "replace": "quantity: Number(item.raw_quantity.value) - returnedQuantity(item) })),\n      // Shipping"
+  },
+  {
+   "name": "foreign-item-ignored",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": " || !(item.metadata?.tally_line_uuid || item.metadata?.tally_fee_uuid)",
+   "replace": ""
+  },
+  {
+   "name": "fee-is-foreign",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "(item.metadata?.tally_line_uuid || item.metadata?.tally_fee_uuid)",
+   "replace": "(item.metadata?.tally_line_uuid)"
+  },
+  {
+   "name": "canceled-counts",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "    .filter(payment => payment.canceled_at == null).flatMap",
+   "replace": "    .flatMap"
+  },
+  {
+   "name": "requested-counts",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "  Number(detail?.return_received_quantity ?? 0) +",
+   "replace": "  Number((detail as any)?.return_requested_quantity ?? 0) + Number(detail?.return_received_quantity ?? 0) +"
+  },
+  {
+   "name": "dismissed-not-counted",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": " + Number(detail?.return_dismissed_quantity ?? 0)",
+   "replace": ""
+  },
+  {
+   "name": "always-again",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "  if (!items.some(item => returnedQuantity(item) > 0)) return null\n",
+   "replace": ""
+  },
+  {
+   "name": "queried-order-handed",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "      items: items.map(item => ({ ...charge(item), id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value })),",
+   "replace": "      items: items.map(item => Object.assign(item, { ...charge(item), id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value })) as never,"
+  },
+  {
+   "name": "catch-throws",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "  } catch { return null }",
+   "replace": "  } catch (error) { throw error }"
+  },
+  {
+   "name": "line-totals-live",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "sold?.itemTotals[index] ?? majorToMinor",
+   "replace": "majorToMinor"
+  },
+  {
+   "name": "figures-live",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "        ...sold?.figures, refundedMinor",
+   "replace": "        refundedMinor"
+  },
+  {
+   "name": "no-shipping",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "filter(method => method.metadata?.tally_shipping_uuid)",
+   "replace": "filter(() => false)"
+  },
+  {
+   "name": "mark-filter-dropped",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "filter(method => method.metadata?.tally_shipping_uuid)",
+   "replace": "filter(() => true)"
+  },
+  {
+   "name": "filter-inverted",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "filter(method => method.metadata?.tally_shipping_uuid)",
+   "replace": "filter(method => !method.metadata?.tally_shipping_uuid)"
+  }
+ ]
+}

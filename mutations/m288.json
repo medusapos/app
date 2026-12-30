@@ -1,0 +1,90 @@
+{
+ "kind": "app",
+ "sha": "6890842b49f5f00d6f8109065d1d14326bbc5d17",
+ "tests": [
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/closures-tabs.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cl-no-store",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "[storeName, row.registerName, span, row.cashierName].filter(",
+   "replace": "[row.registerName, span, row.cashierName].filter("
+  },
+  {
+   "name": "cl-no-register",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "[storeName, row.registerName, span, row.cashierName].filter(",
+   "replace": "[storeName, span, row.cashierName].filter("
+  },
+  {
+   "name": "cl-no-span",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "[storeName, row.registerName, span, row.cashierName].filter(",
+   "replace": "[storeName, row.registerName, row.cashierName].filter("
+  },
+  {
+   "name": "cl-no-cashier",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "[storeName, row.registerName, span, row.cashierName].filter(",
+   "replace": "[storeName, row.registerName, span].filter("
+  },
+  {
+   "name": "cl-keeps-dash",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "part && part !== '—'",
+   "replace": "part"
+  },
+  {
+   "name": "cl-keeps-empty",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "part && part !== '—'",
+   "replace": "part !== '—'"
+  },
+  {
+   "name": "cl-never-same-day",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "opened.date_ymd === closed.date_ymd ?",
+   "replace": "opened.date_ymd === closed.date_ymd && Math.random() > 2 ?"
+  },
+  {
+   "name": "cl-always-same-day",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "opened.date_ymd === closed.date_ymd ?",
+   "replace": "opened.date_ymd === closed.date_ymd || Math.random() < 2 ?"
+  },
+  {
+   "name": "cl-unreadable-throws",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "try { return formatClosureDate(value, ctx); } catch { return null; }",
+   "replace": "return formatClosureDate(value, ctx);"
+  },
+  {
+   "name": "cl-own-line-back",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "scope: closurePanelLine(closureTableRow(row, registerNames, cashierNames), storeName, ctx)",
+   "replace": "scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}`"
+  },
+  {
+   "name": "cl-own-no-names",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "closureTableRow(row, registerNames, cashierNames), storeName, ctx)",
+   "replace": "closureTableRow(row, registerNames), storeName, ctx)"
+  },
+  {
+   "name": "cl-open-line-back",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "scope: earlierLine(row) }) : undefined}",
+   "replace": "scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}"
+  },
+  {
+   "name": "cl-recount-line-back",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "setPanelTarget({ id, closure, scope: earlierLine(row) });",
+   "replace": "setPanelTarget({ id, closure, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });"
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "kind": "app",
+ "sha": "bce83dfeb12b66d64a1409f23ce5113cd0fa3641",
+ "tests": [
+  "apps/expo/tests/paid-summary.test.tsx",
+  "apps/expo/tests/paid-header-strip.test.tsx",
+  "apps/expo/tests/paid-footer.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pw-outer-padding",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "border-l border-border gap-3 py-4",
+   "replace": "border-l border-border gap-3 p-4"
+  },
+  {
+   "name": "pw-totals-padding",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "className=\"gap-3 px-3\"",
+   "replace": "className=\"gap-3\""
+  },
+  {
+   "name": "pw-title-padding",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "border-b border-border px-1 py-1",
+   "replace": "border-b border-border py-1"
+  },
+  {
+   "name": "pw-lines-padded",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "contentContainerClassName=\"gap-3\"",
+   "replace": "contentContainerClassName=\"gap-3 px-3\""
+  }
+ ]
+}
