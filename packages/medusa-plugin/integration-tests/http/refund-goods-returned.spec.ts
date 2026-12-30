@@ -1016,7 +1016,7 @@ medusaIntegrationTestRunner({
       await post(`/admin/order-edits/${edited.orderId}/items/item/${edited.lineId}`, { quantity: 2 })
       await post(`/admin/order-edits/${edited.orderId}/confirm`)
       check(await parked(edited, cut.item), `never run resume for this refund: ${first}${cut.rest} If not, use tally-ledger-resolve`,
-        `never run resume or receive for this refund, but ${first}${cut.rest}`, 'Once other is noted for everything listed,')
+        `already holds them. ${first.toUpperCase()}${cut.rest}`, 'Once other is noted for everything listed,')
     })
 
     it.each(['J18', 'J19'])('%s: other clears the cancelled own return and resume replaces it', async test => {
@@ -1796,7 +1796,7 @@ medusaIntegrationTestRunner({
       const run = `tally-ledger-resolve ${item.id}`
       for (const id of ids) {
         expect(message).toContain(`Fulfillment ${id} with units of this refund's lines was cancelled.`)
-        expect(message).toContain(`If all of this refund's units are part of another fulfillment that still stands, use ${run} return ${id} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. Return only the units of another fulfillment that still stands, in Medusa Admin and without a refund, and settle the rest in Medusa Admin, then run ${run} end <who> <reason>.`)
+        expect(message).toContain(`If all of this refund's units are part of another fulfillment that still stands, use ${run} return ${id} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own already holds them. Settle the rest in Medusa Admin, then run ${run} end <who> <reason>.`)
         expect(message).not.toContain(`return ${id} same`)
       }
       expect(message).toContain(`Once other is noted for everything listed, run ${run} resume, or ${run} receive if the customer was already paid: it records the goods and pays nothing.`)
@@ -1973,9 +1973,12 @@ medusaIntegrationTestRunner({
     })
 
     it("L11: the refund's units are in both", async () => {
-      const { sale, item, start } = await halfCancelled(2), id = await adminReturn(sale)
+      const { sale, item, y, start } = await halfCancelled(2), id = await adminReturn(sale)
       expect(await stock()).toBe(start + 1)
+      const log = jest.spyOn(getContainer().resolve(ContainerRegistrationKeys.LOGGER), 'info')
       await resolve(item.id, 'end', 'Dana', 'settled', 'in', 'Admin')
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`If the customer was already paid for these goods, settle only this refund's units in Medusa Admin before anyone refunds them again. Medusa put the units of cancelled fulfillment ${y} back into stock when it was cancelled: don't return those, take them off the order with an order edit, unless one already did. Return those that are part of another fulfillment that still stands, without a refund, unless a return in Medusa already holds them.`))
+      log.mockRestore()
       expect(await ledger(item.id)).toMatchObject({ status: 'rejected', result: { released: true } })
       expect(await row(item.id)).toBeUndefined()
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'received']], money: [], stripe: [] })

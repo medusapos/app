@@ -241,7 +241,7 @@ A continued refund parks as `goods_returned` when something else took units of i
 Under the order lock, `return <returnId> same` cancels the till refund's outstanding return and records the Admin return's received units. Multiple refunds can use distinct units from that return. It refuses an order edit, an exchange or claim, a return of another till refund, a return with too few free units, and any return when the refund's own return was already received.
 `return <returnId> other` records different goods only when the refund's own units still fit, and forgets the refund's own return if that was cancelled. Either decision is recorded on the order and leaves the refund parked.
 Before paying, a continued refund also parks when a credit line that settles money owed (a negative amount, as Medusa Admin's store credit writes it) was added to the order after it began, whatever its reference. The plugin can't tell whether that line is this refund's money.
-A cancelled fulfilment is not looked at (#1987). Neither decision receives goods or pays. After checking whether the customer was already paid, the manager continues with `resume` or records the existing Medusa refund with `apply`.
+A cancelled fulfilment is not looked at (#1987; changed by the amendment of 2026-12-30). Neither decision receives goods or pays. After checking whether the customer was already paid, the manager continues with `resume` or records the existing Medusa refund with `apply`.
 
 ## Amendment — 2026-12-26 — a recorded refund keeps its command
 
@@ -301,7 +301,7 @@ A continued refund therefore also looks for fulfillments of its order that were 
 
 The way on is `end`. A return in Medusa Admin would put the units into stock again, so `end` names an order edit instead, and says that later refunds of the order may have to go through Medusa Admin after it.
 
-When only some of the refund's units are in a fulfillment that still stands, those are returned in Medusa Admin without a refund, and the rest is settled there before `end`.
+When only some of the refund's units are in a fulfillment that still stands, those are returned in Medusa Admin without a refund, unless another return already holds them, and the rest is settled there before `end`.
 
 What stays open:
 

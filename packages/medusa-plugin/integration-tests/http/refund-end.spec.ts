@@ -145,12 +145,12 @@ medusaIntegrationTestRunner({
       for (const part of [prior.id, item.id, sale.orderId, `ended by ${WHO}: ${WHY}`, 'This command moved no money and no stock.'])
         expect(text).toContain(part)
       const returnThem = 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'
-      const goodsAdvice = putBack.length ? `If the customer was already paid for these goods, don't return units again that were part of cancelled fulfillment ${putBack.join(' and ')}: Medusa put them back into stock when it was cancelled. In Medusa Admin, take those off the order with an order edit, unless one already did, and return units of another fulfillment that still stands without a refund, before anyone refunds them again.` : returnThem
+      const goodsAdvice = putBack.length ? `If the customer was already paid for these goods, settle only this refund's units in Medusa Admin before anyone refunds them again. Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled: don't return those, take them off the order with an order edit, unless one already did. Return those that are part of another fulfillment that still stands, without a refund, unless a return in Medusa already holds them.` : returnThem
       const shipping = "If the customer was already paid for its shipping or adjustment, don't refund that again."
       const card = 'A refund in Medusa Admin on a card payment sends the money again.'
       const hasGoods = prior.lines.length > 0, hasOther = !hasGoods || Number(prior.shipping_minor) !== 0 || Number(prior.adjustment_minor) !== 0
       expect(text.includes(goodsAdvice)).toBe(hasGoods)
-      expect(text.includes(putBack.length ? returnThem : "don't return units again")).toBe(false)
+      expect(text.includes(putBack.length ? returnThem : "don't return those")).toBe(false)
       expect(text.includes(shipping)).toBe(hasOther)
       expect(text.endsWith([...(hasGoods ? [goodsAdvice] : []), ...(hasOther ? [shipping] : []), card].join(' '))).toBe(true)
       expect(await send(item)).toEqual({ results: [stored] })
@@ -651,7 +651,7 @@ medusaIntegrationTestRunner({
     }
     function cancelledAdvice(item: Item, ids: string[]) {
       const run = `tally-ledger-resolve ${item.id}`
-      return `If that money was for this refund, don't return units again that were part of cancelled fulfillment ${ids.join(' and ')}: Medusa put them back into stock when it was cancelled. If all of this refund's units are part of another fulfillment that still stands, run ${ids.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If not, the till could pay them again: in Medusa Admin, return the units of another fulfillment that still stands without a refund (if Medusa refuses, cancel this refund's own return there first) and take the others off the order with an order edit, unless one already did, or leave this refund parked. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once the units are off the order, or if the money was for something else, run ${run} end <who> other-money <reason>. Nothing written.`
+      return `If that money was for this refund, don't return units again that were part of cancelled fulfillment ${ids.join(' and ')}: Medusa put them back into stock when it was cancelled. If all of this refund's units are part of another fulfillment that still stands, run ${ids.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If not, the till could pay them again: leave this refund parked, or settle only this refund's units in Medusa Admin. Return those that are part of another fulfillment that still stands, without a refund, unless a return other than this refund's own already holds them (if Medusa refuses, cancel this refund's own return there first). Take the others off the order with an order edit, unless one already did. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once that is done, or if the money was for something else, run ${run} end <who> other-money <reason>. Nothing written.`
     }
     async function reviewMoney(sale: Sale, item: Item, hits: string[], released?: string[], putBack: string[] = []) {
       const before = await everything(sale), own = await row(item.id)
@@ -1017,7 +1017,7 @@ medusaIntegrationTestRunner({
     it.each(['return', 'receive'] as const)('L4: the advice after a cancelled fulfillment ends a refund stopped at its %s', async step => {
       const sale = await cashSale(), item = await stop(sale, unit(sale), step), own = (await row(item.id)).return_id, id = await cancelFulfillment(sale, 2)
       const money = await adminRefund(sale, 10, sale.system), start = await stock(), edit = `/admin/order-edits/${sale.orderId}`
-      const advice = new RegExp(cancelledAdvice(item, [id]).replace(/[.?]/g, '\\$&'))
+      const advice = new RegExp(cancelledAdvice(item, [id]).replace(/[.?()]/g, '\\$&'))
       await refused(sale, item, advice)
       await post('/admin/order-edits', { order_id: sale.orderId })
       await post(`${edit}/items/item/${sale.lineId}`, { quantity: 2 })

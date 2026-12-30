@@ -586,7 +586,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
         if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
-        else if (r.status === 'fulfillment') messages.push(`If all of this refund's units are part of another fulfillment that still stands, use ${command} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. Return only the units of another fulfillment that still stands, in Medusa Admin and without a refund, and ${settleRest}`)
+        else if (r.status === 'fulfillment') messages.push(`If all of this refund's units are part of another fulfillment that still stands, use ${command} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own already holds them. ${settleRest[0].toUpperCase() + settleRest.slice(1)}`)
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
         else {
