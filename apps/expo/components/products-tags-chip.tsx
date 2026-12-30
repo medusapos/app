@@ -8,6 +8,7 @@ import {
   PRODUCTS_TAGS_SEARCH, type ProductTag,
 } from '../lib/products-area';
 import { matchesWords } from '../lib/search-words';
+import { useIsPhoneWindow } from '../lib/use-is-phone';
 
 // The chip's words and testID stems (`<id>`, `<id>-menu`, `<id>-search`, `<id>-remove`, `<item>-<entry id>`).
 // `plainUpTo`: the longest list that opens without a search box; absent, the list always has one.
@@ -58,13 +59,14 @@ function PickerChip({ tags, chosen, onPress, onClear, copy, compact, multiple }:
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const phone = useIsPhoneWindow();
   const selected = chosen[0];
   const textColor = selected ? 'text-primary' : 'text-foreground';
   const height = compact ? 'h-[30px]' : 'min-h-11';
-  // The search starts empty each time the list opens.
+  // The search starts empty each time the list opens. Not cleared on closing: a phone's sheet still shows the list as it leaves.
   const openChange = (next: boolean) => {
     setOpen(next);
-    if (!next) setSearch('');
+    if (next) setSearch('');
   };
   const plain = copy.plainUpTo !== undefined && tags.length <= copy.plainUpTo;
   const chip = useRef<View>(null);
@@ -114,11 +116,11 @@ function PickerChip({ tags, chosen, onPress, onClear, copy, compact, multiple }:
           </Text>
         </Pressable>
       </PopoverTrigger>
-      {/* No bottom sheet on a phone: it would take the focus from the search field. */}
-      <PopoverContent sheet={false} testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }} {...webKeys}>
+      {/* On a phone a bottom sheet, which drops the width; only the list scrolls, so the search field stays in view. */}
+      <PopoverContent sheetScroll={false} testID={`${copy.id}-menu`} align="start" className="gap-2 p-2" style={{ width: 320 }} {...webKeys}>
         {plain ? null : <SearchInput autoFocus value={search} onChangeText={setSearch} placeholder={copy.search}
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />}
-        <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
+        <ScrollView style={phone ? { flexGrow: 0, flexShrink: 1 } : { maxHeight: 280 }} keyboardShouldPersistTaps="handled">
           {shown.length ? shown.map((tag) => <Pressable key={tag.id} testID={`${copy.item}-${tag.id}`} role={multiple ? 'checkbox' : 'radio'}
             aria-checked={chosen.includes(tag)} className={`rounded-md px-2 py-2 ${chosen.includes(tag) ? 'bg-muted' : ''}${multiple ? ' flex-row items-center gap-2' : ''}`}
             onPress={() => {
