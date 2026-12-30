@@ -26,7 +26,7 @@ type Table = { name: string; ids: string[]; wide: Shares; compact: Shares; draw:
 const all = <T extends object>(columns: T, hidden?: string) =>
   Object.fromEntries(Object.keys(columns).map((id) => [id, id !== hidden])) as { [K in keyof T]: boolean };
 const customerShares = { id: 1, firstName: 1, lastName: 1, email: 2, billing: 2, shipping: 2, createdAt: 1 };
-// Every column is on; the shares are the numbers the classes had before the columns could be resized.
+// Every column is on; the shares are written out here so a change to a table shows up in this test.
 const tables: Table[] = [
   { name: 'orders', ids: DEFAULT_ORDER_COLUMN_ORDER,
     wide: { status: 1.6, number: 1, customer: 1, billing: 2, shipping: 2, date: 1, dateModified: 1, datePaid: 1, cashier: 1.4,
@@ -35,11 +35,12 @@ const tables: Table[] = [
       register: 1.1, payment: 1.1, total: 1.1 },
     draw: ({ order, hidden } = {}) => <OrdersTable testID="orders" rows={orders} formatDate={String} onOpen={vi.fn()}
       columns={all(DEFAULT_ORDER_COLUMNS, hidden)} order={order as OrderedColumn[]} sort={{ field: 'date', dir: 'desc' }} onSortChange={onSortChange} /> },
-  { name: 'customers', ids: CUSTOMER_COLUMNS.map(({ id }) => id), wide: customerShares, compact: customerShares,
+  { name: 'customers', ids: CUSTOMER_COLUMNS.map(({ id }) => id), wide: customerShares,
+    compact: { id: 1, firstName: 1.5, lastName: 1.5, email: 1.5, billing: 1.4, shipping: 1.4, createdAt: 1.6 },
     draw: ({ order, hidden } = {}) => <CustomersTable customers={customers} onOpen={vi.fn()}
       columns={all(DEFAULT_CUSTOMER_COLUMNS, hidden)} order={order as CustomerColumn[]} /> },
   { name: 'coupons', ids: COUPON_COLUMNS.map(({ id }) => id),
-    wide: { code: 1, amount: 1, type: 1, description: 2, usage: 1, expires: 1 }, compact: { code: 3, description: 4 },
+    wide: { code: 2, amount: 1, type: 1, description: 2, usage: 1, expires: 1 }, compact: { code: 5, description: 3 },
     draw: ({ order, hidden } = {}) => <CouponsTable coupons={coupons} onOpen={vi.fn()}
       columns={all(DEFAULT_COUPON_COLUMNS, hidden)} order={order as CouponColumn[]} /> },
 ];

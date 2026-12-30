@@ -140,13 +140,13 @@ describe('CouponsTable', () => {
     const rows = listings.slice(1);
     render(<CouponsTable coupons={rows} columns={{ ...DEFAULT_COUPON_COLUMNS, type }} onOpen={vi.fn()} />);
     const table = classes(screen.getByTestId('coupons-table'));
-    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[656px]' : 'min-w-[856px]']);
+    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[640px]' : 'min-w-[856px]']);
     const columns = [
       ['Active', 'w-[108px] flex-none px-2', 'w-32 flex-none px-4'],
-      ['Code', 'flex-[3] px-2', 'flex-1 px-4'],
+      ['Code', 'flex-[5] px-2', 'flex-[2] px-4'],
       ['Amount', 'w-[76px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
-      ['Type', 'w-[120px] flex-none px-2', 'flex-1 px-4'],
-      ['Description', 'flex-[4] px-2', 'flex-[2] px-4'],
+      ['Type', 'w-[104px] flex-none px-2', 'flex-1 px-4'],
+      ['Description', 'flex-[3] px-2', 'flex-[2] px-4'],
       ['Usage', 'w-[60px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
       ['Expires', 'w-[100px] flex-none px-2', 'flex-1 px-4'],
       ['', 'w-11 flex-none px-0', 'w-11 flex-none px-4'],
@@ -163,6 +163,18 @@ describe('CouponsTable', () => {
       const cells = within(screen.getByTestId(`coupon-row-${code}`)).getAllByRole('cell');
       expect(cells.map(sizes)).toEqual(expected);
       expect(within(cells[cells.length - 1]).getByTestId(`coupon-open-${code}`)).toBeTruthy();
+    }
+  });
+
+  it.each([768, 1024])('shows the code bold on one line and centres the cells of a row at %i px', (width) => {
+    setWindowWidth(width, 1024);
+    render(<CouponsTable coupons={coupons} />);
+    for (const { code } of coupons) {
+      const text = within(screen.getByTestId(`coupon-cell-${code}-code`)).getByText(code);
+      expect(text.getAttribute('data-class')?.split(' ')).toContain('font-semibold');
+      expect(getComputedStyle(text).whiteSpace).toBe('nowrap');
+      expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+      expect(classes(screen.getByTestId(`coupon-row-${code}`))).toContain('items-center');
     }
   });
 
