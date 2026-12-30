@@ -99,7 +99,9 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       ...cancelled.map(id => `Its own return ${id} was cancelled in Medusa.`), ...recordedMoney.map(text => `${text}.`),
       ...unrecorded.map(text => `${text}; this command left it as it is.`),
       ...(unrecorded.length ? [`Until that money is recorded, the till may refuse further refunds of this order: run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>.`] : []),
-      ...(row.lines.length ? ['If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
+      ...(row.lines.length ? [putBack.length
+        ? `If the customer was already paid for these goods, don't return them again: Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled. Take the units off the order with an order edit in Medusa Admin, unless one already did, before anyone refunds them again.`
+        : 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
       ...(plain ? [] : ["If the customer was already paid for its shipping or adjustment, don't refund that again."]),
       'A refund in Medusa Admin on a card payment sends the money again.'].join(' ')
   })
