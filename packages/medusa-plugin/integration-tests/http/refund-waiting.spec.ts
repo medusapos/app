@@ -86,7 +86,7 @@ medusaIntegrationTestRunner({
     const everything = async (sale: Sale) => ({ ...await snapshot(sale), effects: await effects(sale) })
     const text = (id: string, item: Item, refusal: string) => `Refund ${id} began, was interrupted, and its order can't be refunded at the till any more: ${refusal} ` +
       "Look at the order's refunds in Medusa Admin first: cancelling an order there refunds its payments. " +
-      "A card payment is really paid back; for a manual payment that is only a record. Do not pay the customer until this refund is settled. " +
+      "A card payment is paid back by its provider, and that can fail, so compare the amount there; for a manual payment it is only a record. Do not pay the customer until this refund is settled. " +
       `Run tally-ledger-resolve ${item.id} resume: it finishes the refund, or says what stops it. ` +
       `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${item.id} end <who> <reason>. After that, pay by hand only what the customer is still owed. ` +
       "If neither command can settle it, read about interrupted refunds in the plugin's README before anyone pays the customer."

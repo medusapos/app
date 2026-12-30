@@ -68,7 +68,9 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
     select u.id, 'fulfillment', null, null, null, false, null, false from tally_refund f
     join order_fulfillment l on l.order_id = f.order_id and l.deleted_at is null join fulfillment u on u.id = l.fulfillment_id
     where f.id = ? and u.canceled_at >= f.created_at - ? * interval '1 minute'
-      and exists (select 1 from fulfillment_item i where i.fulfillment_id = u.id and i.deleted_at is null and i.line_item_id = any(?::text[])))
+      -- Without an inventory item Medusa keeps no stock of the line, so the cancellation put nothing back.
+      and exists (select 1 from fulfillment_item i where i.fulfillment_id = u.id and i.deleted_at is null
+        and i.inventory_item_id is not null and i.line_item_id = any(?::text[])))
     select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, jsonb_build_object('requested', u.requested, 'receipts', u.receipts))
       from (select i.item_id, sum(i.quantity) requested, ${receiptsSql} receipts from return_item i
         where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.return_id, i.item_id) u) as units

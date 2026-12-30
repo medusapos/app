@@ -145,7 +145,7 @@ medusaIntegrationTestRunner({
       for (const part of [prior.id, item.id, sale.orderId, `ended by ${WHO}: ${WHY}`, 'This command moved no money and no stock.'])
         expect(text).toContain(part)
       const returnThem = 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'
-      const goodsAdvice = putBack.length ? `If the customer was already paid for these goods, don't return them again: Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled. Take the units off the order with an order edit in Medusa Admin, unless one already did, before anyone refunds them again.` : returnThem
+      const goodsAdvice = putBack.length ? `If the customer was already paid for these goods, don't return them again: Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled. Take the units off the order with an order edit in Medusa Admin, unless one already did or they are part of a new fulfillment, before anyone refunds them again.` : returnThem
       const shipping = "If the customer was already paid for its shipping or adjustment, don't refund that again."
       const card = 'A refund in Medusa Admin on a card payment sends the money again.'
       const hasGoods = prior.lines.length > 0, hasOther = !hasGoods || Number(prior.shipping_minor) !== 0 || Number(prior.adjustment_minor) !== 0

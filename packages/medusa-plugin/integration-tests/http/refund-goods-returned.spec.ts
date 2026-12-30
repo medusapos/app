@@ -1778,10 +1778,10 @@ medusaIntegrationTestRunner({
     // medusapos/app#1987: Medusa put the units of a cancelled fulfillment back into stock, so a stopped refund asks before it goes on.
     const fulfillments = async (sale: Sale) => (await db()('order_fulfillment').where({ order_id: sale.orderId }).select('fulfillment_id')).map(l => l.fulfillment_id as string)
     const cancelFulfillment = (sale: Sale, id: string) => post(`/admin/orders/${sale.orderId}/fulfillments/${id}/cancel`)
-    async function fulfill(sale: Sale, quantity: number, lineId = sale.lineId) {
+    async function fulfill(sale: Sale, quantity: number, lineId = sale.lineId, taken = quantity) {
       const before = await fulfillments(sale), start = await stock()
       await post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: location, ...items(lineId, quantity) })
-      expect(await stock()).toBe(start - quantity)
+      expect(await stock()).toBe(start - taken)
       return (await fulfillments(sale)).find(id => !before.includes(id))!
     }
     /** `minutes` before the refund began, or before now. */
@@ -1917,18 +1917,33 @@ medusaIntegrationTestRunner({
       expect(await parked(sale, item, () => resolve(item.id, 'move', next.sessionId))).toBe(message)
     })
 
-    it("L8: an exchange's cancelled outbound fulfillment counts for a refund of its line", async () => {
-      const sale = await cashSale(), variant = await db()('product_variant').where({ sku: 'B' }).first('id')
+    /** A sale with one unit of `sku` on the outbound line of an exchange, not fulfilled yet. */
+    async function exchanged(sku: string) {
+      const sale = await cashSale(), variant = await db()('product_variant').where({ sku }).first('id')
       const { exchange } = await post('/admin/exchanges', { order_id: sale.orderId }), base = `/admin/exchanges/${exchange.id}`
       await post(`${base}/inbound/items`, { ...items(sale.lineId, 1), location_id: location })
       await post(`${base}/outbound/items`, { items: [{ variant_id: variant.id, quantity: 1, unit_price: 10 }] })
       await post(`${base}/request`)
       const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
         fields: ['items.id', 'items.variant_id'], filters: { id: sale.orderId } })
-      const lineId = order.items!.find(line => line!.variant_id === variant.id)!.id
+      return { sale, lineId: order.items!.find(line => line!.variant_id === variant.id)!.id }
+    }
+
+    it("L8: an exchange's cancelled outbound fulfillment counts for a refund of its line", async () => {
+      const { sale, lineId } = await exchanged('C')
       const id = await fulfill(sale, 1, lineId), item = await stop(sale, refund({ ...sale, lineId }, 1, 1190))
       await cancelFulfillment(sale, id)
       cancelledDirections(await parked(sale, item), item, [id])
+    })
+
+    it('L9: a cancelled fulfillment of a line Medusa keeps no stock of does not stop the refund', async () => {
+      const { sale, lineId } = await exchanged('B'), start = await stock()
+      const id = await fulfill(sale, 1, lineId, 0), item = await stop(sale, refund({ ...sale, lineId }, 1, 1190))
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 1, lineId, 0) // Medusa takes back only fulfilled units.
+      expect(await stock()).toBe(start)
+      await applied(sale, item, 0)
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([11.9])
     })
   },
 })
