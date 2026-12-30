@@ -1,5 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { TALLY_TERMINAL_MODULE } from '../../../../../../modules/tally-terminal'
+import type TallyTerminalModuleService from '../../../../../../modules/tally-terminal/service'
 import { buildReceiptNotification, isTillOrder, parseReceiptEmailBody } from '../../receipt-email'
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -15,6 +17,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'shipping_methods.id', 'shipping_methods.raw_amount',
       'shipping_methods.metadata', 'shipping_methods.is_tax_inclusive', 'shipping_methods.tax_lines.rate', 'shipping_methods.adjustments.raw_amount',
       'payment_collections.payments.canceled_at', 'payment_collections.payments.refunds.raw_amount',
+      'billing_address.first_name', 'billing_address.last_name', 'billing_address.company',
       'items.variant_sku', 'items.raw_quantity', 'items.raw_unit_price', 'items.raw_total'],
     filters: { id: req.params.id },
   })
@@ -31,9 +34,18 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
   }
 
+  // The till's record keeps a reader payment the store has not captured. It is on no order yet when order.create stopped
+  // early, so it is found by the order's own payment ids. An app without the module has none.
+  const stored = order.metadata?.tally_payments
+  const paymentIds = (Array.isArray(stored) ? stored : []).map(entry => entry?.clientPaymentId).filter(id => typeof id === 'string')
+  const uncaptured = paymentIds.length && req.scope.hasRegistration(TALLY_TERMINAL_MODULE)
+    ? await req.scope.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE).listTallyTerminalPayments({
+      client_payment_id: paymentIds, capture_state: { $ne: 'captured' }, $or: [{ order_id: order.id }, { order_id: null }] }) : []
+
   let notification
   try {
-    notification = await req.scope.resolve(Modules.NOTIFICATION).createNotifications(buildReceiptNotification(order, value.email))
+    notification = await req.scope.resolve(Modules.NOTIFICATION).createNotifications(
+      buildReceiptNotification(order, value.email, uncaptured.map(record => record.client_payment_id)))
   } catch (error) {
     const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
     const message = error instanceof Error ? error.message : String(error)

@@ -112,6 +112,22 @@ medusaIntegrationTestRunner({
         order: { ...before.order, refundedMinor: refundMinor, items: [{ ...before.order.items[0], returnedQuantity: 1 }] } })
     })
 
+    // Outside the region's countries the address stays in the order's metadata, with the till's key names.
+    it.each(['DK', 'US'])('emails how the sale was paid, its note and the customer, billed in %s', async country => {
+      const created = await post([{ ...command({ note: 'Gift wrap',
+        customer: { email: 'ada@example.com', billing: { country, firstName: 'Ada', lastName: 'Byron', company: 'Engines Ltd', phone: '55781232' } },
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1000, tenderedMinor: 2000, changeMinor: 1000, reference: 'ref-1' }],
+      }), version: 11 }])
+      expect(created.data.results).toMatchObject([{ status: 'applied' }])
+      const response = await email(created.data.results[0].serverRefs.orderId, { email: 'buyer@example.com' })
+      expect(response.status).toBe(202)
+      const { data: stored } = await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)
+      expect((stored as Record<string, any>).order).toMatchObject({ note: 'Gift wrap', customer: { name: 'Ada Byron', company: 'Engines Ltd' } })
+      expect((stored as Record<string, any>).order.payments).toEqual([
+        { method: 'cash', methodId: null, amountMinor: 1000, tenderedMinor: 2000, changeMinor: 1000 }])
+      expect(JSON.stringify(stored)).not.toMatch(/ref-1|55781232|ada@example/)
+    })
+
     it('accepts saveToBilling without changing the order', async () => {
       const { orderId } = await sale()
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
