@@ -1505,6 +1505,34 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(formReportStatus()).toBeUndefined();
   });
 
+  it("drops the report's answer when it comes after a new test or drawer action in the same sheet", async () => {
+    const dialog = await addPrinterForm();
+    const press = (id: string) => act(async () => { fireEvent.click(dialog.getByTestId(id)); });
+    /** A failed test whose report is asked for and not yet answered. */
+    const askForReport = async () => {
+      let answer!: () => void;
+      (await failFormTest(dialog)).mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
+      await copyFormReport();
+      return () => act(async () => { answer(); });
+    };
+    for (const [send, button] of [[printDiagnosticPage, 'printer-form-test'], [openDrawerOn, 'printer-form-drawer-kick']] as const) {
+      const answer = await askForReport();
+      let settle!: () => void;
+      vi.mocked(send).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+      await press(button);
+      await answer();
+      expect(formReportStatus()).toBeUndefined();
+      await act(async () => { settle(); });
+      expect(formReportStatus()).toBeUndefined();
+    }
+    const answer = await askForReport();
+    await failFormTest(dialog);
+    await answer();
+    expect(formReportStatus()).toBeUndefined();
+    await copyFormReport();
+    expect(formReportStatus()).toBe('Setup report copied.');
+  });
+
   it('opens the draft printer drawer without printing or saving', async () => {
     const dialog = await addPrinterForm();
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
