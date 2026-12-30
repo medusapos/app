@@ -48,8 +48,10 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
     status: 'captured' as const, recordedOffline: awaiting,
   }));
   const time = rows.filter(row => row.time).at(-1)?.time;
-  return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 p-4">
-    <View className="border-b border-border py-1">
+  // The heads and lines run edge to edge, as v2. The other rows stand 12 px in, where TallyUI's Total column ends (pr-3).
+  return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 py-4">
+    {/* CheckoutTitle has 8 px of its own (px-2), so 4 px more. */}
+    <View className="border-b border-border px-1 py-1">
       <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
         createdAt: posOrder.createdAt, customer: order.customer ?? null, addresses: order.addresses }} />
     </View>
@@ -76,6 +78,7 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
       columns={columns} name={charge.name} quantity={1} quantitySlot={<></>}
       unitPrice={{ amount: order.shipping?.[index]?.amountMinor ?? charge.amountMinor, currency: order.currency }}
       lineTotal={{ amount: charge.amountMinor, currency: order.currency }} />)}
+    <View testID="paid-summary-totals" className="gap-3 px-3">
     <OrderSummaryLine label="Subtotal" amount={formatMoney({ amount: totals.subtotalMinor, currency: order.currency })!} />
     {order.display.coupons?.map(({ code, amountMinor }) => <CouponRow key={code} testID={`paid-summary-coupon-${code}`}
       code={code} amountMinor={amountMinor} currency={order.currency} />)}
@@ -105,6 +108,7 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
         {time ? t('pos_checkout.paid_in_full_at', { time }) : t('pos_checkout.paid_in_full')}
       </Text>
     </View>}
+    </View>
     </ScrollView>
   </View>;
 }
