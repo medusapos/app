@@ -139,6 +139,9 @@ const STATE_LABEL: Record<SyncState, string> = {
   error: 'Sync error',
   offline: 'Offline · cached catalogue',
 };
+// The status line's first words. A cashier can't act on the error's own text, so that goes to the console only.
+const statusLabel = (state: SyncState, failed: boolean) =>
+  failed && (state === 'synced' || state === 'error') ? "Couldn't update" : STATE_LABEL[state];
 
 // Merchant-facing name of @medusapos/medusa-plugin (#129).
 const PLUGIN_NAME = 'the Medusa POS plugin';
@@ -199,6 +202,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's header "● Offline": losing the device's network shows offline at once (browser events on web, NetInfo on iOS/Android), not only after a pull fails.
   const networkOnline = useNetworkOnline();
   const pullState: SyncState = networkOnline ? state : 'offline';
+  // A good update clears the error, so the next failure is written again even with the same text.
+  useEffect(() => { if (error) console.warn("The catalogue couldn't be updated:", error); }, [error]);
   const offline = useOfflineToast(networkOnline, state);
   const online = pullState !== 'offline';
   const storeDown = useRef(pullState === 'offline' || pullState === 'error');
@@ -717,14 +722,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const phoneSearch = phone && catalogueQuery.trim() !== '';
   const sellableCount = phoneSearch ? matchingCount : sorted.length;
   // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
-  // The phone line also drops the unlisted count and puts an error before the count, where the ellipsis leaves it.
+  // The phone line also drops the unlisted count.
   const productCount = `${sellableCount.toLocaleString()} ${sellableCount === 1 ? 'product' : 'products'}`;
   const storeName = settings.storeName.trim() ? settings.storeName : connector.name;
   const statusText = phoneSearch && pullState === 'synced' && !error ? productCount
-    : phone ? `${STATE_LABEL[pullState]}${error ? ` · ${error}` : ''} · ${productCount}`
-    : `${STATE_LABEL[pullState]} · ${productCount}`
-      + (unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '')
-      + (error ? ` · ${error}` : '');
+    : `${statusLabel(pullState, !!error)} · ${productCount}`
+      + (!phone && unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '');
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
   const clock = getCalendars()[0]?.uses24hourClock;
   const hour12 = clock == null ? undefined : !clock;
