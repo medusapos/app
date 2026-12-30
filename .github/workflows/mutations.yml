@@ -1,0 +1,85 @@
+name: Mutations
+
+# Runs the mutation lists of a mut/ branch (scripts/mutations/README.md). It uses no secret and has no other trigger.
+on: { push: { branches: ['mut/**'] } }
+
+permissions: { contents: read }
+
+# One run at a time in the whole repository. A waiting run is replaced by a newer one.
+concurrency: { group: mutations, cancel-in-progress: false }
+
+jobs:
+  plan:
+    name: Read the lists
+    if: github.repository == 'medusapos/app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.plan.outputs.app }}
+      plugin: ${{ steps.plan.outputs.plugin }}
+    steps:
+      # Every branch, to see that a tested commit is on one of them.
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - id: plan
+        run: python3 scripts/mutations/plan.py
+
+  app:
+    name: App ${{ matrix.list }} (${{ matrix.part }}/${{ matrix.parts }})
+    needs: plan
+    if: github.repository == 'medusapos/app' && needs.plan.outputs.app != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.app) }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, path: lists }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, path: tested, ref: '${{ matrix.sha }}' }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: tested/package.json }
+      - uses: actions/setup-node@v5
+        with: { node-version-file: tested/apps/expo/package.json, package-manager-cache: false }
+      # No licence here, so the RxDB Premium build step can't run.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: tested
+      - run: python3 lists/scripts/mutations/run.py
+        env: { LIST: '${{ matrix.list }}', PART: '${{ matrix.part }}', TESTED: tested }
+
+  plugin:
+    name: Plugin ${{ matrix.suite }} ${{ matrix.list }} (${{ matrix.part }}/${{ matrix.parts }})
+    needs: plan
+    if: github.repository == 'medusapos/app' && needs.plan.outputs.plugin != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.plugin) }}
+    # The service and env of medusa-plugin-http in ci.yml.
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    env: { DB_HOST: localhost, DB_USERNAME: postgres, DB_PASSWORD: postgres, MEDUSA_DISABLE_TELEMETRY: 'true' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, path: lists }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, path: tested, ref: '${{ matrix.sha }}' }
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: tested/apps/expo/package.json
+          cache: npm
+          cache-dependency-path: tested/packages/medusa-plugin/package-lock.json
+      - run: npm ci
+        working-directory: tested/packages/medusa-plugin
+      - run: python3 lists/scripts/mutations/run.py
+        env: { LIST: '${{ matrix.list }}', PART: '${{ matrix.part }}', TESTED: tested }
