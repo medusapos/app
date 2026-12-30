@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { DEFAULT_ICE_SERVERS } from '@tallyui/core';
+import { DEFAULT_ICE_SERVERS, DisplaySignallingError } from '@tallyui/core';
 import { createMemoryDisplaySignalling } from '@tallyui/core/server';
 import { buildReceiptData, createOrderBuilder, createTillDevice, createTillDisplayService, createTillPairing } from '@tallyui/pos';
 import { Platform } from 'react-native';
@@ -255,4 +255,143 @@ it('DR-11: a reloaded display reads the store advertisement with its saved token
   await until(() => expect(configs.map((config) => config.iceServers)).toContainEqual(iceServers));
   const recordedServers = configs.map((config) => config.iceServers);
   expect(recordedServers).not.toContainEqual(DEFAULT_ICE_SERVERS);
+});
+
+const TILL_SENTENCE = 'Waiting for the till. Open the till on its device.';
+const STORE_SENTENCE = "This display can't reach your store. Check its connection.";
+const sentence = () => screen.queryByTestId('display-not-connected')?.textContent ?? null;
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+/** Peers that signal and never open a channel; with `opens`, the display's side gets an open one from the offer. */
+function stubPeers({ opens = false } = {}) {
+  const channel = { readyState: 'open', send() {}, close() {}, onclose: null as (() => void) | null };
+  vi.stubGlobal('RTCPeerConnection', class {
+    ondatachannel: ((event: { channel: typeof channel }) => void) | null = null;
+    createDataChannel() { return { readyState: 'connecting', close() {} }; }
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async createAnswer() { return { type: 'answer', sdp: 'answer' }; }
+    async setLocalDescription() {}
+    async setRemoteDescription({ type }: { type: string }) { if (opens && type === 'offer') this.ondatachannel?.({ channel }); }
+    async addIceCandidate() {}
+    close() {}
+  });
+  return channel;
+}
+
+/** Every request of a paired display fails until the returned function runs. */
+function storeDown() {
+  const spies = (['displayReceiveSignals', 'displaySendSignal', 'readSnapshot', 'readAdvertisement', 'renew'] as const)
+    .map((method) => vi.spyOn(memory.signalling, method).mockRejectedValue(new DisplaySignallingError('network')));
+  return () => { for (const spy of spies) spy.mockReset(); };
+}
+
+/** Pairs, then opens the display again on its saved token, so that it is paired from this very moment of the fake clock. */
+async function reopenPaired(beforeOpen?: () => void) {
+  (await pair()).unmount();
+  beforeOpen?.();
+  let mounted!: ReturnType<typeof render>;
+  await act(async () => { mounted = render(<DisplayRoute />); });
+  expect(screen.getByTestId('display-paired')).toBeTruthy();
+  return { mounted, since: Date.now() };
+}
+
+async function sendCart() {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  await service.refresh();
+  service.showCart(buildReceiptData(builder.getSnapshot(), { storeName: 'Main shop' }));
+  await until(() => expect(screen.getByText('Shirt')).toBeTruthy());
+}
+
+it('DR-12: a till that never answers is named after 30 s, a link that only connects changes nothing, and its content ends it', async () => {
+  const { since } = await reopenPaired();
+  stubPeers();
+  await advance(10_000);
+  await service.refresh();
+  // The display answered the till's offer: its link went from none to connecting.
+  await until(() => expect(memory.signalling.displaySendSignal).toHaveBeenCalled());
+  await advance(since + 29_000 - Date.now());
+  expect(sentence()).toBeNull();
+  await advance(1000);
+  expect(sentence()).toBe(TILL_SENTENCE);
+  const shown = screen.getByTestId('display-not-connected');
+  expect(shown.getAttribute('aria-live')).toBe('polite');
+  expect(shown.style.pointerEvents).toBe('none');
+  await sendCart();
+  expect(sentence()).toBeNull();
+});
+
+it('DR-13: a store that can’t be reached is named after 30 s, and the sentence goes once it answers', async () => {
+  let storeUp!: () => void;
+  await reopenPaired(() => { storeUp = storeDown(); });
+  expect(screen.getByTestId('display-offline')).toBeTruthy();
+  await advance(29_000);
+  expect(sentence()).toBeNull();
+  await advance(1000);
+  expect(sentence()).toBe(STORE_SENTENCE);
+  storeUp();
+  await until(() => expect(screen.queryByTestId('display-offline')).toBeNull());
+  expect(sentence()).toBeNull();
+});
+
+it('DR-14: a store that fails while the display waits for the till starts a new 30 s', async () => {
+  await reopenPaired();
+  await advance(20_000);
+  storeDown();
+  await until(() => expect(screen.getByTestId('display-offline')).toBeTruthy());
+  await advance(29_000);
+  expect(sentence()).toBeNull();
+  await advance(1000);
+  expect(sentence()).toBe(STORE_SENTENCE);
+});
+
+it('DR-15: with content on the screen the store is still named, and the content stays', async () => {
+  stubPeers();
+  await pair();
+  await sendCart();
+  await advance(31_000);
+  expect(sentence()).toBeNull();
+  storeDown();
+  await until(() => expect(screen.getByTestId('display-offline')).toBeTruthy());
+  await advance(30_000);
+  expect(sentence()).toBe(STORE_SENTENCE);
+  expect(screen.getByText('Shirt')).toBeTruthy();
+});
+
+it('DR-16: an open link to the till keeps the sentence away while the store fails, until the link closes', async () => {
+  const channel = stubPeers({ opens: true });
+  await pair();
+  await service.refresh();
+  await until(() => expect(channel.onclose).toBeTruthy());
+  storeDown();
+  await until(() => expect(screen.getByTestId('display-offline')).toBeTruthy());
+  await advance(60_000);
+  expect(sentence()).toBeNull();
+  await act(async () => { channel.onclose?.(); });
+  await advance(29_000);
+  expect(sentence()).toBeNull();
+  await advance(1000);
+  expect(sentence()).toBe(STORE_SENTENCE);
+});
+
+it('DR-17: no sentence before pairing, on the code form or while the check code waits', async () => {
+  render(<DisplayRoute />);
+  await connect(shop);
+  await advance(60_000);
+  expect(screen.getByTestId('display-code')).toBeTruthy();
+  expect(sentence()).toBeNull();
+  vi.mocked(memory.signalling.claim).mockResolvedValue({ claimSecret: 'secret', checkCode: '1234' });
+  vi.mocked(memory.signalling.collect).mockResolvedValue({ status: 'pending', checkCode: '1234' });
+  await claim('123456');
+  await advance(60_000);
+  expect(screen.getByTestId('display-check-code').textContent).toBe('1234');
+  expect(sentence()).toBeNull();
+});
+
+it('DR-18: a display closed before its 30 s are up leaves no timer', async () => {
+  const { mounted } = await reopenPaired(() => { pairing.close(); service.close(); });
+  await advance(10_000);
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  mounted.unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });
