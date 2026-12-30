@@ -2,6 +2,7 @@ import { Redirect, Stack } from 'expo-router';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { AppText as Text } from './app-text';
+import { CrashBoundary } from './crash-boundary';
 import { GateScreen } from './gate-screen';
 import { isDemoAccount } from '../lib/demo';
 import { startLaterScreens, useLaterScreens, type LaterScreens } from '../lib/later-screens';
@@ -17,7 +18,8 @@ export function LaterScreen({ name, title, signedIn = true }: { name: keyof Late
   useEffect(startLaterScreens, []);
   if (later.status === 'ready') {
     const Screen = later.screens[name];
-    return <Screen />;
+    // The display has no session, and its screen faces the customer: no reason there.
+    return <CrashBoundary reason={signedIn}><Screen /></CrashBoundary>;
   }
   const waiting = <>
     {title !== undefined && <Stack.Screen options={{ title }} />}
