@@ -3,7 +3,6 @@ import { View } from 'react-native';
 import { performanceStatus, summarizeLast24h, summaryText, uptimeCells } from '../lib/performance-summary';
 import { useRequestMetrics } from '../lib/request-metrics';
 import { AppText as Text } from './app-text';
-import { WarningIcon } from './warning-icon';
 
 const swatches = { running: 'bg-success', errors: 'border border-warning', closed: 'border border-border' };
 const legend = { running: 'running', errors: '⚠ errors that hour', closed: 'app closed' } as const;
@@ -22,7 +21,6 @@ export function HealthPerformance({ baseUrl, attention }: { baseUrl: string; att
   return <View className="gap-4 px-4 py-3">
     <View className="flex-row flex-wrap items-center gap-1">
       <View testID="performance-status-line" className="flex-row items-center gap-1 shrink-0">
-        {!normal && <WarningIcon size={16} />}
         <Text testID="performance-status" className={`text-sm font-semibold ${normal ? 'text-success' : 'text-foreground'}`}>
           {normal ? '✓ Normal' : '⚠ Needs attention'}
         </Text>
