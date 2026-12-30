@@ -292,3 +292,13 @@ A resend by a login that may refund now takes the order lock, then the stale cla
 The park uses the reasons that exist. A sale with a payment the plugin does not refund through is `payment_provider`; on such a sale it is `refund_unrecorded` instead when Medusa shows more refunded than the till recorded, and `session_closed` when the register session no longer takes money. A part whose money was started and not recorded is `money_unconfirmed`, a park that had not reached the ledger is `park_unrecorded`. Any other, a canceled order with a closed session among them, has no reason word, only the message. There is no new contract version: tills already know a parked refund.
 
 `resume` can't begin a return on a canceled order. Such a refund is ended with `end`. When Medusa shows the refund it made at the cancellation, that one is recorded with `baseline … hand-made` first, and `end` then takes `other-money`. If its goods came back or its money was started, `end` refuses, and it can stay parked for good; the README says how the customer is settled then.
+
+## Amendment — 2026-12-30 — a cancelled fulfillment asks a manager
+
+Medusa puts the units of a fulfillment back into stock when it is cancelled, and leaves them on the order as units the customer still has. A refund that was cut off and continued after that began its own return and added the same units again (#1987).
+
+A continued refund therefore also looks for fulfillments of its order that were cancelled since it began, five minutes of clock difference allowed as for returns, and that hold stock-managed units of its lines. It parks as `goods_returned` and names them. A cancelled fulfillment has no countable units: Medusa doesn't say which unit of a line it was, so it always asks, like an order edit. `other` records that this refund's units went out again. `same` is refused, because the refund would take the fulfillment for a return.
+
+The way on is `end`. A return in Medusa Admin would put the units into stock again, so `end` names an order edit instead, and says that later refunds of the order may have to go through Medusa Admin after it.
+
+What stays open: the first attempt of a refund isn't checked, and a fulfillment cancelled after the refund's own return was received isn't seen.
