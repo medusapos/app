@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
@@ -21,6 +21,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -561,5 +562,82 @@ describe('Closures stat cards', () => {
       expect(value(id).textContent).toBe('—');
       expect(detail(id)).toBe('');
     }
+  });
+});
+
+describe('the header stands still above the list', () => {
+  const { clientWidth, clientHeight } = document.documentElement;
+  afterEach(() => setWindowWidth(clientWidth, clientHeight));
+  const headerIds = ['closures-header', 'closures-back', 'closures-register', 'closures-filters', 'closures-export'];
+  const listIds = ['closures-stats', 'closures-tabs', 'closures-table'];
+  const inScroll = (id: string) => screen.getByTestId('closures-scroll').contains(screen.getByTestId(id));
+  async function mountAt(width: number, height: number) {
+    setWindowWidth(width, height);
+    if (width < 600) vi.mocked(useFrameMenu).mockReturnValue(() => {});
+    await registerCollections(store.orders).closures.insert(shortClosure());
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+  }
+
+  it.each([[375, 812], [1280, 800], [375, 480]])('at %i x %i only the figures and the list are in the scroller', async (width, height) => {
+    await mountAt(width, height);
+    expect(headerIds.filter(inScroll)).toEqual([]);
+    expect(listIds.filter(inScroll)).toEqual(listIds);
+    expect(screen.getByTestId('reports-scroll').style.display).toBe('none');
+  });
+
+  it.each([[800, 400], [800, 479]])('at %i x %i header and list are in one scroller', async (width, height) => {
+    await mountAt(width, height);
+    expect([...headerIds, ...listIds].filter(inScroll)).toEqual([...headerIds, ...listIds]);
+  });
+
+  it('the export note and the export error stand outside the scroller', async () => {
+    const yesterday = dayBefore(localDay(new Date()));
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => new Response(JSON.stringify(String(url).includes(`to=${yesterday}`) ? {
+      closures: [{ closureId: 'h8', number: 8, businessDay: yesterday, registerId: 'register-1', openedAt: `${yesterday}T09:00:00Z`,
+        closedAt: `${yesterday}T18:00:00Z`, periodSalesTotalMinor: 900, counted: { cash: 900 }, tillExpected: { cash: 1000 } }],
+      more: true } : { closures: [], more: false }))));
+    await mountAt(1280, 800);
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId('closures-period-yesterday'));
+    await screen.findByTestId('earlier-closures-more');
+    fireEvent.click(screen.getByTestId('closures-export'));
+    expect(inScroll('closures-export-note')).toBe(false);
+    vi.mocked(downloadCsv).mockImplementationOnce(() => { throw new Error('Download failed'); });
+    fireEvent.click(screen.getByTestId('closures-export'));
+    expect(inScroll('closures-export-error')).toBe(false);
+  });
+
+  it('a filter, a tab and turning the phone keep the same header and rows', async () => {
+    await mountAt(375, 812);
+    const kept = ['closures-header', 'closures-filters', 'closures-stats'].map((id) => screen.getByTestId(id));
+    const expectKept = () => expect(kept.map((node) => node.isConnected)).toEqual([true, true, true]);
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId('closures-period-yesterday'));
+    await waitFor(() => expect(screen.queryByTestId('closure-row-c1')).toBeNull());
+    fireEvent.click(screen.getByTestId('closures-tab-closed'));
+    expectKept();
+    act(() => setWindowWidth(812, 375));
+    expect(inScroll('closures-header')).toBe(true);
+    expectKept();
+  });
+
+  it('an open register choice stays open when a closure arrives', async () => {
+    await mountAt(1280, 800);
+    fireEvent.click(screen.getByTestId('closures-register'));
+    const menu = await screen.findByTestId('closures-register-menu');
+    await act(async () => { await registerCollections(store.orders).closures.insert(closure({ id: 'c2', session_id: 'session-2', number: 2 })); });
+    await screen.findByTestId('closure-row-c2');
+    expect(screen.getByTestId('closures-register-menu')).toBe(menu);
+  });
+
+  it('a keyboard that shortens the window under an open closure leaves the list as it is until it closes', async () => {
+    await mountAt(375, 812);
+    fireEvent.click(screen.getByTestId('closure-row-c1-open'));
+    await screen.findByTestId('closure-sheet');
+    act(() => setWindowWidth(375, 400));
+    expect(inScroll('closures-header')).toBe(false);
+    fireEvent.click(screen.getByTestId('closure-done'));
+    await waitFor(() => expect(inScroll('closures-header')).toBe(true));
   });
 });

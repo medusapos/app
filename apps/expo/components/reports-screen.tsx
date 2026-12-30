@@ -159,8 +159,10 @@ export default function ReportsScreen() {
   const closurePrint = canPrint && !!lastClosure
     && !['open', 'counting', 'conflict'].includes(register.session?.status ?? '');
 
+  // Closures brings its own scroller. The room stays mounted behind it, so the settings gate's reads go on.
+  const closuresOpen = view === 'closures' && orders !== null && !!ctx;
   const room = <ScrollView testID="reports-scroll" className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
-    style={pageOpen ? { display: 'none' } : undefined}
+    style={pageOpen || closuresOpen ? { display: 'none' } : undefined}
     contentContainerStyle={{ paddingTop: 24 + topInset }}>
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}
     {view === 'sales' && (!networkOnline || (!openMenu && account)) && <View className="flex-row justify-end">
@@ -295,16 +297,16 @@ export default function ReportsScreen() {
             ))}
           </View> : null}
         </> : null}
-      {view === 'closures' && orders !== null && ctx ? <ClosuresView session={session} registers={registers}
-        boundRegisterId={boundRegisterId} register={register} ctx={ctx} currency={currency!} storeName={storeName}
-        storeAddress={settings?.location.addressLine} today={today} closureId={closureId} onClearClosure={clearClosure}
-        onBack={() => { clearClosure(); setView('sales'); }} /> : null}
     </View>
   </ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Reports" style={pageOpen ? { paddingTop: topInset } : undefined}>
     <Stack.Screen options={{ title: 'Reports', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     {room}
+    {closuresOpen ? <ClosuresView session={session} registers={registers}
+      boundRegisterId={boundRegisterId} register={register} ctx={ctx} currency={currency!} storeName={storeName}
+      storeAddress={settings?.location.addressLine} today={today} closureId={closureId} onClearClosure={clearClosure}
+      onBack={() => { clearClosure(); setView('sales'); }} /> : null}
     {view === 'sales' && orders !== null && ctx && summary ? <>
       {/* The error shows in the print sheet, where Print report is pressed now. */}
       <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={null}

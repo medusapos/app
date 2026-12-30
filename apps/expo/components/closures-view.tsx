@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
 import { Card, ChevronLeftIcon, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
@@ -13,6 +13,7 @@ import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
 import { EarlierClosures } from './earlier-closures';
 import { canPrintHtml, printClosure } from './register-close';
+import { StripHeightContext } from './store-refused';
 import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
@@ -33,6 +34,9 @@ import { defaultStorage, type Session } from '../lib/session';
 // lucide download
 const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" /><Path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
   <Path d="m7 10 5 5 5-5" /></>);
+
+// Below this height (a phone on its side) the standing header would leave no room for the list, so both scroll together.
+const STANDING_HEADER_MIN_HEIGHT = 480;
 
 /** v2's Closures view, opened from the Reports strip's ›: back arrow and store · register, the filter row, the list. */
 export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack, closureId, onClearClosure }: {
@@ -80,6 +84,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [more, setMore] = useState(false);
   // A phone keeps the avatar in the stack header; a wide window has no header, so this row carries it.
   const openMenu = useFrameMenu();
+  const topInset = useContext(StripHeightContext);
+  // A web keyboard shortens the window too: under an open closure or recount the layout waits, so the list keeps its place.
+  const short = useWindowDimensions().height < STANDING_HEADER_MIN_HEIGHT;
+  const [low, setLow] = useState(short);
+  if (low !== short && !panelTarget && !opened) setLow(short);
 
   useEffect(() => {
     if (!orders) return;
@@ -238,10 +247,24 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
   </>;
 
-  return <View testID="closures-view" className="gap-4">
-    {header}
-    <ClosuresStats stats={stats} ctx={ctx} online={online} phone={!!openMenu} more={showsEarlier && more} />
-    {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
+  // Only one of the two scrolls: the outer on a low screen, else the inner. The elements stay the same, so turning a phone
+  // remounts neither an open picker nor the loaded rows. On web the other one has nothing to scroll; switching it off there
+  // would also stop touches from scrolling the first (react-native-web sets touch-action: none).
+  const web = Platform.OS === 'web';
+  return <View testID="closures-view" className="flex-1">
+    <ScrollView testID={low ? 'closures-scroll' : undefined} className="flex-1" scrollEnabled={web || low}
+      contentContainerStyle={low ? undefined : { flex: 1 }}>
+      <View className="px-6" style={{ paddingTop: 24 + topInset }}>
+        <View className="w-full max-w-5xl gap-4 self-center">{header}</View>
+      </View>
+      <ScrollView testID={low ? undefined : 'closures-scroll'} scrollEnabled={web || !low}
+        style={low ? { flexGrow: 0, flexShrink: 0 } : { flex: 1 }} contentContainerClassName="px-6 pb-6 pt-4">
+        <View className="w-full max-w-5xl gap-4 self-center">
+          <ClosuresStats stats={stats} ctx={ctx} online={online} phone={!!openMenu} more={showsEarlier && more} />
+          {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
+        </View>
+      </ScrollView>
+    </ScrollView>
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
       onPrint={canPrintHtml() && panelTarget.closure
         ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }) : undefined}
