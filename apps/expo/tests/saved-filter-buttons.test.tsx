@@ -13,7 +13,10 @@ import type { ProductSort } from '@tallyui/pos';
 const current = { ...NO_SAVED_FILTERS, categoryId: 'drinks', onSale: true };
 const button = { id: 'one', name: 'Sale drinks', filters: current };
 const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn(), onUpdate = vi.fn(), onCustomise = vi.fn();
-const matchNames = vi.fn<MatchNames>((filters, search) => filters.onSale || search === 'wine' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']);
+const matchNames = vi.fn<MatchNames>((filters, search, sort) => {
+  const names = filters.onSale || search === 'wine' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk'];
+  return sort?.field === 'price' && sort.dir === 'asc' ? names.reverse() : names;
+});
 const get = (id: string) => screen.getByTestId(id);
 const click = (id: string) => fireEvent.click(get(id));
 const typeName = (value: string) => fireEvent.change(get('save-as-name'), { target: { value } });
@@ -486,6 +489,76 @@ const oneLine = (id: string) => {
   const { whiteSpace, textOverflow, overflowX } = getComputedStyle(get(id).firstElementChild!);
   return [whiteSpace, textOverflow, overflowX];
 };
+
+const cheapest: ProductSort = { field: 'price', dir: 'asc' };
+const sortRow = () => screen.queryByTestId('save-as-row-sort');
+const ticks = (id: string) => get(id).getAttribute('aria-checked');
+
+it('offers the grid\'s order last and unticked, and saves it only when ticked', () => {
+  mount(current, [], { sort: cheapest, query: 'wine' });
+  click('save-as-button'); typeName('Cheap');
+  const text = "Ordered by Price, low to high (the grid's order right now)";
+  const boxes = screen.getAllByRole('checkbox');
+  expect(boxes).toHaveLength(4);
+  expect(boxes[3]).toBe(sortRow());
+  expect(screen.getByRole('checkbox', { name: text })).toBe(sortRow());
+  expect(ticks('save-as-row-sort')).toBe('false');
+  expect(sortRow()!.nextElementSibling?.querySelector('svg')).toBeTruthy();
+  expect(classes(screen.getByText(text))).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
+  click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Cheap', current]);
+  click('save-as-button'); typeName('Cheap'); click('save-as-row-sort'); click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Cheap', current, undefined, cheapest]);
+  click('save-as-button'); typeName('Cheap');
+  expect(ticks('save-as-row-sort')).toBe('false');
+  click('save-as-row-search'); click('save-as-row-sort'); click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Cheap', current, 'wine', cheapest]);
+});
+
+it('saves the order alone', () => {
+  mount(current, [], { sort: cheapest });
+  click('save-as-button'); typeName('Cheap');
+  click('save-as-row-category'); click('save-as-row-onSale');
+  expect(get('save-as-add').getAttribute('aria-disabled')).toBe('true');
+  click('save-as-row-sort');
+  expect(get('save-as-add').getAttribute('aria-disabled')).not.toBe('true');
+  click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Cheap', NO_SAVED_FILTERS, undefined, cheapest]);
+});
+
+it.each<[string, ProductSort | null | undefined]>([
+  ['the usual order', { field: 'name', dir: 'asc' }], ['a null order', null], ['no order', undefined],
+  ['an order the list does not name', { field: 'stock', dir: 'desc' }],
+])('offers no order row for %s', (_, sort) => {
+  mount(current, [], { sort }); click('save-as-button');
+  expect(get('save-as-row-onSale')).toBeTruthy();
+  expect(sortRow()).toBeNull();
+});
+
+it('previews in the grid\'s order once ticked, and is unticked again after Cancel', () => {
+  mount({ ...current, onSale: false }, [], { sort: cheapest }); click('save-as-button');
+  const preview = () => Array.from(get('save-as-matches').parentElement!.children).slice(1).map((line) => line.textContent);
+  expect(preview()).toEqual(['Wine', 'Water', 'Tea', 'Coffee', 'Juice']);
+  click('save-as-row-sort');
+  expect(preview()).toEqual(['Milk', 'Juice', 'Coffee', 'Tea', 'Water']);
+  click('save-as-cancel'); click('save-as-button');
+  expect(ticks('save-as-row-sort')).toBe('false');
+});
+
+it('follows the grid\'s order while the sheet is open, and saves none once it is the usual one', () => {
+  const view = mount(current, [], { sort: cheapest });
+  const dearest: ProductSort = { field: 'price', dir: 'desc' };
+  click('save-as-button'); typeName('Dear'); click('save-as-row-sort');
+  view.rerender(bar(current, [], { sort: dearest }));
+  expect(screen.getByRole('checkbox', { name: /^Ordered by Price, high to low/ })).toBe(sortRow());
+  click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Dear', current, undefined, dearest]);
+  click('save-as-button'); typeName('Usual'); click('save-as-row-sort');
+  view.rerender(bar(current, [], { sort: { field: 'name', dir: 'asc' } }));
+  expect(sortRow()).toBeNull();
+  click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Usual', current]);
+});
 
 it('keeps an 80-character name on one line no wider than the bar, and says the whole name', async () => {
   const long = 'Sale drinks '.repeat(7).slice(0, 80);

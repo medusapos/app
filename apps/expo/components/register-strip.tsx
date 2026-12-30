@@ -25,7 +25,7 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
   const { session, terms, lastClosure, blind } = register;
   const open = session?.status === 'open';
   const active = open || session?.status === 'counting';
-  const equation = active && terms && blind !== true ? registerStripEquation(terms) : null;
+  const equation = active && terms && blind !== true ? registerStripEquation(terms, register.movements) : null;
   const closed = registerStripClosedFigures({ active, blind, lastClosure });
   const voids = terms?.voids ?? 0;
   const note = equation && terms ? [
@@ -58,15 +58,17 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
     <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
   </IconButton> : null;
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
+  // A pay-in's or pay-out's label carries what the cashier typed: one line, cut at the end, beside a whole amount.
+  const typed = (key: string) => key.startsWith('paid-');
   const figure = (key: string, op: string | null, label: string, value: string, tone = 'text-foreground') => phone
     ? <View key={key} testID={`register-strip-${key}`} className="flex-row items-center gap-2 rounded-md bg-muted px-2.5 py-1">
       <Text className="w-4 text-center font-semibold text-muted-foreground">{op ?? ''}</Text>
-      <Text className="flex-1 text-muted-foreground">{label}</Text>
-      <Text className={`text-right font-semibold tabular-nums ${tone}`}>{value}</Text>
+      <Text numberOfLines={typed(key) ? 1 : undefined} className="min-w-0 flex-1 text-muted-foreground">{label}</Text>
+      <Text className={`shrink-0 text-right font-semibold tabular-nums ${tone}`}>{value}</Text>
     </View> : <Fragment key={key}>
       {op ? <Text className="text-muted-foreground">{op}</Text> : null}
-      <View testID={`register-strip-${key}`} className="rounded-md bg-muted px-3 py-1">
-        <Text className="text-xs text-muted-foreground">{label}</Text>
+      <View testID={`register-strip-${key}`} className={`rounded-md bg-muted px-3 py-1 ${typed(key) ? 'max-w-[240px]' : ''}`}>
+        <Text numberOfLines={typed(key) ? 1 : undefined} className="text-xs text-muted-foreground">{label}</Text>
         <Text className={tone}>{value}</Text>
       </View>
     </Fragment>;

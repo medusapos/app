@@ -319,6 +319,34 @@ describe('register strip', () => {
     }
   });
 
+  it.each([390, 1024])('names a pay-in on one line and shows a late refund, never on a blind register, at %i px', (width) => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(width);
+    onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+    openRegister();
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    const zero = { amountMinor: 0, count: 0 };
+    const register = { ...useRegister().register,
+      terms: { floatMinor: 1000, cashSales: zero, cashRefunds: zero, lateCashRefunds: { amountMinor: 300, count: 1 },
+        paidIn: { amountMinor: 200, count: 1 }, paidOut: zero, noSales: 0, otherTenders: {}, sessionSalesMinor: 0, expected: { cash: 900 } },
+      movements: [{ id: 'm1', session_id: 's1', type: 'paid_in' as const, amountMinor: 200, reason: 'Change from the bank',
+        created_at_gmt: '2026-09-11T09:00:00Z' }] };
+    const view = render(<RegisterStrip register={register} ctx={ctx} />);
+    expect(screen.getByTestId('register-strip-equation').textContent).toBe(['Opening float', ctx.formatMoney('10.00'),
+      '+Cash sales · 0', ctx.formatMoney('0.00'), '−Late refunds · 1', ctx.formatMoney('3.00'),
+      '+Paid in · Change from the bank', ctx.formatMoney('2.00'), '=Expected', ctx.formatMoney('9.00')].join(''));
+    const chip = screen.getByTestId('register-strip-paid-in');
+    // react-native-web's numberOfLines={1}: one line that ends in an ellipsis.
+    const { whiteSpace, textOverflow } = getComputedStyle(within(chip).getByText('Paid in · Change from the bank'));
+    expect([whiteSpace, textOverflow]).toEqual(['nowrap', 'ellipsis']);
+    expect(getComputedStyle(within(chip).getByText(ctx.formatMoney('2.00'))).textOverflow).not.toBe('ellipsis');
+    if (width === 1024) expect(chip.getAttribute('data-class')?.split(' ')).toContain('max-w-[240px]');
+
+    view.rerender(<RegisterStrip register={{ ...register, blind: true }} ctx={ctx} />);
+    expect(screen.getByTestId('register-strip-status').textContent).toBe('Open');
+    expect(screen.getByTestId('register-strip').textContent).not.toMatch(/Change from the bank|Paid in|Late refunds/);
+  });
+
   it('shows Closed without an equation when there is no session', () => {
     mount();
     expect(screen.getByTestId('register-strip-status').textContent).toBe('Closed');
