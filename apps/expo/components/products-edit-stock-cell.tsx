@@ -15,7 +15,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const { id } = row, target = edit.targetOf(row), cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot, stock = snapshot?.stockOnHand;
   const [text, setText] = useState(''), [error, setError] = useState<string>();
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(false), [unread, setUnread] = useState(false);
   const [catalogue, setCatalogue] = useState({ snapshot, stock: row.stock, follow: false });
   const input = useRef<TextInput>(null), cancelling = useRef(false);
   const typed = useRef(false);
@@ -27,6 +27,11 @@ export function EditableStockCount({ row, edit, readOnly }: {
   useEffect(() => {
     if (notice?.kind === 'refused' && !entry.draft) setText(snapshotText);
   }, [notice, snapshotText]);
+  useEffect(() => {
+    if (stock) setUnread(false);
+    // Only the count's own read failed: the keypad goes with its number, so say so.
+    else if (cell?.phase === 'open' && entry.draft) { setUnread(true); setFocused(false); setText(''); entry.close(true); }
+  }, [cell?.phase, snapshot]);
   useSelectOnOpen(input, cell?.phase, text, snapshotText);
   if (snapshot !== catalogue.snapshot) {
     setCatalogue({ snapshot, stock: row.stock, follow: false });
@@ -43,7 +48,9 @@ export function EditableStockCount({ row, edit, readOnly }: {
     else if (count === stock.quantity && typed.current && catalogue.follow) changed(row.stock);
     else edit.commit(target, 'stockOnHand', count);
   };
-  if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
+  const problem = error ?? (unread ? 'Could not read this count from the store. Nothing was saved.' : undefined);
+  const alert = problem ? <Text role="alert" className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{problem}</Text> : null;
+  if (!target || !cell || (cell.phase === 'open' && !stock)) return unread ? <View className="w-full items-center gap-1">{readOnly}{alert}</View> : <>{readOnly}</>;
   const showText = cell.phase === 'saving' || (cell.phase === 'reading' && entry.draft) || (cell.phase === 'open' && (focused || error || notice || !catalogue.follow));
   const restore = () => { typed.current = false; setText(snapshotText); setError(undefined); };
   const change = (next: string) => { typed.current = true; setText(next); setError(undefined); return true; };
@@ -55,7 +62,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
       onOpen={() => {
         // A shown error has told the cashier the store's count, so typing over it is meant.
         entry.open(Number(error ? snapshotText : showText ? text : row.stockValue));
-        setFocused(true);
+        setFocused(true); setUnread(false);
         edit.open(target, 'stockOnHand');
       }}
       onText={next => entry.type() && change(next)}
@@ -73,7 +80,7 @@ export function EditableStockCount({ row, edit, readOnly }: {
       }}
       onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={() => commit()} onChangeText={next => { if (cell.phase === 'open') change(next); }} />}
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
-    {error ? <Text role="alert" className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
+    {alert}
     {notice ? <View role="alert" className="flex-row items-center justify-center gap-2" testID={`product-edit-stock-notice-${id}`}>
       <Text className="text-center text-xs">{noticeText(notice, fresh => fresh.stockOnHand?.quantity?.toLocaleString() ?? 'this value')}</Text>
       <Pressable role="button" accessibilityLabel="Dismiss" hitSlop={16}

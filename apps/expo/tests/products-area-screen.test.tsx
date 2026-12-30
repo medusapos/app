@@ -4494,12 +4494,12 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       await mountRead();
       const cell = await findCell(options.editProducts === false ? `product-${price ? 'regular-price' : 'stock'}-v1` : id);
       expect(cell.value).toBe(row);
-      /** The next read waits for the returned function: true lets it through, false fails it. */
-      const hold = () => {
+      /** The next read waits for the returned function: true lets it through, false fails the product's own read or only the count's. */
+      const hold = (countOnly = false) => {
         let settle!: (ok: boolean) => void;
         const answer = new Promise<void>((resolve, reject) => { settle = (ok) => (ok ? resolve() : reject(new Error('down'))); });
-        if (price) productEdit.read.mockImplementationOnce(() => answer.then(() => amount(6)));
-        else fetchMock.mockImplementationOnce(() => answer.then(() => Response.json({ variantId: 'v1', inventoryItemId: 'i1',
+        if (!countOnly) productEdit.read.mockImplementationOnce(() => answer.then(() => amount(6)));
+        if (!price) fetchMock.mockImplementationOnce(() => (countOnly ? answer : answer.catch(() => {})).then(() => Response.json({ variantId: 'v1', inventoryItemId: 'i1',
           location: { id: 'sloc_1', name: 'Main' }, stockedQuantity: 6 })));
         return (ok: boolean) => act(async () => { settle(ok); });
       };
@@ -4557,12 +4557,42 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       press(`${id}-keypad-key-7`);
       if (closed) await leaveCell(cell);
       await answer(false);
-      expect(line('notice')).toBeTruthy();
+      expect(line('notice')!.textContent).toBe('Could not read this product from the store.Dismiss');
+      expect(line('error')).toBeNull();
       if (!closed) await leaveCell(cell);
       expect(cell.value).toBe(row);
       await enterCell(cell);
       expect(cell.value).toBe(store);
       await leaveCell(cell);
+      expect(sent()).toEqual([]);
+    });
+
+    it.runIf(!price).each(['still open', 'already closed', 'without a key'])('says when only the count could not be read, keypad %s', async (when) => {
+      const { cell, hold, sent } = await start();
+      const answer = hold(true);
+      await enterCell(cell);
+      if (when !== 'without a key') press(`${id}-keypad-key-7`);
+      if (when === 'already closed') await leaveCell(cell);
+      await answer(false);
+      expect(screen.getByTestId('product-stock-v1').textContent).toBe(row);
+      expect(screen.queryByTestId(id)).toBeNull();
+      expect(line('notice')).toBeNull();
+      const said = when === 'without a key' ? undefined : 'Could not read this count from the store. Nothing was saved.';
+      expect(line('error')?.textContent).toBe(said);
+      expect(line('error')?.getAttribute('role')).toBe(said && 'alert');
+      // The price's keypad reads the product again, this time with its count.
+      const again = hold(true);
+      const priceCell = screen.getByTestId('product-edit-basePrice-v1');
+      await enterCell(priceCell);
+      expect(screen.getByTestId(id).textContent).toBe(row);
+      expect(line('error')?.textContent).toBe(said);
+      await again(true);
+      expect(line('error')).toBeNull();
+      expect(screen.getByTestId(id).textContent).toBe(store);
+      await leaveCell(priceCell);
+      await enterCell(screen.getByTestId(id));
+      expect(screen.getByTestId(`${id}-value`).textContent).toBe(store);
+      await leaveCell(screen.getByTestId(id));
       expect(sent()).toEqual([]);
     });
 
