@@ -27,17 +27,25 @@ vi.mock('../components/register-close', async () => ({
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
+/** The panel's line for a closure of today, 08:05 to 17:30 on this till's clock. */
+function panelLine(who: string) {
+  const now = new Date(), part = (options: Intl.DateTimeFormatOptions) => now.toLocaleDateString('en-GB', options);
+  return `Shop · Till · ${part({ weekday: 'short' })} ${now.getDate()} ${part({ month: 'short' })} 08:05–17:30 · ${who}`;
+}
+
 async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true, ownsEarlier = false, storeTill?: Record<string, number>) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
   vi.mocked(useNetworkOnline).mockReturnValue(online);
   const today = localDay(new Date()), timestamp = new Date().toISOString();
+  const openedAt = new Date(`${today}T08:05:00`).toISOString(), closedAt = new Date(`${today}T17:30:00`).toISOString();
+  localStorage.setItem(`medusapos.cashiers.${session.baseUrl}`, JSON.stringify({ 'ana@store.test': 'Ana', 'user-1': 'Ben' }));
   const local: Closure = { id: 'local', session_id: 'session', register_id: 'reg', store_key: session.baseUrl, business_day: today,
-    number: 2, opened_at: timestamp, closed_at: timestamp, counted: { cash: 1000 }, till_expected: { cash: 1000 },
+    number: 2, opened_at: openedAt, closed_at: closedAt, closed_by: 'ana@store.test', counted: { cash: 1000 }, till_expected: { cash: 1000 },
     expected: { cash: 1000 }, variance: { cash: 0 }, period_sales_total_minor: 0, period_refunds_total_minor: 0,
     perpetual_sales_total_minor: 0, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
-    software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0 };
+    software_version: 'test', breakdowns: { closed_by_name: 'ana@store.test' }, order_ids: [], movement_ids: [], print_count: 0 };
   await registerCollections(store.orders).closures.bulkUpsert([{ ...local, server_closure_id: 'stored' }, { ...local, id: 'pending', number: 3 }]);
   const businessDay = ownsEarlier ? dayBefore(today) : today;
   if (ownsEarlier) await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'local-earlier', number: 5,
@@ -48,7 +56,7 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
       commandId: 'close-applied', type: 'register.closure.submit', version: 1, payload: { closureId: 'applied' },
       createdAt: timestamp, updatedAt: timestamp, syncStatus }]);
   }
-  const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
+  const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt, closedAt, closedBy: 'user-1',
     businessDay, periodSalesTotalMinor: 0, tillExpected: storeTill ?? { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
   const yesterday = dayBefore(today);
   const held = { ...earlier, closureId: 'past-store', businessDay: yesterday, openedAt: `${yesterday}T09:00:00Z`, closedAt: `${yesterday}T18:00:00Z` };
@@ -107,7 +115,7 @@ it('opens the same stored row in the local sheet on contract 15 and the printabl
   fireEvent.click(screen.getByTestId('closure-row-local-open'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
   expect(screen.queryByTestId('closure-sheet')).toBeNull();
-  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 2 · Till');
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe(panelLine('Ana'));
   await screen.findByTestId('closure-panel-figures');
   fireEvent.click(screen.getByTestId('closure-panel-print'));
   expect(printClosure).toHaveBeenCalledTimes(1);
@@ -127,7 +135,7 @@ it('opens an earlier row by its store id and offers Print only for a locally hel
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
   await screen.findByTestId('closure-panel-figures');
   expect(fetchImpl.mock.calls.map(([url]) => url)).toContain('https://recount.test/tally/v1/closures/earlier');
-  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe(panelLine('Ben'));
   expect(screen.queryByTestId('closure-sheet')).toBeNull();
   expect(screen.queryByTestId('closure-panel-print')).toBeNull();
   fireEvent.click(screen.getByTestId('closure-panel-close'));
@@ -171,10 +179,11 @@ it('V3: Recount offers Print on today’s row but shows the earlier row’s corr
   await mount(16);
   fireEvent.click(screen.getByTestId('closure-row-local-recount'));
   expect(await screen.findByTestId('closure-panel-print')).toBeTruthy();
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe(panelLine('Ana'));
   fireEvent.click(screen.getByTestId('closure-panel-close'));
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
-  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe(panelLine('Ben'));
   expect((await screen.findByTestId('closure-panel-correction-1')).textContent).toContain('First count');
   expect(screen.queryByTestId('closure-panel-print')).toBeNull();
 });
@@ -251,7 +260,7 @@ it('V9: an earlier row that renders last still opens the store panel when presse
   await mount(16, true, undefined, 300);
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
-  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe(panelLine('Ben'));
 });
 
 it('V10: Recount on an earlier row this device closed prints its frozen local closure', async () => {

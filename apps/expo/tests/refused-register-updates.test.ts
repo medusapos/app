@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { RegisterCommand } from '@tallyui/pos';
 import { expect, it } from 'vitest';
-import { refusedRegisterUpdates } from '../lib/refused-register-updates';
+import { isTimeRefusal, refusedRegisterUpdates } from '../lib/refused-register-updates';
 
 const rejected: RegisterCommand = {
   key: 'movement:1', registerId: 'reg', seq: 1, commandId: 'cmd', type: 'register.movement.record', version: 1,
@@ -44,4 +46,24 @@ it('keeps a string movement id only for recorded movements', () => {
   expect(movement.movementId).toBe('m1');
   expect(transition).not.toHaveProperty('movementId');
   expect(invalid).not.toHaveProperty('movementId');
+});
+
+const outside = 'must be a time from 2020-01-01T00:00:00Z to 2026-12-31T09:00:00Z';
+it('marks only an update refused for its time, and keeps Retry for it', () => {
+  const rows = [
+    { code: 'invalid_payload', message: `createdAt ${outside}` },
+    { code: 'invalid_payload', message: `createdAt must be an RFC 3339 time with Z or an offset; payload.openedAt ${outside}; payload.closedAt ${outside}` },
+    { code: 'invalid_payload', message: 'payload.amountMinor: expected an integer' },
+    { code: 'internal_error', message: `createdAt ${outside}` },
+    { code: 'invalid_payload' } as RegisterCommand['error'], undefined,
+  ].flatMap((error) => refusedRegisterUpdates([{ ...rejected, error }], 'reg'));
+  expect(rows.map((row) => row.refusedForTime)).toEqual([true, true, undefined, undefined, undefined, undefined]);
+  expect(rows.every((row) => row.requeueable)).toBe(true);
+});
+
+it("knows the plugin's own words for a time outside the range", () => {
+  const source = readFileSync(path.resolve(__dirname, '../../../packages/medusa-plugin/src/workflows/client-time.ts'), 'utf8');
+  const words = [...source.matchAll(/`\$\{path\} (must be a time [^`]*)`/g)].map((match) => match[1]);
+  expect(words).toHaveLength(1);
+  expect(isTimeRefusal({ code: 'invalid_payload', message: `createdAt ${words[0].replace('${bound}', '2026-12-31T09:00:00Z')}` })).toBe(true);
 });

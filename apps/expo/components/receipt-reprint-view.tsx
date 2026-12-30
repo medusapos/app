@@ -79,7 +79,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
         : Platform.OS !== 'web' && templateId === 'gift' ? <GiftReceiptPreview receipt={receipt} />
         : Platform.OS !== 'web' && paper ? <NativeThermalReceipt receipt={receipt} paper={paper} />
         : <View ref={receiptRef}>
-          <Receipt receipt={receipt} posOrder={posOrder} taxLabel={(ppm) => taxLabelFor(taxLabels, ppm)} formatDate={formatReceiptDate} actions={false} />
+          <Receipt itemLayout="columns" receipt={receipt} posOrder={posOrder} taxLabel={(ppm) => taxLabelFor(taxLabels, ppm)} formatDate={formatReceiptDate} actions={false} />
         </View>}</ReceiptZoom>
     </View>
     {page ?

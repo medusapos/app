@@ -396,7 +396,7 @@ describe('a close while a sale saves', () => {
     expect(record).toHaveBeenCalledOnce();
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale has not been saved yet\./)).toBeTruthy();
     expect(screen.queryByTestId('register-count')).toBeNull();
     expect((await registerCollections(store.orders).sessions.findOne(session.id).exec())!.status).toBe('open');
     expect(await closures()).toEqual([]);
@@ -413,7 +413,7 @@ describe('a close while a sale saves', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/^A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/^A sale has not been saved yet\./)).toBeTruthy();
     expect(screen.queryByTestId('register-count')).toBeNull();
     expect((await registerCollections(store.orders).sessions.findOne(session.id).exec())!.status).toBe('open');
     await act(async () => { release(); });
@@ -431,7 +431,7 @@ describe('a close while a sale saves', () => {
     // While the failed save is pending, the close is refused.
     let panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale has not been saved yet\./)).toBeTruthy();
     await dismiss(panel);
     expect(await closures()).toEqual([]);
     await act(async () => { fireEvent.click(button('Retry')); });
@@ -488,8 +488,8 @@ describe('the app\'s own guards', () => {
     await waitFor(() => expect(ctx.register.session?.id).toBe(session.id));
     const leg = (id: string, amountMinor: number): Payment => ({ id, method: 'cash', amountMinor, status: 'captured',
       takenAt: new Date().toISOString(), sessionId: session.id });
-    const clearFirst = ctx.setLiveSale(() => ({ saleId: 'first', takenLegs: [leg('first', 300)], saving: false, cashRoundings: [] }));
-    ctx.setLiveSale(() => ({ saleId: 'second', takenLegs: [leg('second', 900)], saving: false, cashRoundings: [] }));
+    const clearFirst = ctx.setLiveSale(() => ({ saleId: 'first', takenLegs: [leg('first', 300)], outsideSessionLegs: [], saving: false, cashRoundings: [] }));
+    ctx.setLiveSale(() => ({ saleId: 'second', takenLegs: [leg('second', 900)], outsideSessionLegs: [], saving: false, cashRoundings: [] }));
     clearFirst();
     await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10900 } }); });
     expect(await onlyClosure()).toMatchObject({ expected: { cash: 10900 }, variance: { cash: 0 } });

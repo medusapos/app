@@ -24,7 +24,7 @@ vi.mock('@tallyui/pos', async (original) => {
   const actual = await original<typeof import('@tallyui/pos')>();
   return { ...actual, useSale: (...args: Parameters<typeof useSale>) => (sale = actual.useSale(...args)) };
 });
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { setParams: vi.fn() }, Stack: { Screen: () => null } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('../lib/register-context', async (original) => ({ ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn() }));

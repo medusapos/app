@@ -555,7 +555,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onSaved: field => { if (field === 'customerNote') void store.refresh(openStore.id); else setOrderEdits(n => n + 1); },
       } : undefined}
       receiptEmail={receiptEmail}
-      refundOrder={storeSheetRefund.order} refunds={refundsCollection(localOrders)}
+      refundOrder={storeSheetRefund.order} refundOrderFromThisCopy={storeSheetRefund.fromThisCopy} refunds={refundsCollection(localOrders)}
       refundDetails={storeSheetRefund.details} onRetryRefundDetails={storeSheetRefund.retry}
       refundStamps={storeRefundStamps}
       {...(openStore && orderViewAddresses({ kind: 'store', key: openStore.id, order: openStore }, store.addresses))}

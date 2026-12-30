@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
-import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
+import { buildClosureDocument, createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
+import { closureReportHtml } from './closure-print';
 import { fetchClosureHistory, type ClosureHistoryEntry } from './closure-history';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -94,6 +95,23 @@ describe('closureTableRow', () => {
     const row = closure({ business_day: undefined, closed_at: new Date(2026, 10, 8, 23, 30).toISOString() });
     expect(closureTableRow(row, {}).day).toBe('2026-11-08');
     expect(closureTableRow({ ...row, business_day: '' }, {}).day).toBe('2026-11-08');
+  });
+});
+
+describe('closurePanelLine', () => {
+  const ctx = closureContext('EUR', { name: 'Shop' });
+  const at = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).toISOString();
+  const row = { openedAt: at(7, 2, 17), closedAt: at(7, 2, 26), registerName: 'Till 1', cashierName: 'Brenda' };
+  it.each([
+    ['same day', {}, 'US Store', 'US Store · Till 1 · Sat 7 Nov 02:17–02:26 · Brenda'],
+    ['over midnight', { openedAt: at(6, 22, 5) }, 'US Store', 'US Store · Till 1 · 6 Nov 2026 22:05 → 7 Nov 2026 02:26 · Brenda'],
+    ['no cashier', { cashierName: '—' }, 'US Store', 'US Store · Till 1 · Sat 7 Nov 02:17–02:26'],
+    ['no register', { registerName: '—' }, 'US Store', 'US Store · Sat 7 Nov 02:17–02:26 · Brenda'],
+    ['no store name', {}, '', 'Till 1 · Sat 7 Nov 02:17–02:26 · Brenda'],
+    ['no opening time', { openedAt: '' }, 'US Store', 'US Store · Till 1 · Sat 7 Nov 02:26 · Brenda'],
+    ['an unreadable opening time', { openedAt: 'soon' }, 'US Store', 'US Store · Till 1 · Sat 7 Nov 02:26 · Brenda'],
+  ])('%s', (_, change, storeName, line) => {
+    expect(closurePanelLine({ ...row, ...change }, storeName, ctx)).toBe(line);
   });
 });
 
@@ -194,6 +212,16 @@ describe('closureDayHeading', () => {
     expect(heading).toContain('7 Nov');
     expect(heading).toContain('2026');
   });
+});
+
+it('names payments taken outside a session on the printed closing report with the labels of the app', () => {
+  const ctx = closureContext('EUR', { name: 'X' });
+  const paid = { payment_id: 'p1', sale_id: 'S-1', method: 'cash', amount_minor: 1250, taken_at: '2026-11-10T07:30:00.000Z', counted: true };
+  const taken_outside_session = [paid, { ...paid, payment_id: 'p2', sale_id: 'S-2', method: 'external', counted: false, discarded: true }];
+  const html = closureReportHtml(buildClosureDocument(closure({ breakdowns: { taken_outside_session } }), ctx), ctx);
+  for (const text of ['Cash taken outside a session S-1', 'Payment taken outside a session S-2', '· Counted in this session<',
+    '· Not counted in this session; The sale was discarded<']) expect(html).toContain(text);
+  expect(html).not.toContain('undefined');
 });
 
 describe('closureDayTotal', () => {

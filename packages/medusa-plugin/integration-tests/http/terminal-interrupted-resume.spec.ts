@@ -635,17 +635,21 @@ medusaIntegrationTestRunner({
       expect(await medusa(sale)).toEqual(refunds)
     })
 
-    it.each(['started but unpaid', 'paid only in Stripe', 'unstarted'])('P14 leaves an interrupted refund untouched on resend (%s)', async state => {
+    it.each(['started but unpaid', 'paid only in Stripe', 'unstarted'])('P14 parks an interrupted refund on resend once its payment is refused, and moves nothing (%s)', async state => {
       const sale = await sell(3, 400, 800)
       const item = state === 'unstarted' ? await failedReceive(sale) : state === 'paid only in Stripe' ? await loseThis(sale) : await never(sale)
       await interrupt(item)
       await refuseCash(sale)
-      const before = await snapshot(sale), entry = await ledger(item.id)
-      expect(await paidOut(sale)).toBe(state === 'paid only in Stripe' ? 400 : 0)
+      const paid = state === 'paid only in Stripe' ? 400 : 0
+      const reason = state === 'unstarted' ? 'payment_provider' : 'money_unconfirmed'
+      const before = await snapshot(sale)
+      expect(await paidOut(sale)).toBe(paid)
       expect(await medusa(sale)).toHaveLength(0)
-      expect(await send(item)).toEqual({ code: 'in_progress', id: item.id })
-      expect(await snapshot(sale)).toEqual(before)
-      expect(await ledger(item.id)).toEqual(entry)
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', id: item.id, reason })
+      await checkResend(sale, item, paid, 0, 'needs_admin', reason)
+      const after = await snapshot(sale)
+      expect({ ...after, tally: [], commands: [] }).toEqual({ ...before, tally: [], commands: [] })
+      expect(after.tally).toEqual(before.tally.map(part => ({ ...part, status: 'needs_admin', updated_at: expect.any(Date) })))
     })
 
     it.each(['parked', 'interrupted'])('P15 finishes a stock-only return on a refused provider (%s)', async state => {

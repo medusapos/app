@@ -4,7 +4,7 @@ import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { Subject } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import {
@@ -15,6 +15,7 @@ import {
   type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { outcomeMessage, REFUND_IN_PROGRESS } from '../components/order-refund-dialog';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
@@ -155,6 +156,10 @@ it('restarts the refund toast timeout, dismisses the text, and clears the timer 
     unmount();
     expect(vi.getTimerCount()).toBe(timers);
   } finally { vi.useRealTimers(); }
+});
+
+it('shows the message of a refund that was not sent because of another refund', () => {
+  expect(outcomeMessage({ kind: 'refunded_since', message: 'This refund was not sent.' })).toBe('This refund was not sent.');
 });
 
 describe('Refund tax by rate (X3, ADR-097)', () => {
@@ -1077,7 +1082,7 @@ describe('needs_admin (#545)', () => {
     reason(form);
     await submit(form);
     fireEvent.click(await screen.findByTestId('refund-needs-admin-check-again'));
-    expect((await screen.findByTestId('order-refund-error')).textContent).toBe("The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. Don't refund the customer another way meanwhile.");
+    expect((await screen.findByTestId('order-refund-error')).textContent).toBe("The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. If they find no refund there, retry here again. Don't refund the customer another way until this till shows how the refund ended.");
     expect(screen.getByTestId('refund-needs-admin-line').textContent).toBe(refundNeedsAdminLine('money_unconfirmed'));
     expect(screen.getByTestId('refund-needs-admin-message').textContent).toBe('Store response');
     expect(screen.queryByTestId('order-refund-confirm')).toBeNull();
@@ -1449,6 +1454,92 @@ describe('Resume and records (#642)', () => {
     expect(send).toHaveBeenCalledTimes(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('A refund this till could not save', () => {
+  const RAW = 'RxDB: the disk is full';
+  // The real collection refuses its next insert, or its next change of a record, through RxDB's own hooks.
+  const failOnce = (write: 'preInsert' | 'preSave') => {
+    let failed = false;
+    refunds[write](() => { if (!failed) { failed = true; throw new Error(RAW); } }, false);
+  };
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => warn.mockRestore());
+  const expectNotSaved = async (testID: string) => {
+    expect((await screen.findByTestId(testID)).textContent).toBe(
+      'This till could not save the refund, so it may or may not have gone through. Try again here before you refund it any other way.');
+    expect(document.body.textContent).not.toContain(RAW);
+    expect(warn).toHaveBeenCalledWith('Could not save the refund:', expect.objectContaining({ message: RAW }));
+  };
+
+  it('the form: a record that could not be written sends nothing, and the next press refunds once', async () => {
+    failOnce('preInsert');
+    send.mockImplementation(async (batch) => applied(batch));
+    render(sheet());
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    await expectNotSaved('refund-error');
+    expect(send).not.toHaveBeenCalled();
+    expect(await refunds.count().exec()).toBe(0);
+    await submit(form);
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await refunds.findOne().exec())?.toJSON()).toMatchObject({ commandId: sent().id, status: 'applied' });
+  });
+
+  it('the form: an applied answer that could not be written hands the next press to the unanswered refund', async () => {
+    failOnce('preSave');
+    send.mockImplementation(async (batch) => applied(batch));
+    render(sheet());
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    await expectNotSaved('refund-error');
+    await submit(form);
+    expect((await screen.findByTestId('order-refund-error')).textContent).toBe(REFUND_IN_PROGRESS);
+    expect(screen.queryByTestId('refund-modal')).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await refunds.findOne().exec())?.toJSON()).toMatchObject({ commandId: sent().id, status: 'pending' });
+  });
+
+  it('the unanswered refund: an answer that could not be written settles on the next press of the same command', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' }).mockImplementation(async (batch) => applied(batch));
+    render(sheet());
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    failOnce('preSave');
+    fireEvent.click(await screen.findByTestId('order-refund-confirm'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await waitFor(() => expectNotSaved('order-refund-error'));
+    fireEvent.click(screen.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('order-refund-dialog')).toBeNull());
+    expect(send.mock.calls.map(([batch]) => batch[0].id)).toEqual([sent().id, sent().id, sent().id]);
+    expect((await refunds.find().exec()).map((doc) => doc.toJSON())).toMatchObject([{ commandId: sent().id, status: 'applied' }]);
+  });
+
+  it('the unanswered refund: a refund still out under another command says so, and nothing is sent', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    render(sheet());
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const confirm = await screen.findByTestId('order-refund-confirm');
+    const held = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    const findOne = vi.spyOn(refunds, 'findOne')
+      .mockReturnValueOnce({ exec: async () => ({ status: held.status, toJSON: () => ({ ...held, commandId: 'cmd-other' }) }) } as never);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getByTestId('order-refund-error').textContent).toBe(REFUND_IN_PROGRESS));
+    findOne.mockRestore();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

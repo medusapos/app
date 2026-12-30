@@ -58,6 +58,7 @@ const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's 
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
 // The till shows this to whoever sends the command, also to a manager.
 const FORBIDDEN_FINAL_MESSAGE = 'The login that sent this refund may not refund. Nothing was paid back. A manager must make the refund again.'
+const PARK_UNRECORDED_MESSAGE = "This refund was parked, but the park did not reach the ledger. Check the order's Medusa refunds, then use tally-ledger-resolve resume or apply."
 const sessionClosedMessage = (id: string) =>
   `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Do not pay the customer yet: they may already have this money. Compare the payment provider's own records with the order's refunds in Medusa, check whether the customer was paid another way, and work out what they are still owed. If Medusa shows this refund, or they are still owed all of it, use tally-ledger-resolve move to take it to an open session. If a part of it is already recorded, move is refused: see medusapos/app#1494.`
 
@@ -174,15 +175,18 @@ function failedOutcome(container: MedusaContainer, id: string, error: Error): Ex
 
 export interface RefundRefusalOutcome { ok: false; code: string; message: string; data?: Record<string, unknown> }
 
+// A refusal's advice for a refund that never began; a begun one could be paid twice by it, so its parked text leaves it out.
+const REFUND_IN_ADMIN = ' Refund it in Medusa Admin.'
+
 /** The order.refund order checks that need no session or lock (the refund command and the refund quote). */
 export function orderRefundRefusal(order: RefundOrder, payload: RefundPayloadWithRounding): RefundRefusalOutcome | null {
   if (order.state) return { ok: false, code: 'order_state', message: `This order is ${order.state}.`, data: { state: order.state } }
   const refused = refusedPayment(order)
-  if (refused) return { ok: false, code: 'order_state', message: `This sale was paid through ${refused.providerId}, which the till can't refund. Refund it in Medusa Admin.`, data: { paymentProvider: refused.providerId } }
+  if (refused) return { ok: false, code: 'order_state', message: `This sale was paid through ${refused.providerId}, which the till can't refund.${REFUND_IN_ADMIN}`, data: { paymentProvider: refused.providerId } }
   if (!order.tillId && payload.destination !== 'original_method') return { ok: false, code: 'order_state',
     message: 'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', data: { reason: 'own_payment_only' } }
   if (order.otherChannel) {
-    if (payload.lines.length && !order.locationId) return { ok: false, code: 'order_state', message: "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back. Refund it in Medusa Admin.", data: { reason: 'no_stock_location' } }
+    if (payload.lines.length && !order.locationId) return { ok: false, code: 'order_state', message: `This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back.${REFUND_IN_ADMIN}`, data: { reason: 'no_stock_location' } }
   }
   return null
 }
@@ -346,7 +350,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
     }
     // A crash between parks can leave the command running after the refund was parked.
     if (row?.status === 'needs_admin' && row.command_id === id) {
-      return parkRefund(container, { id, row, trx }, 'park', "This refund was parked, but the park did not reach the ledger. Check the order's Medusa refunds, then use tally-ledger-resolve resume or apply.", 'park_unrecorded')
+      return parkRefund(container, { id, row, trx }, 'park', PARK_UNRECORDED_MESSAGE, 'park_unrecorded')
     }
     if (row?.status === 'needs_admin') return busy
     if (row?.status === 'applied') {
@@ -382,7 +386,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
 }
 
 async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: string; row: RefundRow; trx: Knex.Transaction },
-  step: string, message: string, reason?: 'refund_unrecorded' | 'session_closed' | 'park_unrecorded' | 'money_unconfirmed' | 'goods_returned'): Promise<Run> {
+  step: string, message: string, reason?: 'refund_unrecorded' | 'session_closed' | 'park_unrecorded' | 'money_unconfirmed' | 'goods_returned' | 'payment_provider'): Promise<Run> {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -443,6 +447,37 @@ async function paymentRefusalMessageForResume(db: Knex, row: RefundRow, order: R
     "What can be recorded, and how: see payment_provider in the plugin's README."
   if (outside.length) return { step: 'payment', reason: 'refund_unrecorded' as const, message }
   return closed ? { step: 'session', reason: 'session_closed' as const, message } : { step: 'payment', reason: 'payment_provider' as const, message }
+}
+
+/**
+ * Parks a begun refund that was interrupted and whose order the till can't refund any more, so a manager can finish or end it.
+ * It moves no money and no stock. A run that is still going holds the order lock or a fresh claim; then nothing is written.
+ */
+async function parkRefusedRefund(container: MedusaContainer, id: string, payload: RefundPayloadWithRounding) {
+  const { orderId } = payload
+  const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+  await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction(async trx => {
+    if (!await takeOrderLock(trx, orderId)) return
+    if (!await ledger.takeOverStaleClaim(id)) return
+    // The refund may have finished, or the order may be refundable again, since the first read.
+    const row: RefundRow | undefined = await trx('tally_refund').where({ command_id: id, order_id: orderId }).first()
+    const order = await loadRefundOrder(container, orderId)
+    const refusal = order && orderRefundRefusal(order, payload)
+    if (!row || row.status === 'applied' || !order || !refusal) return
+    const ctx = { id, row, trx }
+    if (row.status === 'needs_admin') return parkRefund(container, ctx, 'park', PARK_UNRECORDED_MESSAGE, 'park_unrecorded')
+    let unconfirmedMoney = row.medusa_refunds.length ? row.medusa_refunds.some(part => part.startedAt && !part.refundId)
+      : !!row.money_started_at && !row.medusa_refund_id
+    const payment = await paymentRefusalMessageForResume(trx, row, order).catch(() => { unconfirmedMoney = true })
+    if (payment) return parkRefund(container, ctx, payment.step, payment.message, payment.reason)
+    return parkRefund(container, ctx, 'order', `Refund ${row.id} began, was interrupted, and its order can't be refunded at the till any more: ${refusal.message.replace(REFUND_IN_ADMIN, '')} ` +
+      "Look at the order's refunds in Medusa Admin first: cancelling an order there refunds its payments. " +
+      "A card payment is really paid back; for a manual payment that is only a record. Do not pay the customer until this refund is settled. " +
+      `Run tally-ledger-resolve ${id} resume: it finishes the refund, or says what stops it. ` +
+      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${id} end <who> <reason>. After that, pay by hand only what the customer is still owed. ` +
+      "If neither command can settle it, read about interrupted refunds in the plugin's README before anyone pays the customer.",
+    unconfirmedMoney ? 'money_unconfirmed' : undefined)
+  })
 }
 
 async function repaymentRefusal(container: MedusaContainer, trx: Knex.Transaction, order: RefundOrder, refundId: string): Promise<string | null> {
@@ -834,6 +869,8 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
           if (!MedusaError.isMedusaError(error) || error.type !== MedusaError.Types.CONFLICT) throw error
         }
       }
+      // The answer for a parked command replaces this one in the reply.
+      if (!recordOnly && refusal) await parkRefusedRefund(container, id, payload)
       return { kind: 'in_progress', id }
     }
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)

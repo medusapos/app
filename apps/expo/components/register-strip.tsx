@@ -4,7 +4,7 @@ import { AppText as Text } from './app-text';
 import { ChevronRightIcon, IconButton } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import type { RegisterContextValue } from '../lib/register-context';
-import { registerStripEquation } from '../lib/register-strip';
+import { registerStripClosedFigures, registerStripEquation } from '../lib/register-strip';
 import { closedByName, closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/reports';
 import { RegisterPanelSheet } from './register';
 
@@ -26,6 +26,7 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
   const open = session?.status === 'open';
   const active = open || session?.status === 'counting';
   const equation = active && terms && blind !== true ? registerStripEquation(terms) : null;
+  const closed = registerStripClosedFigures({ active, blind, lastClosure });
   const voids = terms?.voids ?? 0;
   const note = equation && terms ? [
     terms.noSales > 0 ? `${terms.noSales} ${terms.noSales === 1 ? 'no-sale' : 'no-sales'}` : '',
@@ -40,7 +41,7 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
     : closedAt ? `Closed ${closedAt.time} · ${closedBy ?? 'Cashier'}` : null;
   const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
-  const status = <View className="flex-row flex-wrap items-center gap-2">
+  const status = <View className="min-w-0 flex-row flex-wrap items-center gap-2">
     <Text testID="register-strip-name" className="font-semibold text-foreground">{registerName || 'Register'}</Text>
     <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted-foreground'}`} />
     <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
@@ -52,12 +53,30 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
       {varianceLabel(variance, ctx)}
     </Text>
   </Text> : null;
+  const chevron = onOpenClosures ? <IconButton testID="register-strip-open-closures" accessibilityRole="button"
+    accessibilityLabel="Open closures" variant="ghost" onPress={onOpenClosures}>
+    <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
+  </IconButton> : null;
+  const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
+  const figure = (key: string, op: string | null, label: string, value: string, tone = 'text-foreground') => phone
+    ? <View key={key} testID={`register-strip-${key}`} className="flex-row items-center gap-2 rounded-md bg-muted px-2.5 py-1">
+      <Text className="w-4 text-center font-semibold text-muted-foreground">{op ?? ''}</Text>
+      <Text className="flex-1 text-muted-foreground">{label}</Text>
+      <Text className={`text-right font-semibold tabular-nums ${tone}`}>{value}</Text>
+    </View> : <Fragment key={key}>
+      {op ? <Text className="text-muted-foreground">{op}</Text> : null}
+      <View testID={`register-strip-${key}`} className="rounded-md bg-muted px-3 py-1">
+        <Text className="text-xs text-muted-foreground">{label}</Text>
+        <Text className={tone}>{value}</Text>
+      </View>
+    </Fragment>;
 
   // v2's three rows: Register and Last closure on the left with the action and › at the top right, the chips below.
+  // On a phone the action and › are the card's last row, as v2's till-actions, clear of the cashier's line.
   return <><View testID="register-strip" className="gap-3 rounded-lg border border-border bg-card p-4">
     <View testID="register-strip-header" className="flex-row items-center gap-4">
       {/* A phone has no other way to the last closure's panel and its re-approval card while the register is closed. */}
-      <View className="flex-1 gap-1">
+      <View className="min-w-0 flex-1 gap-1">
         {showPanel ? <Pressable testID="register-strip-open-panel" accessibilityRole="button"
           accessibilityHint="Opens the register panel" className={last ? 'min-h-11 -mt-6 pt-6' : undefined}
           onPress={() => setPanelOpen(true)}>
@@ -66,24 +85,14 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
         {lastClosure && onOpenLastClosure ? <Pressable accessibilityRole="button" accessibilityLabel={`Open closure #${lastClosure.number}`}
           className="min-h-11 -mb-6 pb-6" onPress={onOpenLastClosure}>{last}</Pressable> : last}
       </View>
-      {action || onOpenClosures ? <View className="shrink-0 flex-row items-center gap-2">
+      {!phone && (action || onOpenClosures) ? <View className="shrink-0 flex-row items-center gap-2">
         {action}
-        {onOpenClosures ? <IconButton testID="register-strip-open-closures" accessibilityRole="button" accessibilityLabel="Open closures"
-          variant="ghost" onPress={onOpenClosures}>
-          <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
-        </IconButton> : null}
+        {chevron}
       </View> : null}
     </View>
     {/* WCPOS v2's reports/till-strip.tsx keeps each sign in its till-ledger row on phones. */}
     {equation && phone ? <View testID="register-strip-equation" className="gap-1">
-      {equation.chips.map((chip) => <View key={chip.key} testID={`register-strip-${chip.key}`}
-        className="flex-row items-center gap-2 rounded-md bg-muted px-2.5 py-1">
-        <Text className="w-4 text-center font-semibold text-muted-foreground">{chip.op ?? ''}</Text>
-        <Text className="flex-1 text-muted-foreground">{chip.label}</Text>
-        <Text className="text-right font-semibold tabular-nums text-foreground">
-          {ctx.formatMoney(minorToDecimal(chip.amountMinor, ctx.exponent))}
-        </Text>
-      </View>)}
+      {equation.chips.map((chip) => figure(chip.key, chip.op, chip.label, money(chip.amountMinor)))}
       <View testID="register-strip-expected" className="flex-row items-center gap-2 rounded-md bg-primary px-2.5 py-1">
         <Text className="w-4 text-center font-semibold text-primary-foreground">=</Text>
         <Text className="flex-1 text-primary-foreground">Expected</Text>
@@ -92,22 +101,26 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
         </Text>
       </View>
     </View> : equation ? <View testID="register-strip-equation" className="flex-row flex-wrap items-center justify-end gap-2">
-      {equation.chips.map((chip) => <Fragment key={chip.key}>
-        {chip.op ? <Text className="text-muted-foreground">{chip.op}</Text> : null}
-        <View testID={`register-strip-${chip.key}`} className="rounded-md bg-muted px-3 py-1">
-          <Text className="text-xs text-muted-foreground">{chip.label}</Text>
-          <Text className="text-foreground">{ctx.formatMoney(minorToDecimal(chip.amountMinor, ctx.exponent))}</Text>
-        </View>
-      </Fragment>)}
+      {equation.chips.map((chip) => figure(chip.key, chip.op, chip.label, money(chip.amountMinor)))}
       <Text className="text-muted-foreground">=</Text>
       <View testID="register-strip-expected" className="rounded-md bg-primary px-3 py-1">
         <Text className="text-xs text-primary-foreground">Expected</Text>
         <Text className="text-primary-foreground">{ctx.formatMoney(minorToDecimal(equation.expectedMinor, ctx.exponent))}</Text>
       </View>
     </View> : null}
+    {closed ? <View testID="register-strip-closed-figures" className={phone ? 'gap-1' : 'flex-row flex-wrap items-center justify-end gap-2'}>
+      {figure('closed-expected', null, 'Expected', money(closed.expectedMinor))}
+      {figure('closed-counted', '·', 'Counted', money(closed.countedMinor))}
+      {figure('closed-result', '=', 'Drawer result', varianceLabel(closed.varianceMinor, ctx),
+        closed.varianceMinor === 0 ? undefined : closed.varianceMinor < 0 ? 'text-destructive' : 'text-success')}
+    </View> : null}
     {note ? <Text testID="register-strip-note" className="text-right text-sm text-muted-foreground">
       {note}
     </Text> : null}
+    {phone && (action || chevron) ? <View className="flex-row items-center gap-2">
+      <View className="min-w-0 flex-1 items-start">{action}</View>
+      {chevron}
+    </View> : null}
   </View>
   {/* Reports has no connection state of its own; the re-approval dialog checks the store is reachable itself. */}
   {showPanel ? <RegisterPanelSheet currency={panel.currency} store={panel.store} online open={panelOpen}

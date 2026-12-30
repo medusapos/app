@@ -61,6 +61,28 @@ export function withTaxPercents(order: StoreOrder): StoreOrder {
     label: taxNameWithPercent(/^([\d.]+%)?$/.test(line.label) ? 'Tax' : line.label, line.ratePpm) })) };
 }
 
+// The lines' live figures, which the list copy and the reread both carry, in any order of the lines.
+const liveLinesKey = (order: StoreOrder) =>
+  order.lines.map((line) => JSON.stringify([line.id, line.quantity, line.totalMinor, line.taxMinor])).sort().join();
+// The lines as ordered: a return leaves them as they are, an edit changes them.
+const orderedLinesKey = (order: StoreOrder) => order.lines.map((line) => JSON.stringify([line.id, line.quantity])).sort().join();
+
+// The order to draw: the list copy with each line's sold figures from the reread of the same order (Medusa's live line
+// totals shrink on a return). TallyUI restores the sale from them; everything else stays the list copy's. The two are read at
+// different times: after an edit in between, or when the reread is the older one, the list copy itself is drawn. A reread
+// started from this list copy (`fromThisCopy`) is no older, so its live figures may differ: a return since.
+export function withSoldFigures(order: StoreOrder, reread?: StoreOrder | null, fromThisCopy = false): StoreOrder {
+  if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;
+  if (orderedLinesKey(order) !== orderedLinesKey(reread)) return order;
+  if (!fromThisCopy && liveLinesKey(order) !== liveLinesKey(reread)) return order;
+  const read = new Map(reread.lines.map((line) => [line.id, line]));
+  return { ...order, lines: order.lines.map((line) => {
+    const { soldTotalMinor, soldTaxMinor, returnedQuantity, taxLines } = read.get(line.id) ?? {};
+    return { ...line, ...(soldTotalMinor !== undefined ? { soldTotalMinor } : {}), ...(soldTaxMinor !== undefined ? { soldTaxMinor } : {}),
+      ...(returnedQuantity !== undefined ? { returnedQuantity } : {}), ...(taxLines ? { taxLines } : {}) };
+  }) };
+}
+
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.
 export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: ReadonlyMap<string, string>): ReturnType<typeof receiptDetailFigures> {
   const receipt = buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: '' });
@@ -120,9 +142,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const filterFields = useMemo(() => ordersScreenFilterFields(storeOrderFilters(session.capabilities)), [session.capabilities]);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
-  // Register queries and searches containing a non-digit carry capabilities (TallyUI#2805, plugin contract 26
-  // matches line items). From contract 29, exactly 8 digits also carry capabilities for receipt references.
-  // Guest queries also carry capabilities from contract 34.
+  // Every list without search words carries capabilities, so returned orders come with their sold figures (contract 7).
+  // So do register and guest queries, searches containing a non-digit (TallyUI#2805, plugin contract 26 matches line
+  // items) and, from contract 29, exactly 8 digits for receipt references. Other digits-only searches go without, or they
+  // would take another route; a returned order found that way keeps Medusa's lower live total.
   const registerContext = useMemo<SyncContext>(() => ({ ...context, capabilities: session.capabilities }),
     [context, session.capabilities]);
   const [debounced, setDebounced] = useState(search.trim());
@@ -245,7 +268,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return;
     }
     const filterQuery = orderFiltersQuery(filters, 'device');
-    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
+    const readPage = (page: number, perPage: number) => listOrders(!debounced || filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {
@@ -399,14 +422,17 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 // Reread the open order with capabilities for refund lines at contract 6, and for sold figures and returned quantities
 // at 7 even without a till refund. Until the first read arrives or if it fails, the form refuses any missing figures on the
 // list copy. A failed reread keeps the last good read, so an open refund form keeps the cashier's entries (#647).
+// A list copy whose lines changed (an edit in Medusa Admin) reads again, as another refund does.
+// `fromThisCopy`: the read in use was started while the list copy had the live figures it has now (withSoldFigures).
 export function useStoreOrderWithRefundLines(session: Session, storeOrder: StoreOrder | null, appliedCount: number) {
   const connector = useMemo(() => createPosConnector(), []);
   const id = storeOrder?.id;
   const refundCount = storeOrder?.refunds.length ?? 0;
   const contract = session.capabilities?.pluginContract ?? 0;
   const wanted = !!id && (contract >= PARTIAL_REFUND_PLUGIN_CONTRACT || (refundCount > 0 && contract >= REFUND_LINES_PLUGIN_CONTRACT));
-  const key = `${id}\n${refundCount}\n${appliedCount}`;
-  const [read, setRead] = useState<StoreOrder | null>(null);
+  const linesKey = storeOrder ? liveLinesKey(storeOrder) : '';
+  const key = `${id}\n${refundCount}\n${appliedCount}\n${linesKey}`;
+  const [read, setRead] = useState<{ order?: StoreOrder; linesKey: string }>({ linesKey: '' });
   const [status, setStatus] = useState<{ id: string; details: 'loading' | 'failed' }>();
   const [retries, setRetries] = useState(0);
   useEffect(() => {
@@ -417,7 +443,7 @@ export function useStoreOrderWithRefundLines(session: Session, storeOrder: Store
     getOrders({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token),
       capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {
       if (controller.signal.aborted) return;
-      setRead(orders.find((order) => order.id === id) ?? null);
+      setRead({ order: orders.find((order) => order.id === id), linesKey });
       setStatus(undefined);
     }, () => {
       // The last good read stays; the store refuses an offer it has since outdated (amount_mismatch / quantity_exceeds).
@@ -426,7 +452,7 @@ export function useStoreOrderWithRefundLines(session: Session, storeOrder: Store
     // A newer read aborts this one, and its late answer is dropped.
     return () => controller.abort();
   }, [connector, wanted, id, key, session.baseUrl, session.token, session.capabilities, retries]);
-  const order = wanted && storeOrder && read?.id === storeOrder.id ? read : storeOrder;
+  const order = wanted && storeOrder && read.order?.id === storeOrder.id ? read.order : storeOrder;
   const details = wanted && status?.id === id && order?.refunds.some(refund => !refund.lines) ? status.details : undefined;
-  return { order, details, retry: () => setRetries(n => n + 1) };
+  return { order, fromThisCopy: order === read.order && read.linesKey === linesKey, details, retry: () => setRetries(n => n + 1) };
 }

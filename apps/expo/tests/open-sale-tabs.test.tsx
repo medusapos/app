@@ -31,7 +31,7 @@ vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connect
 vi.mock('../lib/customer-billing', async (original) => ({
   ...await original<typeof import('../lib/customer-billing')>(), loadCustomerAddresses: vi.fn(),
 }));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { setParams: vi.fn() },
   Stack: { Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => options.headerRight?.() ?? null } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
@@ -769,7 +769,8 @@ it.each(['tab strip', 'Orders resume'])('keeps Ada when the Grace refresh settle
   vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise(() => {}));
   await act(async () => {
     if (route === 'tab strip') {
-      const resumed = new Promise<void>((resolve) => drafts().postRemove(() => { setTimeout(resolve, 0); }, false));
+      // The resumed sale is saved over its own draft.
+      const resumed = new Promise<void>((resolve) => drafts().postSave((_data, doc) => { if (doc.id === parked.id) setTimeout(resolve, 0); }, false));
       fireEvent.click(screen.getByTestId(tabId));
       await resumed;
     } else await resumeTillSale(parked.id);

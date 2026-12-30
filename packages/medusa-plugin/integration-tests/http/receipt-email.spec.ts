@@ -74,6 +74,60 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it.each([
+      { tax: 'in the price', pricesIncludeTax: true, unitPriceMinor: 333, subtotalMinor: 839, taxMinor: 255, totalMinor: 1594, refundMinor: 333,
+        lineMinor: 999, shipping: [{ name: 'Delivery', amountMinor: 595, taxStatus: 'taxable' as const, taxMinor: 95 }] },
+      { tax: 'added', pricesIncludeTax: false, unitPriceMinor: 99, subtotalMinor: 297, taxMinor: 56, totalMinor: 353, refundMinor: 117,
+        lineMinor: 353, shipping: [] },
+    ])('emails the sale as it was sold after a return, tax $tax', async ({ pricesIncludeTax, unitPriceMinor, subtotalMinor, taxMinor, totalMinor, refundMinor,
+      lineMinor, shipping }) => {
+      const send = (type: string, payload: unknown) => ({ ...command(), type, payload })
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }
+      const created = await post([send('register.session.open', { ...session, openedAt: new Date().toISOString(), countedFloatMinor: 1000 }),
+        { ...command({ pricesIncludeTax, subtotalMinor, taxMinor, totalMinor,
+          ...(shipping.length ? { shipping: shipping.map(charge => ({ ...charge, clientShippingId: randomUUID() })) } : {}),
+          lines: [{ clientLineId: randomUUID(), variantId: data.variantB, quantity: 3, unitPriceMinor }],
+          payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }] }), version: shipping.length ? 5 : 1 }])
+      expect(created.data.results).toMatchObject([{ status: 'applied' }, { status: 'applied' }])
+      const { orderId } = created.data.results[1].serverRefs
+      const emailed = async () => {
+        const response = await email(orderId, { email: 'buyer@example.com' })
+        expect(response.status).toBe(202)
+        return (await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)).data as Record<string, any>
+      }
+      const stored = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: 'order', fields: ['total', 'items.id'], filters: { id: orderId } })).data[0]
+      const before = await emailed()
+      expect(before.order).toMatchObject({ totalMinor, taxTotalMinor: taxMinor, refundedMinor: 0,
+        shippingTotalMinor: shipping.length ? 595 : 0, items: [{ quantity: 3, totalMinor: lineMinor, returnedQuantity: 0 }] })
+
+      const { total, items } = await stored()
+      const refund = await post([send('order.refund', { clientRefundId: randomUUID(), orderId, ...session,
+        lines: [{ orderLineId: items![0]!.id, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: refundMinor,
+        destination: 'cash', reason: 'Wrong size', createdAt: new Date().toISOString() })])
+      expect(refund.data.results).toMatchObject([{ status: 'applied' }])
+      expect(Number((await stored()).total)).toBeLessThan(Number(total))
+      const after = await emailed()
+      expect(after).toEqual({ ...before,
+        order: { ...before.order, refundedMinor: refundMinor, items: [{ ...before.order.items[0], returnedQuantity: 1 }] } })
+    })
+
+    // Outside the region's countries the address stays in the order's metadata, with the till's key names.
+    it.each(['DK', 'US'])('emails how the sale was paid, its note and the customer, billed in %s', async country => {
+      const created = await post([{ ...command({ note: 'Gift wrap',
+        customer: { email: 'ada@example.com', billing: { country, firstName: 'Ada', lastName: 'Byron', company: 'Engines Ltd', phone: '55781232' } },
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1000, tenderedMinor: 2000, changeMinor: 1000, reference: 'ref-1' }],
+      }), version: 11 }])
+      expect(created.data.results).toMatchObject([{ status: 'applied' }])
+      const response = await email(created.data.results[0].serverRefs.orderId, { email: 'buyer@example.com' })
+      expect(response.status).toBe(202)
+      const { data: stored } = await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)
+      expect((stored as Record<string, any>).order).toMatchObject({ note: 'Gift wrap', customer: { name: 'Ada Byron', company: 'Engines Ltd' } })
+      expect((stored as Record<string, any>).order.payments).toEqual([
+        { method: 'cash', methodId: null, amountMinor: 1000, tenderedMinor: 2000, changeMinor: 1000 }])
+      expect(JSON.stringify(stored)).not.toMatch(/ref-1|55781232|ada@example/)
+    })
+
     it('accepts saveToBilling without changing the order', async () => {
       const { orderId } = await sale()
       const query = container.resolve(ContainerRegistrationKeys.QUERY)

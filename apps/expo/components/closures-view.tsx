@@ -27,7 +27,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closedByName, closureCashierOptions, closureDays, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -108,7 +108,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const rows = selectClosureRows(closures, scope, 'device');
   const registerNames = Object.fromEntries(registers.map((r) => [r.id, r.name]));
   function openStorePanel(row: Closure, id: string) {
-    setPanelTarget({ id, closure: row, scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
+    setPanelTarget({ id, closure: row, scope: closurePanelLine(closureTableRow(row, registerNames, cashierNames), storeName, ctx) });
   }
   function openClosure(closure: Closure) {
     const storeId = storeIdOf(closure);
@@ -133,10 +133,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     const name = closedByName(row, (id) => cashierNames[id]);
     return row.closed_by && name ? [[row.closed_by, name]] : [];
   })) };
-  const cashierOptions = closureCashierOptions([...rows.flatMap((row) => row.closed_by ? [row.closed_by] : []), ...historyCashiers], names);
+  const liveSession = showsToday ? openSessionOf(register) : null;
+  // The opener may have closed nothing yet, and the chosen cashier may have left the list: both stay on offer.
+  const cashierOptions = closureCashierOptions([...rows.map((row) => row.closed_by), ...historyCashiers,
+    liveSession?.openedBy, cashierId].flatMap((id) => id ? [id] : []), names);
   const shownRows = byCashier(rows, cashierId, (row) => row.closed_by);
   // v2's open session heads Today: the register strip's own session, kept to the chosen cashier like the closures.
-  const liveSession = showsToday ? openSessionOf(register) : null;
   const openSession = liveSession && (cashierId === null || liveSession.openedBy === cashierId) ? liveSession : null;
   const openRegisterName = chosenRegister ? registerNames[chosenRegister] ?? '' : '';
   const openRow = openSession ? <OpenSessionRow summary={openSession} registerName={openRegisterName} ctx={ctx}
@@ -157,6 +159,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     return tableRow;
   }
   const earlierRegisterName = chosenRegister ? registerNames[chosenRegister] ?? '' : '';
+  const earlierLine = (row: ClosureHistoryEntry) => closurePanelLine(historyTableRow(row, earlierRegisterName, cashierNames), storeName, ctx);
   // Export CSV writes the listed closures in the order the tables draw them, which group the store's rows by day.
   const exportRows: Closure[] = [
     ...listedOwn.map((row) => ({ ...row, corrections_count: ownTableRow(row).correctionsCount })),
@@ -225,12 +228,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       registerName={earlierRegisterName} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
-        scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}
+        scope: earlierLine(row) }) : undefined}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore}
       onCorrections={mergeCorrections} correctionCounts={correctionCounts}
       onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
-        setPanelTarget({ id, closure, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
+        setPanelTarget({ id, closure, scope: earlierLine(row) });
       } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
   </>;

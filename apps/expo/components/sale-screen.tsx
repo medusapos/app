@@ -27,7 +27,7 @@ import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { filterChipIcon, filterGroupIcon } from '../components/filter-chip-icons';
-import { SavedFilterArea, SavedFilterBar } from '../components/saved-filter-buttons';
+import { QuickFilterRows, SavedFilterArea, SavedFilterBar } from '../components/saved-filter-buttons';
 import { AddQuickFilter } from '../components/add-quick-filter';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
@@ -125,6 +125,7 @@ import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-pro
 import { buildReopenCart, reopenLeftOut, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useIsPhoneWindow } from '../lib/use-is-phone';
+import { usePhoneCart } from '../lib/use-phone-cart';
 import { useWedgeScanField } from '../lib/use-wedge-scan';
 import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -463,7 +464,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     setViewState(next);
     try { saveCatalogueView(defaultStorage(), session.baseUrl, next); } catch (error) { onViewStateError(error); }
   };
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = usePhoneCart(phone, sale.stage.kind);
   // The cart shows why it refused a product; out of sight, a toast says it instead.
   const cartHidden = ordersListOpen || (phone && !cartOpen);
   const previousStage = useRef(sale.stage.kind);
@@ -856,6 +857,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return sortProducts(matches, sort ?? usualSort(), (doc, field) => productSortValue(doc, field, catalogueTraits, { currency: pricing.currency }))
       .map((doc) => catalogueTraits.getName(doc));
   }, [sorted, catalogueTraits, pricing.currency, filters.inStock, viewState.sort]);
+  const labelsOf = useCallback((picks: SavedFilters) => filterLabels(sorted, picks, catalogueTraits), [sorted, catalogueTraits]);
+  // What the bar and the Filter bar sheet both need to list, edit and remove the quick filters.
+  const quickFilters = { buttons: savedButtons.buttons, labelsOf, matchNames, onUpdate: savedButtons.update, onRemove: savedButtons.remove };
   const onApply = (next: SavedFilters, sort?: ProductSort | null, search?: string) => {
     if (search !== undefined) setCatalogueQuery(search);
     changeSaleFilters({ onSale: next.onSale, tag: next.tag, collection: next.collection });
@@ -909,6 +913,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
     sheet={settingsSheet} onSheetChange={setSettingsSheet} hideFilter={hideFilter}
+    quickFilters={<QuickFilterRows {...quickFilters} />}
     addQuickFilter={<AddQuickFilter matchNames={matchNames} onAdd={savedButtons.add} options={() => {
       const groups = listTermGroups(sorted, catalogueTraits);
       return { category: listCategories(sorted, catalogueTraits), tag: groups.find(({ id }) => id === 'tag')?.terms ?? [],
@@ -976,10 +981,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       filterBarAccessory={<>
         {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
         {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={clearAllFilters}><UiText>Clear all</UiText></Button>}
-        <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames} query={catalogueQuery}
+        <SavedFilterBar {...quickFilters} current={current} labels={labels} query={catalogueQuery}
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
-          labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
-          onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
+          onApply={onApply} onAdd={savedButtons.add}
           onCustomise={() => setSettingsSheet('filterBar')} />
       </>}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
@@ -1239,7 +1243,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         : Platform.OS !== 'web' && receiptTemplateId === 'gift' && paidArgs ? <GiftReceiptPreview receipt={paidReceiptData(paidArgs)} />
         : Platform.OS !== 'web' && thermalArgs ? <NativeThermalReceipt receipt={paidReceiptData(thermalArgs)} paper={thermalArgs.paper} />
         : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
-          <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
+          <Receipt itemLayout="columns" order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />

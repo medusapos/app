@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, couponPricingBasis, createOrderBuilder, finalizeOrder, type PosOrder, type ReceiptData } from '@tallyui/pos';
 import {
-  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, taxLabelFor, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
+  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, SALE_AHEAD_TEXT, SALE_BEFORE_2020_TEXT, syncOrder, taxLabelFor, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
 
 function sale(): PosOrder {
@@ -374,6 +374,36 @@ describe('canSyncOrder / syncOrder', () => {
     expect(terminalRefusalText(rejected('invalid_quantity'))).toBe(LINES_REFUSAL_TEXT);
     expect(terminalRefusalText(rejected('platform_error'))).toBeUndefined();
     expect(terminalRefusalText({ ...rejected('underpaid'), syncStatus: 'pending' })).toBeUndefined();
+  });
+
+  describe('a sale the store refuses for its time', () => {
+    const outside = 'must be a time from 2020-01-01T00:00:00Z to 2026-12-31T09:00:00Z';
+    const refused = (createdAt: string, message = `createdAt ${outside}; payload.createdAt ${outside}`, code = 'invalid_payload'): PosOrder =>
+      ({ ...sale(), createdAt, syncStatus: 'rejected', error: { code, message } });
+
+    it.each([['1970-01-01T00:00:00.000Z'], ['2019-12-31T23:59:59.999Z']])('dated %s says the date is before 2020', (createdAt) => {
+      expect(terminalRefusalText(refused(createdAt))).toBe("The date on this sale is before 2020, so the store refuses it, also when it is sent again. Check this till's date and time before the next sale.");
+    });
+
+    it.each([['2020-01-01T00:00:00.000Z'], ['2027-06-01T10:00:00.000Z']])('dated %s says the time is ahead', (createdAt) => {
+      expect(terminalRefusalText(refused(createdAt))).toBe("The time on this sale is more than a day ahead of the store's clock. Check this till's date and time before the next sale.");
+    });
+
+    it('counts when one of several errors is the time', () => {
+      const other = 'createdAt must be an RFC 3339 time with Z or an offset';
+      expect(terminalRefusalText(refused('2027-06-01T10:00:00Z', `${other}; payload.createdAt ${outside}`))).toBe(SALE_AHEAD_TEXT);
+      expect(terminalRefusalText(refused('2019-06-01T10:00:00Z', `payload.createdAt ${outside}; ${other}`))).toBe(SALE_BEFORE_2020_TEXT);
+    });
+
+    it('adds nothing for another error, another code, no message or a sale that is not refused', () => {
+      const order = refused('2019-06-01T10:00:00Z');
+      expect(terminalRefusalText(order)).toBe(SALE_BEFORE_2020_TEXT);
+      expect(terminalRefusalText(refused(order.createdAt, 'createdAt must be an RFC 3339 time with Z or an offset'))).toBeUndefined();
+      expect(terminalRefusalText(refused(order.createdAt, order.error!.message, 'platform_error'))).toBeUndefined();
+      expect(terminalRefusalText({ ...order, error: { code: 'invalid_payload' } as PosOrder['error'] })).toBeUndefined();
+      expect(terminalRefusalText({ ...order, error: undefined })).toBeUndefined();
+      expect(terminalRefusalText({ ...order, syncStatus: 'pending' })).toBeUndefined();
+    });
   });
 
   it('flushes a pending sale', async () => {

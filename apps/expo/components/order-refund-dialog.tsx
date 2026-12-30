@@ -12,6 +12,7 @@ import { useStoreOffline } from './offline-mark';
 import { useReleaseApproval } from './release-approval';
 
 export const REFUND_IN_PROGRESS = 'This refund is still in progress. Try again in a moment.';
+export const REFUND_NOT_SAVED = 'This till could not save the refund, so it may or may not have gone through. Try again here before you refund it any other way.';
 
 /** This till's refund records for one store order, live from `pos_refunds`. */
 export function useRefundRecords(refunds: PosRefundCollection | undefined, orderId: string | undefined): PosRefund[] | null {
@@ -43,9 +44,10 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
     case 'unknown': return outcome.reason === 'status_409'
       // The store answered `in_progress`: it still holds this refund.
       ? "The store is still working on this refund. Wait two minutes, then retry here. If this message stays, ask a manager to sign in on this till and retry it here. Don't refund the customer another way meanwhile."
-      : "The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. Don't refund the customer another way meanwhile.";
+      : "The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. If they find no refund there, retry here again. Don't refund the customer another way until this till shows how the refund ended.";
     case 'refused': return `The store refused the refund (${outcome.reason}). Try again.`;
     case 'unauthorized': return 'Sign in again, then try again.';
+    case 'refunded_since': return outcome.message;
   }
 }
 
@@ -91,7 +93,9 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
       }
       setMessage(outcomeMessage(outcome));
     } catch (error) {
-      setMessage(error instanceof RefundAnswerPendingError ? REFUND_IN_PROGRESS : error instanceof Error ? error.message : String(error));
+      if (error instanceof RefundAnswerPendingError) return setMessage(REFUND_IN_PROGRESS);
+      console.warn('Could not save the refund:', error);
+      setMessage(REFUND_NOT_SAVED);
     } finally {
       inFlight.current = false;
       setPending(false);
