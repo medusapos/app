@@ -1,0 +1,34 @@
+{
+ "kind": "app",
+ "sha": "4b5cc3e1840ed6a422f93ad23465fcc2776333b4",
+ "tests": [
+  "apps/expo/components/customer-editor.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cf-old-save",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "else if (isForbidden(error)) setMessage(CUSTOMER_SAVE_FORBIDDEN);",
+   "replace": "else if (isForbidden(error) && Math.random() > 2) setMessage(CUSTOMER_SAVE_FORBIDDEN);"
+  },
+  {
+   "name": "cf-old-address",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "setMessage(isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);",
+   "replace": "setMessage(BILLING_NOT_SAVED);"
+  },
+  {
+   "name": "cf-old-read",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "setBillingStatus(isForbidden(error) ? 'forbidden' : 'failed');",
+   "replace": "setBillingStatus('failed');"
+  },
+  {
+   "name": "cf-expired-too",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "error instanceof ConnectorUnauthorizedError && error.code === 'forbidden'",
+   "replace": "error instanceof ConnectorUnauthorizedError"
+  }
+ ]
+}

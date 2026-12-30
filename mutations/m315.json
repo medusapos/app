@@ -1,0 +1,88 @@
+{
+ "kind": "app",
+ "sha": "2dba48487b135852e1b0c7bf3999f75ac7f9de34",
+ "tests": [
+  "apps/expo/lib/report-panels.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ps-of-taken",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "totals.grossMinor === 0 ? 0 : row.amountMinor / totals.grossMinor;",
+   "replace": "totals.grossMinor === 0 ? 0 : row.amountMinor / figures.payments.takenMinor;"
+  },
+  {
+   "name": "ps-no-zero",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "totals.grossMinor === 0 ? 0 : row.amountMinor",
+   "replace": "row.amountMinor"
+  },
+  {
+   "name": "ps-zero-total",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "totals.grossMinor === 0 ? '' : pct(sum(figures.payments.rows, share))",
+   "replace": "pct(sum(figures.payments.rows, share))"
+  },
+  {
+   "name": "ps-total-one-row",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "pct(sum(figures.payments.rows, share))",
+   "replace": "pct(sum(figures.payments.rows.slice(0, 1), share))"
+  },
+  {
+   "name": "ps-count-plain",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "numberText(count, ctx.locale, { maximumFractionDigits: 20 }, String(count))",
+   "replace": "String(count)"
+  },
+  {
+   "name": "ps-pct-english",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "numberText(fraction, ctx.locale,",
+   "replace": "numberText(fraction, 'en',"
+  },
+  {
+   "name": "ps-pct-whole",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "minimumFractionDigits: 1, maximumFractionDigits: 1 }",
+   "replace": "maximumFractionDigits: 0 }"
+  },
+  {
+   "name": "ps-throws",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "} catch { return plain; }",
+   "replace": "} catch (error) { throw error; }"
+  },
+  {
+   "name": "ps-csv-locale",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "&& typeof raws[i] === 'number' ? String(raws[i]) : cell",
+   "replace": "&& typeof raws[i] === 'number' ? cell : cell"
+  },
+  {
+   "name": "ps-csv-share-raw",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "new Set(['share', 'margin'])",
+   "replace": "new Set(['margin'])"
+  },
+  {
+   "name": "ps-csv-margin-raw",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "new Set(['share', 'margin'])",
+   "replace": "new Set(['share'])"
+  },
+  {
+   "name": "ps-csv-total",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "cells.push(plain(table.total, table.totalRaw));",
+   "replace": "cells.push(table.total);"
+  },
+  {
+   "name": "ps-missing-plain",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "cost missing on ${countText(totals.margin.missingQuantity)}",
+   "replace": "cost missing on ${totals.margin.missingQuantity}"
+  }
+ ]
+}

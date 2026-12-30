@@ -1,0 +1,34 @@
+{
+ "kind": "app",
+ "sha": "fde3866eec75f5c7e4a5e6128b1451cc425008ce",
+ "tests": [
+  "apps/expo/tests/orders-store-wide.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "kc-old",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "if (listedStore && checkedOrder?.id === listedStore.id) setCheckedOrder(listedStore);",
+   "replace": "if (Math.random() > 2) setCheckedOrder(null);"
+  },
+  {
+   "name": "kc-any-order",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "if (listedStore && checkedOrder?.id === listedStore.id)",
+   "replace": "if (listedStore)"
+  },
+  {
+   "name": "kc-forgets",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "=== listedStore.id) setCheckedOrder(listedStore);",
+   "replace": "=== listedStore.id) setCheckedOrder(null);"
+  },
+  {
+   "name": "kc-read-first",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "useKeptWhileOpen(openStoreId, listedStore ?? (checkedOrder?.id === openStoreId ? checkedOrder : null))",
+   "replace": "useKeptWhileOpen(openStoreId, checkedOrder?.id === openStoreId ? checkedOrder : listedStore ?? null)"
+  }
+ ]
+}

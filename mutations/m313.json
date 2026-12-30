@@ -1,0 +1,70 @@
+{
+ "kind": "app",
+ "sha": "6c100b92506c54e921acf08a74d00726c0d32bf7",
+ "tests": [
+  "apps/expo/tests/store-order-receipt.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "np-never",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "{receipt && notPaid ?",
+   "replace": "{receipt && notPaid && Math.random() > 2 ?"
+  },
+  {
+   "name": "np-on-sheet",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "{receipt && notPaid ?",
+   "replace": "{notPaid ?"
+  },
+  {
+   "name": "np-no-uncaptured",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "const notPaid = noPaymentsYet || (owing && order.payments.length === 1 && capturedAt === null);",
+   "replace": "const notPaid = noPaymentsYet;"
+  },
+  {
+   "name": "np-unread",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "order.payments.length === 1 && capturedAt === null",
+   "replace": "order.payments.length === 1 && !capturedAt"
+  },
+  {
+   "name": "np-two",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "order.payments.length === 1 && capturedAt",
+   "replace": "order.payments.length >= 1 && capturedAt"
+  },
+  {
+   "name": "np-any-status",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "['pending', 'on-hold'].includes(storeOrderStatus(order.status)) && order.totalMinor > 0",
+   "replace": "order.totalMinor > 0"
+  },
+  {
+   "name": "np-zero",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "&& order.totalMinor > 0\n",
+   "replace": "\n"
+  },
+  {
+   "name": "np-needs",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "order.needsPayment !== false && ",
+   "replace": ""
+  },
+  {
+   "name": "np-unreadable",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": " && !order.paymentRecordUnreadable",
+   "replace": ""
+  },
+  {
+   "name": "np-refunded",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "refundedMinor === null && order.refunds.length === 0;",
+   "replace": "Math.random() < 2;"
+  }
+ ]
+}
