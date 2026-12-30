@@ -290,4 +290,34 @@ describe('EmailReceipt', () => {
     expect(screen.getByTestId('receipt-email-failed')).toBe(screen.getByRole('alert'));
     expect(screen.getByRole('alert').textContent).toBe("Couldn't send the receipt to buyer@example.com: Invalid email address.");
   });
+
+  it.each([RECEIPT_EMAIL_FAILED, `${RECEIPT_EMAIL_FAILED} (gave up after 6 tries)`])(
+    'leaves our own sentence out of the failed alert and says where to send it again: %s', (reason) => {
+      render(<EmailReceiptFailed email={props.defaultEmail} reason={reason} />);
+      expect(screen.getByRole('alert').textContent).toBe("Couldn't send the receipt to buyer@example.com. Send it again in Settings › Health.");
+    });
+
+  it("keeps the store's reason after the last try and says where to send it again", () => {
+    render(<EmailReceiptFailed email={props.defaultEmail} reason="Mail server busy (gave up after 6 tries)" />);
+    expect(screen.getByRole('alert').textContent)
+      .toBe("Couldn't send the receipt to buyer@example.com: Mail server busy (gave up after 6 tries). Send it again in Settings › Health.");
+  });
+
+  it.each(['Invalid email address.', 'No email provider is set up', `${RECEIPT_EMAIL_FAILED} Ask your manager.`])(
+    "shows a store's refusal alone, without naming Settings › Health: %s", (reason) => {
+      render(<EmailReceiptFailed email={props.defaultEmail} reason={reason} />);
+      expect(screen.getByRole('alert').textContent).toBe(`Couldn't send the receipt to buyer@example.com: ${reason}`);
+    });
+
+  it.each([
+    [new Error('Unexpected failure'), RECEIPT_EMAIL_FAILED],
+    [new CustomerServiceError('invalid', 'Mail server busy (gave up after 6 tries)', { status: 400 }), 'Mail server busy (gave up after 6 tries)'],
+  ])("keeps the dialog's own message for a direct send that failed: %s", async (error, message) => {
+    send.mockRejectedValueOnce(error);
+    render(<Harness {...props} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(screen.getByRole('alert').textContent).toBe(message);
+    expect(screen.queryByTestId('receipt-email-failed')).toBeNull();
+  });
 });
