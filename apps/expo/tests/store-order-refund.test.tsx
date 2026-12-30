@@ -593,4 +593,60 @@ describe('An open refund form whose order leaves page 1 (#647)', () => {
     expect(screen.queryByTestId('order-detail-sheet')).not.toBeNull();
     expectEntries();
   });
+
+  it('a second refund of an order that left page 1 keeps the total as sold, on the sheet and its reprint', async () => {
+    // 3 hats at 2.00 + 25% tax, 7.50 paid. Medusa's live figures cover the hats not returned; the reread adds the sold ones.
+    const rate = { code: 'DK25', ratePpm: 250_000 };
+    const hats = (returned: number): StoreOrder => {
+      const [net, tax] = [(3 - returned) * 200, (3 - returned) * 50];
+      return { ...sale, taxLines: [{ label: 'VAT', ...rate, amountMinor: tax }], taxMinor: tax, totalMinor: net + tax,
+        lines: [{ ...sale.lines[0], name: 'Hat', quantity: 3, subtotalMinor: net, subtotalTaxMinor: tax, totalMinor: net, taxMinor: tax,
+          soldTotalMinor: 600, soldTaxMinor: 150, returnedQuantity: returned, taxLines: [{ ...rate, amountMinor: 150 }] }],
+        payments: [{ ...sale.payments[0], amountMinor: 750 }], refunds: Array.from({ length: returned }, (_, index) => ({
+          id: `ref_${index + 1}`, amountMinor: 250, lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 200, taxMinor: 50 }] })) };
+    };
+    const first = hats(1);
+    serve(first);
+    const { returnedQuantity: _returned, ...line } = page[0].lines[0];
+    page = [{ ...page[0], lines: [{ ...line, taxLines: [{ ...rate, amountMinor: 100 }] }], refunds: [{ id: 'ref_1', amountMinor: 250 }] }];
+    send.mockImplementation(async (batch) => {
+      page = [];
+      getOrders.mockResolvedValue([hats(2)]);
+      return applied(batch);
+    });
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    await submit(form);
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 0'));
+    await waitFor(() => expect(screen.getByTestId('store-order-detail-refunded').textContent).toBe(`−${money(500)}`));
+    await settled();
+    expect(screen.getByTestId('order-detail-total').textContent).toContain(money(750));
+    fireEvent.click(screen.getByTestId('order-detail-receipt'));
+    const reprint = await screen.findByTestId('store-order-receipt-view');
+    const labels = Array.from(reprint.querySelectorAll('[aria-label]'), (row) => row.getAttribute('aria-label'));
+    expect(labels.filter((label) => label?.startsWith('Total'))).toEqual([`Total: ${money(750)}`]);
+  });
+
+  it('a price edited since the last good read is drawn from the list copy, not from that older read', async () => {
+    // 1 hat, 7.50 paid. Admin then edits its price to 9.00, page 1 lists that, and the sheet's own new read fails.
+    const priced = (net: number): StoreOrder => ({ ...sale, totalMinor: net,
+      lines: [{ ...sale.lines[0], name: 'Hat', quantity: 1, subtotalMinor: net, totalMinor: net, soldTotalMinor: net, soldTaxMinor: 0, returnedQuantity: 0 }],
+      payments: [{ ...sale.payments[0], amountMinor: 750 }] });
+    serve(priced(750));
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
+    await settled();
+    expect(screen.getByTestId('order-detail-total').textContent).toContain(money(750));
+    const { soldTotalMinor: _sold, soldTaxMinor: _tax, returnedQuantity: _returned, ...line } = priced(900).lines[0];
+    page = [{ ...page[0], totalMinor: 900, lines: [line] }];
+    getOrders.mockRejectedValue(new Error('offline'));
+    const reads = getOrders.mock.calls.length;
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await waitFor(() => expect(getOrders.mock.calls.length).toBeGreaterThan(reads));
+    await settled();
+    expect(screen.getByTestId('order-detail-total').textContent).toContain(money(900));
+  });
 });

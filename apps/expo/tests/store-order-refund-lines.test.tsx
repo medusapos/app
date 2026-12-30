@@ -181,4 +181,51 @@ describe('useStoreOrderWithRefundLines', () => {
     expect(getOrders).toHaveBeenCalledTimes(1);
     expect(result.current.order).toBe(read);
   });
+
+  // The list copy after a return of one, with the live figures Medusa then gives; the refunds are not in it yet.
+  const returnedOne = (): StoreOrder => ({ ...storeOrder(), lines: [{ ...line, totalMinor: 600 }] });
+
+  it('L11: an answer to a read of an earlier list copy is dropped, and the last good one counts for that copy only', async () => {
+    const [good, late] = [withLines(), withLines(2)];
+    const second = deferred();
+    getOrders.mockResolvedValueOnce([good]).mockReturnValueOnce(second.promise).mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderHook(({ listed, applied }) => useStoreOrderWithRefundLines(SESSION_6, listed, applied),
+      { initialProps: { listed: storeOrder(), applied: 0 } });
+    expect(result.current.fromThisCopy).toBe(false);
+    await waitFor(() => expect(result.current.order).toBe(good));
+    expect(result.current.fromThisCopy).toBe(true);
+    rerender({ listed: storeOrder(), applied: 1 });
+    rerender({ listed: returnedOne(), applied: 1 });
+    await act(async () => { second.resolve([late]); });
+    expect(getOrders).toHaveBeenCalledTimes(3);
+    expect(result.current).toMatchObject({ fromThisCopy: false });
+    expect(result.current.order).toBe(good);
+  });
+
+  it('L12: after a changed applied count and a failed read, the last answer still counts for the same list copy', async () => {
+    const good = withLines();
+    getOrders.mockResolvedValueOnce([good]).mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderHook(({ applied }) => useStoreOrderWithRefundLines(SESSION_6, storeOrder(), applied),
+      { initialProps: { applied: 0 } });
+    await waitFor(() => expect(result.current.order).toBe(good));
+    rerender({ applied: 1 });
+    expect(result.current.fromThisCopy).toBe(true);
+    await act(async () => {});
+    expect(getOrders).toHaveBeenCalledTimes(2);
+    expect(result.current.order).toBe(good);
+    expect(result.current.fromThisCopy).toBe(true);
+  });
+
+  it('L13: a list copy whose price alone changed reads again, and that answer counts for it', async () => {
+    const second = withLines();
+    getOrders.mockResolvedValueOnce([withLines()]).mockResolvedValueOnce([second]);
+    const { result, rerender } = renderHook(({ listed }) => useStoreOrderWithRefundLines(SESSION_6, listed, 0),
+      { initialProps: { listed: storeOrder() } });
+    await act(async () => {});
+    rerender({ listed: returnedOne() });
+    expect(getOrders).toHaveBeenCalledTimes(2);
+    expect(result.current.fromThisCopy).toBe(false);
+    await waitFor(() => expect(result.current.order).toBe(second));
+    expect(result.current.fromThisCopy).toBe(true);
+  });
 });
