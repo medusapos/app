@@ -125,6 +125,7 @@ import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-pro
 import { buildReopenCart, reopenLeftOut, takeReopen, useReopenRequest } from '../lib/reopen-order';
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useIsPhoneWindow } from '../lib/use-is-phone';
+import { usePhoneCart } from '../lib/use-phone-cart';
 import { useWedgeScanField } from '../lib/use-wedge-scan';
 import { useSaleScans } from '../lib/use-sale-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -463,7 +464,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     setViewState(next);
     try { saveCatalogueView(defaultStorage(), session.baseUrl, next); } catch (error) { onViewStateError(error); }
   };
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = usePhoneCart(phone, sale.stage.kind);
   // The cart shows why it refused a product; out of sight, a toast says it instead.
   const cartHidden = ordersListOpen || (phone && !cartOpen);
   const previousStage = useRef(sale.stage.kind);

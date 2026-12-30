@@ -39,7 +39,7 @@ async function expectCart(page: Page) {
   await expect(pane(page)).toHaveCount(0);
   await expect(page.getByTestId('cart-checkout')).toBeVisible();
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('1');
-  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page).toHaveURL(/:\d+\/\?tab=cart$/);
 }
 
 test("Back closes an unpaid Checkout each time, and after ✕ it leaves the till page", async ({ page }) => {
@@ -53,6 +53,8 @@ test("Back closes an unpaid Checkout each time, and after ✕ it leaves the till
   await page.getByTestId('tender-close').click();
   await expectCart(page);
   await atTill(page, till);
+  await page.goBack();
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/orders$/);
 });
@@ -84,7 +86,7 @@ test('the paid screen has no step: Back leaves the till page', async ({ page }) 
   const till = await start(page);
   await tenderCash(page, 'exact');
   await expect(page.getByTestId('paid-pane')).toBeVisible();
-  await atTill(page, till);
+  await atTill(page, till - 1); // The cart's step is taken back too.
   await page.goBack();
   await expect(page).toHaveURL(/\/orders$/);
 });
@@ -99,7 +101,7 @@ test('Back and the POS button from Orders opened over Checkout show Checkout, an
     if (way === 'Back') await page.goBack();
     else await openArea(page, 'POS');
     await expect(pane(page)).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/$/);
+    await expect(page).toHaveURL(/:\d+\/\?tab=cart$/);
     await settle(page);
   }
   await page.goBack();
