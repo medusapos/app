@@ -13,7 +13,7 @@ import { SessionProvider } from '../lib/session-context';
 import { loadTillName, useTillName } from '../lib/till-name';
 import { loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';
 import { loadDefaultCustomerIsCashier } from '../lib/cashier-customer';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { AppFrame } from '../components/app-frame';
 import { DeviceScannerProvider } from '../components/device-scanner';
 import { setWindowWidth } from './window-width';

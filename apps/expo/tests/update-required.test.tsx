@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { setWindowWidth } from './window-width';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities, storeSettings } from './pos-connector-mock';

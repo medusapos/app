@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
-import { Toast, ToastClose, ToastDescription, ToastTitle } from '@tallyui/components';
+import { Toast, ToastClose, ToastDescription, ToastTitle } from '../lib/first-screen';
 import { settingNotSaved } from '../lib/held-settings';
 import { CUSTOMER_SAVED_TOAST_MS } from './customer-saved-toast';
 import { WarningIcon } from './offline-toast';

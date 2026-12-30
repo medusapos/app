@@ -94,7 +94,7 @@ medusaIntegrationTestRunner({
       const { payment_collection: { id } } = await post('/admin/payment-collections', { order_id: orderId, amount })
       await post(`/admin/payment-collections/${id}/mark-as-paid`, { order_id: orderId })
       const payment = await pg()('payment').where({ payment_collection_id: id }).first()
-      return () => post(`/admin/payments/${payment.id}/refund`, { amount })
+      return (part = amount) => post(`/admin/payments/${payment.id}/refund`, { amount: part })
     }
     /** The sale after somebody marked it as paid and a sweep left its card payment to a person. */
     async function settled(stop: Stop, minutes = 11) {
@@ -204,6 +204,20 @@ medusaIntegrationTestRunner({
       expect(lines()).toEqual([line(sale, 'end', 'failed, the hold is released')])
     })
 
+    it('C3 end counts a hold that was captured in the Stripe Dashboard before any check saw it', async () => {
+      const { sale } = await settled('held'), before = await books(sale), lines = printed()
+      expect(before).toMatchObject({ paid: 10, transactions: [10], captures: [], captured_at: null })
+      fakeStripe.setIntentStatus(sale.pi, 'succeeded')
+      await run(sale.id, 'end', 'Sam', 'Till')
+      for (const _ of [1, 2]) {
+        expect(await ended(sale)).toEqual(['captured', null, null])
+        expect(await books(sale)).toEqual(before)
+        expect(await outcome(sale)).toBe('captured')
+        await sweep()
+      }
+      expect(lines()).toEqual([line(sale, 'end', 'captured')])
+    })
+
     it('C4 record takes a held payment once and books it once', async () => {
       const { sale } = await settled('held')
       expect(fakeStripe.counters.captures).toBe(0)
@@ -213,15 +227,55 @@ medusaIntegrationTestRunner({
       expect(await books(sale)).toMatchObject({ paid: 20, transactions: [10, 10], captures: [{}], stripe: { captures: 1, refunds: 0, intentCancels: 0 } })
     })
 
-    it('C5 end is refused once the order has room, and the next sweep records the payment', async () => {
-      const { sale, refund } = await settled('received')
-      await refund()
-      const before = [await rowOf(sale), await books(sale)]
-      await refused('the store looks at it again at its next check; nothing changed', sale.id, 'end', 'Sam')
-      expect([await rowOf(sale), await books(sale)]).toEqual(before)
+    const withRoom = [['T2', 'received', 10], ['T2', 'held', 10], ['T3', 'received', 4], ['T3', 'held', 4]] as Array<[string, Stop, number]>
+    it.each(withRoom)('C5 %s end works once the order has room, and the next sweep records nothing (%s, %d refunded)', async (_row, stop, amount) => {
+      const { sale, refund } = await settled(stop), lines = printed(), held = stop === 'held'
+      await refund(amount)
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', stop, null])
+      const before = await books(sale)
+      expect(before).toMatchObject({ paid: 10, transactions: [10, -amount], stripe: { captures: held ? 0 : 1 } })
+      await run(sale.id, 'end', 'Sam', 'Till')
+      await sweep()
+      expect(await ended(sale)).toEqual(held ? ['failed', null, false] : ['captured', null, null])
+      expect(await books(sale)).toEqual(before)
+      expect(lines()).toEqual([line(sale, 'end', held ? 'failed, the hold is not released yet' : 'captured')])
+    })
+
+    it('C5 end works after the waiting card payment itself was refunded in Medusa Admin, and no sweep records it', async () => {
+      const { sale } = await settled('received, transaction missing')
+      await post(`/admin/payments/${(await paymentOf(sale)).id}/refund`, { amount: 10 })
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', 'received', null])
+      const before = await books(sale)
+      expect(before).toMatchObject({ paid: 10, transactions: [10, -10], stripe: { captures: 1, refunds: 1 } })
+      await run(sale.id, 'end', 'Sam', 'Till')
       await sweep()
       expect(await ended(sale)).toEqual(['captured', null, null])
-      expect(await books(sale)).toMatchObject({ transactions: [10, -10, 10] })
+      expect(await books(sale)).toEqual(before)
+    })
+
+    it.each(withRoom)('C5 %s record takes the payment once when the order has room (%s, %d refunded)', async (_row, stop, amount) => {
+      const { sale, refund } = await settled(stop), lines = printed()
+      await refund(amount)
+      await sweep()
+      expect(await ended(sale)).toEqual(['uncertain', stop, null])
+      await run(sale.id, 'record', 'Sam', 'Till')
+      await sweep()
+      expect(await ended(sale)).toEqual(['captured', null, null])
+      expect(await books(sale)).toMatchObject({ paid: 20, transactions: [10, -amount, 10], captures: [{}], stripe: { captures: 1, refunds: 0, intentCancels: 0 } })
+      expect(lines()).toEqual([line(sale, 'record', 'captured')])
+    })
+
+    it('T10 Capture in Medusa Admin ends the waiting, and the order shows the payment once', async () => {
+      const { sale } = await settled('received, transaction missing')
+      await post(`/admin/payments/${(await paymentOf(sale)).id}/capture`)
+      for (const _ of [1, 2]) {
+        await sweep()
+        expect(await ended(sale)).toEqual(['captured', null, null])
+        expect(await books(sale)).toMatchObject({ paid: 20, transactions: [10, 10], captures: [{}], stripe: { captures: 1 } })
+      }
+      for (const action of ['record', 'end']) await refused('it is not waiting for a person; nothing changed', sale.id, action, 'Sam')
     })
 
     it('C6 refuses other payments and other words', async () => {
@@ -289,8 +343,8 @@ medusaIntegrationTestRunner({
       const { sale } = await settled(stop), lines = printed()
       if (stop === 'held') fakeStripe.failNextCapture({ kind: 'network' })
       else jest.spyOn(container.resolve(Modules.PAYMENT), 'capturePayment').mockRejectedValueOnce(new Error('the store stopped'))
-      await refused(`Card payment ${sale.id} is not recorded yet: the store looks at it again at its next check. If it waits for a person again after that, run this command again`, sale.id, 'record', 'Sam')
-      expect(await ended(sale)).toEqual(['uncertain', null, null])
+      await refused(`Card payment ${sale.id} is not recorded yet and still waits for a person. Run this command again in ten minutes`, sale.id, 'record', 'Sam')
+      expect(await ended(sale)).toEqual(['uncertain', stop, null])
       expect(await books(sale)).toMatchObject({ paid: 10, transactions: [10] })
       expect(lines()).toEqual([])
       await sweep()
@@ -309,10 +363,11 @@ medusaIntegrationTestRunner({
       expect(!!before.captured_at).toBe(!part)
       await refused(`Stripe received another amount for card payment ${sale.id} than the order expects; compare both records; nothing changed`, sale.id, 'end', 'Sam')
       expect([await rowOf(sale), await books(sale), await outcome(sale)]).toEqual([row, before, 'unknown'])
+      const waits = ['uncertain', part ? 'held' : 'received', null]
       await sweep()
-      expect(await ended(sale)).toEqual(['uncertain', null, null])
-      await refused('its capture is uncertain and it is not waiting for a person; nothing changed', sale.id, 'end', 'Sam')
-      expect([await ended(sale), await books(sale), await outcome(sale)]).toEqual([['uncertain', null, null], before, 'unknown'])
+      expect(await ended(sale)).toEqual(waits)
+      await refused(`Stripe received another amount for card payment ${sale.id} than the order expects; compare both records; nothing changed`, sale.id, 'end', 'Sam')
+      expect([await ended(sale), await books(sale), await outcome(sale)]).toEqual([waits, before, 'unknown'])
       expect(lines()).toEqual([])
     })
 
@@ -328,19 +383,16 @@ medusaIntegrationTestRunner({
       expect(await outcome(sale)).toEqual({ state: 'failed', holdReleased: true })
     })
 
-    it.each(['has room', 'has the payment'])('F19 end says why it is refused when the order %s', async kind => {
-      const { sale, refund } = await settled(kind === 'has room' ? 'received' : 'held')
-      if (kind === 'has room') await refund()
-      else await post(`/admin/payments/${(await paymentOf(sale)).id}/capture`)
+    it('F19 end says why it is refused when the order has the payment', async () => {
+      const { sale } = await settled('held')
+      await post(`/admin/payments/${(await paymentOf(sale)).id}/capture`)
       const before = [await rowOf(sale), await books(sale)], lines = printed()
-      await refused(kind === 'has room'
-        ? `Order ${sale.orderId} has room for card payment ${sale.id} by now: the store looks at it again at its next check; nothing changed`
-        : `Order ${sale.orderId} has card payment ${sale.id} already: the store looks at it again at its next check; nothing changed`, sale.id, 'end', 'Sam')
+      await refused(`Order ${sale.orderId} has card payment ${sale.id} already: the store looks at it again at its next check; nothing changed`, sale.id, 'end', 'Sam')
       expect([await rowOf(sale), await books(sale)]).toEqual(before)
       expect(lines()).toEqual([])
       await sweep()
       expect(await ended(sale)).toEqual(['captured', null, null])
-      expect((await books(sale)).transactions).toEqual(kind === 'has room' ? [10, -10, 10] : [10, 10])
+      expect((await books(sale)).transactions).toEqual([10, 10])
     })
 
     /** Refunds the card payment in the Stripe dashboard an hour ago; the refund check leaves refunds of the last minutes alone. */
@@ -375,6 +427,19 @@ medusaIntegrationTestRunner({
       expect(await pg()('refund').where({ payment_id: paymentId })).toEqual([])
       expect(await pg()('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
       expect(await books(sale)).toEqual(before)
+    })
+
+    it('T11 a card payment refunded at Stripe stays off the order when the order has room, and end works', async () => {
+      const { sale, refund } = await settled('received'), found = refundCheck()
+      refundAtStripe(sale)
+      await refund()
+      const before = await books(sale)
+      await sweep()
+      expect([await ended(sale), await books(sale)]).toEqual([['uncertain', 'received', null], before])
+      await run(sale.id, 'end', 'Sam', 'Till')
+      await sweep()
+      expect([await ended(sale), await books(sale)]).toEqual([['captured', null, null], before])
+      expect(await found(sale)).toEqual(nothing)
     })
 
     it.each(['failed', 'succeeded'])('F26 F27 a refund made in Medusa of money the order never got is compared with Stripe (%s there)', async status => {

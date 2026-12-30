@@ -11,8 +11,8 @@ import {
   TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder,
 } from '@tallyui/pos';
 import { StorageWorkerStartError } from '@tallyui/storage-sqlite/web';
-import ProductsScreen from '../app/index';
-import OrdersScreen from '../app/orders';
+import ProductsScreen from '../components/sale-screen';
+import OrdersScreen from '../components/orders-screen';
 import { markBusy, reportStorageStartFailure } from '../lib/live-tab';
 import { installLogSinks } from '../lib/logging';
 import { OutboxProvider, useOutboxContext, useSessionOutbox } from '../lib/outbox-context';
@@ -364,7 +364,7 @@ describe('completing a sale into the outbox', () => {
   const recorded = vi.fn<(order: PosOrder) => void>();
   function Till({ session }: { session: Session }) {
     outbox = useSessionOutbox(session, 'register-1');
-    // As app/index.tsx wires it: no session, onSaleCompleted is the outbox's record, and isStored is the outbox's.
+    // As components/sale-screen.tsx wires it: no session, onSaleCompleted is the outbox's record, and isStored is the outbox's.
     till = useSale(pricing, { registerId: 'register-1', cashierRef: session.email, onSaleCompleted: (order) => {
       recorded(order);
       return outbox.record(order);
@@ -548,7 +548,7 @@ describe('the money-path log sinks', () => {
   });
 });
 
-// The Products screen's own useSale call (app/index.tsx) on the real session, outbox provider, order store and
+// The Products screen's own useSale call (components/sale-screen.tsx) on the real session, outbox provider, order store and
 // HTTP transport (TallyUI ce184e6, #149): Continue after a failed save, a requeued order's retry, a content
 // mismatch, and the Sign out lock while a save is pending.
 describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {

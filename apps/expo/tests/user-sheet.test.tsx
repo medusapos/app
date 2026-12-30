@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ProductsScreen from '../components/sale-screen';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
 import { rememberCashierSignIn } from '../lib/cashiers';
@@ -1065,7 +1065,86 @@ it('warns and stays put when unbinding fails', async () => {
   await mount(); open();
   await act(async () => { fireEvent.click(screen.getByTestId('cashier-sheet-register-switch')); });
   expect(warn).toHaveBeenCalledWith('Could not unbind the register:', error);
+  expect(within(screen.getByTestId('cashier-sheet-foot')).getByTestId('user-sheet-switch-error').textContent)
+    .toBe("Couldn't switch the register. Try again.");
+  expect(screen.getByTestId('user-sheet-switch-error').getAttribute('role')).toBe('alert');
   warn.mockRestore();
+});
+
+describe('Switch register while the till lets go of it', () => {
+  const onChooseRegister = vi.fn();
+  let settle: { resolve: () => void; reject: (error: Error) => void }[];
+  beforeEach(() => {
+    noSession();
+    settle = [];
+    vi.mocked(useRegister().unbind).mockImplementation(() => new Promise<void>((resolve, reject) => { settle.push({ resolve, reject }); }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => { vi.mocked(console.warn).mockRestore(); });
+  function Host() {
+    const [shown, setShown] = useState(true);
+    const empty = { pending: 0, rejected: 0, stuck: 0 };
+    return <><button data-testid="reopen" onClick={() => setShown(true)} />
+      <UserSheet session={{ baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' }}
+        displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying={false} open={shown}
+        openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} cashierParked={0} paidMinor={0}
+        onOpenChange={setShown} onRegister={vi.fn()} onChooseRegister={onChooseRegister} signOut={vi.fn()} signOutLocked={false} lockMessage="" /><PortalHost /></>;
+  }
+  const press = (id = 'cashier-sheet-register-switch') => fireEvent.click(screen.getByTestId(id));
+  const work = () => act(async () => settle.at(-1)!.resolve());
+  const refuse = () => act(async () => settle.at(-1)!.reject(new Error('storage unavailable')));
+  const line = () => screen.queryByTestId('user-sheet-switch-error');
+
+  it('lets go once however often it is pressed, and only then closes and asks for a register', async () => {
+    render(<Host />);
+    press(); press();
+    expect(useRegister().unbind).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+    expect(onChooseRegister).not.toHaveBeenCalled();
+    await work();
+    expect(screen.queryByTestId('cashier-sheet')).toBeNull();
+    expect(onChooseRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sheet after a refusal, in a foot of its own on iOS, and works on the next press', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    try {
+      render(<Host />);
+      expect(screen.queryByTestId('cashier-sheet-foot')).toBeNull();
+      press(); await refuse();
+      expect(within(screen.getByTestId('cashier-sheet-foot')).getByTestId('user-sheet-switch-error')).toBeTruthy();
+      expect(onChooseRegister).not.toHaveBeenCalled();
+      press();
+      expect(line()).toBeNull();
+      expect(useRegister().unbind).toHaveBeenCalledTimes(2);
+      await work();
+      expect(screen.queryByTestId('cashier-sheet')).toBeNull();
+      expect(onChooseRegister).toHaveBeenCalledTimes(1);
+    } finally { Platform.OS = original; }
+  });
+
+  it.each(['before', 'after', 'after reopening'])('shows no old line at the next opening (refused %s the sheet closed)', async (when) => {
+    render(<Host />);
+    press();
+    if (when === 'before') { await refuse(); expect(line()).toBeTruthy(); }
+    press('cashier-sheet-close');
+    if (when === 'after') await refuse();
+    press('reopen');
+    if (when === 'after reopening') await refuse();
+    expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+    expect(line()).toBeNull();
+    press();
+    expect(useRegister().unbind).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for a register also when the cashier closed the sheet meanwhile', async () => {
+    render(<Host />);
+    press(); press('cashier-sheet-close');
+    expect(onChooseRegister).not.toHaveBeenCalled();
+    await work();
+    expect(onChooseRegister).toHaveBeenCalledTimes(1);
+  });
 });
 
 it('omits the register row while the till is unbound', async () => {

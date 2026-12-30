@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { router } from 'expo-router';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { setWindowWidth } from './window-width';
 

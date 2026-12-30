@@ -7,24 +7,26 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
-import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, PrintError, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { Cart, orderReference, Receipt, Tender } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { OutboxStrip, StripHeightContext } from '../components/store-refused';
 import { COLLAPSED_STRIP_HEIGHT } from '../components/sign-in-again';
 import { formatDate } from '../lib/format-date';
 import { useOutboxContext } from '../lib/outbox-context';
+import { NetworkPrintError } from '../lib/print-failure';
 import { printerProfilesOf } from '../lib/printers';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import * as receiptTemplates from '../lib/receipt-templates';
 import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 import { savePrintingSettings } from '../lib/printing-settings';
+import * as thermalPrinting from '../lib/thermal-printing';
 import { fetchStoreSettings, loadCachedSettings, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { useSession } from '../lib/session-context';
 import * as couponReads from '../lib/store-coupons';
 import { sessionFixture } from './session-fixture';
 import { capabilities } from './pos-connector-mock';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { useRegister } from '../lib/register-context';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
@@ -455,7 +457,7 @@ describe('store settings on the POS screen', () => {
 });
 
 // The #597 review: a cash sale whose save threw, then confirmed stored, finishes by Continue, which starts a new sale
-// and never shows the receipt; the outbox's yes opens the drawer instead, through app/index.tsx's own wiring.
+// and never shows the receipt; the outbox's yes opens the drawer instead, through components/sale-screen.tsx's own wiring.
 describe('the cash drawer on Continue', () => {
   const EPOS_URL = 'http://10.0.0.5:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
   it('a cash sale whose save threw opens the drawer once when the outbox confirms it stored, and Continue opens no more', async () => {
@@ -763,6 +765,19 @@ describe('the paid screen network receipt', () => {
       else reprintOpens(0);
       expect(screen.queryByTestId('cart-empty')).toBeNull();
       expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it('says what to check when the printer did not answer, and keeps Reprint', async () => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+      vi.spyOn(thermalPrinting, 'printReceiptToNetwork').mockRejectedValue(new NetworkPrintError(
+        new PrintError('failed', 'Epson ePOS printer at http://10.0.0.5:8008 did not answer within 15000 ms')));
+      await completeSale('external');
+      const toast = await screen.findByTestId('print-failed-toast');
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(toast.textContent).toContain("Receipt didn't print");
+      expect(toast.textContent).toContain('The printer did not answer. Check it is on and connected, then try again.');
+      expect(within(toast).getByTestId('print-failed-reprint').textContent).toBe('Reprint');
+      reprintOpens(0);
     });
 
     it('shows no notice when printing succeeds', async () => {

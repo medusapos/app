@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import type { BarcodeScanningSettingsProps } from '@tallyui/components';
 import { ScanHubProvider, useDeviceScanControls, type DeviceScannerErrorHandler, type HidLike, type SerialLike } from '@tallyui/pos';
+import { heldSettings } from '../lib/held-settings';
 import { forgetScannerProfile, scannerProfileStoreFor, useScannerProfiles } from '../lib/scanner-profiles';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { defaultStorage } from '../lib/session';
@@ -27,7 +28,7 @@ function openScannerGuide(): void {
 export function DeviceScannerProvider({ children, hid, serial }: { children: ReactNode; hid?: HidLike; serial?: SerialLike }) {
   const { session } = useSession();
   const { settings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '', session?.email ?? '');
-  const profiles = useMemo(() => scannerProfileStoreFor(defaultStorage()), []);
+  const profiles = useMemo(() => scannerProfileStoreFor(heldSettings), []);
   return <ScanHubProvider profiles={profiles} settings={{ prefix: settings.prefix, suffix: settings.suffix, minChars: settings.minChars }}
     onError={onError} {...(hid ? { hid } : {})} {...(serial ? { serial } : {})}>{children}</ScanHubProvider>;
 }
@@ -36,12 +37,12 @@ export function DeviceScannerProvider({ children, hid, serial }: { children: Rea
 export function useScannerInputSources(): NonNullable<BarcodeScanningSettingsProps['inputSources']> {
   const controls = useDeviceScanControls();
   const { hid, serial } = controls;
-  const profiles = useScannerProfiles(defaultStorage());
+  const profiles = useScannerProfiles(heldSettings);
   async function remove(deviceKey: string) {
     const holder = [hid, serial].find((control) => control.connectedDeviceKey === deviceKey);
     if (holder) await holder.disconnect();
-    forgetScannerProfile(defaultStorage(), deviceKey);
+    forgetScannerProfile(heldSettings, deviceKey);
   }
   return { profiles, controls, onRemove: (profile) => remove(profile.deviceKey),
-    onAddProfile: (profile) => scannerProfileStoreFor(defaultStorage()).save(profile), onOpenGuide: openScannerGuide };
+    onAddProfile: (profile) => scannerProfileStoreFor(heldSettings).save(profile), onOpenGuide: openScannerGuide };
 }

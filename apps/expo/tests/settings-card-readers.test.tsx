@@ -7,7 +7,7 @@ import { useStoreTerminal } from '../lib/card-reader';
 import { loadSession, login, saveSession } from '../lib/session';
 import { saveCachedPricing } from '../lib/store-settings';
 import { SessionProvider, useSession } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));

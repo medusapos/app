@@ -7,7 +7,7 @@ import { currencyFormat, separatorLabel } from '../lib/currency-format';
 import { loadSession, saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, saveCachedPricing, type StoreSettings } from '../lib/store-settings';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 
 // The phone opens one section per page, named by the route's `section` param.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
