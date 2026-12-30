@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
@@ -21,6 +21,7 @@ import { loadReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { formatDate, formatOrderDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
+import { useOrderCustomerSearch } from '../lib/order-customer-search';
 import { orderRowFilterStatus } from '../lib/order-filters';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -160,6 +161,8 @@ describe('Orders Customer pill search', () => {
   const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
   const rows = () => within(screen.getByTestId('order-filter-customer-list')).getAllByRole('option')
     .map(row => row.getAttribute('data-testid')!.replace('order-filter-customer-', ''));
+  // The list has a customer from the orders, so nothing is read before a search or a scroll.
+  beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
   async function openPill() {
     connector.orderFilters = ['customerId'];
     const view = await mount();
@@ -395,6 +398,174 @@ describe('Orders Customer pill search', () => {
       await reachEnd();
       expect(searchCustomersPage).toHaveBeenCalledTimes(2);
     });
+  });
+
+  describe('with no customer in the orders', () => {
+    const people = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `c${from + i}`, name: `Person ${from + i}` }));
+    const ids = (from: number, to: number) => people(from, to).map(({ id }) => id);
+    const asked = () => searchCustomersPage.mock.calls.map(([, text, { page: number }]) => [text, number]);
+    const again = async (view: ReturnType<typeof render>, online = true) => {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    };
+    beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })])); });
+
+    it('reads the first page once the orders answered, and the scroll goes on with page 2', async () => {
+      let answer!: (orders: StoreOrderPage) => void;
+      listOrders.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockResolvedValueOnce({ customers: people(21, 22) });
+      const view = await openPill();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await act(async () => answer(page([])));
+      await settle();
+      expect(rows()).toEqual(ids(1, 20));
+      await again(view);
+      expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 20, page: 1 });
+      const list = screen.getByTestId('order-filter-customer-list');
+      Object.defineProperties(list, { offsetHeight: { value: 300 }, scrollHeight: { value: 900 } });
+      fireEvent.scroll(list, { target: { scrollTop: 600 } });
+      await settle();
+      expect(rows()).toEqual(ids(1, 22));
+      expect(asked()).toEqual([['', 1], ['', 2]]);
+    });
+
+    it('reads after a failed orders read, not after a refused one', async () => {
+      listOrders.mockRejectedValue(new Error('Down'));
+      (await openPill()).unmount();
+      expect(asked()).toEqual([['', 1]]);
+      listOrders.mockRejectedValue(new ConnectorUnauthorizedError('unauthorized', 401));
+      await mount();
+      expect(searchCustomersPage).toHaveBeenCalledOnce();
+    });
+
+    it("waits for the next sign-in's orders after a refused one", async () => {
+      let answer!: (orders: StoreOrderPage) => void;
+      listOrders.mockResolvedValueOnce(page([])).mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401))
+        .mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      const view = await mount();
+      expect(asked()).toEqual([['', 1]]);
+      fireEvent.click(screen.getByTestId('orders-refresh'));
+      await settle();
+      sessionState.session = { ...sessionState.session!, token: 'u' };
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      await act(async () => answer(page([])));
+      await settle();
+      expect(asked()).toEqual([['', 1], ['', 1]]);
+    });
+
+    it('does not ask again after an empty answer', async () => {
+      const view = await openPill();
+      typeQuery('ada');
+      await debounce();
+      typeQuery('');
+      await again(view, false);
+      await again(view);
+      expect(asked()).toEqual([['', 1], ['ada', 1]]);
+    });
+
+    it('asks again after a failure only for a search, and reads the page when the text is cleared', async () => {
+      searchCustomersPage.mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401)).mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+      typeQuery('grace');
+      await debounce();
+      expect(rows()).toEqual(['cus_grace']);
+      typeQuery('');
+      await settle();
+      expect(rows()).toEqual(['cus_grace']);
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+    });
+
+    // The orders read again can name a customer and then none.
+    const store = { searchCustomersPage } as never;
+    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(store, context, true, true, noSignOut, none),
+      { initialProps: { none: noCustomers } });
+    const noSignOut = () => {};
+
+    it('does not repeat a failed read when the orders name nobody once more', async () => {
+      searchCustomersPage.mockRejectedValue(new Error('Down'));
+      const { rerender } = hook(true);
+      await settle();
+      for (const none of [false, true]) { rerender({ none }); await settle(); }
+      expect(asked()).toEqual([['', 1]]);
+    });
+
+    it('reads no second page by itself when the list read the first', async () => {
+      searchCustomersPage.mockResolvedValue({ customers: people(1, 20) });
+      const { result, rerender } = hook(false);
+      await act(async () => result.current.onEndReached?.());
+      rerender({ none: true });
+      await settle();
+      expect(asked()).toEqual([['', 1]]);
+    });
+
+    it('reads nothing offline and once when the connection is back', async () => {
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      expect(rows()).toEqual(['cus_grace']);
+    });
+
+    it('reads nothing by itself for a picked customer without orders', async () => {
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      fireEvent.click(screen.getByTestId('order-filter-customer-cus_grace'));
+      await settle();
+      expect(listOrders.mock.lastCall![1]).toMatchObject({ customerId: 'cus_grace' });
+      await again(view, false);
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+    });
+
+    it("lists Guest first and reads one first page with TallyUI's own fill, also after a search is cleared", async () => {
+      const seen = new Set<Element>();
+      let report!: (entries: { target: Element }[]) => void;
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(notify: typeof report) { report = notify; }
+        observe(target: Element) { if (target.closest('[data-testid="order-filter-customer-list"]')) seen.add(target); }
+        unobserve(target: Element) { seen.delete(target); }
+      });
+      // One row in a 300 px list: it never scrolls, so the list itself reports its end.
+      const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === 'order-filter-customer-list' ? 300 : 44;
+      });
+      const fill = async () => { await act(async () => { report([...seen].map(target => ({ target }))); await vi.advanceTimersByTimeAsync(0); }); };
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 34 } };
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      await openPill();
+      expect(rows()).toEqual(['guest']);
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await fill();
+      await fill();
+      expect(rows()).toEqual(['guest', 'cus_grace']);
+      expect(asked()).toEqual([['', 1]]);
+      typeQuery('grace');
+      await debounce();
+      await fill();
+      expect(rows()).toEqual(['cus_grace']);
+      typeQuery('');
+      // Asked before the list reports anything: back to Guest alone it may report nothing.
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+      // The end reported while that read is on its way asks nothing more.
+      fireEvent.scroll(screen.getByTestId('order-filter-customer-list'));
+      await fill();
+      expect(rows()).toEqual(['guest', 'cus_grace']);
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+      height.mockRestore();
+    });
+  });
+
+  it('reads no customers on opening Orders while its orders name one', async () => {
+    connector.orderFilters = ['customerId'];
+    await mount();
+    expect(searchCustomersPage).not.toHaveBeenCalled();
   });
 });
 
