@@ -2,15 +2,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-type Vercel = { rewrites: { source: string; has?: { type: string; value: string }[]; destination: string }[] };
+type Vercel = { routes: { src?: string; has?: { type: string; value: string }[]; dest?: string }[] };
 const vercel: Vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
 describe('web robots.txt and sitemap.xml (apps/expo/vercel.json)', () => {
   it('maps each host to its robots file with exactly one host condition', () => {
-    const robots = vercel.rewrites.filter(({ source }) => source === '/robots.txt');
+    const robots = vercel.routes.filter(({ src }) => src === '/robots\\.txt');
     expect(robots).toHaveLength(2);
-    expect(Object.fromEntries(robots.map(({ has, destination }) => {
+    expect(Object.fromEntries(robots.map(({ has, dest }) => {
       expect(has).toEqual([{ type: 'host', value: expect.any(String) }]);
-      return [has?.[0].value, destination];
+      return [has?.[0].value, dest];
     }))).toEqual({ 'demo.medusapos.com': '/robots-demo.txt', 'app.medusapos.com': '/robots-app.txt' });
   });
   it('preserves demo robots and allows app crawling without naming a host or sitemap', () => {
@@ -22,9 +22,9 @@ describe('web robots.txt and sitemap.xml (apps/expo/vercel.json)', () => {
     expect(app).not.toMatch(/:\/\/|sitemap:|medusapos\.com/i);
   });
   it('serves the unchanged sitemap only on the demo host', () => {
-    const sitemap = vercel.rewrites.filter(({ source }) => source === '/sitemap.xml');
+    const sitemap = vercel.routes.filter(({ src }) => src === '/sitemap\\.xml');
     expect(sitemap).toHaveLength(1);
-    expect(sitemap).toEqual([{ source: '/sitemap.xml', has: [{ type: 'host', value: 'demo.medusapos.com' }], destination: '/sitemap-demo.xml' }]);
+    expect(sitemap).toEqual([{ src: '/sitemap\\.xml', has: [{ type: 'host', value: 'demo.medusapos.com' }], dest: '/sitemap-demo.xml', check: true }]);
     // A file in the output is served before rewrites, on every host.
     expect(existsSync(new URL('../public/sitemap.xml', import.meta.url))).toBe(false);
     expect(existsSync(new URL('../public/sitemap-app.xml', import.meta.url))).toBe(false);

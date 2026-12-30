@@ -6,7 +6,7 @@ import { ConnectorUnauthorizedError, type StoreOrder, type StoreOrderPage } from
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { REGISTER_ID_KEY } from '../lib/session';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { setWindowWidth } from './window-width';
 
 const { route, setParams, outbox, session, listOrders, getOrders, connector } = vi.hoisted(() => {

@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { STANDARD_SPP_SERVICE_CLASS_ID, type HidDeviceLike, type HidInputReportEventLike, type HidLike, type SerialLike, type SerialPortLike } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceScannerProvider, useScannerInputSources } from '../components/device-scanner';
+import { resetHeldSettingsForTests } from '../lib/held-settings';
 import { loadScannerProfiles } from '../lib/scanner-profiles';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
@@ -25,7 +26,7 @@ beforeEach(() => {
     token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature`,
   });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); resetHeldSettingsForTests(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 // One HID-POS scanner: the chooser offers it, and `fire` sends a report laid out [length][ASCII bytes...].
 function fakeHid() {
@@ -143,6 +144,33 @@ describe('Direct scanner connection', () => {
     fireEvent.change(screen.getByLabelText('Bluetooth service-class UUID'), { target: { value: serviceUuid.toUpperCase() } });
     await press('bluetooth-service-class-id-add');
     expect(loadScannerProfiles(localStorage)).toEqual([expect.objectContaining({ connectionType: 'bluetooth-spp', serviceUuid })]);
+  });
+
+  it('takes a scanner off the list and puts one on it when the browser refuses to store the list', async () => {
+    const rejected = vi.fn();
+    process.on('unhandledRejection', rejected);
+    try {
+      await mount({ hid: fakeHid().hid, serial: fakeSerial('').serial });
+      await press('scanner-advanced-trigger');
+      await press('hid-connect-button');
+      fireEvent.click(screen.getByTestId('scanner-advanced-content-footer-close'));
+      const [stored] = loadScannerProfiles(localStorage);
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+      await press(`scanner-profile-${stored.deviceKey}-menu`);
+      await press(`scanner-profile-${stored.deviceKey}-remove`);
+      expect(screen.queryByText('Test HID Scanner')).toBeNull();
+      expect(screen.getByTestId('scanner-no-setup-needed')).toBeTruthy();
+      await press('scanner-advanced-trigger');
+      fireEvent.change(screen.getByLabelText('Bluetooth service-class UUID'), { target: { value: '00001101-0000-1000-8000-00805f9b34fb' } });
+      await press('bluetooth-service-class-id-add');
+      expect(screen.queryByTestId('scanner-no-setup-needed')).toBeNull();
+      expect(screen.getAllByTestId(/^scanner-profile-.+-menu$/)).toHaveLength(1);
+      // A connected scanner's own save goes the same way.
+      await press('hid-connect-button');
+      expect(screen.getAllByTestId(/^scanner-profile-.+-menu$/)).toHaveLength(2);
+      expect(loadScannerProfiles(localStorage)).toEqual([stored]);
+      expect(rejected).not.toHaveBeenCalled();
+    } finally { process.off('unhandledRejection', rejected); }
   });
 
   it("v2's Scanner setup guide link opens MedusaPOS's barcode scanner page", async () => {

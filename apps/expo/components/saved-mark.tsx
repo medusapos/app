@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { AlertCircleIcon, CheckIcon } from '@tallyui/components';
+import { AlertCircleIcon, CheckIcon } from '../lib/first-screen';
 import type { ReceiptTemplateId } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { AppText as Text } from './app-text';

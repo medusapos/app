@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { cartLine } from './tender-pane';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { formatDayYear } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';

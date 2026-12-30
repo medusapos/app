@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { resetCardReaderStoreForTests } from '../lib/card-reader';
 import * as scanFeedback from '../lib/scan-feedback';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';

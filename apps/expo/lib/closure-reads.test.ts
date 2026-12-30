@@ -120,3 +120,18 @@ it('R11: maps the count note, cleaned, and leaves it out when blank', () => {
     expect('countNote' in mapped).toBe(false);
   }
 });
+
+it("R12: a closure with the store's list of what it left out reads and recounts as one without (contract 40)", async () => {
+  const totals = { more: true, count: 1000, byMethod: { cash: 1000 } }, at = detail.closedAt;
+  const unlisted = {
+    sales: { ...totals, rows: [{ orderId: 'order', clientOrderId: 'sale', displayId: '7', createdAt: at, state: 'counted_elsewhere', closureNumber: 1, byMethod: { cash: 1000 } }] },
+    refunds: { ...totals, rows: [{ clientRefundId: 'refund', orderId: 'order', createdAt: at, state: 'unfinished', byMethod: { cash: 1000 } }] },
+    movements: { count: 1, rows: [{ id: 'movement', type: 'paid_in', amountMinor: 300 }] },
+  };
+  const results = await Promise.all([detail, { ...detail, unlisted }].map(async closure => {
+    const reads = createClosureReads(vi.fn<typeof fetch>().mockImplementation(async () => response({ closure })));
+    return [toStoreClosure(closure), await reads.get(context, detail.closureId), await reads.recount(context, detail.closureId, input)];
+  }));
+  expect(results[1]).toStrictEqual(results[0]);
+  expect(results[0][2]).toEqual({ closure: toStoreClosure(detail) });
+});

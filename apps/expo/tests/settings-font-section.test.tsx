@@ -8,7 +8,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import * as fontChoice from '../lib/font-choice';
 import { chooseFont, FONT_CHOICES, FONT_LABELS, subscribeFontChoice } from '../lib/font-choice';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 
 // The phone opens one section per page, named by the route's `section` param.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));

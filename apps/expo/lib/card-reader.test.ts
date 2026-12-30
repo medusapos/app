@@ -270,7 +270,7 @@ describe('shared store terminal', () => {
     vi.stubGlobal('fetch', fetchImpl);
     const { driver } = terminalDriversFor(session.baseUrl, () => session.token);
     const connect = vi.spyOn(driver, 'connect');
-    // As app/index.tsx: the driver follows the reader's id and label.
+    // As components/sale-screen.tsx: the driver follows the reader's id and label.
     const till = renderHook(() => {
       const read = useStoreTerminal(session, 'EUR', front.id);
       const reader = read?.readers ? resolveReader(read.readers, front.id) : null;

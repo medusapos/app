@@ -3,15 +3,15 @@ import { URL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // ADR 0002: a strict Content-Security-Policy is the one mitigation for keeping the session token in
-// localStorage. Its only source is the `/(.*)` headers in vercel.json (Vercel serves them; e2e/serve.mjs
+// localStorage. Its only source is the `/(.*)` route in vercel.json (Vercel serves them; e2e/serve.mjs
 // replays them, and the e2e CSP gate fails on any violation). This pins the whole policy, directive by directive.
-type Vercel = { headers: { source: string; headers: { key: string; value: string }[] }[] };
+type Vercel = { routes: { src?: string; continue?: boolean; headers?: Record<string, string> }[] };
 const vercel: Vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-const headers = vercel.headers.find(({ source }) => source === '/(.*)')?.headers ?? [];
-const header = (key: string) => headers.filter(entry => entry.key === key).map(entry => entry.value);
-// The `source` of every header entry that sets a CSP, in any letter case.
-const cspSources = vercel.headers.flatMap(({ source, headers }) => headers
-  .filter(({ key }) => key.toLowerCase() === 'content-security-policy').map(() => source));
+const everywhere = vercel.routes.find(({ src, headers }) => src === '/(.*)' && headers);
+const header = (key: string) => Object.entries(everywhere?.headers ?? {}).filter(([name]) => name === key).map(([, value]) => value);
+// The `src` of every route that sets a CSP, in any letter case.
+const cspSources = vercel.routes.flatMap(({ src, headers = {} }) => Object.keys(headers)
+  .filter(key => key.toLowerCase() === 'content-security-policy').map(() => src));
 
 // The directives in order, e.g. [`script-src`, ["'self'", "'wasm-unsafe-eval'"]]. A browser enforces the first
 // of a repeated directive and ignores the rest, so the policy must name each directive once.
@@ -54,6 +54,8 @@ describe('web Content-Security-Policy (apps/expo/vercel.json)', () => {
   it('is set once, on every path, and on no other path', () => {
     expect(header('Content-Security-Policy')).toHaveLength(1);
     expect(cspSources).toEqual(['/(.*)']);
+    // The files and the app itself are answered by later routes, so this one must not end the search.
+    expect(everywhere?.continue).toBe(true);
     expect(csp.size).toBeGreaterThan(0);
   });
 

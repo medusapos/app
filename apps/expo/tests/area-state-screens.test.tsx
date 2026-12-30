@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { ProductTraits } from '@tallyui/core';
-import Orders from '../app/orders';
-import Customers from '../app/customers';
-import Coupons from '../app/coupons';
-import Products from '../app/products';
+import Orders from '../components/orders-screen';
+import Customers from '../components/customers-screen';
+import Coupons from '../components/coupons-screen';
+import Products from '../components/products-screen';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import type { Session } from '../lib/session';
 import { sessionFixture } from './session-fixture';
