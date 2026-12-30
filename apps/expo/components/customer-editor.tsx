@@ -71,6 +71,9 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const addressesRefused = useRef(false);
   const [companyOpen, setCompanyOpen] = useState(() => !!customer?.company?.trim());
   const [open, setOpen] = useState(() => openBlocks({ billing: stored, shipping: storedShipping }));
+  // The add button just pressed: a grid its press mounts takes the focus. Cleared after that render, so no later mount does.
+  const added = useRef<'billing' | 'shipping' | null>(null);
+  useEffect(() => { added.current = null; }, [open]);
   const initial = useRef({ values, fields, shippingFields, sameAsBilling });
   const unsaved = saving || differs(values, initial.current.values) || (billingStatus === 'ready' && (
     differs(fields, initial.current.fields) || differs(shippingFields, initial.current.shippingFields)
@@ -168,6 +171,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     {(!optionalDetails || open.billing) && <View className="gap-3 p-4">
       <Text className="text-sm font-medium text-foreground">Billing address</Text>
       <AddressGrid fields={fields} disabled={billingStatus !== 'ready'} countryTestID="customer-billing-country"
+        autoFocus={added.current === 'billing'}
         onChange={(field, value) => setFields((current) => ({ ...current, [field]: value }))} />
       {!optionalDetails && addressError}
       {!countryValid && <Text className="text-sm text-destructive">{BILLING_COUNTRY_HINT}</Text>}
@@ -183,6 +187,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       </> : <>
         <AddressGrid fields={shippingFields} disabled={billingStatus !== 'ready'} labelPrefix="Shipping"
           countryTestID="customer-shipping-country"
+          autoFocus={added.current === 'shipping'}
           onChange={(field, value) => setShippingFields((current) => ({ ...current, [field]: value }))} />
         {!shippingCountryValid && <Text className="text-sm text-destructive">{SHIPPING_COUNTRY_HINT}</Text>}
         <Button variant="link" className="self-start" testID="customer-shipping-same"
@@ -215,6 +220,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
                 setShippingFields({ ...shippingFields, country });
               }
             }
+            added.current = block;
             setOpen((current) => ({ ...current, [block]: true }));
           }}>
           <View className="text-foreground"><PlusIcon size={14} /></View>
@@ -234,7 +240,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
  * The address inputs, in rows. With `labelPrefix` (e.g. "Shipping") each input's accessibility label starts with it,
  * so two grids on one form stay apart; the visible labels are the same. `countryTestID` prefixes the picker's testIDs.
  */
-function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID }: { fields: BillingFields;
+function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID, autoFocus }: { fields: BillingFields; autoFocus: boolean;
   onChange: (field: keyof BillingFields, value: string) => void; disabled: boolean; labelPrefix?: string; countryTestID: string }) {
   const named = (label: string) => labelPrefix ? `${labelPrefix} ${label.toLowerCase()}` : label;
   return <>{([[['address1', 'Address line 1']], [['address2', 'Address line 2']],
@@ -246,6 +252,7 @@ function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID }:
         ? <CountryPicker value={fields.country} disabled={disabled} testID={countryTestID} accessibilityLabel={named(label)}
           onChange={(country) => onChange('country', country)} />
         : <InputField accessibilityLabel={named(label)} value={fields[field]} editable={!disabled}
+          autoFocus={autoFocus && field === 'address1'}
           onChangeText={(value) => onChange(field, value)}
           className={`rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground ${STANDALONE_FIELD}`}
           placeholderTextColorClassName="accent-muted-foreground" />}
