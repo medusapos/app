@@ -74,6 +74,39 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it.each([
+      { tax: 'in the price', pricesIncludeTax: true, unitPriceMinor: 333, subtotalMinor: 839, taxMinor: 160, totalMinor: 999, refundMinor: 333 },
+      { tax: 'added', pricesIncludeTax: false, unitPriceMinor: 99, subtotalMinor: 297, taxMinor: 56, totalMinor: 353, refundMinor: 118 },
+    ])('emails the sale as it was sold after a return, tax $tax', async ({ pricesIncludeTax, unitPriceMinor, subtotalMinor, taxMinor, totalMinor, refundMinor }) => {
+      const send = (type: string, payload: unknown) => ({ ...command(), type, payload })
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }
+      const created = await post([send('register.session.open', { ...session, openedAt: new Date().toISOString(), countedFloatMinor: 1000 }),
+        command({ pricesIncludeTax, subtotalMinor, taxMinor, totalMinor,
+          lines: [{ clientLineId: randomUUID(), variantId: data.variantB, quantity: 3, unitPriceMinor }],
+          payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }] })])
+      expect(created.data.results).toMatchObject([{ status: 'applied' }, { status: 'applied' }])
+      const { orderId } = created.data.results[1].serverRefs
+      const emailed = async () => {
+        const response = await email(orderId, { email: 'buyer@example.com' })
+        expect(response.status).toBe(202)
+        return (await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)).data as Record<string, any>
+      }
+      const stored = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: 'order', fields: ['total', 'items.id'], filters: { id: orderId } })).data[0]
+      const before = await emailed()
+      expect(before.order).toMatchObject({ totalMinor, taxTotalMinor: taxMinor, refundedMinor: 0, items: [{ quantity: 3, totalMinor, returnedQuantity: 0 }] })
+
+      const { total, items } = await stored()
+      const refund = await post([send('order.refund', { clientRefundId: randomUUID(), orderId, ...session,
+        lines: [{ orderLineId: items![0]!.id, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: refundMinor,
+        destination: 'cash', reason: 'Wrong size', createdAt: new Date().toISOString() })])
+      expect(refund.data.results).toMatchObject([{ status: 'applied' }])
+      expect(Number((await stored()).total)).toBeLessThan(Number(total))
+      const after = await emailed()
+      expect(after).toEqual({ ...before,
+        order: { ...before.order, refundedMinor: refundMinor, items: [{ ...before.order.items[0], returnedQuantity: 1 }] } })
+    })
+
     it('accepts saveToBilling without changing the order', async () => {
       const { orderId } = await sale()
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
