@@ -61,6 +61,18 @@ export function withTaxPercents(order: StoreOrder): StoreOrder {
     label: taxNameWithPercent(/^([\d.]+%)?$/.test(line.label) ? 'Tax' : line.label, line.ratePpm) })) };
 }
 
+// The order to draw: the list copy with each line's sold figures from the reread of the same order (Medusa's live line
+// totals shrink on a return). TallyUI restores the sale from them; everything else stays the list copy's.
+export function withSoldFigures(order: StoreOrder, reread?: StoreOrder | null): StoreOrder {
+  if (reread?.id !== order.id || !reread.lines.some((line) => line.soldTotalMinor !== undefined)) return order;
+  const read = new Map(reread.lines.map((line) => [line.id, line]));
+  return { ...order, lines: order.lines.map((line) => {
+    const { soldTotalMinor, soldTaxMinor, returnedQuantity, taxLines } = read.get(line.id) ?? {};
+    return { ...line, ...(soldTotalMinor !== undefined ? { soldTotalMinor } : {}), ...(soldTaxMinor !== undefined ? { soldTaxMinor } : {}),
+      ...(returnedQuantity !== undefined ? { returnedQuantity } : {}), ...(taxLines ? { taxLines } : {}) };
+  }) };
+}
+
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.
 export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: ReadonlyMap<string, string>): ReturnType<typeof receiptDetailFigures> {
   const receipt = buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: '' });

@@ -48,7 +48,8 @@ async function openNewestStoreOrder(page: Page): Promise<Locator> {
 async function expectSoldFigures(page: Page, sheet: Locator, sold: { total: string; tax: string; refunded: number }) {
   await expect.poll(async () => minorOf(await sheet.getByTestId('store-order-detail-refunded').textContent()), { timeout: 15_000 }).toBe(sold.refunded);
   await expect(sheet.getByTestId('order-detail-line-0')).toContainText('3');
-  await expect(sheet.getByTestId('order-detail-line-total-0')).toHaveText(sold.total);
+  // Three of €2.00: with the tax added a line shows its net, and the Tax row stands beside it.
+  await expect(sheet.getByTestId('order-detail-line-total-0')).toHaveText('€6.00');
   await expect(sheet.getByTestId('order-detail-total')).toContainText(sold.total);
   await expect(sheet.getByTestId('order-detail-tax')).toContainText(sold.tax);
   await sheet.getByTestId('order-detail-receipt').click();
