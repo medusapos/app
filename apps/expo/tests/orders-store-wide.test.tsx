@@ -963,6 +963,18 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('shows an order made in the store after a minute, with the new count, and keeps the open sheet open', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(1)], { total: 1 }));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)], { total: 2 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(cell('order_2', 'status')).toBe('Completed');
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 2');
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getAllByText(/1001/).length).toBeGreaterThan(0);
+  });
+
   it('shows a loader in the list while page 2 is pending and hides it during refresh', async () => {
     const firstPage = page([storeOrder(3), storeOrder(2)], { hasMore: true, total: 3 });
     let finish!: (answer: StoreOrderPage) => void;

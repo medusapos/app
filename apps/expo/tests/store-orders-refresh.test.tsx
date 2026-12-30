@@ -88,15 +88,173 @@ it('pauses off Orders and in the background, reading immediately on each return'
   expect(remove).toHaveBeenCalledTimes(2);
 });
 
-it('keeps listed ids, sequence and counts, reading billing only for replacements', async () => {
+const ids = (from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => String(from + (to < from ? -i : i)));
+const listedIds = (list: { orders: StoreOrder[] }) => list.orders.map(({ id }) => id);
+// A store that answers any page from its orders, newest first.
+const serve = (held: { ids: string[] }) => listOrders.mockImplementation(async (_, { page, perPage }) => ({
+  orders: held.ids.slice((page - 1) * perPage, page * perPage).map(id => order(id)),
+  hasMore: held.ids.length > page * perPage, total: held.ids.length,
+}));
+
+it('replaces listed orders in place, puts a new one on top and takes the counts from the answer', async () => {
   listOrders.mockResolvedValueOnce({ orders: [order('1'), order('2'), order('3')], hasMore: true, total: 40, unreadable: 1 });
   const { result } = mount();
   await advance(0);
-  listOrders.mockResolvedValue(page(order('4'), order('3', 'completed'), order('1', 'canceled')));
+  listOrders.mockResolvedValue({ ...page(order('4'), order('3', 'completed'), order('1', 'canceled')), total: 41, unreadable: 2 });
   await advance(60_000);
-  expect(result.current.orders).toEqual([order('1', 'canceled'), order('2'), order('3', 'completed')]);
-  expect(result.current).toMatchObject({ hasMore: true, total: 40, unreadable: 1, loading: false });
-  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('id[]=1&id[]=3&limit=2'), expect.anything());
+  expect(result.current.orders).toEqual([order('4'), order('1', 'canceled'), order('2'), order('3', 'completed')]);
+  expect(result.current).toMatchObject({ hasMore: false, total: 41, unreadable: 2, loading: false });
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('id[]=4&id[]=3&id[]=1&limit=3'), expect.anything());
+});
+
+it.each([
+  ['two new orders on top', ['2', '1'], ['4', '3', '2', '1'], ['4', '3', '2', '1']],
+  ['one between two listed orders', ['3', '1'], ['3', '2', '1'], ['3', '2', '1']],
+  ['two after the last listed order', ['4', '3'], ['4', '3', '2', '1'], ['4', '3', '2', '1']],
+  ['a short answer that shares nothing', ['2', '1'], ['4', '3'], ['4', '3', '2', '1']],
+  ['an order the answer repeats', ['1'], ['2', '2', '1'], ['2', '1']],
+  ['nothing new, in another order', ['3', '2', '1'], ['1', '3'], ['3', '2', '1']],
+])('lists %s', async (_name, before, answer, after) => {
+  listOrders.mockResolvedValueOnce({ ...page(...before.map(id => order(id))), total: before.length });
+  const { result } = mount();
+  await advance(0);
+  listOrders.mockResolvedValue({ ...page(...answer.map(id => order(id))), total: after.length });
+  await advance(60_000);
+  expect(listedIds(result.current)).toEqual(after);
+  expect(result.current.total).toBe(after.length);
+});
+
+it('reads an empty list again, and leaves it empty without a notice when that fails', async () => {
+  listOrders.mockResolvedValueOnce({ ...page(), total: 0 });
+  const { result } = mount();
+  await advance(0);
+  listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+  await advance(60_000);
+  expect(result.current).toMatchObject({ orders: [], loaded: true, total: 0, failure: null, loading: false });
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: 25 });
+  expect(listedIds(result.current)).toEqual(['1']);
+});
+
+it('does not repeat a list that never loaded', async () => {
+  listOrders.mockRejectedValueOnce(new Error('offline'));
+  const { result } = mount();
+  await advance(120_000);
+  expect(listOrders).toHaveBeenCalledTimes(1);
+  expect(result.current).toMatchObject({ loaded: false, failure: 'other' });
+});
+
+it.each([1, 5])('replaces %i loaded pages with a full answer that shares nothing, and loads more after it', async loaded => {
+  const store = { ids: ids(300, 101) };
+  serve(store);
+  const { result } = mount();
+  await advance(0);
+  for (let i = 1; i < loaded; i++) await act(async () => result.current.loadMore());
+  listOrders.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => result.current.loadMore());
+  expect(result.current.moreFailed).toBe(true);
+  store.ids = ids(600, 101);
+  const read = Math.min(4, loaded);
+  await advance(60_000);
+  expect(listedIds(result.current)).toEqual(ids(600, 601 - read * 25));
+  expect(result.current).toMatchObject({ hasMore: true, total: 500, loading: false, moreFailed: false });
+  await act(async () => result.current.loadMore());
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: read + 1, perPage: 25 });
+  expect(listedIds(result.current)).toEqual(ids(600, 576 - read * 25));
+});
+
+it('reads one more page once new orders outgrow the loaded ones, and loads more after it', async () => {
+  const store = { ids: ids(100, 1) };
+  serve(store);
+  const { result } = mount();
+  await advance(0);
+  store.ids = ids(103, 1);
+  await advance(60_000);
+  expect(listedIds(result.current)).toEqual(ids(103, 76));
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: 50 });
+  expect(listedIds(result.current)).toEqual(ids(103, 54));
+  await act(async () => result.current.loadMore());
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 3, perPage: 25 });
+  expect(listedIds(result.current)).toEqual(ids(103, 29));
+});
+
+it('adds new orders above more than 100 listed ones and leaves the end of the list alone', async () => {
+  const store = { ids: ids(200, 1) };
+  serve(store);
+  const { result } = mount();
+  await advance(0);
+  for (let i = 1; i < 5; i++) await act(async () => result.current.loadMore());
+  store.ids = ids(203, 1);
+  listOrders.mockResolvedValueOnce({ orders: ids(203, 104).map(id => order(id)), hasMore: false, total: 203, unreadable: 7 });
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: 100 });
+  expect(listedIds(result.current)).toEqual(ids(203, 76));
+  expect(result.current).toMatchObject({ hasMore: true, unreadable: 0, total: 203 });
+  await act(async () => result.current.loadMore());
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 6, perPage: 25 });
+  expect(listedIds(result.current)).toEqual(ids(203, 54));
+});
+
+it("takes the store's total but not its end when the answer stops short of the list", async () => {
+  listOrders.mockResolvedValueOnce({ ...page(...ids(25, 1).map(id => order(id))), total: 40 });
+  const { result } = mount();
+  await advance(0);
+  listOrders.mockResolvedValue({ orders: ids(26, 2).map(id => order(id)), hasMore: true, total: 30 });
+  await advance(60_000);
+  expect(listedIds(result.current)).toEqual(ids(26, 1));
+  expect(result.current).toMatchObject({ hasMore: false, total: 30 });
+});
+
+it('still counts the orders of a fifth page that could not be read', async () => {
+  const store = { ids: ids(125, 1) };
+  serve(store);
+  const { result } = mount();
+  await advance(0);
+  for (let i = 1; i < 4; i++) await act(async () => result.current.loadMore());
+  listOrders.mockResolvedValueOnce({ orders: [], hasMore: false, total: 125, unreadable: 25 });
+  await act(async () => result.current.loadMore());
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: 100 });
+  expect(result.current).toMatchObject({ hasMore: false, unreadable: 25, total: 125 });
+});
+
+it("follows the store's total without a filter and keeps it with one", async () => {
+  const total = (n: number) => listOrders.mockResolvedValue({ ...page(order('1')), total: n });
+  total(10);
+  const { result, rerender } = renderHook((value: { status?: string }) => useStoreOrders(session, '', value, 0, reportUnauthorized, true),
+    { initialProps: filters });
+  await advance(0);
+  total(11);
+  await advance(60_000);
+  expect(result.current.total).toBe(11);
+  total(4);
+  rerender({ status: 'pending' });
+  await advance(0);
+  expect(result.current.total).toBe(11);
+  // The list's own total shows only above the store's.
+  total(12);
+  await advance(60_000);
+  expect(result.current.total).toBe(12);
+  total(5);
+  await advance(60_000);
+  expect(result.current.total).toBe(11);
+});
+
+it.each(['search', 'refresh', 'load more'])('adds nothing from a repeated read overtaken by %s', async by => {
+  listOrders.mockResolvedValueOnce({ ...page(order('1')), hasMore: true });
+  const { result, rerender } = mount();
+  await advance(0);
+  let finish!: (answer: StoreOrderPage) => void;
+  listOrders.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await advance(60_000);
+  if (by === 'search') rerender('ada');
+  else await act(async () => (by === 'refresh' ? result.current.retry() : result.current.loadMore()));
+  await advance(250);
+  await act(async () => finish({ ...page(order('2'), order('1')), total: 2 }));
+  expect(listOrders).toHaveBeenCalledTimes(3);
+  expect(listedIds(result.current)).toEqual(['1']);
+  expect(result.current.total).toBeUndefined();
 });
 
 it('shows no notice on a network failure and tries again the next minute', async () => {
