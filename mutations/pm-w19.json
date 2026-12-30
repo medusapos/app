@@ -1,0 +1,113 @@
+{
+ "kind": "plugin",
+ "sha": "1c50417860fdcd62b27fc4e7cbc29e55e84ccb46",
+ "suite": "http",
+ "tests": [
+  "refund-waiting"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "recordonly-parks",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (!recordOnly && refusal) await parkRefusedRefund(container, id, payload)",
+   "replace": "if (refusal) await parkRefusedRefund(container, id, payload)"
+  },
+  {
+   "name": "never-parks",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (!recordOnly && refusal) await parkRefusedRefund(container, id, payload)",
+   "replace": ""
+  },
+  {
+   "name": "refusal-not-asked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (!recordOnly && refusal) await parkRefusedRefund(container, id, payload)",
+   "replace": "if (!recordOnly) await parkRefusedRefund(container, id, payload)"
+  },
+  {
+   "name": "no-order-lock",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "    if (!await takeOrderLock(trx, orderId)) return\n    if (!await ledger.takeOverStaleClaim(id)) return\n    // The refund may",
+   "replace": "    if (!await ledger.takeOverStaleClaim(id)) return\n    // The refund may"
+  },
+  {
+   "name": "no-stale-claim",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "    if (!await ledger.takeOverStaleClaim(id)) return\n    // The refund may",
+   "replace": "    // The refund may"
+  },
+  {
+   "name": "applied-is-parked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (!row || row.status === 'applied' || !order || !refusal) return\n    const ctx",
+   "replace": "if (!row || !order || !refusal) return\n    const ctx"
+  },
+  {
+   "name": "refundable-again-is-parked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "    const refusal = order && orderRefundRefusal(order, payload)\n    if (!row || row.status === 'applied' || !order || !refusal) return\n    const ctx",
+   "replace": "    const refusal = (order && orderRefundRefusal(order, payload)) || { message: 'x' }\n    if (!row || row.status === 'applied' || !order || !refusal) return\n    const ctx"
+  },
+  {
+   "name": "park-unrecorded-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "    if (row.status === 'needs_admin') return parkRefund(container, ctx, 'park', PARK_UNRECORDED_MESSAGE, 'park_unrecorded')\n    let unconfirmedMoney",
+   "replace": "    let unconfirmedMoney"
+  },
+  {
+   "name": "parts-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "let unconfirmedMoney = row.medusa_refunds.length ? row.medusa_refunds.some(part => part.startedAt && !part.refundId)",
+   "replace": "let unconfirmedMoney = row.medusa_refunds.length ? false"
+  },
+  {
+   "name": "recorded-part-unconfirmed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.medusa_refunds.some(part => part.startedAt && !part.refundId)\n      :",
+   "replace": "row.medusa_refunds.some(part => part.startedAt)\n      :"
+  },
+  {
+   "name": "old-row-start-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "      : !!row.money_started_at && !row.medusa_refund_id\n    const payment",
+   "replace": "      : false\n    const payment"
+  },
+  {
+   "name": "old-row-recorded-unconfirmed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "      : !!row.money_started_at && !row.medusa_refund_id\n    const payment",
+   "replace": "      : !!row.money_started_at\n    const payment"
+  },
+  {
+   "name": "failed-look-says-nothing",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".catch(() => { unconfirmedMoney = true })\n    if (payment)",
+   "replace": ".catch(() => undefined)\n    if (payment)"
+  },
+  {
+   "name": "payment-reason-lost",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "    if (payment) return parkRefund(container, ctx, payment.step, payment.message, payment.reason)\n    return parkRefund(container, ctx, 'order'",
+   "replace": "    return parkRefund(container, ctx, 'order'"
+  },
+  {
+   "name": "money-reason-lost",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "unconfirmedMoney ? 'money_unconfirmed' : undefined)\n  })\n}\n",
+   "replace": "undefined)\n  })\n}\n"
+  },
+  {
+   "name": "admin-sentence-back",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "refusal.message.replace(REFUND_IN_ADMIN, '')",
+   "replace": "refusal.message"
+  },
+  {
+   "name": "last-sentence-gone",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "\"If neither command can settle it, read about interrupted refunds in the plugin's README before anyone pays the customer.\"",
+   "replace": "\"\""
+  }
+ ]
+}

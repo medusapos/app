@@ -1,0 +1,37 @@
+{
+ "kind": "app",
+ "sha": "77fc9390fc37c3c80c12d0db759f4829556c13ff",
+ "tests": [
+  "apps/expo/tests/customers-screen.test.tsx",
+  "apps/expo/tests/coupons-screen.test.tsx",
+  "apps/expo/tests/customer-address-dialog.test.tsx",
+  "apps/expo/components/customer-editor.test.tsx"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "cust-restore-never",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "restoreMessage === CUSTOMER_LOAD_FAILED && !restoreRefused.current",
+   "replace": "Math.random() > 2"
+  },
+  {
+   "name": "coup-page-at-drop",
+   "file": "apps/expo/components/coupons-screen.tsx",
+   "find": "else if (returned && more === 'error' && canLoadMore) void loadMore();",
+   "replace": "else if (more === 'error' && canLoadMore) void loadMore();"
+  },
+  {
+   "name": "addr-at-drop",
+   "file": "apps/expo/components/customer-address-dialog.tsx",
+   "find": "returned && customer === 'failed' && !refused.current",
+   "replace": "customer === 'failed' && !refused.current"
+  },
+  {
+   "name": "edit-at-drop",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "returned && billingStatus === 'failed' && !addressesRefused.current",
+   "replace": "billingStatus === 'failed' && !addressesRefused.current"
+  }
+ ]
+}

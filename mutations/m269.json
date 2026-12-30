@@ -1,0 +1,89 @@
+{
+ "kind": "app",
+ "sha": "fa47c7840f84ce8d8899e3963139847cc9b1dfd3",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts",
+  "apps/expo/lib/reports.test.ts"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "no-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "z.taken_outside_session?.length ?",
+   "replace": "z.taken_outside_session?.length && Math.random() > 2 ?"
+  },
+  {
+   "name": "always-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "z.taken_outside_session?.length ?",
+   "replace": "z.taken_outside_session ?"
+  },
+  {
+   "name": "no-place",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "[entry.method_name, entry.taken_at.datetime, entry.note].join(' · ')",
+   "replace": "[entry.method_name, entry.taken_at.datetime].join(' · ')"
+  },
+  {
+   "name": "no-time",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "[entry.method_name, entry.taken_at.datetime, entry.note].join(' · ')",
+   "replace": "[entry.method_name, entry.note].join(' · ')"
+  },
+  {
+   "name": "no-method",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "[entry.method_name, entry.taken_at.datetime, entry.note].join(' · ')",
+   "replace": "[entry.taken_at.datetime, entry.note].join(' · ')"
+  },
+  {
+   "name": "not-escaped",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "${escapeHtml([entry.method_name, entry.taken_at.datetime, entry.note].join(' · '))}",
+   "replace": "${[entry.method_name, entry.taken_at.datetime, entry.note].join(' · ')}"
+  },
+  {
+   "name": "no-amount",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "z.taken_outside_session.map((entry) => row(entry.name, entry.amount_display)",
+   "replace": "z.taken_outside_session.map((entry) => row(entry.name, '')"
+  },
+  {
+   "name": "first-only",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "z.taken_outside_session.map((entry)",
+   "replace": "z.taken_outside_session.slice(0, 1).map((entry)"
+  },
+  {
+   "name": "label-cash",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "  outside_session_cash: ENGLISH_CLOSURE_LABELS.outside_session_cash,\n",
+   "replace": ""
+  },
+  {
+   "name": "label-payment",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "  outside_session_payment: ENGLISH_CLOSURE_LABELS.outside_session_payment,\n",
+   "replace": ""
+  },
+  {
+   "name": "label-counted",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "  outside_session_counted: ENGLISH_CLOSURE_LABELS.outside_session_counted,\n",
+   "replace": ""
+  },
+  {
+   "name": "label-not_counted",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "  outside_session_not_counted: ENGLISH_CLOSURE_LABELS.outside_session_not_counted,\n",
+   "replace": ""
+  },
+  {
+   "name": "label-discarded",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "  outside_session_discarded: ENGLISH_CLOSURE_LABELS.outside_session_discarded,\n",
+   "replace": ""
+  }
+ ]
+}
