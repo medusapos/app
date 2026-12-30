@@ -488,8 +488,8 @@ describe('the app\'s own guards', () => {
     await waitFor(() => expect(ctx.register.session?.id).toBe(session.id));
     const leg = (id: string, amountMinor: number): Payment => ({ id, method: 'cash', amountMinor, status: 'captured',
       takenAt: new Date().toISOString(), sessionId: session.id });
-    const clearFirst = ctx.setLiveSale(() => ({ saleId: 'first', takenLegs: [leg('first', 300)], saving: false, cashRoundings: [] }));
-    ctx.setLiveSale(() => ({ saleId: 'second', takenLegs: [leg('second', 900)], saving: false, cashRoundings: [] }));
+    const clearFirst = ctx.setLiveSale(() => ({ saleId: 'first', takenLegs: [leg('first', 300)], outsideSessionLegs: [], saving: false, cashRoundings: [] }));
+    ctx.setLiveSale(() => ({ saleId: 'second', takenLegs: [leg('second', 900)], outsideSessionLegs: [], saving: false, cashRoundings: [] }));
     clearFirst();
     await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10900 } }); });
     expect(await onlyClosure()).toMatchObject({ expected: { cash: 10900 }, variance: { cash: 0 } });
