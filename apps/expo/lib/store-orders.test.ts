@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
-import { mergeOrderRows, storeOrderDetailFigures, storeOrderStatus } from './store-orders';
+import { mergeOrderRows, storeOrderDetailFigures, storeOrderStatus, withSoldFigures } from './store-orders';
 
 function sale(createdAt: string, syncStatus: PosOrder['syncStatus'] = 'applied'): PosOrder {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -212,5 +212,142 @@ describe('storeOrderDetailFigures', () => {
     expect(figures(0).fees).toBeUndefined();
     expect(figures(0).shipping).toBe('€0.00');
     expect(figures(-150).fees).toBe('-€1.50');
+  });
+});
+
+describe('withSoldFigures', () => {
+  type Line = StoreOrder['lines'][number];
+  const rate = { code: 'DK25', ratePpm: 250_000 };
+  // One product line as Medusa gives it: its totals and tax cover the units not returned. Tax is 25 % of the net.
+  const live = (id: string, quantity: number, unitNet: number, returned = 0): Line => {
+    const net = (quantity - returned) * unitNet;
+    return { id, name: id, quantity, subtotalMinor: net, subtotalTaxMinor: net / 4, totalMinor: net, taxMinor: net / 4, taxLines: [{ ...rate, amountMinor: net / 4 }] };
+  };
+  // The same line in the reread (contract 7): the sold figures beside the live ones, its tax rows the sold tax.
+  const sold = (id: string, quantity: number, unitNet: number, returned = 0): Line => {
+    const net = quantity * unitNet;
+    return { ...live(id, quantity, unitNet, returned), soldTotalMinor: net, soldTaxMinor: net / 4, returnedQuantity: returned, taxLines: [{ ...rate, amountMinor: net / 4 }] };
+  };
+  // The order around them: live totals, and payments that keep the full captured amount.
+  const around = (lines: Line[], paidMinor: number, extra: Partial<StoreOrder> = {}) => {
+    const net = lines.reduce((sum, line) => sum + line.totalMinor, 0);
+    const taxMinor = lines.reduce((sum, line) => sum + line.taxMinor, 0);
+    return storeOrder('order_1', { lines, taxLines: [{ label: 'VAT', ...rate, amountMinor: taxMinor }], taxMinor, totalMinor: net + taxMinor,
+      payments: [{ method: 'pp_system_default', amountMinor: paidMinor }], ...extra });
+  };
+  const figures = (order: StoreOrder, reread?: StoreOrder | null, fromThisCopy?: boolean) => storeOrderDetailFigures(withSoldFigures(order, reread, fromThisCopy));
+  const listed = around([live('hat', 3, 200, 1)], 750);
+  const reread = around([sold('hat', 3, 200, 1)], 750);
+  // With the tax added, a line shows its net and the Tax row stands beside it, as on every store order.
+  const asSold = { lineItems: [{ quantity: 3, total: '€6.00' }], subtotal: '€6.00', tax: '€1.50', total: '€7.50', taxLines: [{ label: 'VAT 25%', amount: '€1.50' }] };
+  const asLive = { lineItems: [{ quantity: 3, total: '€4.00' }], subtotal: '€4.00', tax: '€1.00', total: '€5.00', taxLines: [{ label: 'VAT 25%', amount: '€1.00' }] };
+
+  it('row 1: one of three returned, tax added, shows as sold', () => {
+    expect(figures(listed, reread)).toMatchObject(asSold);
+  });
+
+  it('row 2: one of three returned, tax in the price, shows as sold', () => {
+    const inPrice = { pricesIncludeTax: true };
+    const order = around([live('hat', 3, 160, 1)], 600, inPrice);
+    expect(figures(order)).toMatchObject({ lineItems: [{ total: '€4.00' }], tax: '€0.80', total: '€4.00' });
+    expect(figures(order, around([sold('hat', 3, 160, 1)], 600, inPrice))).toMatchObject({
+      lineItems: [{ quantity: 3, total: '€6.00' }], tax: '€1.20', total: '€6.00', taxLines: [{ label: 'incl. VAT 25%', amount: '€1.20' }] });
+  });
+
+  it('row 3: all three returned shows as sold', () => {
+    const order = around([live('hat', 3, 200, 3)], 750);
+    expect(figures(order)).toMatchObject({ lineItems: [{ total: '€0.00' }], total: '€0.00' });
+    expect(figures(order, around([sold('hat', 3, 200, 3)], 750))).toMatchObject(asSold);
+  });
+
+  it('row 4: the returned line shows as sold and the untouched one is unchanged, in the order of the list copy', () => {
+    const order = around([live('hat', 3, 200, 1), live('mug', 1, 1000)], 2000);
+    expect(figures(order, around([sold('mug', 1, 1000), sold('hat', 3, 200, 1)], 2000))).toMatchObject({
+      lineItems: [{ name: 'hat', quantity: 3, total: '€6.00' }, { name: 'mug', quantity: 1, total: '€10.00' }],
+      tax: '€4.00', total: '€20.00', taxLines: [{ amount: '€4.00' }] });
+  });
+
+  it.each([['row 5: no reread', null], ['row 5: a reread not asked for', undefined], ["row 6: another order's reread", { ...reread, id: 'order_2' }],
+    ['a reread without sold figures', { ...listed, status: 'canceled' }]])('%s gives the same order and its live figures', (_, read) => {
+    expect(withSoldFigures(listed, read)).toBe(listed);
+    expect(figures(listed, read)).toMatchObject(asLive);
+  });
+
+  it('row 7: an order without a return keeps its figures, discount and coupon', () => {
+    const cut = (line: Line): Line => ({ ...line, subtotalMinor: 1200, subtotalTaxMinor: 300 });
+    const discount = { discountMinor: 200, discountTaxMinor: 50, coupons: [{ code: 'SAVE', discountMinor: 200, discountTaxMinor: 50 }] };
+    const order = around([cut(live('hat', 1, 1000))], 1250, discount);
+    const read = around([cut(sold('hat', 1, 1000))], 1250, discount);
+    expect(figures(order, read)).toEqual(storeOrderDetailFigures(order));
+    expect(figures(order, read)).toMatchObject({ lineItems: [{ originalUnitPrice: '€12.00', total: '€10.00' }], discount: '−€2.00', tax: '€2.50', total: '€12.50' });
+    expect(withSoldFigures(order, read).coupons).toEqual(discount.coupons);
+  });
+
+  it("row 8: an exchange, whose payments are not the sum of what was sold, keeps the store's figures", () => {
+    // 1 of 3 hats (€2.50) went back for a €5.00 mug: €7.50 and then €2.50 paid, €12.50 sold in all.
+    const order = around([live('hat', 3, 200, 1), live('mug', 1, 400)], 1000);
+    const read = around([sold('hat', 3, 200, 1), sold('mug', 1, 400)], 1000);
+    expect(figures(order, read)).toEqual(storeOrderDetailFigures(order));
+    expect(figures(order, read)).toMatchObject({ lineItems: [{ total: '€4.00' }, { total: '€4.00' }], total: '€10.00' });
+  });
+
+  it('3 hats became 5 since the reread: the total of the 5, before and after the new reread', () => {
+    const order = around([live('hat', 5, 200, 1)], 750);
+    expect(withSoldFigures(order, reread)).toBe(order);
+    expect(figures(order, reread).total).toBe('€10.00');
+    // €7.50 paid is not the €12.50 sold, so the store's figures stay.
+    expect(figures(order, around([sold('hat', 5, 200, 1)], 750)).total).toBe('€10.00');
+  });
+
+  it('returned once more since the reread: the list copy itself, then as sold with the new reread', () => {
+    const order = around([live('hat', 3, 200, 2)], 750);
+    expect(withSoldFigures(order, reread)).toBe(order);
+    expect(figures(order, around([sold('hat', 3, 200, 2)], 750))).toMatchObject(asSold);
+  });
+
+  const mug = live('mug', 1, 400);
+  const hat = live('hat', 3, 200, 1);
+  it.each([
+    ['another price', [live('hat', 3, 300, 1)], [sold('hat', 3, 200, 1)]],
+    ['a line added', [hat, mug], [sold('hat', 3, 200, 1)]],
+    ['a line removed', [hat], [sold('hat', 3, 200, 1), sold('mug', 1, 400)]],
+    ['a line replaced by another', [hat, mug], [sold('hat', 3, 200, 1), sold('pin', 1, 400)]],
+    ['another quantity at the same total', [{ ...hat, quantity: 4 }], [sold('hat', 3, 200, 1)]],
+    ['another tax at the same total', [{ ...hat, taxMinor: 60 }], [sold('hat', 3, 200, 1)]],
+  ])('%s since the reread: the list copy itself', (_, lines, readLines) => {
+    const order = around(lines, 750);
+    expect(withSoldFigures(order, around(readLines, 750))).toBe(order);
+  });
+
+  const hats = (returned: number, quantity = 3, unitNet = 200) => around([live('hat', quantity, unitNet, returned)], 750);
+  const reads = (returned: number, quantity = 3, unitNet = 200) => around([sold('hat', quantity, unitNet, returned)], 750);
+  it.each([
+    ['1: both 1 returned, read from this copy', hats(1), reads(1), true, '€7.50'],
+    ['2: 1 returned, the read from this copy has 2', hats(1), reads(2), true, '€7.50'],
+    ['4: both 2 returned, read from an earlier copy', hats(2), reads(2), false, '€7.50'],
+    ['5: 0 returned, the read from this copy has 1', hats(0), reads(1), true, '€7.50'],
+  ])('age row %s: as sold', (_, order, read, fromThisCopy, total) => {
+    expect(withSoldFigures(order, read, fromThisCopy).lines[0]).toEqual({ ...order.lines[0], soldTotalMinor: 600, soldTaxMinor: 150,
+      returnedQuantity: read.lines[0].returnedQuantity, taxLines: read.lines[0].taxLines });
+    expect(figures(order, read, fromThisCopy)).toMatchObject({ ...asSold, total });
+  });
+
+  it.each([
+    ['3: 2 returned, the read from an earlier copy has 1', hats(2), reads(1), false, '€2.50'],
+    ['6: 5 hats after an edit, the read from an earlier copy has 3', hats(0, 5), reads(0), false, '€12.50'],
+    ['7: 3 hats, the read from this copy has 5 after an edit', hats(0), reads(0, 5), true, '€7.50'],
+    ['8: another price after an edit, read from an earlier copy', hats(0, 3, 300), reads(0), false, '€11.25'],
+  ])('age row %s: the list copy itself', (_, order, read, fromThisCopy, total) => {
+    expect(withSoldFigures(order, read, fromThisCopy)).toBe(order);
+    expect(figures(order, read, fromThisCopy).total).toBe(total);
+  });
+
+  it('takes only the sold figures and tax rows, writes no undefined, and changes neither order', () => {
+    const order = around([live('hat', 3, 200, 1), live('mug', 1, 400)], 1250);
+    const { taxLines: _, ...bare } = live('mug', 1, 400);
+    const read = around([{ ...sold('hat', 3, 200, 1), name: 'Renamed' }, bare], 9, { status: 'canceled', totalMinor: 1, refunds: [{ id: 'ref_1', amountMinor: 250 }] });
+    const before = structuredClone([order, read]);
+    expect(withSoldFigures(order, read)).toStrictEqual({ ...order, lines: [sold('hat', 3, 200, 1), order.lines[1]] });
+    expect([order, read]).toStrictEqual(before);
   });
 });

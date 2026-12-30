@@ -5,7 +5,7 @@ import {
   buildReceiptDataFromPosOrder, createOrderBuilder, createTaxContext, finalizeOrder, sameSale, toOrderCreateEnvelope, type OrderBuilder, type PosOrder,
 } from '@tallyui/pos';
 import {
-  clearSettingsRegion, fetchStoreSettings, formatTaxRate, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
+  clearSettingsRegion, fetchStoreSettings, fetchTaxRates, formatTaxRate, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
   saleTaxLabels, saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, withTaxNames,
 } from './store-settings';
 
@@ -231,6 +231,34 @@ describe('fetchStoreSettings', () => {
     const { location } = await fetchStoreSettings(session, fetcher(bodies));
     expect(location.receiptAddress).toBe(expected);
     if (expected === undefined) expect(location).not.toHaveProperty('receiptAddress');
+  });
+});
+
+describe('fetchTaxRates', () => {
+  const answer = (tax_rates: unknown) => Response.json({ tax_regions: [{ province_code: 'dk-84', tax_rates: [{ name: 'Capital', rate: 30 }] }, { province_code: null, tax_rates }] });
+  it('reads the list of the country with one request, the default first', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(answer([
+      { name: 'Reduced', rate: 12.5, is_default: false }, { name: 'Standard', rate: 25, is_default: true }, { name: 'Zero', rate: 0, is_default: false },
+    ]));
+    expect(await fetchTaxRates(session, 'dk', fetchImpl)).toEqual([
+      { name: 'Standard', rate: 25, isDefault: true }, { name: 'Reduced', rate: 12.5, isDefault: false }, { name: 'Zero', rate: 0, isDefault: false },
+    ]);
+    expect(fetchImpl.mock.calls).toEqual([[
+      `${session.baseUrl}/admin/tax-regions?country_code=dk&limit=1000&fields=id,country_code,province_code,*tax_rates`, { headers: { Authorization: 'Bearer jwt' } },
+    ]]);
+  });
+  it('answers an empty list as an empty list', async () => {
+    expect(await fetchTaxRates(session, 'dk', vi.fn<typeof fetch>().mockResolvedValue(answer([])))).toEqual([]);
+  });
+  it.each<[string, () => Promise<Response>]>([
+    ['fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['answers 500', async () => new Response(null, { status: 500 })],
+    ['is refused with a list in it', async () => new Response(await answer([]).text(), { status: 401 })],
+    ['is no JSON', async () => new Response('<html>')],
+    ['has no list', async () => answer('none')],
+    ['has no region for the country', async () => Response.json({ tax_regions: [] })],
+  ])('answers nothing when the request %s', async (_, read) => {
+    expect(await fetchTaxRates(session, 'dk', vi.fn<typeof fetch>().mockImplementation(read))).toBeUndefined();
   });
 });
 

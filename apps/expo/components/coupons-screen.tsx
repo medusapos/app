@@ -151,11 +151,12 @@ function CouponsList({ session }: { session: Session }) {
   };
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
-  // When the network comes back, press Retry for a list that couldn't load. After a refused sign-in, signing in reads it.
+  // When the network comes back, press Retry for a list, or its next page, that couldn't load. After a refused sign-in, signing in reads it.
   useEffect(() => {
     const returned = online && !wasOnline.current;
     wasOnline.current = online;
     if (returned && list.state === 'error' && unauthorizedQuery === null) readAgain();
+    else if (returned && more === 'error' && canLoadMore) void loadMore();
   }, [online]);
   const loaded = list.state === 'ready' ? list.coupons : [];
   const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;

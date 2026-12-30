@@ -54,7 +54,7 @@ import { useProductSheetEdit } from '../lib/product-sheet-edit';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
+import { useStoredSettings } from '../lib/store-settings';
 import { useAreaState } from '../lib/area-state';
 import { countScanMatches } from '../lib/scan-code';
 import { playScanFeedback } from '../lib/scan-feedback';
@@ -453,10 +453,7 @@ export default function ProductsAreaScreen() {
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
-  const tax = useMemo(() => ready && ({
-    settings: loadCachedSettings(defaultStorage(), ready.baseUrl),
-    pricing: loadCachedPricing(defaultStorage(), ready.baseUrl),
-  }), [ready]);
+  const tax = useStoredSettings(session?.baseUrl ?? '');
   const [savedSort, setSort] = useAreaSort(heldSettings, session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const sort = savedSort ?? NAME_SORT;
   // Read product types from Medusa when the Type column shows or the list is sorted by Type.
@@ -905,7 +902,7 @@ export default function ProductsAreaScreen() {
     {/* v2's "Showing n of m" counts top-level products after search and chips out of all sellable products.
       An open product in place counts its remaining variants out of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
-      {tax ? <ProductsTaxChip {...tax} /> : null}
+      <ProductsTaxChip {...tax} />
       <Text testID="products-count" numberOfLines={1} className="ml-auto shrink-0 text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
         : PRODUCTS_SHOWING(shown, total)}</Text>
       {ready.sync && ready.clearAndRefresh
