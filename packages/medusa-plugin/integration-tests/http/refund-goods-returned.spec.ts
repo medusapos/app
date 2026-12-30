@@ -8,7 +8,7 @@ import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harne
 jest.setTimeout(240000)
 FeatureFlag.setFlag('rbac', true)
 
-const REST = "The rest includes this refund's amount for the units that came back and any shipping or adjustment in it, less what the customer was already paid."
+const REST = "The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off what the customer was already paid for this refund, and any goods given instead or fee added to the order that they have not paid for."
 const REQUESTED = 'A return that is only requested puts its units into stock when it is received.'
 
 medusaIntegrationTestRunner({
