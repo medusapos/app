@@ -168,7 +168,7 @@ describe('a route of the later chunk', () => {
     await fail();
     expect(screen.getByTestId('later-screen-failed-title').textContent).toBe('This screen could not be loaded.');
     expect(screen.getByTestId('later-screen-failed-description').textContent)
-      .toBe('It loads again when the connection is back, or reload the page.');
+      .toBe('Reload the page: the till may have been updated. If you are offline, it loads by itself when the connection is back.');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
     await goOnline();
     expect(screen.getByTestId('later-screen-loading')).toBeTruthy();

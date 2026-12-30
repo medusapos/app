@@ -35,6 +35,7 @@ import { CustomerSavedToast, useCustomerSavedToast } from '../components/custome
 import { SALE_DONE_TOAST_MS, SaleDoneToast, useSaleDoneToast } from '../components/sale-done-toast';
 import { PrintFailedToast, useFailedPrint } from '../components/print-failed-toast';
 import { DrawerFailedToast, useFailedDrawer } from '../components/drawer-failed-toast';
+import { TotalDiffersToast, useTotalDiffers } from '../components/total-differs-toast';
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offline-toast';
@@ -173,7 +174,7 @@ function CatalogueCleanup({ onUnmount }: { onUnmount: () => void }) {
   return null;
 }
 
-function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
+function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, rereadSettings, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
   const { choice: readerChoice } = useCardReaderChoice(defaultStorage(), session.baseUrl);
@@ -216,6 +217,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       if (storeRead?.contract == null || storeRead.rememberedAt !== undefined) void rereadStoreTerminal(session.baseUrl);
     }
   }, [pullState, onStoreReachable, storeRead, session.baseUrl]);
+  // The owner may change a tax rate in Medusa while the till is open. An open sale keeps its rates: the gate holds an answer until it ends.
+  const rereadRates = () => { if (networkOnline) rereadSettings(); };
+  const wasOnline = useRef(networkOnline);
+  useEffect(() => {
+    if (networkOnline && !wasOnline.current) rereadRates();
+    wasOnline.current = networkOnline;
+  }, [networkOnline]);
   const previousToken = useRef(session.token);
   useEffect(() => {
     if (previousToken.current !== session.token) resumePull();
@@ -235,7 +243,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   }, [recent, reconcileStock]);
   // The Orders badge counts sales needing attention and card refunds to check.
   const outstanding = useOutstandingSales();
-  const attentionCount = needsAttention(mergeSales(recent, outstanding), { stuckCommandIds: outboxState.stuck?.commandIds }).length;
+  const sales = useMemo(() => mergeSales(recent, outstanding), [recent, outstanding]);
+  const totalDiffers = useTotalDiffers(sales);
+  const attentionCount = needsAttention(sales, { stuckCommandIds: outboxState.stuck?.commandIds }).length;
   const refundChecks = useRefundChecks(session);
   useFrameBadge('orders', attentionCount + refundChecks.length);
   const failedDrawer = useFailedDrawer();
@@ -333,7 +343,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const completing = useRef<Order | null>(null);
   const recordedNames = useRef<{ commandId: string; labels: Record<number, string> } | null>(null);
   const recordOrder = isDemoAccount(session.email) ? withDemoSaleEvent(record) : record;
+  // The sale on screen, once handed to the outbox and until it is over.
+  const handedOver = useRef<string | null>(null);
   const recordNamed = (posOrder: PosOrder) => {
+    handedOver.current = completing.current?.id ?? null;
+    totalDiffers.watch(posOrder.id);
     if (recordedNames.current?.commandId !== posOrder.commandId) {
       const live = completing.current;
       recordedNames.current = { commandId: posOrder.commandId, labels: saleTaxLabels(live && live.id === posOrder.saleId ? live : posOrder, pricing) };
@@ -347,6 +361,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
   completing.current = sale.order;
+  // A sale is completed at its receipt, or once Continue leaves a stored sale without one; the till reads its rates again.
+  useEffect(() => {
+    if (handedOver.current === null || (sale.stage.kind !== 'receipt' && sale.order.id === handedOver.current)) return;
+    handedOver.current = null;
+    rereadRates();
+  }, [sale.stage.kind, sale.order.id]);
   // Every tax row of the till names the tax of the sale on screen; the paid screen keeps the names it was stored with.
   const paidCommandId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.commandId : undefined;
   const taxLabels = useMemo(() => paidCommandId !== undefined && recordedNames.current?.commandId === paidCommandId
@@ -899,7 +919,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     (id === 'inStock' || (id === 'onSale' && anyOnSale)) && !hidden.includes(id));
   const termPills = filterBarOrder.filter((id): id is 'tag' | 'collection' => (id === 'tag' || id === 'collection') && !hidden.includes(id));
   // Product settings end the search row; the sync arrow follows the footer text.
-  const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
+  const statusAccessory = <CatalogueSyncButton onSync={() => { syncNow(); rereadRates(); }} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
   const footer = (prefix: string | undefined) => <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
     <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
@@ -1282,12 +1302,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // One toast in both hosts: the drawer is kicked as the receipt appears, or behind Continue, which goes back to the cart.
   const drawerFailed = failedDrawer.reason !== null && (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt')
     ? <DrawerFailedToast reason={failedDrawer.reason} close={failedDrawer.close} /> : null;
+  const openOrders = (params: { saleId?: string; view?: 'receipt' }) => {
+    const { method, href } = frameStep('sale', 'orders')!;
+    router[method]({ pathname: href, params });
+  };
   // As v2's Reprint: the sale's receipt in Orders, where another printer or template can be picked. The sale stays under it.
   const openFailedReceipt = () => {
-    const { method, href } = frameStep('sale', 'orders')!;
     failedPrint.close();
-    router[method]({ pathname: href, params: { saleId: failedPrint.saleId, view: 'receipt' } });
+    openOrders({ saleId: failedPrint.saleId, view: 'receipt' });
   };
+  // One toast in both hosts too: the store may answer while the receipt still shows, or during a later sale.
+  const totalDiffersToast = totalDiffers.unread.length > 0 && (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt')
+    ? <TotalDiffersToast unread={totalDiffers.unread} close={totalDiffers.close} onOpen={(saleId) => openOrders(saleId ? { saleId } : {})} /> : null;
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
   const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 min-h-0 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
@@ -1381,7 +1407,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
               v2's "Device went offline" and "Connection restored" toasts show over the products only, the register-open and scan toasts
               and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
-          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown || drawerFailed) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown || drawerFailed || totalDiffersToast) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
@@ -1394,16 +1420,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
             {printFailedShown && <PrintFailedToast text={failedPrint.text!} retry={{ onPress: openFailedReceipt }} close={failedPrint.close} />}
             {drawerFailed}
+            {totalDiffersToast}
           </View>}
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
         </View>}
-      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown || emailQueuedShown || drawerFailed) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown || emailQueuedShown || drawerFailed || totalDiffersToast) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
         {scanToastShown && <ScanToast toast={scanToast.toast!} />}
         {emailSentShown && <SaleDoneToast testID="email-sent-toast" text="Email sent" />}
         {emailQueuedShown && <SaleDoneToast testID="email-queued-toast" text="Receipt email queued"
           detail="It will send as soon as this device can reach your store." />}
         {drawerFailed}
+        {totalDiffersToast}
       </View>}
     </ConnectorProvider>
   );

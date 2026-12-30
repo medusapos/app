@@ -24,7 +24,7 @@ export function LaterScreen({ name, title, signedIn = true }: { name: keyof Late
     {later.status === 'loading' ? <View className="flex-1 items-center justify-center bg-background p-6">
       <Text testID="later-screen-loading" role="status" className="text-muted-foreground">Loading…</Text>
     </View> : <GateScreen testID="later-screen-failed" tone="warning" title="This screen could not be loaded."
-      description="It loads again when the connection is back, or reload the page."
+      description="Reload the page: the till may have been updated. If you are offline, it loads by itself when the connection is back."
       // After a deploy the old chunk is gone, and only a reload helps.
       primary={Platform.OS === 'web' ? { label: 'Reload', onPress: () => window.location.reload() } : undefined} />}
   </>;

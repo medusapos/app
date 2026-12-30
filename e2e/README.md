@@ -203,6 +203,13 @@ Rounding row; Medusa's order and capture are the exact €2.48, with the
 rounding in its metadata. The Z report prints "Cash rounding" after Sales,
 and Reports' Taxes card shows the Rounding and a €2.50 gross.
 
+`tax-rate-change.spec.ts` (AUDIT 4, 28), at 1280 × 800, changes the Danish
+default rate from 25 to 10 % through the admin API while the till is open,
+and restores it (and `E2E-1`'s stock) in `finally`. The sale already open
+keeps €2.50 and the till says that the store's total is €2.20; the end of
+that sale reads the rates again, so the next one charges €2.20 with 10 % tax
+and the store agrees.
+
 CI runs all tests on every PR in **End-to-end (web)** with Postgres 17 and
 Chromium. Failures upload `test-results` and the HTML `playwright-report`.
 Global teardown force-drops only `medusapos_e2e` after the run; a failed drop logs a warning without failing the run.

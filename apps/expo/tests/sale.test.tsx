@@ -14,6 +14,7 @@ import { OutboxStrip, StripHeightContext } from '../components/store-refused';
 import { COLLAPSED_STRIP_HEIGHT } from '../components/sign-in-again';
 import { formatDate } from '../lib/format-date';
 import { useOutboxContext } from '../lib/outbox-context';
+import { useOutstandingSales } from '../lib/outstanding-sales';
 import { NetworkPrintError } from '../lib/print-failure';
 import { printerProfilesOf } from '../lib/printers';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
@@ -41,6 +42,9 @@ vi.mock('../lib/outbox-context', () => ({
   useOutboxContext: vi.fn(),
 }));
 // The register (ADR 0017): bound and open (register-fixture.ts); register-screen.test.tsx covers the gate itself.
+vi.mock('../lib/outstanding-sales', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outstanding-sales')>(), useOutstandingSales: vi.fn(),
+}));
 vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
 }));
@@ -97,6 +101,7 @@ function addSaleLines() { act(() => { sale.add(entries[0], traits); sale.add(ent
 
 beforeEach(() => {
   setWindowWidth(1280, 0);
+  vi.mocked(useOutstandingSales).mockReturnValue([]);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: null, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false) });
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -532,12 +537,68 @@ describe('the paid screen network receipt', () => {
   });
 
   async function completeSale(method: 'external' | 'cash') {
-    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod(method);
     await act(async () => { take(); });
+    return view;
   }
+
+  /** The store answers the finished sale with another total. */
+  async function answerDiffers(view: ReturnType<typeof render>, serverMinor = 1375) {
+    const order = vi.mocked(useOutboxContext().record).mock.calls[0]![0];
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [{ ...order, syncStatus: 'applied',
+      serverRefs: { orderId: 'order_7', displayId: '7', totalMinor: serverMinor },
+      warnings: [{ code: 'total_mismatch', expectedMinor: order.totalMinor, serverMinor }] }] });
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    return order;
+  }
+
+  it('a different store total shows over the receipt and the next cart, not over a payment, and opens the order', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+    const order = await answerDiffers(view);
+    const toast = () => screen.queryByTestId('total-differs-toast');
+    expect(toast()!.textContent).toContain("Order #7: the customer paid €15.63, the store's total is €13.75.");
+    // The receipt's toast host stays off the paper.
+    expect(toast()!.closest('[data-print="hide"]')).toBeTruthy();
+    await act(async () => { click('New sale'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    expect(toast()).toBeNull();
+    await act(async () => { click('Back'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('total-differs-open'));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/orders', params: { saleId: order.id } });
+    expect(toast()).toBeNull();
+  });
+
+  it('a sale sent hours later, no longer among the recent ones, still shows a different store total', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    const order = vi.mocked(useOutboxContext().record).mock.calls[0]![0];
+    vi.mocked(useOutstandingSales).mockReturnValue([{ ...order, syncStatus: 'applied',
+      serverRefs: { orderId: 'order_7', displayId: '7', totalMinor: 1375 },
+      warnings: [{ code: 'total_mismatch', expectedMinor: order.totalMinor, serverMinor: 1375 }] }]);
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    expect(useOutboxContext().recent).toEqual([]);
+    expect(screen.getByTestId('total-differs-toast').textContent)
+      .toContain("Order #7: the customer paid €15.63, the store's total is €13.75.");
+  });
+
+  it('T16 a sale the store answered before the Sale screen opened shows no message', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    view.unmount();
+    const reopened = render(<></>);
+    await answerDiffers(reopened);
+    await screen.findByTestId('product-tile-Shirt');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+  });
 
   it("the cart follows the store's name for the rate; the paid receipt and the paid bill keep the sale's", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'standard');

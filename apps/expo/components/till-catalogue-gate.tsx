@@ -41,6 +41,8 @@ type PricingProps = SignedInProps & { connector: TallyConnector; settings: Store
 export type TillCatalogueLeafProps = PricingProps & {
   pricing: PricingSettings; syncContext: SyncContext; onBusy: (busy: boolean) => void;
   onStoreReachable?: () => void;
+  /** Reads the store's settings and tax rates again; nothing unless they are ready. A failed read keeps the last ones. */
+  rereadSettings: () => void;
 };
 
 type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; hidden?: boolean;
@@ -251,6 +253,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
       onStoreReachable={() => { props.retrySettings?.(); if (store.state === 'error') store.retry(); }}
+      rereadSettings={() => { if (store.state === 'ready') store.refresh(); }}
       settingsStatus={props.settingsStatus ?? (store.state === 'choose' || store.state === 'unsupported' || (store.state === 'ready' && store.heldBack) ? 'Store settings changed; this applies after the current sale' : null)} />
   </TaxProvider>;
 }
