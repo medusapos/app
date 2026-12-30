@@ -67,7 +67,7 @@ it("builds the email notification from the order and the till's figures", () => 
           { title: 'Service fee', variantTitle: null, sku: null, quantity: 1, unitPriceMinor: 100, totalMinor: 100, returnedQuantity: 0 },
         ],
         subtotalMinor: 840, taxTotalMinor: 160, discountTotalMinor: 0, shippingTotalMinor: 0, totalMinor: 1000,
-        refundedMinor: 0, customerTaxIds: [],
+        refundedMinor: 0, customerTaxIds: [], payments: [], note: null, customer: { name: null, company: null },
       },
       posTotals: order.metadata!.tally_pos_totals,
     },
@@ -228,4 +228,47 @@ it('leaves out the refunds of a canceled payment', () => {
   const refunds = [{ raw_amount: { value: '2.50' } }, null]
   expect(receipt({ ...order, payment_collections: [{ payments: [{ canceled_at: '2026-01-02T00:00:00.000Z', refunds }, { refunds }, null] }, null] })
     .refundedMinor).toBe(250)
+})
+
+const sold = (metadata: Record<string, unknown>, billing_address?: ReceiptOrder['billing_address']) =>
+  receipt({ ...order, metadata: { tally_client_id: 'client-1', ...metadata }, billing_address })
+
+it('carries how the sale was paid, without the references', () => {
+  const cash = { clientPaymentId: 'p1', method: 'cash', amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 }
+  const card = { clientPaymentId: 'p2', method: 'external', methodId: 'pp_stripe', amountMinor: 300, reference: 'pi_1', sessionId: 's1' }
+  expect(sold({ tally_payments: [cash] }).payments).toStrictEqual([
+    { method: 'cash', methodId: null, amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 }])
+  expect(sold({ tally_payments: [card, cash] }).payments).toStrictEqual([
+    { method: 'external', methodId: 'pp_stripe', amountMinor: 300, tenderedMinor: null, changeMinor: null },
+    { method: 'cash', methodId: null, amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 },
+  ])
+})
+
+const kept = { method: 'cash', methodId: null, amountMinor: 5, tenderedMinor: null, changeMinor: null }
+it.each<[string, unknown, unknown[]]>([
+  ['missing', undefined, []], ['not an array', { method: 'cash', amountMinor: 5 }, []],
+  ['entries that are not objects', [null, 'cash', [5], { method: 'cash', amountMinor: 5 }], [kept]],
+  ['a text or broken amount', [{ method: 'cash', amountMinor: '5' }, { method: 'cash', amountMinor: 1.5 }, { method: 'cash', amountMinor: 5 }], [kept]],
+  ['no method', [{ amountMinor: 5 }, { method: '', amountMinor: 5 }, { method: 7, amountMinor: 5 }, { method: 'cash', amountMinor: 5 }], [kept]],
+  ['other fields of another type', [{ method: 'cash', amountMinor: 5, methodId: 7, tenderedMinor: '10', changeMinor: {} }], [kept]],
+])('leaves out unusable payments: %s', (_label, stored, expected) => {
+  expect(sold({ tally_payments: stored }).payments).toStrictEqual(expected)
+})
+
+it.each([[' Gift wrap\n', ' Gift wrap\n'], [' \n ', null], [undefined, null], [7, null]])('carries the note %j as %j', (stored, expected) => {
+  expect(sold({ tally_note: stored }).note).toBe(expected)
+})
+
+const billing = { first_name: ' Ada ', last_name: 'Byron', company: ' Engines Ltd ' }
+it.each<[string, unknown, ReceiptOrder['billing_address'], { name: string | null; company: string | null }]>([
+  ['the billing address', undefined, billing, { name: 'Ada Byron', company: 'Engines Ltd' }],
+  ['only a last name', undefined, { first_name: ' ', last_name: 'Byron', company: '' }, { name: 'Byron', company: null }],
+  ["the till's address as a whole", { firstName: 'Anna', lastName: ' Hansen ', country: 'DK' }, billing, { name: 'Anna Hansen', company: null }],
+  ["the till's address with only a company", { company: 'Nygade ApS' }, billing, { name: null, company: 'Nygade ApS' }],
+  ["a till's address of another type", 'Anna', billing, { name: 'Ada Byron', company: 'Engines Ltd' }],
+  ["values of another type", { firstName: 7, lastName: null, company: {} }, billing, { name: null, company: null }],
+  ['no address', undefined, null, { name: null, company: null }],
+  ["the store's address of a walk-in", undefined, { first_name: null, last_name: null, company: null }, { name: null, company: null }],
+])('names the customer from %s', (_label, stored, address, expected) => {
+  expect(sold({ tally_customer_billing: stored }, address).customer).toStrictEqual(expected)
 })

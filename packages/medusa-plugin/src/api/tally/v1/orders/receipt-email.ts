@@ -39,6 +39,7 @@ export type ReceiptOrder = {
   raw_total: Raw; raw_subtotal: Raw; raw_tax_total: Raw; raw_discount_total: Raw; raw_shipping_total: Raw
   items?: Rows<ReceiptItem>
   shipping_methods?: Rows<Charge & { id: string; raw_amount: Raw; metadata?: Record<string, unknown> | null }>
+  billing_address?: { first_name?: string | null; last_name?: string | null; company?: string | null } | null
   payment_collections?: Rows<{ payments?: Rows<{ canceled_at?: unknown; refunds?: Rows<{ raw_amount: Raw }> }> }>
 }
 
@@ -52,21 +53,49 @@ export type ReceiptEmailData = {
       returnedQuantity: number }>
     subtotalMinor: number; taxTotalMinor: number; discountTotalMinor: number; shippingTotalMinor: number; totalMinor: number
     refundedMinor: number
+    payments: ReceiptPayment[]; note: string | null; customer: { name: string | null; company: string | null }
     customerTaxIds: ReceiptTaxId[] }
   posTotals: Record<string, unknown> | null
 }
 
 export type ReceiptTaxId = { type: string; value: string; country?: string }
+export type ReceiptPayment = { method: string; methodId: string | null; amountMinor: number; tenderedMinor: number | null; changeMinor: number | null }
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
 // The stored values as they are; labels are the template's job, from WCPOS_TAX_ID_LABELS in @tallyui/pos.
 function receiptTaxIds(stored: unknown): ReceiptTaxId[] {
   if (!Array.isArray(stored)) return []
   return stored.flatMap((entry): ReceiptTaxId[] => {
-    if (typeof entry !== 'object' || entry === null || ![Object.prototype, null].includes(Object.getPrototypeOf(entry))) return []
-    const { type, value, country } = entry as Record<string, unknown>
+    if (!isPlainObject(entry)) return []
+    const { type, value, country } = entry
     if (typeof type !== 'string' || !type || typeof value !== 'string' || !value) return []
     return [typeof country === 'string' ? { type, value, country } : { type, value }]
   })
+}
+
+// The amounts the till recorded. Only these fields: the stored payment also holds references, which must not reach the email.
+function receiptPayments(stored: unknown): ReceiptPayment[] {
+  if (!Array.isArray(stored)) return []
+  const minor = (value: unknown) => Number.isSafeInteger(value) ? value as number : null
+  return stored.flatMap((entry): ReceiptPayment[] => {
+    if (!isPlainObject(entry)) return []
+    const { method, methodId } = entry
+    const amountMinor = minor(entry.amountMinor)
+    if (typeof method !== 'string' || !method || amountMinor === null) return []
+    return [{ method, methodId: typeof methodId === 'string' ? methodId : null, amountMinor,
+      tenderedMinor: minor(entry.tenderedMinor), changeMinor: minor(entry.changeMinor) }]
+  })
+}
+
+// One source as a whole: a name from one and a company from the other could belong to two people.
+function receiptCustomer(stored: unknown, address: ReceiptOrder['billing_address']) {
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+  // order.create stores the till's own address, so its keys are camelCase (tally-order-create/plan.ts).
+  const [first, last, company] = isPlainObject(stored)
+    ? [stored.firstName, stored.lastName, stored.company] : [address?.first_name, address?.last_name, address?.company]
+  return { name: [text(first), text(last)].filter(Boolean).join(' ') || null, company: text(company) || null }
 }
 
 const present = <T>(rows: Rows<T> | undefined): T[] => (rows ?? []).filter((row): row is NonNullable<typeof row> => row !== null) as T[]
@@ -127,6 +156,9 @@ export function buildReceiptNotification(order: ReceiptOrder, to: string): Creat
         shippingTotalMinor: majorToMinor(order.raw_shipping_total.value, exponent), totalMinor: majorToMinor(order.raw_total.value, exponent),
         ...sold?.figures, refundedMinor: medusaSumMinor(exponent, refunds.map(refund => refund.raw_amount.value)),
         customerTaxIds: receiptTaxIds(metadata.tally_customer_tax_ids),
+        payments: receiptPayments(metadata.tally_payments),
+        note: typeof metadata.tally_note === 'string' && metadata.tally_note.trim() ? metadata.tally_note : null,
+        customer: receiptCustomer(metadata.tally_customer_billing, order.billing_address),
       },
       posTotals: typeof totals === 'object' && totals !== null && !Array.isArray(totals)
         ? structuredClone(totals) as Record<string, unknown> : null,
