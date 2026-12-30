@@ -229,7 +229,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       else { setCheckedOrder(order); onOpenStore(order); }
     });
   };
-  const customerSearch = useOrderCustomerSearch(connector, context, store.filterFields.includes('customerId'), networkOnline, onUnauthorized);
+  const local = useMemo(() => orderFilterOptions(recent, store.orders), [recent, store.orders]);
+  // After a refused sign-in the next one's orders are awaited.
+  const ordersRead = !store.refused && (store.loaded || store.failure !== null);
+  const pickedCustomer = !!filters.customerId && filters.customerId !== GUEST_CUSTOMER.value;
+  const customerSearch = useOrderCustomerSearch(connector, context, store.filterFields.includes('customerId'), networkOnline, onUnauthorized,
+    ordersRead && !local.customer.length && !pickedCustomer, canFilterGuests);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
   const onFilterStatus = store.filterFields.includes('status')
@@ -250,15 +255,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // An empty list on return can't supply the selected customer's name.
   const [customer, setCustomer] = useAreaState<CustomerOption | undefined>(session, 'orders.customer', undefined);
   const options = useMemo(() => {
-    const local = orderFilterOptions(recent, store.orders);
     const id = filters.customerId;
     const known = id ? [local.customer.find(option => option.value === id), customerSearch.optionOf(id), customer?.value === id ? customer : undefined] : [];
     const picked = id === GUEST_CUSTOMER.value ? GUEST_CUSTOMER : id ? { value: id, label: known.find(Boolean)?.label ?? id, email: known.find(option => option?.email)?.email } : undefined;
     const ids = new Set([registerId, ...seenRegisters]);
     if (filters.registerId) ids.add(filters.registerId);
     const register = [...ids].map(value => ({ value, label: registerLabel(value) }));
-    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked, customerSearch.more), register };
-  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.more, customerSearch.optionOf,
+    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked, customerSearch.more, canFilterGuests), register };
+  }, [local, canFilterGuests, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.more, customerSearch.optionOf,
     registerId, seenRegisters, registerLabel, filters.registerId]);
   const selected = options.customer.find(option => option.value === filters.customerId);
   if (selected?.value !== customer?.value || selected?.label !== customer?.label || selected?.secondaryLabel !== customer?.email) {

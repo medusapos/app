@@ -37,6 +37,17 @@ describe('customerPillOptions', () => {
     expect(customerPillOptions(local, '', undefined, grace, [bob, grace])).toEqual([ada, bob, grace]);
     expect(customerPillOptions(local, 'ada', [grace], undefined, [ada, bob, grace])).toEqual([grace, ada, bob]);
   });
+  it('lists Guest first for a blank query and a matching text, once when picked', () => {
+    const guest = { value: 'guest', label: 'Guest' };
+    const options = (query: string, picked?: typeof guest, canFilter = true) =>
+      customerPillOptions(local, query, undefined, picked, [grace], canFilter).map(({ value }) => value);
+    expect(options(' ')).toEqual(['guest', 'ada', 'bob', 'grace']);
+    expect(options('', guest)).toEqual(['guest', 'ada', 'bob', 'grace']);
+    expect(options(' gue ')).toEqual(['guest', 'grace']);
+    expect(options('gue', guest)).toEqual(['guest', 'grace']);
+    expect(options('ada')).toEqual(['ada', 'grace']);
+    expect(options('', undefined, false)).toEqual(['ada', 'bob', 'grace']);
+  });
   it('appends a missing selection but never duplicates a listed one', () => {
     expect(customerPillOptions(local, '', undefined, grace)).toEqual([...local, grace]);
     expect(customerPillOptions(local, 'ada', undefined, grace)).toEqual([ada, grace]);
