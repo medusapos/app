@@ -10,7 +10,7 @@ import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { storeOrderDetailFigures, storeOrderStatus, withTaxPercents } from '../lib/store-orders';
+import { storeOrderDetailFigures, storeOrderStatus, withSoldFigures, withTaxPercents } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
 import { useSheetReceiptEmail, type SheetReceiptEmail } from './email-receipt';
 import { OrderCustomerBlock, REFUND_ADMIN_TEXT, SheetSyncFailed, useSheetSync } from './order-detail-sheet';
@@ -31,7 +31,7 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -59,6 +59,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   receiptEmail?: SheetReceiptEmail;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  refundOrderFromThisCopy?: boolean; // That read was started from `order` as it is now, so it is no older (withSoldFigures).
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
@@ -75,7 +76,9 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const builtReceipt = reprint && order ? buildReceiptDataFromStoreOrder(withTaxPercents(order), { storeName: settings?.storeName ?? '',
+  // The sheet's figures and its reprint show the sale as sold once the reread is in.
+  const drawn = order ? withSoldFigures(order, refundOrder, refundOrderFromThisCopy) : null;
+  const builtReceipt = reprint && drawn ? buildReceiptDataFromStoreOrder(withTaxPercents(drawn), { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
   const receiptNote = note?.trim();
   // The reprint names a kindless payment as the sheet does (Manual payment, not pp_system_default).
@@ -104,7 +107,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
     if (reprint === 'fromOrder') showReceipt(false);
     else ask('close');
   }}>
-    {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
+    {order && drawn ? <DialogContent side="right" testID="store-order-detail-sheet" className="max-w-[640px] flex-col p-0">
       {sync.state === 'failed' && <SheetSyncFailed testID="store-order-sync-failed" />}
       <Tabs value={tab} onValueChange={(value) => ask(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
@@ -122,7 +125,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`}
         status={isPartiallyRefunded(paidMinor, refundedMinor) ? 'partially-refunded' : storeOrderStatus(order.status)}
         showOrderNumber={false}
-        {...storeOrderDetailFigures(order, thumbnails)}
+        {...storeOrderDetailFigures(drawn, thumbnails)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
         couponCodes={order?.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}

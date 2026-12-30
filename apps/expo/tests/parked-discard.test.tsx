@@ -122,7 +122,7 @@ const approved = () => calls.filter(({ name }) => name === 'discardWithApproval'
 const press = async (testID: string) => { const target = await screen.findByTestId(testID); await act(async () => { fireEvent.click(target); }); };
 
 type NewPayment = Parameters<ReturnType<typeof createOrderBuilder>['addPayment']>[0];
-/** 10.00 cash; without a session it was taken outside a register session, which TallyUI lets go without a manager. */
+/** 10.00 cash; without a session it was taken outside a register session. */
 const cash = (sessionId?: string): NewPayment =>
   ({ method: 'cash', amountMinor: 1000, status: 'captured', takenAt: new Date().toISOString(), ...(sessionId ? { sessionId } : {}) });
 /** 20.00 parked while prices included tax: a shirt and a bag fee of 10.00 each. Today's prices are without tax, so with money on it its figures moved. */
@@ -135,6 +135,8 @@ async function park(payment?: NewPayment | NewPayment[], edit: (order: Record<st
   await act(async () => { id = await writeOrderDraft(drafts(), edit({ ...builder.getSnapshot() }) as never); });
   return id;
 }
+/** The payments belong to a refused order that this sale re-opened: TallyUI lets such a sale go without a manager. */
+const reopened = (order: Record<string, unknown>) => ({ ...order, payments: (order.payments as object[]).map((leg) => ({ ...leg, reopened: true })) });
 /** Another tab or till writes the draft. */
 async function rewrite(id: string, edit: (order: Record<string, never[]>) => object) {
   await act(async () => { await (await drafts().findOne(id).exec())!.incrementalModify((draft: { data: string }) => ({ ...draft, data: JSON.stringify(edit(JSON.parse(draft.data))) })); });
@@ -147,10 +149,11 @@ async function openQuestion(id: string, text = PARKED_SALE_SETTINGS_CHANGED) {
   await press(`parked-discard-${id}`);
 }
 /** A sale parked in the open session, its tab pressed and refused with the Discard button. */
-async function refused(payment: (sessionId: string) => NewPayment | NewPayment[] = cash, text = PARKED_SALE_SETTINGS_CHANGED) {
+async function refused(payment: (sessionId: string) => NewPayment | NewPayment[] = cash, text = PARKED_SALE_SETTINGS_CHANGED,
+  edit?: Parameters<typeof park>[1]) {
   const session = await openTestRegister(store.orders, baseUrl);
   await mount();
-  const id = await park(payment(session.id));
+  const id = await park(payment(session.id), edit);
   await press(`open-sale-tab-${id}`);
   expect((await screen.findByTestId('open-sale-refusal')).textContent).toBe(text);
   expect(screen.getByTestId('open-sale-discard')).toBeTruthy();
@@ -272,12 +275,12 @@ describe('discard a parked sale that no longer opens', () => {
     expect(screen.getByTestId(`open-sale-tab-${id}`)).toBeTruthy();
   });
 
-  // A sale whose only money is cash taken outside a register session: TallyUI lets it go without a manager.
+  // A sale whose only money belongs to the refused order it re-opened: TallyUI lets it go without a manager.
   it.each(['synced', 'offline'] as const)('rows 8 and 13: a sale TallyUI lets go is discarded without a manager or a cash question (%s)', async (state) => {
     products(state);
     await openTestRegister(store.orders, baseUrl);
     await mount();
-    const id = await park(cash());
+    const id = await park(cash(), reopened);
     await openQuestion(id, PARKED_SALE_SETTINGS_CHANGED_DISCARD);
     expect(screen.queryByTestId(`parked-cash-${id}`)).toBeNull();
     await press(`parked-discard-confirm-${id}`);
@@ -285,6 +288,31 @@ describe('discard a parked sale that no longer opens', () => {
     expect(screen.queryByTestId('approval-dialog')).toBeNull();
     expect(calls).toEqual([{ name: 'discard', args: [id] }]);
     expect(await draftData(id)).toBeUndefined();
+  });
+
+  it('cash taken outside a register session asks a manager too', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const id = await park(cash());
+    await openQuestion(id);
+    expect(screen.queryByTestId(`parked-cash-${id}`)).toBeNull();
+    await press(`parked-discard-confirm-${id}`);
+    expect((await screen.findByTestId('approval-context')).textContent)
+      .toBe("A manager's admin login approves discarding this sale of €20.00. Paid on it: €10.00.");
+    expect(await discarded(id)).toBeUndefined();
+    await managerSigns();
+    await gone(id);
+    expect(approved()).toHaveLength(1);
+    expect(await discarded(id)).toMatchObject({ sessionId: session.id, ...MANAGER });
+  });
+
+  it('offline, cash taken outside a register session cannot be discarded', async () => {
+    products('offline');
+    const { id, before } = await refused(() => cash());
+    await openPanel(id);
+    await press(`parked-discard-confirm-${id}`);
+    expect(await panelError()).toBe('Connect to discard a sale that holds a payment.');
+    await untouched(id, before);
   });
 
   it('row 9: a payment that was entered but never completed asks a manager', async () => {
@@ -625,7 +653,7 @@ describe('discard a parked sale that no longer opens', () => {
     });
 
     it('D3: a press that still belongs to the old settings discards nothing, also without a manager', async () => {
-      const { id, before } = await refused(() => cash(), PARKED_SALE_SETTINGS_CHANGED_DISCARD);
+      const { id, before } = await refused(() => cash(), PARKED_SALE_SETTINGS_CHANGED_DISCARD, reopened);
       await press('open-sale-discard');
       const { onDiscard } = panel;
       await change(dollars);

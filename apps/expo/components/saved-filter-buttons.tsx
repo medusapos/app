@@ -2,8 +2,8 @@ import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, type ViewProps } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
-  Button, Checkbox, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, SearchIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, XIcon,
+  Button, Checkbox, ChevronRightIcon, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, ListRow, SearchIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TagIcon, Text, TrashIcon, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import {
@@ -13,6 +13,10 @@ import { CoinIcon, FolderIcon } from './filter-chip-icons';
 
 type Labels = { category: string | null; tag: string | null; collection: string | null };
 type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null };
+type Editing = {
+  buttons: readonly SavedFilterButton[]; labelsOf: (filters: SavedFilters) => Labels; matchNames: MatchNames;
+  onUpdate: (id: string, patch: Patch) => void; onRemove: (id: string) => void;
+};
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 export type MatchNames = (filters: SavedFilters, search?: string, sort?: ProductSort | null) => string[];
@@ -53,6 +57,13 @@ export function SearchTermRow({ testID, value, onChangeText }: { testID: string;
   </View>;
 }
 
+// The one question before a quick filter goes, from its button's menu and from its Edit sheet.
+function RemoveQuestion({ open, onOpenChange, onRemove }: { open: boolean; onOpenChange: (open: boolean) => void; onRemove: () => void }) {
+  return <ConfirmDialog open={open} onOpenChange={onOpenChange} testID="delete-quick-filter"
+    title="Delete quick filter?" description="This removes the quick filter from the filter bar."
+    confirmLabel="Delete" onConfirm={onRemove} />;
+}
+
 function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemove }: {
   button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
 }) {
@@ -82,17 +93,18 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
       <DropdownMenuItem testID="saved-filter-remove" onPress={() => setDeleteOpen(true)}><Text className="text-destructive">Remove from bar</Text></DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
-    <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} testID="delete-quick-filter"
-      title="Delete quick filter?" description="This removes the quick filter from the filter bar."
-      confirmLabel="Delete" onConfirm={onRemove} />
+    <RemoveQuestion open={deleteOpen} onOpenChange={setDeleteOpen} onRemove={onRemove} />
   </>;
 }
 
+const orderOf = ({ sort }: SavedFilterButton) => QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, sort));
+
 // v2's Edit sheet: each change saves as it is made. The ticked rows are the conditions the button held when the sheet opened.
-function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClose }: {
+function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onRemove, onClose }: {
   button: SavedFilterButton; original: SavedFilters; labels: Labels;
-  matchNames: MatchNames; onUpdate: (patch: Patch) => void; onClose: () => void;
+  matchNames: MatchNames; onUpdate: (patch: Patch) => void; onRemove: () => void; onClose: () => void;
 }) {
+  const [removing, setRemoving] = useState(false);
   const [name, setName] = useState(button.name);
   const [term, setTerm] = useState(button.search ?? '');
   const rows = ([
@@ -104,7 +116,7 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
   // Blanking the button's only condition is held, so that it never shows everything: the saved term stays until
   // another condition or an Order by takes its place.
   const update = (patch: Patch) => onUpdate(!typed && button.search ? { ...patch, search: null } : patch);
-  const order = QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, button.sort)) ?? QUICK_FILTER_ORDERS[0];
+  const order = orderOf(button) ?? QUICK_FILTER_ORDERS[0];
   return <DialogContent side="right" testID="edit-quick-filter-sheet" className="flex-col gap-4">
     <View className="flex-row items-center justify-between">
       <DialogTitle>{`Edit “${button.name}”`}</DialogTitle>
@@ -151,6 +163,13 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
         </SelectContent>
       </Select>
     </View>
+    <View>
+      <ListRow size="sm" testID="edit-quick-filter-remove" className="border-b-0" onPress={() => setRemoving(true)}
+        leading={<View className="text-destructive"><TrashIcon size={16} /></View>}>
+        <Text className="font-medium text-destructive">Remove from bar</Text>
+      </ListRow>
+      <RemoveQuestion open={removing} onOpenChange={setRemoving} onRemove={() => { onRemove(); onClose(); }} />
+    </View>
     </ScrollView>
     <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
       <Button testID="edit-quick-filter-done" onPress={onClose}><Text>Done</Text></Button>
@@ -158,19 +177,58 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
   </DialogContent>;
 }
 
+// `editing` is the quick filter as it was when its sheet opened; the sheet closes when that filter is gone.
+function EditQuickFilterDialog({ editing, onClose, buttons, labelsOf, matchNames, onUpdate, onRemove }: Editing & {
+  editing: SavedFilterButton | null; onClose: () => void;
+}) {
+  const edited = editing && buttons.find((button) => button.id === editing.id);
+  return <Dialog open={Boolean(edited)} onOpenChange={(next) => { if (!next) onClose(); }}>
+    {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} labels={labelsOf(editing.filters)}
+      matchNames={matchNames} onUpdate={(patch) => onUpdate(editing.id, patch)} onRemove={() => onRemove(editing.id)} onClose={onClose} /> : null}
+  </Dialog>;
+}
+
+function QuickFilterRow({ button, index, labelsOf, onPress }: Pick<Editing, 'labelsOf'> & {
+  button: SavedFilterButton; index: number; onPress: () => void;
+}) {
+  const { name, filters, search } = button;
+  // Naming the picks reads the whole catalogue, so typing in the Edit sheet does not do it again for every row.
+  const labels = useMemo(() => labelsOf(filters), [labelsOf, filters]);
+  const order = orderOf(button);
+  const line = [filters.categoryId && (labels.category ?? filters.categoryId), filters.onSale && 'On Sale',
+    filters.tag && (labels.tag ?? filters.tag), filters.collection && (labels.collection ?? filters.collection),
+    search && `“${search}”`, order && `Order by ${order.label}`].filter(Boolean).join(' · ');
+  return <ListRow testID={`filter-bar-quick-${index}`} accessibilityLabel={line ? `${name}, ${line}` : name} onPress={onPress}
+    trailing={<View className="text-muted-foreground"><ChevronRightIcon size={16} /></View>}>
+    <Text numberOfLines={1}>{name}</Text>
+    {line !== '' && <Text numberOfLines={1} className="text-sm text-muted-foreground">{line}</Text>}
+  </ListRow>;
+}
+
+/** v2's list of the cashier's own quick filters in the Filter bar sheet; a press opens the Edit sheet over it. */
+export function QuickFilterRows(props: Editing) {
+  const [editing, setEditing] = useState<SavedFilterButton | null>(null);
+  if (!props.buttons.length) return null;
+  return <>
+    <Text role="heading" className="mt-4 mb-1 text-sm font-semibold text-foreground">Quick filters</Text>
+    {props.buttons.map((button, index) => <QuickFilterRow key={button.id} button={button} index={index} labelsOf={props.labelsOf}
+      onPress={() => setEditing(button)} />)}
+    <EditQuickFilterDialog {...props} editing={editing} onClose={() => setEditing(null)} />
+  </>;
+}
+
 export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, sort, query = '', labels, labelsOf, matchNames,
-  onApply, onAdd, onRemove, onUpdate, onCustomise }: {
-  buttons: readonly SavedFilterButton[]; current: SavedFilters; query?: string;
+  onApply, onAdd, onRemove, onUpdate, onCustomise }: Editing & {
+  current: SavedFilters; query?: string;
   picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null;
-  labels: Labels; labelsOf: (filters: SavedFilters) => Labels;
+  labels: Labels;
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
-  matchNames: MatchNames; onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
-  onAdd: (name: string, filters: SavedFilters, search?: string) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
+  onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
+  onAdd: (name: string, filters: SavedFilters, search?: string) => void;
   // v2's Customise filter bar in each saved button's menu opens the Filter bar sheet.
   onCustomise?: () => void;
 }) {
   const [editing, setEditing] = useState<SavedFilterButton | null>(null);
-  const edited = editing && buttons.find((button) => button.id === editing.id);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [unchecked, setUnchecked] = useState<(keyof SavedFilters)[]>([]);
@@ -243,9 +301,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
         </View>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(edited)} onOpenChange={(next) => { if (!next) setEditing(null); }}>
-      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} labels={labelsOf(editing.filters)}
-        matchNames={matchNames} onUpdate={(patch) => onUpdate(editing.id, patch)} onClose={() => setEditing(null)} /> : null}
-    </Dialog>
+    <EditQuickFilterDialog editing={editing} onClose={() => setEditing(null)} buttons={buttons} labelsOf={labelsOf}
+      matchNames={matchNames} onUpdate={onUpdate} onRemove={onRemove} />
   </View>;
 }

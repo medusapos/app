@@ -769,7 +769,8 @@ it.each(['tab strip', 'Orders resume'])('keeps Ada when the Grace refresh settle
   vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise(() => {}));
   await act(async () => {
     if (route === 'tab strip') {
-      const resumed = new Promise<void>((resolve) => drafts().postRemove(() => { setTimeout(resolve, 0); }, false));
+      // The resumed sale is saved over its own draft.
+      const resumed = new Promise<void>((resolve) => drafts().postSave((_data, doc) => { if (doc.id === parked.id) setTimeout(resolve, 0); }, false));
       fireEvent.click(screen.getByTestId(tabId));
       await resumed;
     } else await resumeTillSale(parked.id);
