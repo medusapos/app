@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useOverlayStep } from '../lib/use-address-step';
 import { usePhoneCart } from '../lib/use-phone-cart';
 
 const router = vi.hoisted(() => ({ path: '/', setParams: vi.fn() }));
@@ -139,5 +140,36 @@ it('with a dialog open over the cart, Back leaves the till as before', async () 
   document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
   await move(-1);
   await settle();
+  expect(address()).toBe('/orders');
+});
+
+it("Checkout opened from Products puts its own step on top of the cart's: Back closes Checkout, the next Back the cart", async () => {
+  const back = vi.fn(() => true);
+  const Checkout = () => { useOverlayStep(back); return null; };
+  const Both = () => <><Till {...shown} />{shown.stage === 'tender' && <Checkout />}</>;
+  view = render(<Both />);
+  const draw = (stage: string) => { shown = { phone: true, stage }; act(() => view!.rerender(<Both />)); };
+  back.mockImplementation(() => { draw('cart'); return true; });
+  draw('tender');
+  await settle();
+  expect([cart[0], address()]).toEqual([true, '/?tab=cart']);
+  await move(-1);
+  expect(back).toHaveBeenCalledTimes(1);
+  expect([cart[0], address()]).toEqual([true, '/?tab=cart']);
+  await move(-1);
+  expect([cart[0], address()]).toEqual([false, '/']);
+  await move(-1);
+  expect(address()).toBe('/orders');
+});
+
+it('Forward to the cart in a window that is wide by then takes the step back', async () => {
+  show();
+  await setOpen(true);
+  await move(-1);
+  show({ phone: false });
+  await move(1);
+  await settle();
+  expect(now()).toEqual([false, '/', 1]);
+  await move(-1);
   expect(address()).toBe('/orders');
 });
