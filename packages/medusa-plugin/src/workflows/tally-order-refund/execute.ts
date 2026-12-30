@@ -175,15 +175,18 @@ function failedOutcome(container: MedusaContainer, id: string, error: Error): Ex
 
 export interface RefundRefusalOutcome { ok: false; code: string; message: string; data?: Record<string, unknown> }
 
+// A refusal's advice for a refund that never began; a begun one could be paid twice by it, so its parked text leaves it out.
+const REFUND_IN_ADMIN = ' Refund it in Medusa Admin.'
+
 /** The order.refund order checks that need no session or lock (the refund command and the refund quote). */
 export function orderRefundRefusal(order: RefundOrder, payload: RefundPayloadWithRounding): RefundRefusalOutcome | null {
   if (order.state) return { ok: false, code: 'order_state', message: `This order is ${order.state}.`, data: { state: order.state } }
   const refused = refusedPayment(order)
-  if (refused) return { ok: false, code: 'order_state', message: `This sale was paid through ${refused.providerId}, which the till can't refund. Refund it in Medusa Admin.`, data: { paymentProvider: refused.providerId } }
+  if (refused) return { ok: false, code: 'order_state', message: `This sale was paid through ${refused.providerId}, which the till can't refund.${REFUND_IN_ADMIN}`, data: { paymentProvider: refused.providerId } }
   if (!order.tillId && payload.destination !== 'original_method') return { ok: false, code: 'order_state',
     message: 'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', data: { reason: 'own_payment_only' } }
   if (order.otherChannel) {
-    if (payload.lines.length && !order.locationId) return { ok: false, code: 'order_state', message: "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back. Refund it in Medusa Admin.", data: { reason: 'no_stock_location' } }
+    if (payload.lines.length && !order.locationId) return { ok: false, code: 'order_state', message: `This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back.${REFUND_IN_ADMIN}`, data: { reason: 'no_stock_location' } }
   }
   return null
 }
@@ -467,11 +470,12 @@ async function parkRefusedRefund(container: MedusaContainer, id: string, payload
       : !!row.money_started_at && !row.medusa_refund_id
     const payment = await paymentRefusalMessageForResume(trx, row, order).catch(() => { unconfirmedMoney = true })
     if (payment) return parkRefund(container, ctx, payment.step, payment.message, payment.reason)
-    return parkRefund(container, ctx, 'order', `Refund ${row.id} began, was interrupted, and its order can't be refunded at the till any more: ${refusal.message} ` +
+    return parkRefund(container, ctx, 'order', `Refund ${row.id} began, was interrupted, and its order can't be refunded at the till any more: ${refusal.message.replace(REFUND_IN_ADMIN, '')} ` +
       "Look at the order's refunds in Medusa Admin first: cancelling an order there refunds its payments. " +
       "A card payment is really paid back; for a manual payment that is only a record. Do not pay the customer until this refund is settled. " +
       `Run tally-ledger-resolve ${id} resume: it finishes the refund, or says what stops it. ` +
-      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${id} end <who> <reason>. After that, pay by hand only what the customer is still owed.`,
+      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${id} end <who> <reason>. After that, pay by hand only what the customer is still owed. ` +
+      "If neither command can settle it, read about interrupted refunds in the plugin's README before anyone pays the customer.",
     unconfirmedMoney ? 'money_unconfirmed' : undefined)
   })
 }

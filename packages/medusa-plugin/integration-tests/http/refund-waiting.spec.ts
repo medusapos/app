@@ -3,7 +3,7 @@ import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
-import { moneyNotSentHarness } from './money-not-sent-harness'
+import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harness'
 
 jest.setTimeout(240000)
 FeatureFlag.setFlag('rbac', true)
@@ -88,7 +88,8 @@ medusaIntegrationTestRunner({
       "Look at the order's refunds in Medusa Admin first: cancelling an order there refunds its payments. " +
       "A card payment is really paid back; for a manual payment that is only a record. Do not pay the customer until this refund is settled. " +
       `Run tally-ledger-resolve ${item.id} resume: it finishes the refund, or says what stops it. ` +
-      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${item.id} end <who> <reason>. After that, pay by hand only what the customer is still owed.`
+      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${item.id} end <who> <reason>. After that, pay by hand only what the customer is still owed. ` +
+      "If neither command can settle it, read about interrupted refunds in the plugin's README before anyone pays the customer."
 
     /** Sends `item` again and checks that it was parked without moving money or stock. */
     async function parks(sale: Sale, item: Item, expected: { step?: string; reason?: string; message?: string }, wire: { reason: string; message: string }) {
@@ -104,7 +105,7 @@ medusaIntegrationTestRunner({
       expect(stored).toEqual({ orderId: sale.orderId, clientRefundId: item.payload.clientRefundId, refundId: entry.id,
         step: expected.step ?? 'order', message, ...(expected.reason ? { reason: expected.reason } : {}) })
       expect(logged).toEqual([`tally order.refund needs admin: command ${item.id}, refund ${entry.id}, step ${stored.step}: ${message}`])
-      for (const line of [...logged, answer.data.message]) expect(line).not.toMatch(/\d+[.,]\d\d|refund only|still to pay/i)
+      for (const line of [...logged, answer.data.message]) expectNoAmountToPay(line)
       expect(await effects(sale)).toEqual(before)
       return message as string
     }
@@ -217,7 +218,7 @@ medusaIntegrationTestRunner({
       await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })
       await db()('payment').where({ id: sale.system! }).update({ provider_id: 'pp_stripe_stripe' })
       await parks(sale, item, { reason: 'money_unconfirmed', message: text((await row(item.id)).id, item,
-        "This sale was paid through pp_stripe_stripe, which the till can't refund. Refund it in Medusa Admin.") }, unconfirmed)
+        "This sale was paid through pp_stripe_stripe, which the till can't refund.") }, unconfirmed)
     })
 
     it('W10 parks while the till has no stock location, and resume finishes it once the location is back', async () => {
@@ -227,7 +228,7 @@ medusaIntegrationTestRunner({
       const { id: location } = await db()('stock_location').where({ name: 'Berlin' }).first('id')
       const { default_sales_channel_id: channel } = await db()('store').first('default_sales_channel_id')
       await admin(`/admin/stock-locations/${location}/sales-channels`, { remove: [channel] })
-      await parks(sale, item, { message: text((await row(item.id)).id, item, "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back. Refund it in Medusa Admin.") }, adminCheck)
+      await parks(sale, item, { message: text((await row(item.id)).id, item, "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back.") }, adminCheck)
       await admin(`/admin/stock-locations/${location}/sales-channels`, { add: [channel] })
       await resolve(item.id, 'resume')
       expect(await ledger(item.id)).toMatchObject({ status: 'applied', needs_admin_reason: null })
@@ -346,6 +347,30 @@ medusaIntegrationTestRunner({
       await stays(sale, item, 'in_progress')
       await age(item)
       await parkCanceled(sale, item)
+    })
+
+    it('W19 neither resume nor end settles a refund whose goods were received before the order was cancelled', async () => {
+      const sale = await webSale(), item = refund(sale)
+      const fail = jest.spyOn(steps(), 'receiveStep').mockRejectedValueOnce(new Error('interrupted'))
+      expect(await send(item)).toMatchObject({ code: 'needs_admin' })
+      fail.mockRestore()
+      await resolve(item.id, 'receive')
+      expect(await row(item.id)).toMatchObject({ received_at: expect.any(Date), money_started_at: null, medusa_refund_id: null })
+      await waiting(item)
+      await cancelInMedusa(sale)
+      await parkCanceled(sale, item)
+      const before = await effects(sale), { id } = await row(item.id)
+      expect(before.refunds).toEqual([[expect.any(String), 12]])
+      const unmoved = async () => {
+        expect(await effects(sale)).toEqual(before)
+        expect(await row(item.id)).toMatchObject({ status: 'needs_admin', received_at: expect.any(Date), money_started_at: null, medusa_refund_id: null })
+      }
+      await resolve(item.id, 'resume')
+      expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', reason: 'refund_unrecorded',
+        message: `refund_unrecorded: payment ${sale.system} shows 1200 refunded, tally_refund records 0` } })
+      await unmoved()
+      await expect(resolve(item.id, 'end', 'Sam', 'order cancelled')).rejects.toThrow(`Refund ${id} can't be ended: its goods are already recorded.`)
+      await unmoved()
     })
   },
 })
