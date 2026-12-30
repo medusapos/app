@@ -270,6 +270,15 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const attended = useMemo(() => new Set(attention.map((order) => order.id)), [attention]);
   // Without the store, the table is this till's own sales, as before Orders went store-wide.
   const fallback = store.failure !== null;
+  // The connection is back: what failed without it is read again, as its own Retry does. A refused sign-in waits for the next one.
+  const wasOnline = useRef(networkOnline);
+  useEffect(() => {
+    const returned = networkOnline && !wasOnline.current;
+    wasOnline.current = networkOnline;
+    if (!returned || store.refused) return;
+    if (fallback) store.retry();
+    else if (store.moreFailed) store.retryMore();
+  }, [networkOnline]);
   const lastScrollY = useRef(0);
   const requestedFor = useRef<typeof store.orders | null>(null);
   const [showAllAttention, setShowAllAttention] = useState(false);
