@@ -1197,6 +1197,57 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(buttons.filter((label) => label === 'Open order #1017')).toHaveLength(1);
   });
 
+  describe('a partly returned order in the plain list', () => {
+    const capabilities = { orderCreate: 1, pluginContract: 7 };
+    const live = { ...storeOrder(1).lines[0], quantity: 3, totalMinor: 1000 };
+    // Three sold for 15.00, one returned: Medusa's live figures cover two.
+    const returned = (line: StoreOrder['lines'][number]) =>
+      storeOrder(1, { totalMinor: 1000, lines: [line], refunds: [{ id: 'ref_1', amountMinor: 500 }] });
+    const sold = returned({ ...live, soldTotalMinor: 1500, soldTaxMinor: 0, returnedQuantity: 1 });
+    const shown = () => [cell('order_1', 'total'), screen.queryByTestId('orders-row-order_1-refunded')?.textContent];
+    beforeEach(() => {
+      sessionState.session = { ...sessionState.session!, capabilities };
+      // As the connector: the sold figures come only to a read that carries the capabilities.
+      listOrders.mockImplementation(async (sent: { capabilities?: ServerCapabilities }) =>
+        page([(sent.capabilities?.pluginContract ?? 0) >= 7 ? sold : returned(live)]));
+    });
+
+    it('shows the amount as sold and its refund, also after a refresh pass', async () => {
+      await mount();
+      expect(listOrders).toHaveBeenCalledExactlyOnceWith({ ...context, capabilities }, { page: 1, perPage: 25 });
+      expect(shown()).toEqual(['€15.00−€5.00', '−€5.00']);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25 });
+      expect(shown()).toEqual(['€15.00−€5.00', '−€5.00']);
+    });
+
+    it('reads page 2 with the capabilities', async () => {
+      listOrders.mockResolvedValueOnce(page([storeOrder(2)], { hasMore: true }));
+      await mount();
+      fireEvent.click(screen.getByTestId('orders-load-more'));
+      await settle();
+      expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 2, perPage: 25 });
+      expect(shown()).toEqual(['€15.00−€5.00', '−€5.00']);
+    });
+
+    it.each([['status', { status: 'completed' }], ['customer', { customerId: 'ada' }]])('reads the %s filter with the capabilities', async (name, filter) => {
+      await mount();
+      fireEvent.click(screen.getByTestId(`orders-row-order_1-${name}-chip`));
+      await settle();
+      expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, ...filter });
+      expect(shown()).toEqual(['€15.00−€5.00', '−€5.00']);
+    });
+
+    it.each([['has no capabilities', undefined], ['is older than contract 7', { orderCreate: 1, pluginContract: 6 }]])(
+      'shows today\'s amount and no refund when the store %s', async (_name, older) => {
+        sessionState.session = { ...sessionState.session!, capabilities: older };
+        await mount();
+        expect(listOrders).toHaveBeenCalledExactlyOnceWith({ ...context, capabilities: older }, { page: 1, perPage: 25 });
+        expect(shown()).toEqual(['€10.00', undefined]);
+      });
+  });
+
   it('a search is sent once the cashier stops typing, and a slow older answer never replaces a newer one', async () => {
     const answers: Record<string, (value: StoreOrderPage) => void> = {};
     listOrders.mockImplementation((_context, query: { search?: string }) => query.search
@@ -1429,7 +1480,7 @@ describe('Orders lists the whole store (row 10)', () => {
     sessionState.session = { ...sessionState.session!, capabilities: { ...capabilities, pluginContract: 33 } };
     listOrders.mockClear();
     await mount();
-    expect(listOrders).toHaveBeenCalledExactlyOnceWith(context, { page: 1, perPage: 25 });
+    expect(listOrders).toHaveBeenCalledExactlyOnceWith({ ...context, capabilities: { ...capabilities, pluginContract: 33 } }, { page: 1, perPage: 25 });
     expect(screen.queryByTestId('orders-row-order_1-customer-chip')).toBeNull();
     expect(cell('order_1', 'customer')).toBe('Guest');
     expect(screen.queryByTestId('order-filter-customer-remove')).toBeNull();
