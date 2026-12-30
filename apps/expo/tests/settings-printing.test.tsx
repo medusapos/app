@@ -1412,6 +1412,127 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe("Couldn't open the drawer. Check the printer's address and that it is on.");
   });
 
+  /** A failed Test Print in the open form, and the clipboard its report goes to. */
+  async function failFormTest(dialog: Awaited<ReturnType<typeof addPrinterForm>>) {
+    vi.mocked(printDiagnosticPage).mockRejectedValueOnce(new PrintError('failed', 'Epson print failed (code: EPTR_COVER_OPEN)'));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    return writeText;
+  }
+  const copyFormReport = () => act(async () => { fireEvent.click(screen.getByTestId('printer-form-copy-report')); });
+  const formReportStatus = () => screen.queryByTestId('printer-form-report-status')?.textContent;
+
+  it.each([
+    ['Add', () => addPrinterForm(), 'epson'],
+    ['Edit', () => editSaved({ ...counter, name: 'Till', vendor: 'star', address: '10.0.0.9' }), 'star'],
+  ])('%s printer copies a report of the values whose test page failed, without the address', async (_, open, vendor) => {
+    const dialog = await open();
+    const type = (field: string, value: string) => fireEvent.change(dialog.getByTestId(`printer-form-${field}`), { target: { value } });
+    type('name', 'Tested');
+    type('port', '9105');
+    const writeText = await failFormTest(dialog);
+    type('name', 'Later');
+    type('port', '9200');
+    const notice = within(dialog.getByTestId('printer-form-test-status'));
+    expect(notice.getAllByRole('button').map((button) => button.textContent)).toEqual(['Having trouble?', 'Copy setup report']);
+    await copyFormReport();
+    const copied = writeText.mock.calls[0]![0] as string;
+    expect(copied).not.toContain('10.0.0.');
+    const report = JSON.parse(copied);
+    expect(report.printer).toMatchObject({ name: 'Tested', vendor, port: 9105, hasAddress: true });
+    expect(report.lastTest).toEqual({ status: 'failed', message: 'Check the paper and close the cover, then try again.' });
+    expect(formReportStatus()).toBe('Setup report copied.');
+    expect(dialog.getByTestId('printer-form-report-status').getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('offers no report while printing, after success, a failed drawer opening or refused values', async () => {
+    const dialog = await addPrinterForm();
+    const none = () => expect(dialog.queryByTestId('printer-form-copy-report')).toBeNull();
+    const press = (id: string) => act(async () => { fireEvent.click(dialog.getByTestId(id)); });
+    await failFormTest(dialog);
+    let settle!: () => void;
+    vi.mocked(printDiagnosticPage).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+    await press('printer-form-test');
+    none();
+    await act(async () => { settle(); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
+    none();
+    vi.mocked(openDrawerOn).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
+    await press('printer-form-drawer-kick');
+    expect(dialog.getByTestId('printer-form-test-status-help')).toBeTruthy();
+    none();
+    vi.mocked(printDiagnosticPage).mockRejectedValueOnce(new PrintError('unsupported', 'no sink'));
+    await press('printer-form-test');
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(PRINTER_REFUSALS.vendor);
+    none();
+    await failFormTest(dialog);
+    expect(dialog.getByTestId('printer-form-copy-report')).toBeTruthy();
+    choose('language', 'star-prnt');
+    await press('printer-form-test');
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(PRINTER_REFUSALS.language);
+    none();
+  });
+
+  it("the report's answer goes with a new test, a drawer action and the sheet, also when it comes late", async () => {
+    const dialog = await addPrinterForm();
+    (await failFormTest(dialog)).mockRejectedValueOnce(new Error('denied'));
+    await copyFormReport();
+    expect(formReportStatus()).toBe("Couldn't copy the report.");
+    let writeText = await failFormTest(dialog);
+    expect(formReportStatus()).toBeUndefined();
+    await copyFormReport();
+    expect(formReportStatus()).toBe('Setup report copied.');
+    vi.mocked(openDrawerOn).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(formReportStatus()).toBeUndefined();
+
+    writeText = await failFormTest(dialog);
+    await copyFormReport();
+    let answer!: () => void;
+    writeText.mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
+    await copyFormReport();
+    fireEvent.click(dialog.getByTestId('printer-dialog-close'));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add printer' }));
+    const reopened = within(await screen.findByTestId('printer-dialog'));
+    expect(formReportStatus()).toBeUndefined();
+    fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
+    fireEvent.change(reopened.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+    await failFormTest(reopened);
+    await act(async () => { answer(); });
+    expect(reopened.getByTestId('printer-form-copy-report')).toBeTruthy();
+    expect(formReportStatus()).toBeUndefined();
+  });
+
+  it("drops the report's answer when it comes after a new test or drawer action in the same sheet", async () => {
+    const dialog = await addPrinterForm();
+    const press = (id: string) => act(async () => { fireEvent.click(dialog.getByTestId(id)); });
+    /** A failed test whose report is asked for and not yet answered. */
+    const askForReport = async () => {
+      let answer!: () => void;
+      (await failFormTest(dialog)).mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
+      await copyFormReport();
+      return () => act(async () => { answer(); });
+    };
+    for (const [send, button] of [[printDiagnosticPage, 'printer-form-test'], [openDrawerOn, 'printer-form-drawer-kick']] as const) {
+      const answer = await askForReport();
+      let settle!: () => void;
+      vi.mocked(send).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
+      await press(button);
+      await answer();
+      expect(formReportStatus()).toBeUndefined();
+      await act(async () => { settle(); });
+      expect(formReportStatus()).toBeUndefined();
+    }
+    const answer = await askForReport();
+    await failFormTest(dialog);
+    await answer();
+    expect(formReportStatus()).toBeUndefined();
+    await copyFormReport();
+    expect(formReportStatus()).toBe('Setup report copied.');
+  });
+
   it('opens the draft printer drawer without printing or saving', async () => {
     const dialog = await addPrinterForm();
     vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
