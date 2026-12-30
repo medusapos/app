@@ -260,6 +260,21 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const unsentNote = unsentSalesNote(useUnsentSaleCount(countShows ? session.id : undefined));
   const [cancelFailed, setCancelFailed] = useState(false);
   useEffect(() => { setCancelFailed(false); }, [session?.id]);
+  // The session whose Cancel is still being stored: its count is locked. The ref stops a second press before `disabled` is drawn.
+  const [cancelling, setCancelling] = useState<string>();
+  const cancelPending = useRef<string | undefined>(undefined);
+  const cancelCount = () => {
+    const id = session?.id;
+    if (!id || cancelPending.current === id) return;
+    cancelPending.current = id;
+    setCancelling(id);
+    setCancelFailed(false);
+    register.actions.backToSelling().catch(() => setCancelFailed(true)).finally(() => {
+      if (cancelPending.current !== id) return;
+      cancelPending.current = undefined;
+      setCancelling(undefined);
+    });
+  };
   const descriptionAt = (nowMs: number) => {
     if (!countShows) return;
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
@@ -344,10 +359,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
               <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
             </View> : null}
           </> : undefined}
-          descriptionAt={descriptionAt} onCancel={() => {
-            setCancelFailed(false);
-            register.actions.backToSelling().catch(() => setCancelFailed(true));
-          }} />
+          descriptionAt={descriptionAt} onCancel={cancelCount} disabled={!!session && cancelling === session.id} />
       </View>}>
       {cart}
     </RegisterColumn> : cart}
