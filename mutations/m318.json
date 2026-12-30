@@ -1,0 +1,46 @@
+{
+ "kind": "app",
+ "sha": "39b17f5c5db7ff48ddcb47e522c4b74e0b605fe6",
+ "tests": [
+  "apps/expo/tests/printers-in-sheets.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sp-till",
+   "file": "apps/expo/components/order-detail-sheet.tsx",
+   "find": "testID=\"order-detail-receipt-view\" orders={orders}",
+   "replace": "testID=\"order-detail-receipt-view\" orders={null}"
+  },
+  {
+   "name": "sp-store",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "testID=\"store-order-receipt-view\" orders={orders}",
+   "replace": "testID=\"store-order-receipt-view\" orders={null}"
+  },
+  {
+   "name": "sp-cart-note",
+   "file": "apps/expo/components/cart-note.tsx",
+   "find": "testID=\"cart-note-receipt-view\" orders={orders}",
+   "replace": "testID=\"cart-note-receipt-view\" orders={null}"
+  },
+  {
+   "name": "sp-drawer-row",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "<DrawerPrinterRow orders={orders}",
+   "replace": "<DrawerPrinterRow orders={null}"
+  },
+  {
+   "name": "sp-view-ignores",
+   "file": "apps/expo/components/receipt-reprint-view.tsx",
+   "find": "usePrinterProfiles(orders)",
+   "replace": "usePrinterProfiles(null)"
+  },
+  {
+   "name": "sp-old-view",
+   "file": "apps/expo/components/receipt-reprint-view.tsx",
+   "find": "import { usePrinterProfiles } from '../lib/printers';\n",
+   "replace": "import { usePrinterProfiles as savedPrinters } from '../lib/printers';\nimport { useOutboxOrders } from '../lib/outbox-context';\nconst usePrinterProfiles = (_: unknown) => savedPrinters(useOutboxOrders());\n"
+  }
+ ]
+}
