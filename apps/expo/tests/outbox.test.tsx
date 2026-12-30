@@ -557,8 +557,9 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
   };
   const screenPricing: PricingSettings = { currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 } };
   const button = (name: string | RegExp) => screen.getByRole('button', { name });
-  const sent = () => fetchStub.mock.calls.flatMap(([, init]) => (JSON.parse(init!.body as string).commands as Array<{ id: string }>)
-    .map((command) => command.id));
+  // Orders also reads the store's customers, a request without a body.
+  const sent = () => fetchStub.mock.calls.filter(([, init]) => init?.body)
+    .flatMap(([, init]) => (JSON.parse(init!.body as string).commands as Array<{ id: string }>).map((command) => command.id));
   // The server answers every command it is sent with this status.
   const answerAll = (status: 'applied' | 'rejected') => async (_url: unknown, init?: RequestInit) => new Response(JSON.stringify({
     results: (JSON.parse(init!.body as string).commands as Array<{ id: string; payload: { totalMinor: number } }>).map((command) =>
@@ -670,7 +671,13 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
     async (_console, throwing) => {
       if (throwing) warn.mockImplementation(() => { throw new Error('console is gone'); });
       // The server rejects the first command with a requeueable code, then applies whatever it is sent.
-      fetchStub.mockImplementationOnce(answerAll('rejected')).mockImplementation(answerAll('applied'));
+      let refused = false;
+      fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+        if (!init?.body) return new Response(JSON.stringify({ customers: [], count: 0, offset: 0, limit: 20 }));
+        const status = refused ? 'applied' : 'rejected';
+        refused = true;
+        return answerAll(status)(url, init);
+      });
       await tenderShirtByCard(true);
       const handed = insertWritesThenThrows();
       await approve();
