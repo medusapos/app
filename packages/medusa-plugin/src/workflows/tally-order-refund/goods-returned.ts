@@ -18,6 +18,11 @@ export const settleInAdmin = (row: RefundRow, commandId: string, check = '', res
   ? `${check}settle ${rest ? 'the rest' : 'this refund'} in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
   : `leave this refund parked and settle ${rest ? 'the rest' : 'it'} in Medusa Admin.`
 export const CHECK_PAID = 'check that the customer was not already paid, '
+export const moneyStarted = (row: RefundRow) => row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId)
+/** `restIncludes` follows the advice to settle "the rest", `REQUESTED_ONLY` one that looks for a return holding the goods: once per message. */
+export const restIncludes = (row: RefundRow) => moneyStarted(row) ? '' : " The rest includes this refund's whole amount, unless the customer was already paid."
+export const REQUESTED_ONLY = 'A return that is only requested puts its units into stock when it is received.'
+export const ownReturns = (ids: string[]) => ids.length ? ` (${ids.join(' and ')})` : ''
 
 type Receipt = { units: number; at: string | null }
 const unitsOf = (receipts: Receipt[]) => Math.max(0, receipts.reduce((sum, receipt) => sum + receipt.units, 0))
@@ -134,7 +139,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       throw new Error(`Command ${commandId} is not an order.refund parked needs_admin; nothing written`)
     if (row.received_at) throw new Error(`Refund ${row.id}'s goods are already recorded; nothing written`)
     if (!row.lines.length) throw new Error(`Refund ${row.id} has no goods; nothing written`)
-    if (row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId))
+    if (moneyStarted(row))
       throw new Error(`Refund ${row.id}'s money has started or been recorded; nothing written`)
 
     const [r] = await refundGoods(trx, row, returnId)
@@ -184,7 +189,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
         : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
       warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
-      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}`
+      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}${restIncludes(row)}`
     }
 
     const note = { refundId: row.id, returnId, goods }
