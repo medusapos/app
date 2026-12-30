@@ -631,11 +631,11 @@ describe('An open refund form whose order leaves page 1 (#647)', () => {
   });
 
   it('a price edited since the last good read is drawn from the list copy, not from that older read', async () => {
-    // 1 hat, 7.50 paid. Admin then edits its price to 9.00, page 1 lists that, and the sheet's own new read fails.
+    // 2 hats, 7.50 paid, 1 returned. Admin then edits the price to 9.00, page 1 lists that, and the sheet's own new read fails.
     const priced = (net: number): StoreOrder => ({ ...sale, totalMinor: net,
-      lines: [{ ...sale.lines[0], name: 'Hat', quantity: 1, subtotalMinor: net, totalMinor: net, soldTotalMinor: net, soldTaxMinor: 0, returnedQuantity: 0 }],
+      lines: [{ ...sale.lines[0], name: 'Hat', quantity: 2, subtotalMinor: net, totalMinor: net, soldTotalMinor: 2 * net, soldTaxMinor: 0, returnedQuantity: 1 }],
       payments: [{ ...sale.payments[0], amountMinor: 750 }] });
-    serve(priced(750));
+    serve(priced(375));
     render(<><OrdersScreen /><PortalHost /></>);
     fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
     await settled();
