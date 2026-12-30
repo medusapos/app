@@ -305,6 +305,7 @@ medusaIntegrationTestRunner({
       expect(message).toContain(`Order line ${sale.lineId} has ${quantity} ${quantity === 1 ? 'unit' : 'units'} left.`)
       const { id } = await db()('order_change').where({ order_id: sale.orderId, change_type: 'edit', status: 'confirmed' }).first()
       expect(message).toContain(`Order edit ${id} took units of this refund's lines off the order.`)
+      expect(message).toContain(`Fulfillment ${order.fulfillments![0]!.id} with units of this refund's lines was cancelled.`)
       expect(message).not.toMatch(/tally-ledger-resolve \S+ (?!end)/)
       expect(message).toContain(`Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`)
       await refused(sale, item.id, new RegExp(`has ${quantity} ${quantity === 1 ? 'unit' : 'units'} left;`), id, 'other')
@@ -819,7 +820,8 @@ medusaIntegrationTestRunner({
       const item = await stop(sale)
       const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
         fields: ['fulfillments.id'], filters: { id: sale.orderId } })
-      await post(`/admin/orders/${sale.orderId}/fulfillments/${order.fulfillments![0]!.id}/cancel`)
+      const cancelled = order.fulfillments![0]!.id
+      await post(`/admin/orders/${sale.orderId}/fulfillments/${cancelled}/cancel`)
       await post('/admin/order-edits', { order_id: sale.orderId })
       const edit = `/admin/order-edits/${sale.orderId}`
       await post(`${edit}/items/item/${other ? sale.secondLine : sale.lineId}`, { quantity: other ? 0 : increase ? 4 : 2 })
@@ -832,8 +834,13 @@ medusaIntegrationTestRunner({
         expect(message).toContain(`If those are the goods the customer brought back, never run resume for this refund: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. If not, use tally-ledger-resolve ${item.id} return ${id} other.`)
         expect(message).not.toContain(`return ${id} same`)
         await refused(sale, item.id, /order edit .* cannot be recorded as this refund's goods/i, id, 'same')
+        cancelledDirections(message, item, [cancelled])
         await mark(sale, item, id, 'other')
       }
+      const left = await parked(sale, item)
+      cancelledDirections(left, item, [cancelled])
+      expect(left).not.toContain('Order edit')
+      await mark(sale, item, cancelled, 'other')
       if (increase) {
         const before = await effects(sale)
         await resolve(item.id, 'resume')
@@ -1004,7 +1011,8 @@ medusaIntegrationTestRunner({
       await post('/admin/order-edits', { order_id: edited.orderId })
       await post(`/admin/order-edits/${edited.orderId}/items/item/${edited.lineId}`, { quantity: 2 })
       await post(`/admin/order-edits/${edited.orderId}/confirm`)
-      check(await parked(edited, cut.item), `never run resume for this refund: ${first}${cut.rest} If not, use tally-ledger-resolve`)
+      check(await parked(edited, cut.item), `never run resume for this refund: ${first}${cut.rest} If not, use tally-ledger-resolve`,
+        `never run resume or receive for this refund, but ${first}${cut.rest}`, 'Once other is noted for everything listed,')
     })
 
     it.each(['J18', 'J19'])('%s: other clears the cancelled own return and resume replaces it', async test => {
@@ -1765,6 +1773,162 @@ medusaIntegrationTestRunner({
       const item = await goodsBack(sale)
       // The right balance is 10.00, which is neither figure. Only the second unit still needs to be paid for.
       await stops(sale, item, '15.00', { sum: '10.00', left: '5.00 owed to the customer' })
+    })
+
+    // medusapos/app#1987: Medusa put the units of a cancelled fulfillment back into stock, so a stopped refund asks before it goes on.
+    const fulfillments = async (sale: Sale) => (await db()('order_fulfillment').where({ order_id: sale.orderId }).select('fulfillment_id')).map(l => l.fulfillment_id as string)
+    const cancelFulfillment = (sale: Sale, id: string) => post(`/admin/orders/${sale.orderId}/fulfillments/${id}/cancel`)
+    async function fulfill(sale: Sale, quantity: number, lineId = sale.lineId) {
+      const before = await fulfillments(sale), start = await stock()
+      await post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: location, ...items(lineId, quantity) })
+      expect(await stock()).toBe(start - quantity)
+      return (await fulfillments(sale)).find(id => !before.includes(id))!
+    }
+    /** `minutes` before the refund began, or before now. */
+    const cancelledEarlier = (id: string, minutes: number, from = new Date()) => db()('fulfillment').where({ id })
+      .update({ canceled_at: new Date(from.getTime() - minutes * 60_000) })
+    function cancelledDirections(message: string, item: Item, ids: string[]) {
+      expect(message.match(/Fulfillment \S+ with units/g)).toHaveLength(ids.length)
+      const run = `tally-ledger-resolve ${item.id}`
+      for (const id of ids) {
+        expect(message).toContain(`Fulfillment ${id} with units of this refund's lines was cancelled.`)
+        expect(message).toContain(`If this refund's units are part of a new fulfillment, use ${run} return ${id} other. If not, they are already back in stock and must not go in again: never run resume or receive for this refund, but settle the rest in Medusa Admin, then run ${run} end <who> <reason>.`)
+        expect(message).not.toContain(`return ${id} same`)
+      }
+      expect(message).toContain(`Once other is noted for everything listed, run ${run} resume, or ${run} receive if the customer was already paid: it records the goods and pays nothing.`)
+      expect(message).not.toContain('After all listed returns')
+    }
+
+    it.each([2, 3, 0])('L1: the fulfillment was cancelled and %i units were fulfilled again', async again => {
+      const sale = await cashSale(), start = await stock(), item = await stop(sale), [id] = await fulfillments(sale)
+      await cancelFulfillment(sale, id)
+      expect(await stock()).toBe(start + 3)
+      if (again) await fulfill(sale, again)
+      cancelledDirections(await parked(sale, item), item, [id])
+      expect(await effects(sale)).toEqual({ stock: start + 3 - again, returns: [], money: [], stripe: [] })
+      await refused(sale, item.id, new RegExp(`^Fulfillment ${id} cannot be recorded as this refund's goods; nothing written$`), id, 'same')
+      if (again === 2) return // refund-end.spec.ts ends it.
+      const printed = await mark(sale, item, id, 'other')
+      expect(printed).toContain(`Fulfillment ${id} recorded as other goods for refund ${(await row(item.id)).id}.`)
+      expect(printed).not.toContain('If some of its units')
+      if (!again) { // With nothing fulfilled there is nothing to return, and the order has no stock location.
+        await resolve(item.id, 'resume')
+        expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return' } })
+        expect((await ledger(item.id)).needs_admin_reason.reason).toBeUndefined()
+        expect(await row(item.id)).toMatchObject({ status: 'needs_admin', received_at: null, money_started_at: null })
+        expect(await effects(sale)).toMatchObject({ stock: start + 3, money: [], stripe: [] })
+        await fulfill(sale, 3)
+      }
+      await applied(sale, item)
+      expect(await stock()).toBe(start + 1)
+      await pending(sale, 0)
+    })
+
+    it.each(['resume', 'receive'])('L2: the own requested return stays open when %s sees the cancelled fulfillment', async way => {
+      const sale = await cashSale(), item = await stop(sale, unit(sale), 'receive'), own = (await row(item.id)).return_id, [id] = await fulfillments(sale)
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 3)
+      const message = await parked(sale, item, () => resolve(item.id, way))
+      cancelledDirections(message, item, [id])
+      expect(message).toContain(`Leave this refund's return ${own} open and do not receive it.`)
+      expect(await returns(sale)).toEqual([expect.objectContaining({ id: own, status: 'requested' })])
+      await mark(sale, item, id, 'other')
+      await applied(sale, item, 1, 0)
+    })
+
+    it('L3: receive without an own return stops the same way', async () => {
+      const sale = await cashSale(), item = await stop(sale), [id] = await fulfillments(sale)
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 2)
+      cancelledDirections(await parked(sale, item, () => resolve(item.id, 'receive')), item, [id])
+    })
+
+    it('L4: a cancelled fulfillment of other lines does not stop the refund', async () => {
+      const sale = await twoLines(), [first] = await fulfillments(sale)
+      await cancelFulfillment(sale, first)
+      await cancelledEarlier(first, 10)
+      await fulfill(sale, 3)
+      const other = await fulfill(sale, 1, sale.secondLine!), item = await stop(sale)
+      await cancelFulfillment(sale, other)
+      await applied(sale, item)
+    })
+
+    it.each(['6 minutes before', '4 minutes before', 'link deleted', 'first attempt', 'goods recorded'])('L5: which cancelled fulfillments count (%s)', async state => {
+      const sale = await cashSale(), [id] = await fulfillments(sale), item = unit(sale)
+      if (state === 'goods recorded') {
+        await stop(sale, item, 'receive')
+        await resolve(item.id, 'receive')
+        expect((await row(item.id)).received_at).toEqual(expect.any(Date))
+        expect(await cancelledEarlier(id, 0)).toBe(1)
+        return await applied(sale, item, 0, 0)
+      }
+      if (state !== 'first attempt') await stop(sale, item)
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 3)
+      if (state === 'first attempt') {
+        const start = await stock()
+        expect(await result(item)).toMatchObject({ status: 'applied' })
+        expect(await stock()).toBe(start + 1)
+        return
+      }
+      if (state === 'link deleted') expect(await db()('order_fulfillment').where({ fulfillment_id: id }).update({ deleted_at: new Date() })).toBe(1)
+      else expect(await cancelledEarlier(id, Number(state[0]), (await row(item.id)).created_at)).toBe(1)
+      if (state === '4 minutes before') cancelledDirections(await parked(sale, item), item, [id])
+      else await applied(sale, item)
+    })
+
+    it.each(['together', 'one after the other'])('L6: two fulfillments cancelled %s each need their own other', async order => {
+      const sale = await cashSale(), [first] = await fulfillments(sale)
+      await cancelFulfillment(sale, first)
+      await cancelledEarlier(first, 10)
+      const one = await fulfill(sale, 1), two = await fulfill(sale, 2), item = await stop(sale), together = order === 'together'
+      await cancelFulfillment(sale, one)
+      if (together) await cancelFulfillment(sale, two)
+      await fulfill(sale, together ? 3 : 1)
+      cancelledDirections(await parked(sale, item), item, together ? [one, two] : [one])
+      if (!together) {
+        const elsewhere = await cashSale(), [foreign] = await fulfillments(elsewhere)
+        await cancelFulfillment(elsewhere, foreign)
+        for (const id of [two, foreign]) await refused(sale, item.id, new RegExp(`^Return ${id} is not a confirmed Admin return of order ${sale.orderId} that this command can record; nothing written$`), id, 'other')
+      }
+      await mark(sale, item, one, 'other')
+      if (!together) {
+        await cancelFulfillment(sale, two)
+        await fulfill(sale, 2)
+      }
+      cancelledDirections(await parked(sale, item), item, [two])
+      await mark(sale, item, two, 'other')
+      await applied(sale, item)
+    })
+
+    it('L7: a split payment and a closed session stop before any part is paid', async () => {
+      const sale = await sell(3, 1000, 600), item = await stop(sale), [id] = await fulfillments(sale)
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 2)
+      const message = await parked(sale, item)
+      cancelledDirections(message, item, [id])
+      expect((await row(item.id)).medusa_refunds).toEqual([1, 2].map(() => expect.objectContaining({ startedAt: null, refundId: null })))
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed',
+        at: '2026-01-01T10:00:00.000Z', counted: { cash: 2500 } }))).toMatchObject({ status: 'applied' })
+      const before = await effects(sale), next = await open()
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).needs_admin_reason.reason).toBe('session_closed')
+      expect(await effects(sale)).toEqual(before)
+      expect(await parked(sale, item, () => resolve(item.id, 'move', next.sessionId))).toBe(message)
+    })
+
+    it("L8: an exchange's cancelled outbound fulfillment counts for a refund of its line", async () => {
+      const sale = await cashSale(), variant = await db()('product_variant').where({ sku: 'B' }).first('id')
+      const { exchange } = await post('/admin/exchanges', { order_id: sale.orderId }), base = `/admin/exchanges/${exchange.id}`
+      await post(`${base}/inbound/items`, { ...items(sale.lineId, 1), location_id: location })
+      await post(`${base}/outbound/items`, { items: [{ variant_id: variant.id, quantity: 1, unit_price: 10 }] })
+      await post(`${base}/request`)
+      const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+        fields: ['items.id', 'items.variant_id'], filters: { id: sale.orderId } })
+      const lineId = order.items!.find(line => line!.variant_id === variant.id)!.id
+      const id = await fulfill(sale, 1, lineId), item = await stop(sale, refund({ ...sale, lineId }, 1, 1190))
+      await cancelFulfillment(sale, id)
+      cancelledDirections(await parked(sale, item), item, [id])
     })
   },
 })

@@ -170,6 +170,12 @@ medusaIntegrationTestRunner({
       await cancelInMedusa(sale)
       await parkCanceled(sale, item)
       const before = await effects(sale)
+      // The cancellation also cancelled the fulfillment, whose units went back into stock: resume asks about those first (#1987).
+      const { fulfillment_id: fulfillment } = await db()('order_fulfillment').where({ order_id: sale.orderId }).first()
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).needs_admin_reason).toMatchObject({ reason: 'goods_returned', message: expect.stringContaining(`Fulfillment ${fulfillment} with units`) })
+      expect(await effects(sale)).toEqual(before)
+      await resolve(item.id, 'return', fulfillment, 'other')
       await resolve(item.id, 'resume')
       expect(await effects(sale)).toEqual(before)
       expect(await row(item.id)).toMatchObject({ status: 'needs_admin', money_started_at: null })

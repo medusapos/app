@@ -971,5 +971,33 @@ medusaIntegrationTestRunner({
       await stop(sale, item)
       expect(await ended(sale, item)).not.toContain(baselineAdvice(sale))
     })
+
+    /** medusapos/app#1987: Medusa Admin cancels the sale's one fulfillment and fulfills `again` units. */
+    async function cancelFulfillment(sale: Sale, again: number) {
+      const start = await stock(), { fulfillment_id: id } = await db()('order_fulfillment').where({ order_id: sale.orderId }).first()
+      await post(`/admin/orders/${sale.orderId}/fulfillments/${id}/cancel`)
+      if (again) await post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: location, ...items(sale.lineId, again) })
+      expect(await stock()).toBe(start + 3 - again)
+      return id as string
+    }
+
+    it.each(['paid in Admin', 'not paid', 'web order'])('L1: ends a refund whose fulfillment was cancelled (%s)', async state => {
+      const web = state === 'web order', sale = web ? await webSale() : await cashSale(), start = await stock()
+      const item = await stop(sale, web ? refund(sale, 1, 1190) : unit(sale)), again = web ? 0 : 2, id = await cancelFulfillment(sale, again)
+      expect(await goodsParked(item, `return ${id} other`)).toContain(`Fulfillment ${id} with units of this refund's lines was cancelled.`)
+      const money = state === 'paid in Admin' ? await adminRefund(sale, 10, sale.system) : null
+      if (money) await reviewMoney(sale, item, [unrecordedMoney(sale.system!, '10.00')])
+      else await ended(sale, item)
+      expect(await effects(sale)).toEqual({ stock: start + 3 - again, returns: [], money: money ? [[money, 10]] : [], stripe: [] })
+    })
+
+    it('L2: a refund without goods goes on after the fulfillment was cancelled', async () => {
+      const sale = await cashSale(), item = await amountOnly(sale)
+      await cancelFulfillment(sale, 2)
+      const before = await effects(sale)
+      await resolve(item.id, 'resume')
+      expect(await row(item.id)).toMatchObject({ status: 'applied' })
+      expect(await effects(sale)).toEqual({ ...before, money: [[expect.any(String), 5]] })
+    })
   },
 })

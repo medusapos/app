@@ -551,6 +551,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     }
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
+      if (r.status === 'fulfillment') return `Fulfillment ${r.id} with units of this refund's lines was cancelled.`
       if (r.owner) return `Return ${r.id} belongs to till refund ${r.owner.id} (command ${r.owner.command_id}).`
       const status = r.deleted ? 'deleted in Medusa after units came back on it'
         : r.status === 'received' ? 'received' : r.status === 'partially_received' ? 'partly received' : 'requested'
@@ -574,7 +575,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         if (r.owner) {
           messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
           alternative = true
-        } else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit') {
+        } else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit' && r.status !== 'fulfillment') {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
           messages.push(`${missing(r) ? 'Once the missing units are received and' : 'If'} return ${r.id} holds this refund's goods, use tally-ledger-resolve ${id} return ${r.id} same.`)
           alternative = true
@@ -585,6 +586,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
         if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
+        else if (r.status === 'fulfillment') messages.push(`If this refund's units are part of a new fulfillment, use ${command} other. If not, they are already back in stock and must not go in again: never run resume or receive for this refund, but ${settleRest}`)
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
         else {
@@ -592,7 +594,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
           messages.push(`${missing(r) && r.status !== 'received' ? 'Once the missing units are received and' : 'If'} these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
         }
       }
-      const after = outside.some(r => r.deleted || (r.hasReceipts && r.status !== 'received'))
+      const after = outside.some(r => r.status === 'fulfillment') ? 'Once other is noted for everything listed,' : outside.some(r => r.deleted || (r.hasReceipts && r.status !== 'received'))
         ? "If all the listed returns hold different goods, follow the directions above for each one, then" : 'After all listed returns are marked other or cancelled,'
       messages.push(`${after} run tally-ledger-resolve ${id} resume, or tally-ledger-resolve ${id} receive if the customer was already paid: it records the goods and pays nothing.`)
     }
