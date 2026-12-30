@@ -47,6 +47,8 @@ jobs:
       # No licence here, so the RxDB Premium build step can't run.
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: tested
+      - run: python3 lists/scripts/mutations/premium_stand_in.py
+        env: { TESTED: tested }
       - run: python3 lists/scripts/mutations/run.py
         env: { LIST: '${{ matrix.list }}', PART: '${{ matrix.part }}', TESTED: tested }
 

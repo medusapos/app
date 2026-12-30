@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+MAX_JOBS = 60  # in one run
+
 
 def text(pattern):
     return lambda value: isinstance(value, str) and re.fullmatch(pattern, value) is not None
@@ -98,6 +100,9 @@ def plan(root):
             parts = len(split(spec))
             matrices[spec["kind"]] += [{"list": name, "part": part, "parts": parts, "sha": spec["sha"],
                                         "suite": spec.get("suite", "")} for part in range(1, parts + 1)]
+    jobs = sum(map(len, matrices.values()))
+    if jobs > MAX_JOBS:
+        faults.append(f"The lists make {jobs} jobs and a run takes {MAX_JOBS} at most: raise perJob or split the lists.")
     if not paths:
         faults.append("There is no list: put at least one mutations/<name>.json on this branch.")
     return matrices, faults

@@ -17,6 +17,10 @@ SUMMARY = re.compile(r"^[ \t]*Tests:?[ \t]+(\d+ (?:failed|passed|skipped|todo)\b
 FAILED_VITEST = re.compile(r"^ *FAIL +(\S+ > .+)$", re.M)
 FAILED_JEST = re.compile(r"^  ● (?!Console$|Test suite failed to run$)(\S.*)$", re.M)
 
+# One line per test file that ran. jest prints none for a file whose tests were all skipped, vitest counts them.
+FILE_VITEST = re.compile(r"^ ✓ (\S+) \((\d+) tests?(?: \| (\d+) skipped)?\)", re.M)
+FILE_JEST = re.compile(r"^ ?PASS  ?(\S+)(?: \([^()]*\))?$", re.M)
+
 
 class Stop(Exception):
     """The run can't go on; the message says why."""
@@ -63,6 +67,17 @@ def counts(output):
 
 def failed_names(output):
     return list(dict.fromkeys(FAILED_VITEST.findall(output) + FAILED_JEST.findall(output)))[:5]
+
+
+def check_ran(patterns, output):
+    """After a run that succeeded: every pattern must be in the path of a test file that ran."""
+    if re.search(r"^Tests:.*\btodo\b", output, re.M):
+        raise Stop("jest shows a file with only todo tests as passed, so a list can't use files with todo tests")
+    ran = FILE_JEST.findall(output) + [path for path, tests, skipped in FILE_VITEST.findall(output)
+                                       if int(tests) > int(skipped or 0)]
+    for pattern in patterns:
+        if not any(pattern in path for path in ran):
+            raise Stop(f"no test ran in a file with {pattern!r} in its path: check tests, baseline and testName")
 
 
 def verdict(code, output):
@@ -112,6 +127,8 @@ def mutate(spec, mutation, root, limit):
         code, output, _ = execute(argv, Path(root, folder), limit)
     finally:
         path.write_bytes(original)
+    if code == 0:
+        check_ran(spec["tests"], output)
     return verdict(code, output), output
 
 
@@ -125,17 +142,24 @@ def run(spec, mutations, root, summary, title):
     argv, folder = command(spec, baseline, False)
     code, output, seconds = execute(argv, Path(root, folder))
     passed = counts(output)[1]
-    if code or not passed:
-        report(summary, "BASELINE", "baseline not green", failed_names(output))
+    green = code == 0 and passed > 0
+    report(summary, "BASELINE", f"{passed} passed" if green else "baseline not green",
+           () if green else failed_names(output))
+    if not green:
         tail(output)
+    if code == 0:
+        check_ran(baseline, output)
+    if not green:
         return False
-    report(summary, "BASELINE", f"{passed} passed")
-    if seconds >= MAX_LIMIT and baseline == spec["tests"]:
+    same = set(baseline) == set(spec["tests"])
+    if seconds >= MAX_LIMIT and same:
         raise Stop(f"the baseline took {seconds:.0f} s and a mutation run gets {MAX_LIMIT} s at most: name fewer tests")
     good = True
     for mutation in mutations:
         result, output = mutate(spec, mutation, root, min(MAX_LIMIT, max(MIN_LIMIT, 5 * seconds)))
-        report(summary, f"MUT {mutation['name']}", result, failed_names(output) if result == "KILLED" else ())
+        ran = counts(output)[1]
+        fewer = f" ({ran} of {passed} tests ran)" if result == "SURVIVED" and same and ran < passed else ""
+        report(summary, f"MUT {mutation['name']}", result + fewer, failed_names(output) if result == "KILLED" else ())
         if result == "ERROR":
             tail(output)
         good = good and result in ("KILLED", "SURVIVED", "TIMEOUT")

@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).with_name("mutations")))
 import plan  # noqa: E402
+import premium_stand_in  # noqa: E402
 import run  # noqa: E402
 
 FILE = "packages/x.ts"
@@ -52,7 +54,7 @@ FAKE = """
 import os, pathlib, subprocess, sys, time
 source = pathlib.Path("packages/x.ts").read_text(encoding="utf-8")
 with open(os.environ["RUNS"], "a") as runs:
-    runs.write("run\\n")
+    runs.write(" ".join(["run", *sys.argv[1:]]) + "\\n")
 if "HANG" in source:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     pathlib.Path(os.environ["CHILD"]).write_text(str(child.pid))
@@ -60,13 +62,16 @@ if "HANG" in source:
 if "DIRTY" in source:
     pathlib.Path("other.txt").write_text("changed")
 output, code = "GREEN_OUTPUT", int(os.environ["GREEN_CODE"])
-for word, *answer in (("KILL", "KILLED_OUTPUT", 1), ("LOAD", "LOAD_OUTPUT", 1), ("CRASH", "", 1), ("NONE", "", 0)):
+for word, *answer in (("KILL", "KILLED_OUTPUT", 1), ("LOAD", "LOAD_OUTPUT", 1), ("CRASH", "", 1), ("NONE", "", 0),
+                      ("FEWER", "FEWER_OUTPUT", 0)):
     output, code = answer if word in source else (output, code)
 print(os.environ.get(output, ""))
 sys.exit(code)
 """
-OUTPUTS = {"KILLED_OUTPUT": JEST_RED, "LOAD_OUTPUT": JEST_LOAD, "GREEN_OUTPUT": "Tests:       12 passed, 12 total",
-           "GREEN_CODE": "0"}
+OUTPUTS = {"KILLED_OUTPUT": JEST_RED, "LOAD_OUTPUT": JEST_LOAD, "GREEN_CODE": "0",
+           "GREEN_OUTPUT": "PASS apps/a.test.tsx\nPASS apps/b.test.tsx\nTests:       12 passed, 12 total",
+           "FEWER_OUTPUT": "PASS apps/a.test.tsx\nPASS apps/b.test.tsx\nTests:       2 skipped, 10 passed, 12 total"}
+RUN_A, RUN_B = "run apps/a.test.tsx\n", "run apps/b.test.tsx\n"
 
 
 def git(root, *arguments):
@@ -143,6 +148,14 @@ class PlanTests(Repository):
         (self.root / "mutations" / "bad.json").write_text("{")
         self.assertEqual(self.plan()[1], ["'bad.json': the file is not readable JSON."])
 
+    def test_sixty_jobs_are_accepted_and_sixty_one_refused(self):
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.sha)
+        many = a_list(sha=self.sha, perJob=1, mutations=[mutation(f"m{number}") for number in range(59)])
+        self.assertEqual(self.plan(one=many, two=a_list(sha=self.sha, kind="plugin", suite="unit"))[1], [])
+        faults = self.plan(three=a_list(sha=self.sha))[1]
+        self.assertEqual(len(faults), 1)
+        self.assertRegex(faults[0], "61 jobs .* 60 at most: raise perJob")
+
     def test_every_fault_of_a_list_names_its_field(self):
         good = [a_list(), a_list(kind="plugin", suite="unit", testName="a, b: c", baseline=["x"], perJob=30)]
         self.assertEqual([plan.list_faults("a.B_1-c", spec) for spec in good], [[], []])
@@ -189,7 +202,7 @@ class RunTests(Repository):
         self.runs, self.child, self.summary = (self.outside / name for name in ("runs", "child", "summary"))
         environment = {**OUTPUTS, "RUNS": str(self.runs), "CHILD": str(self.child)}
         for patcher in (patch.dict(os.environ, environment), patch.object(run, "MIN_LIMIT", 2),
-                        patch.object(run, "command", lambda *_: ([sys.executable, "-c", FAKE], "."))):
+                        patch.object(run, "command", lambda _, patterns, __: ([sys.executable, "-c", FAKE, *patterns], "."))):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -243,21 +256,65 @@ class RunTests(Repository):
     def test_find_must_occur_once(self):
         self.assertFalse(self.job(mutation("two", find="twice"), mutation("none", find="gone")))
         self.assertRegex(self.log.getvalue(), r"two: SKIPPED \(find occurs 2 times\)\nMUT none: SKIPPED \(find occurs 0 ")
-        self.assertEqual(self.runs.read_text(), "run\n")
+        self.assertEqual(self.runs.read_text(), RUN_A)
 
     def test_a_red_or_empty_baseline_runs_no_mutation(self):
         for code, output in (("1", JEST_RED), ("1", OUTPUTS["GREEN_OUTPUT"]), ("0", "Tests:       12 skipped, 12 total"),
                              ("0", "No test files found, exiting with code 0")):
+            stops = self.assertRaisesRegex(run.Stop, "'apps/a.test.tsx'") if code == "0" else contextlib.nullcontext()
             self.runs.unlink(missing_ok=True)
-            with patch.dict(os.environ, {"GREEN_OUTPUT": output, "GREEN_CODE": code}):
+            with patch.dict(os.environ, {"GREEN_OUTPUT": output, "GREEN_CODE": code}), stops:
                 self.assertFalse(self.job(mutation()))
             self.assertIn("BASELINE: baseline not green\n", self.log.getvalue())
             self.assertIn(f"  | {output.splitlines()[-1]}\n", self.log.getvalue())
-            self.assertEqual(self.runs.read_text(), "run\n")
+            self.assertEqual(self.runs.read_text(), RUN_A)
+
+    def test_a_pattern_without_a_file_that_ran_stops_the_baseline_and_the_mutation_run(self):
+        both = ["apps/a.test.tsx", "apps/b.test.tsx"]
+        for output in ("PASS apps/a.test.tsx\nTests:       12 passed, 12 total",
+                       " ✓ apps/a.test.tsx (12 tests) 5ms\n ↓ apps/b.test.tsx (3 tests | 3 skipped)\n Tests  12 passed",
+                       " ✓ apps/a.test.tsx (12 tests) 5ms\n ✓ apps/b.test.tsx (3 tests | 3 skipped) 1ms\n Tests  12 passed"):
+            with patch.dict(os.environ, {"GREEN_OUTPUT": output}), self.assertRaisesRegex(run.Stop, "'apps/b.test.tsx'"):
+                self.job(mutation(), tests=both)
+            self.assertEqual(self.runs.read_text(), "run apps/a.test.tsx apps/b.test.tsx\n")
+            self.runs.unlink()
+            with patch.dict(os.environ, {"FEWER_OUTPUT": output}), self.assertRaisesRegex(run.Stop, "'apps/b.test.tsx'"):
+                self.job(mutation(replace="FEWER"), tests=both)
+            self.assertIn("BASELINE: 12 passed\n", self.log.getvalue())
+            self.runs.unlink()
+
+    def test_the_baseline_option_is_the_first_run_only(self):
+        self.assertTrue(self.job(mutation(replace="FEWER"), baseline=["apps/b.test.tsx"]))
+        self.assertEqual(self.runs.read_text(), RUN_B + RUN_A)
+        self.assertIn("MUT m: SURVIVED\n", self.log.getvalue())  # Other patterns: the numbers can't be compared.
+        with self.assertRaisesRegex(run.Stop, "'apps/gone'"):
+            self.job(mutation(replace="ok"), tests=["apps/a.test.tsx", "apps/gone"], baseline=["apps/b.test.tsx"])
+
+    def test_fewer_tests_than_the_baseline_are_named(self):
+        self.assertTrue(self.job(mutation("less", "FEWER"), mutation("same", "ok")))
+        self.assertIn("MUT less: SURVIVED (10 of 12 tests ran)\nMUT same: SURVIVED\n", self.log.getvalue())
+
+    def test_the_script_runs_the_mutations_of_its_part(self):
+        folder, programs = self.outside / "lists", self.outside / "programs"
+        shutil.copytree(Path(run.__file__).parent, folder / "scripts/mutations")
+        (folder / "mutations").mkdir()
+        (folder / "mutations/one.json").write_text(
+            json.dumps(a_list(perJob=1, mutations=[mutation(name, "ok") for name in "abc"])))
+        programs.mkdir()
+        (programs / "pnpm").write_text(f"#!{sys.executable}\nprint({OUTPUTS['GREEN_OUTPUT']!r})\n")
+        (programs / "pnpm").chmod(0o755)
+        environment = {**os.environ, "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "LIST": "one", "PART": "2",
+                       "TESTED": str(self.root), "GITHUB_STEP_SUMMARY": str(self.summary)}
+        result = subprocess.run([sys.executable, str(folder / "scripts/mutations/run.py")], env=environment,
+                                capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, "BASELINE: 12 passed\nMUT b: SURVIVED\n"), result.stderr)
 
     def test_a_run_without_a_passed_test_stops_instead_of_surviving(self):
-        with self.assertRaisesRegex(run.Stop, "check tests and testName"):
+        with self.assertRaisesRegex(run.Stop, "'apps/a.test.tsx'"):
             self.job(mutation(replace="NONE"))
+        with patch.dict(os.environ, {"FEWER_OUTPUT": "PASS apps/a.test.tsx\nTests:       1 todo, 1 total"}), \
+                self.assertRaisesRegex(run.Stop, "todo"):
+            self.job(mutation(replace="FEWER"))
 
     def test_a_changed_tree_fails_the_job(self):
         self.assertFalse(self.job(mutation(replace="DIRTY")))
@@ -286,6 +343,21 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(self.read(JEST_LOAD), ((0, 0), [], "ERROR"))
         self.assertEqual(run.counts("Tests:  9 failed\n" + JEST_RED), (4, 34))  # The last summary counts.
 
+    def test_real_lines_of_a_test_file(self):
+        # vitest 4.0.18 and jest 29.7. The coloured lines and the skipped counts follow the reporters' source.
+        vitest_colour = ("\x1b[2m \x1b[32m✓\x1b[39m\x1b[22m apps/x.test.ts \x1b[2m(\x1b[22m\x1b[2m4 tests\x1b[22m\x1b[2m | "
+                         "\x1b[22m\x1b[33m%d skipped\x1b[39m\x1b[2m)\x1b[22m\x1b[32m 23\x1b[2mms\x1b[22m\x1b[39m")
+        ran = [" ✓ apps/x.test.ts (1 test) 5ms", " ✓ apps/x.test.ts (33 tests | 2 skipped) 614ms", vitest_colour % 3,
+               "PASS apps/x.test.ts", "PASS apps/x.test.ts (47.534 s)", "PASS apps/x.test.ts (5.1 s, 90 MB heap size)",
+               "\x1b[0m\x1b[7m\x1b[1m\x1b[32m PASS \x1b[39m\x1b[22m\x1b[27m\x1b[0m \x1b[2mapps/\x1b[22m\x1b[1mx.test.ts\x1b[22m"]
+        not_run = [vitest_colour % 4, " ↓ apps/x.test.ts (2 tests | 2 skipped)", "FAIL apps/x.test.ts",
+                   "stdout | apps/x.test.ts > opens", "   ✓ apps/x.test.ts (2 tests) 5ms", ""]
+        for line in ran + not_run:
+            clean = run.execute([sys.executable, "-c", "import sys; print(sys.argv[1])", line], ".")[1]
+            with self.subTest(line=line), \
+                    contextlib.nullcontext() if line in ran else self.assertRaisesRegex(run.Stop, "'x.test'"):
+                run.check_ran(["x.test"], clean)
+
     def test_the_commands(self):
         http = a_list(kind="plugin", suite="http", testName="a b")
         self.assertEqual(run.command(a_list(), ["x"], True), (["pnpm", "exec", "vitest", "run", "--maxWorkers=2", "x"], "."))
@@ -301,3 +373,68 @@ class OutputTests(unittest.TestCase):
 
     def test_table_cells_are_escaped(self):
         self.assertEqual(run.cell("a|b `c`\r\nd"), "a\\|b \\`c\\` d")
+
+
+class StandInTests(unittest.TestCase):
+    CHECK = """
+Object.getOwnPropertyDescriptors(globalThis); // The first look makes Node itself add two symbols.
+const before = Object.getOwnPropertyDescriptors(globalThis);
+const { setPremiumFlag } = await import('rxdb-premium/plugins/shared');
+const { getRxStorageWorker, exposeWorkerRxStorage } = await import('rxdb-premium/plugins/storage-worker');
+const { getRxStorageSQLite } = await import('rxdb-premium/plugins/storage-sqlite');
+setPremiumFlag();
+const after = Object.getOwnPropertyDescriptors(globalThis);
+const keys = new Set([...Reflect.ownKeys(before), ...Reflect.ownKeys(after)]);
+console.log([...keys].filter((key) => !Object.is(before[key]?.value, after[key]?.value) || !before[key] || !after[key]).length);
+for (const locked of [getRxStorageWorker, exposeWorkerRxStorage, getRxStorageSQLite]) {
+  try { locked({}); console.log('returned'); } catch (error) { console.log(error.message); }
+}
+"""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name, "tested")
+        self.package = self.root / "node_modules/.pnpm/p/node_modules/rxdb-premium"
+        self.link = self.root / "apps/expo/node_modules/rxdb-premium"
+        self.package.mkdir(parents=True)
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.package)
+        self.exports("./dist/esm/plugins/%s/index.js")
+
+    def exports(self, place):
+        entries = {f"./plugins/{name}": {"require": "./dist/cjs/x.js", "import": place % name}
+                   for name in premium_stand_in.PLUGINS}
+        (self.package / "package.json").write_text(json.dumps({"name": "rxdb-premium", "exports": entries}))
+
+    def test_node_loads_it_and_it_can_do_nothing(self):
+        premium_stand_in.put(self.root)
+        script = self.root / "apps/expo/check.mjs"
+        script.write_text(self.CHECK)
+        result = subprocess.run(["node", str(script)], capture_output=True, text=True)
+        self.assertEqual(result.stdout.splitlines(),
+                         ["0"] + ["RxDB Premium is not installed in a mutation run"] * 3, result.stderr)
+
+    def test_an_existing_dist_is_left_alone(self):
+        (self.package / "dist").mkdir()
+        (self.package / "dist/real.js").write_text("real")
+        with self.assertRaisesRegex(SystemExit, "already has a dist"):
+            premium_stand_in.put(self.root)
+        self.assertEqual([path.name for path in (self.package / "dist").iterdir()], ["real.js"])
+
+    def test_a_package_outside_the_checkout_or_other_exports_are_refused(self):
+        for place in ("./src/%s.js", "./dist/../../%s.js", "./dist/%s.cjs"):
+            self.exports(place)
+            with self.assertRaisesRegex(SystemExit, "for the plugin shared"):
+                premium_stand_in.put(self.root)
+        outside = self.root.parent / "outside"
+        self.package.rename(outside)
+        self.link.unlink()
+        self.link.symlink_to(outside)
+        with self.assertRaisesRegex(SystemExit, "not a package inside the checkout"):
+            premium_stand_in.put(self.root)
+        self.assertEqual([path.name for path in outside.iterdir()], ["package.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()
