@@ -766,6 +766,21 @@ describe('ReportsScreen', () => {
     const exportButton = await within(filters).findByTestId('closures-export');
     expect(within(filters).getByTestId('closures-cashier').compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  it('Closures has its own scroller; Back shows the sales page in reports-scroll again', async () => {
+    wideWindow();
+    mount();
+    const sales = await screen.findByTestId('reports-scroll');
+    expect(screen.queryByTestId('closures-scroll')).toBeNull();
+    await openClosures();
+    expect(screen.getByTestId('closures-scroll').scrollTop).toBe(0);
+    expect(sales.contains(screen.getByTestId('closures-view'))).toBe(false);
+    expect(sales.style.display).toBe('none');
+    fireEvent.click(screen.getByTestId('closures-back'));
+    expect(screen.queryByTestId('closures-scroll')).toBeNull();
+    expect(screen.getByTestId('reports-scroll')).toBe(sales);
+    expect(sales.style.display).not.toBe('none');
+    expect(sales.contains(screen.getByTestId('sales-room'))).toBe(true);
+  });
   it('an unbound till opens Closures from the Closures button', async () => {
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: null });
     mount();

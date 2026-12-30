@@ -52,7 +52,7 @@ describe('cart-settings', () => {
   it('round-trips a saved value', () => {
     const storage = fakeStorage();
     const settings: CartSettings = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: DEFAULT_CART_SETTINGS.columns,
-      completeOnPaid: true, autoShowReceipt: false, sortItems: 'name' };
+      completeOnPaid: true, autoShowReceipt: false, sortItems: 'name', openDrawerOnMovement: true };
     saveCartSettings(storage, 'https://a.test', settings);
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
   });
@@ -102,7 +102,7 @@ describe('cart-settings', () => {
     const legacy = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40] };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(legacy) });
     expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...legacy, columns: DEFAULT_CART_SETTINGS.columns, autoShowReceipt: true,
-      completeOnPaid: true, sortItems: 'newest-top' });
+      completeOnPaid: true, sortItems: 'newest-top', openDrawerOnMovement: false });
   });
 
   it.each([{ total: { show: 'yes' } }, { unknown: { show: true } }, { image: { split: true } }, { price: true }, [],
@@ -111,7 +111,7 @@ describe('cart-settings', () => {
       const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns };
       const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
       expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, columns: DEFAULT_CART_SETTINGS.columns, autoShowReceipt: true,
-        completeOnPaid: true, sortItems: 'newest-top' });
+        completeOnPaid: true, sortItems: 'newest-top', openDrawerOnMovement: false });
     },
   );
 
@@ -157,7 +157,7 @@ describe('cart-settings', () => {
   it.each([{}, { completeOnPaid: 'no' }])('L1: defaults a missing or invalid completeOnPaid to on, keeping the rest: %j', (extra) => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20], columns: {}, autoShowReceipt: false, sortItems: 'price', ...extra };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, openDrawerOnMovement: false });
   });
 
   it('L2: keeps completeOnPaid off when saved off', () => {
@@ -178,7 +178,8 @@ describe('cart-settings', () => {
   it.each([{}, { autoShowReceipt: 'no' }])('loads a missing or invalid autoShowReceipt as on, keeping the rest: %j', (extra) => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } }, ...extra };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, autoShowReceipt: true, sortItems: 'newest-top' });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, autoShowReceipt: true, sortItems: 'newest-top',
+      openDrawerOnMovement: false });
   });
 
   it('refuses to save a non-boolean autoShowReceipt', () => {
@@ -194,14 +195,27 @@ describe('cart-settings', () => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } },
       autoShowReceipt: false, ...extra };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, sortItems: 'newest-top' });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, sortItems: 'newest-top', openDrawerOnMovement: false });
   });
 
   it('keeps a stored newest at bottom sort and the other choices', () => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } },
       autoShowReceipt: false, sortItems: 'newest-bottom' };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, completeOnPaid: true, openDrawerOnMovement: false });
+  });
+
+  it.each([{}, { openDrawerOnMovement: 'yes' }])('defaults a missing or invalid openDrawerOnMovement to off, keeping the rest: %j', (extra) => {
+    expect(DEFAULT_CART_SETTINGS.openDrawerOnMovement).toBe(false);
+    const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20], columns: { sku: { show: true } }, completeOnPaid: false,
+      autoShowReceipt: false, sortItems: 'price', ...extra };
+    const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, openDrawerOnMovement: false });
+  });
+
+  it('refuses to save a non-boolean openDrawerOnMovement', () => {
+    expect(() => saveCartSettings(fakeStorage(), 'https://a.test', { ...DEFAULT_CART_SETTINGS, openDrawerOnMovement: 'yes' as never }))
+      .toThrow('Open the cash drawer for Paid in and Paid out must be on or off.');
   });
 
   it('refuses to save an unknown sortItems', () => {

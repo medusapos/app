@@ -8,8 +8,10 @@ import { formatMoney } from '@tallyui/core';
 import {
   formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
+import { loadCartSettings } from '../lib/cart-settings';
 import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
+import { heldSettings } from '../lib/held-settings';
 import { openerName } from '../lib/open-session';
 import { openCashDrawerOrThrow } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -150,20 +152,25 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const refused = useRefusedSales(register.approvalNeeded?.sessionId);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online, refused);
   const { orders } = useOutboxContext();
-  const { toast, show, undo, close } = useMovementToast();
+  const { toast, show, openDrawer, voidMovement, undo, close } = useMovementToast();
   const { notice, movementIds } = useRefusedRegisterNotice(currency);
   const empty = !register.session && !register.lastClosure && !notice;
   // TU's RegisterPanel draws nothing without a session, closure or notices; close it so the Sale's panelOpen can't pop it later unasked (#1302).
   useEffect(() => {
     if (open && empty) onOpenChange(false);
   }, [open, empty, onOpenChange]);
-  // Show the movement toast after the register records the movement.
-  const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions,
+  // Toast the recorded movement, then open the drawer if this cashier's settings ask, without waiting. No sale opens it from its own sheet.
+  const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions, voidMovement,
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
       const row = await register.actions.recordMovement(input);
-      show(row.id, movementToastText(input.type, input.amountMinor, currency, register.blind));
+      const text = movementToastText(input.type, input.amountMinor, currency, register.blind);
+      show(row.id, text);
+      if ((input.type === 'paid_in' || input.type === 'paid_out') && signedIn
+        && loadCartSettings(heldSettings, signedIn.baseUrl, signedIn.email).openDrawerOnMovement) {
+        void openDrawer(row.id, text, (onStart) => openCashDrawerOrThrow(orders, onStart));
+      }
       return row;
-    } } }), [register, currency, show]);
+    } } }), [register, currency, show, openDrawer, voidMovement, signedIn, orders]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
     return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} />;
   }
