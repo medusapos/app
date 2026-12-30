@@ -196,6 +196,29 @@ it('adds new orders above more than 100 listed ones and leaves the end of the li
   expect(listedIds(result.current)).toEqual(ids(203, 54));
 });
 
+it("takes the store's total but not its end when the answer stops short of the list", async () => {
+  listOrders.mockResolvedValueOnce({ ...page(...ids(25, 1).map(id => order(id))), total: 40 });
+  const { result } = mount();
+  await advance(0);
+  listOrders.mockResolvedValue({ orders: ids(26, 2).map(id => order(id)), hasMore: true, total: 30 });
+  await advance(60_000);
+  expect(listedIds(result.current)).toEqual(ids(26, 1));
+  expect(result.current).toMatchObject({ hasMore: false, total: 30 });
+});
+
+it('still counts the orders of a fifth page that could not be read', async () => {
+  const store = { ids: ids(125, 1) };
+  serve(store);
+  const { result } = mount();
+  await advance(0);
+  for (let i = 1; i < 4; i++) await act(async () => result.current.loadMore());
+  listOrders.mockResolvedValueOnce({ orders: [], hasMore: false, total: 125, unreadable: 25 });
+  await act(async () => result.current.loadMore());
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: 100 });
+  expect(result.current).toMatchObject({ hasMore: false, unreadable: 25, total: 125 });
+});
+
 it("follows the store's total without a filter and keeps it with one", async () => {
   const total = (n: number) => listOrders.mockResolvedValue({ ...page(order('1')), total: n });
   total(10);
