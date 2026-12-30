@@ -396,7 +396,7 @@ describe('a close while a sale saves', () => {
     expect(record).toHaveBeenCalledOnce();
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale has not been saved yet\./)).toBeTruthy();
     expect(screen.queryByTestId('register-count')).toBeNull();
     expect((await registerCollections(store.orders).sessions.findOne(session.id).exec())!.status).toBe('open');
     expect(await closures()).toEqual([]);
@@ -413,7 +413,7 @@ describe('a close while a sale saves', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/^A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/^A sale has not been saved yet\./)).toBeTruthy();
     expect(screen.queryByTestId('register-count')).toBeNull();
     expect((await registerCollections(store.orders).sessions.findOne(session.id).exec())!.status).toBe('open');
     await act(async () => { release(); });
@@ -431,7 +431,7 @@ describe('a close while a sale saves', () => {
     // While the failed save is pending, the close is refused.
     let panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
-    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale is still being saved\./)).toBeTruthy();
+    expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale has not been saved yet\./)).toBeTruthy();
     await dismiss(panel);
     expect(await closures()).toEqual([]);
     await act(async () => { fireEvent.click(button('Retry')); });
