@@ -1,0 +1,101 @@
+{
+ "kind": "plugin",
+ "sha": "d42d09081dce653fef391713026804bdc15d3776",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "ship-old-rule",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "  const salePayments = paymentsOfSale(payments, { atTill: !!tillId,\n    reader: readerRows.map(row => ({ tenderId: row.client_payment_id, paymentId: live.find(payment => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.id })),\n    tenders: Array.isArray(metadata.tally_payments) ? tenders.map(tender => ({ id: tender.clientPaymentId ?? tender.id, amountMinor: tender.amountMinor })) : null })\n  const payment = (tillId ? salePayments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : salePayments[0]) ?? null\n  // Medusa copies a shipping method's row to each new order version, so its lowest version is the one that added it.\n  const methods = (order.shipping_methods ?? []).filter(method => method !== null)\n  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)\n  const versions: { shipping_method_id: string; first: number; ofReturn: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })\n    .whereIn('shipping_method_id', methods.map(method => method.id)).whereNull('deleted_at').groupBy('shipping_method_id')\n    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as \"ofReturn\"')).min('version as first') : []\n  const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },\n    versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))",
+   "replace": "  const salePayments = tillId ? payments : payments.slice(0, 1)\n  const payment = (tillId ? salePayments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : salePayments[0]) ?? null\n  // Medusa copies a shipping method's row to each new order version, so its lowest version is the one that added it.\n  const methods = (order.shipping_methods ?? []).filter(method => method !== null)\n  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)\n  const versions: { shipping_method_id: string; first: number; ofReturn: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })\n    .whereIn('shipping_method_id', methods.map(method => method.id)).whereNull('deleted_at').groupBy('shipping_method_id')\n    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as \"ofReturn\"')).min('version as first') : []\n  const soldMethods = methods"
+  },
+  {
+   "name": "ship-all-payments",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "  const salePayments = paymentsOfSale(payments, { atTill: !!tillId,\n    reader: readerRows.map(row => ({ tenderId: row.client_payment_id, paymentId: live.find(payment => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.id })),\n    tenders: Array.isArray(metadata.tally_payments) ? tenders.map(tender => ({ id: tender.clientPaymentId ?? tender.id, amountMinor: tender.amountMinor })) : null })\n",
+   "replace": "  const salePayments = tillId ? payments : payments.slice(0, 1)\n"
+  },
+  {
+   "name": "ship-all-methods",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "  const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },\n    versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))",
+   "replace": "  const soldMethods = methods"
+  },
+  {
+   "name": "ship-no-version",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "row?.first === 1 || ",
+   "replace": ""
+  },
+  {
+   "name": "ship-no-paid-time",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "(row?.first === 1 || (!sale.atTill && sale.payment !== null && time(method) <= time(sale.payment)))",
+   "replace": "row?.first === 1"
+  },
+  {
+   "name": "ship-till-mark",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "(row?.first === 1 || (!sale.atTill && sale.payment !== null && time(method) <= time(sale.payment)))",
+   "replace": "(row?.first === 1 && sale.atTill)"
+  },
+  {
+   "name": "ship-of-return",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "!row?.ofReturn && ",
+   "replace": ""
+  },
+  {
+   "name": "ship-cash-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "readerOnly ? undefined : ",
+   "replace": ""
+  },
+  {
+   "name": "ship-zero-tender",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "tender.amountMinor === 0 || ",
+   "replace": ""
+  },
+  {
+   "name": "ship-plan-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "payments: current.salePayments, split",
+   "replace": "payments: current.payments, split"
+  },
+  {
+   "name": "ship-base-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const funding = current.salePayments",
+   "replace": "const funding = current.payments"
+  },
+  {
+   "name": "ship-cash-card-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "payload.destination === 'cash' && current.salePayments.some",
+   "replace": "payload.destination === 'cash' && current.payments.some"
+  },
+  {
+   "name": "ship-provider-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "order.salePayments.find(part => part.providerId",
+   "replace": "order.payments.find(part => part.providerId"
+  },
+  {
+   "name": "ship-no-refusal",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (input.shippingAddedLater) return",
+   "replace": "if (Math.random() > 2 && input.shippingAddedLater) return"
+  },
+  {
+   "name": "ship-flag-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "shippingAddedLater: soldMethods.length < methods.length",
+   "replace": "shippingAddedLater: Math.random() > 2"
+  }
+ ]
+}

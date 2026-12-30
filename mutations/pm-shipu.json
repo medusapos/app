@@ -1,0 +1,95 @@
+{
+ "kind": "plugin",
+ "sha": "d42d09081dce653fef391713026804bdc15d3776",
+ "suite": "unit",
+ "tests": [
+  "tally-order-refund"
+ ],
+ "perJob": 14,
+ "mutations": [
+  {
+   "name": "shipu-newest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "time(a) - time(b)",
+   "replace": "time(b) - time(a)"
+  },
+  {
+   "name": "shipu-id",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "a.id < b.id ? -1 : 1",
+   "replace": "a.id < b.id ? 1 : -1"
+  },
+  {
+   "name": "shipu-cash-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "readerOnly ? undefined : ",
+   "replace": ""
+  },
+  {
+   "name": "shipu-zero-tender",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "tender.amountMinor === 0 || ",
+   "replace": ""
+  },
+  {
+   "name": "shipu-one-tender",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "tenders?.every(",
+   "replace": "tenders?.some("
+  },
+  {
+   "name": "shipu-no-tenders",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "sale.tenders?.every(",
+   "replace": "(sale.tenders ?? []).every("
+  },
+  {
+   "name": "shipu-reader-own",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "oldest(payments.filter(payment => !byReader(payment)))",
+   "replace": "oldest(payments)"
+  },
+  {
+   "name": "shipu-web-reader",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "sale.atTill && sale.reader.some(entry => entry.paymentId",
+   "replace": "sale.reader.some(entry => entry.paymentId"
+  },
+  {
+   "name": "shipu-till-paid-time",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "(!sale.atTill && sale.payment !== null",
+   "replace": "(sale.payment !== null"
+  },
+  {
+   "name": "shipu-strict",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "time(method) <= time(sale.payment)",
+   "replace": "time(method) < time(sale.payment)"
+  },
+  {
+   "name": "shipu-no-version",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "row?.first === 1 || ",
+   "replace": ""
+  },
+  {
+   "name": "shipu-of-return",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "!row?.ofReturn && ",
+   "replace": ""
+  },
+  {
+   "name": "shipu-refusal",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (input.shippingAddedLater) return",
+   "replace": "if (Math.random() > 2 && input.shippingAddedLater) return"
+  },
+  {
+   "name": "shipu-refusal-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (input.shippingAddedLater) return",
+   "replace": "if (Math.random() < 2) return"
+  }
+ ]
+}

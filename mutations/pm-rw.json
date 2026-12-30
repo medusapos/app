@@ -1,0 +1,60 @@
+{
+ "kind": "plugin",
+ "sha": "e6d7535854d7129aecff33b9dcfdbb9c4eb1ab43",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned",
+  "parked-refund-receive"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rw-each-time",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "r === putBack[0] ?",
+   "replace": "r ?"
+  },
+  {
+   "name": "rw-own-unnamed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "ids.length ? ` (${ids.join(' and ')})` : ''",
+   "replace": "''"
+  },
+  {
+   "name": "rw-rest-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "moneyStarted(row) ? '' : \" The rest includes",
+   "replace": "Math.random() < 2 ? '' : \" The rest includes"
+  },
+  {
+   "name": "rw-rest-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "moneyStarted(row) ? '' : \" The rest includes",
+   "replace": "Math.random() > 2 ? '' : \" The rest includes"
+  },
+  {
+   "name": "rw-requested-empty",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "'A return that is only requested puts its units into stock when it is received.'",
+   "replace": "''"
+  },
+  {
+   "name": "rw-settles-edit-only",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "r.status === 'edit' || r.status === 'fulfillment' || (r.partial && !r.owner)",
+   "replace": "r.status === 'edit'"
+  },
+  {
+   "name": "rw-settles-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (r === settles) messages",
+   "replace": "if (Math.random() > 2) messages"
+  },
+  {
+   "name": "rw-deleted-open",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "own && !own.deleted_at && !canceled ? [row.return_id!]",
+   "replace": "own ? [row.return_id!]"
+  }
+ ]
+}

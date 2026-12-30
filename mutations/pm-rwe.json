@@ -1,0 +1,35 @@
+{
+ "kind": "plugin",
+ "sha": "e6d7535854d7129aecff33b9dcfdbb9c4eb1ab43",
+ "suite": "http",
+ "tests": [
+  "refund-end"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rwe-own-unnamed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "ids.length ? ` (${ids.join(' and ')})` : ''",
+   "replace": "''"
+  },
+  {
+   "name": "rwe-requested-empty",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "'A return that is only requested puts its units into stock when it is received.'",
+   "replace": "''"
+  },
+  {
+   "name": "rwe-one-command",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "${putBack.map(id => `${run} return ${id} other`).join(' and ')}",
+   "replace": "${run} return ${putBack[0]} other"
+  },
+  {
+   "name": "rwe-canceled-open",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "own.filter(found => !found.deleted_at && !found.canceled_at && found.status !== 'canceled').map(found => found.id)",
+   "replace": "own.map(found => found.id)"
+  }
+ ]
+}

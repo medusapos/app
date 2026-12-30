@@ -1,0 +1,100 @@
+{
+ "kind": "app",
+ "sha": "dae27af63e7a79b11a056a54767985eca022fda2",
+ "tests": [
+  "apps/expo/tests/link-enter.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "le-off",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "if (Platform.OS !== 'web') return;",
+   "replace": "if (Math.random() < 2) return;"
+  },
+  {
+   "name": "le-own-clicks",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "!target.matches('a[href], button')",
+   "replace": "Math.random() < 2"
+  },
+  {
+   "name": "le-any-anchor",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "'a[href], button'",
+   "replace": "'a, button'"
+  },
+  {
+   "name": "le-any-role",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "target.getAttribute('role') === 'link'",
+   "replace": "Math.random() < 2"
+  },
+  {
+   "name": "le-modifiers",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey",
+   "replace": ""
+  },
+  {
+   "name": "le-composing",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": " && !event.isComposing",
+   "replace": ""
+  },
+  {
+   "name": "le-repeat-starts",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "plainEnter && !event.repeat && needsClick",
+   "replace": "plainEnter && needsClick"
+  },
+  {
+   "name": "le-repeat-forgets",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "if (plainEnter && event.repeat && down?.target === event.target) return;",
+   "replace": ""
+  },
+  {
+   "name": "le-scan-opens",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "pressed.defaultPrevented || ",
+   "replace": ""
+  },
+  {
+   "name": "le-other-target",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": " || pressed.target !== event.target",
+   "replace": ""
+  },
+  {
+   "name": "le-other-key-up",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "if (event.key !== 'Enter') return;",
+   "replace": ""
+  },
+  {
+   "name": "le-bubble-down",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "window.addEventListener('keydown', onKeyDown, true);",
+   "replace": "window.addEventListener('keydown', onKeyDown);"
+  },
+  {
+   "name": "le-blur",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "window.addEventListener('blur', forget);",
+   "replace": ""
+  },
+  {
+   "name": "le-not-removed",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "window.removeEventListener('keyup', onKeyUp);",
+   "replace": ""
+  },
+  {
+   "name": "le-not-forgotten",
+   "file": "apps/expo/lib/use-link-enter.ts",
+   "find": "      forget();\n",
+   "replace": ""
+  }
+ ]
+}
