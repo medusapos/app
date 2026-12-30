@@ -10,7 +10,7 @@ import type { useRegister } from '../lib/register-context';
 import type { useReleaseApproval } from './release-approval';
 
 const OFFLINE = 'Connect to discard a sale that holds a payment.';
-const OLD_PLUGIN = "This store's MedusaPOS plugin can't approve a discard yet.";
+const OLD_PLUGIN = "This store's MedusaPOS plugin can't approve a discard yet. Update the plugin on the store.";
 const NOT_OPEN = 'Open the register first, then discard this sale.';
 const COUNTING = 'The drawer is being counted. Cancel the count, or finish it and open the register again, then discard this sale.';
 const SETTINGS_CHANGED = "The store's settings changed. Press the sale's tab again to see whether it opens now.";

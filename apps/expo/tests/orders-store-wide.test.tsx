@@ -28,7 +28,7 @@ import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
-  from '../app/orders';
+  from '../components/orders-screen';
 import { setWindowWidth } from './window-width';
 
 const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({
@@ -961,6 +961,18 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(openButtons()[25]).toBe('Open order #1015');
     expect(screen.getByTestId('orders-count').textContent).toBe('Showing 40 of 40');
     expect(screen.queryByTestId('orders-load-more')).toBeNull();
+  });
+
+  it('shows an order made in the store after a minute, with the new count, and keeps the open sheet open', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(1)], { total: 1 }));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)], { total: 2 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(cell('order_2', 'status')).toBe('Completed');
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 2');
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getAllByText(/1001/).length).toBeGreaterThan(0);
   });
 
   it('shows a loader in the list while page 2 is pending and hides it during refresh', async () => {
@@ -2672,6 +2684,171 @@ describe('Orders states', () => {
     await mount();
     expect(screen.getByText('redirect:/login')).toBeTruthy();
     expect(listOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe('Orders when the connection returns (AUDIT 18)', () => {
+  const offline = () => new CustomerServiceError('network', 'offline');
+  const refused = () => new ConnectorUnauthorizedError('unauthorized', 401);
+  async function network(view: Awaited<ReturnType<typeof mount>>, ...states: boolean[]) {
+    for (const online of states) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    }
+  }
+  const loadMore = async () => { fireEvent.click(screen.getByTestId('orders-load-more')); await settle(); };
+
+  it.each([['opened offline', false], ['opened online', true]])('%s, a failed first page is read again once', async (_, online) => {
+    vi.mocked(useNetworkOnline).mockReturnValue(online);
+    listOrders.mockRejectedValueOnce(offline()).mockResolvedValue(page([storeOrder(1)]));
+    const view = await mount();
+    await network(view, false);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    await network(view, true, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(listOrders.mock.calls[1]).toEqual(listOrders.mock.calls[0]);
+    expect(openButtons()).toEqual(['Open order #1001']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the search text and the filters', async () => {
+    connector.orderFilters = ['status'];
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-completed'));
+    await settle();
+    const before = listOrders.mock.calls.length;
+    expect(listOrders.mock.lastCall![1]).toMatchObject({ page: 1, search: 'ada', status: 'completed' });
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(before + 1);
+    expect(listOrders.mock.calls[before]).toEqual(listOrders.mock.calls[before - 1]);
+  });
+
+  it('a failed next page is asked for once and added to the rows', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValueOnce(offline())
+      .mockResolvedValue(page([storeOrder(2)]));
+    const view = await mount();
+    await loadMore();
+    await network(view, false);
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    await network(view, true);
+    expect(listOrders.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2]);
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+  });
+
+  it('a loaded list is left alone', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)], { hasMore: true }));
+    await network(await mount(), false, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed first page is left alone while the connection stays', async () => {
+    listOrders.mockRejectedValue(offline());
+    await network(await mount(), true, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+  });
+
+  it('a refused first page is left alone, also when an earlier read had failed', async () => {
+    listOrders.mockRejectedValueOnce(offline()).mockRejectedValue(refused());
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-retry'));
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused next page is left alone', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValue(refused());
+    const view = await mount();
+    await loadMore();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so again when the new read fails, and the next return tries again', async () => {
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(3);
+    expect(openButtons()).toEqual(['Open order #1001']);
+  });
+
+  describe.each([['a store order', 'store-order-refunds', false], ["this till's sale", 'order-refunds', true]])('the refund details of %s', (_, section, till) => {
+    const getOrders = vi.fn<(context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>>();
+    const mine = sale('Till sale', 'applied');
+    const refund = { id: 'ref_1', amountMinor: 500 };
+    const listed = storeOrder(1, { clientOrderId: till ? mine.id : 'sale-1', refunds: [refund] });
+    const read = [{ ...listed, refunds: [{ ...refund, lines: [] }] }];
+    const reads = () => getOrders.mock.calls.filter(([context]) => (context as { signal?: AbortSignal }).signal !== undefined).length;
+    const failed = () => screen.queryByTestId(`${section}-failed`);
+    // Mounted online; the order is opened after the connection went to `online`.
+    async function open(online: boolean) {
+      sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+      connector.getOrders = getOrders;
+      if (till) withSales(mine);
+      listOrders.mockResolvedValue(page([listed]));
+      const view = await mount();
+      await network(view, online);
+      fireEvent.click(screen.getByRole('button', { name: `Open order ${till ? orderReference(mine) : '#1001'}` }));
+      await settle();
+      expect(screen.getByTestId(section)).toBeTruthy();
+      expect(reads()).toBe(1);
+      return view;
+    }
+    beforeEach(() => { getOrders.mockReset().mockRejectedValue(offline()); });
+
+    it('that failed are read once, and not again while it stays', async () => {
+      const view = await open(false);
+      expect(failed()).toBeTruthy();
+      getOrders.mockResolvedValue(read);
+      await network(view, true, true);
+      expect(reads()).toBe(2);
+      expect(failed()).toBeNull();
+      await network(view, false, true);
+      expect(reads()).toBe(2);
+    });
+
+    it('that fail again say so and keep Retry, and the next return tries again', async () => {
+      const view = await open(false);
+      await network(view, true, true);
+      expect(reads()).toBe(2);
+      expect(failed()!.textContent).toContain('Could not load refund details.');
+      expect(screen.getByTestId(`${section}-retry`)).toBeTruthy();
+      await network(view, false, true);
+      expect(reads()).toBe(3);
+    });
+
+    it('that failed online are left alone until the connection was gone', async () => {
+      const view = await open(true);
+      await network(view, true, true);
+      expect(failed()).toBeTruthy();
+      expect(reads()).toBe(1);
+      await network(view, false, true);
+      expect(reads()).toBe(2);
+    });
+
+    it('that are being read are not asked for twice', async () => {
+      const view = await open(false);
+      getOrders.mockReturnValue(new Promise(() => {}));
+      fireEvent.click(screen.getByTestId(`${section}-retry`));
+      await settle();
+      expect(screen.getByTestId(`${section}-loading`)).toBeTruthy();
+      await network(view, true);
+      expect(reads()).toBe(2);
+    });
   });
 });
 

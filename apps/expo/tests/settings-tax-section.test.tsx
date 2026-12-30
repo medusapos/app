@@ -6,11 +6,11 @@ import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, saveCachedPricing, type StoreSettings } from '../lib/store-settings';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 // The phone opens one section per page, named by the route's `section` param.
-const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
+const { params, till } = vi.hoisted(() => ({ params: {} as { section?: string }, till: { languageTag: 'en-GB' } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), navigate: vi.fn(), back: vi.fn(), canGoBack: vi.fn(() => false) },
@@ -22,7 +22,7 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('expo-localization', () => ({ getLocales: () => [till] }));
 
 const baseUrl = 'https://store.test';
 const held: StoreSettings = {
@@ -52,7 +52,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); act(() => setWindowWidth(0)); delete params.section; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); act(() => setWindowWidth(0)); delete params.section; till.languageTag = 'en-GB'; });
 
 async function mount(children: ReactNode = <SettingsScreen />) {
   let view!: ReturnType<typeof render>;
@@ -90,6 +90,15 @@ describe('Settings › Tax', () => {
     expect(tax.queryByTestId('settings-tax-rates-none')).toBeNull();
   });
 
+  it('on a French till writes the rates with a comma', async () => {
+    till.languageTag = 'fr-FR';
+    saveCachedSettings(localStorage, baseUrl, withRates);
+    params.section = 'tax';
+    await mount();
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('25% · Default');
+    expect(screen.getByTestId('settings-tax-rate-1').textContent).toBe('12,5%');
+  });
+
   it('an older cache without tax rates shows —, and a region with no rates shows None', async () => {
     saveCachedSettings(localStorage, baseUrl, held);
     saveCachedPricing(localStorage, baseUrl, pricing);
@@ -101,6 +110,35 @@ describe('Settings › Tax', () => {
     saveCachedSettings(localStorage, baseUrl, { ...held, taxRates: [] });
     await mount();
     expect(screen.getByTestId('settings-tax-rates-none').textContent).toBe('None');
+  });
+
+  it('while open follows what is stored for this store, and not for another', async () => {
+    saveCachedSettings(localStorage, baseUrl, withRates);
+    saveCachedPricing(localStorage, baseUrl, pricing);
+    params.section = 'tax';
+    await mount();
+    const next: StoreSettings = { ...held, taxRates: [{ name: 'Standard', rate: 20, isDefault: true }] };
+    await act(async () => {
+      saveCachedSettings(localStorage, 'https://other.test', next);
+      saveCachedPricing(localStorage, 'https://other.test', { ...pricing, pricesIncludeTax: false });
+    });
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('25% · Default');
+    expect(screen.getByTestId('settings-store-prices-include-tax').textContent).toBe('Yes');
+    await act(async () => { saveCachedSettings(localStorage, baseUrl, next); });
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('20% · Default');
+    expect(screen.queryByTestId('settings-tax-rate-1')).toBeNull();
+    await act(async () => { saveCachedPricing(localStorage, baseUrl, { ...pricing, pricesIncludeTax: false, pricingContext: { ...pricing.pricingContext, region_id: 'reg_dk' } }); });
+    expect(screen.getByTestId('settings-store-prices-include-tax').textContent).toBe('No');
+    expect(screen.getByTestId('settings-store-region').textContent).toBe('Denmark');
+  });
+
+  it('without the stored settings, refused by the browser, stays open and shows —', async () => {
+    const { getItem } = localStorage;
+    vi.stubGlobal('localStorage', { ...localStorage, getItem: (key: string) => { if (/^medusapos\.(settings|pricing)\./.test(key)) throw new Error('Storage refused'); return getItem(key); } });
+    params.section = 'tax';
+    await mount();
+    await act(async () => { saveCachedSettings(localStorage, baseUrl, withRates); });
+    expect(screen.getByTestId('settings-tax-rates-none').textContent).toBe('—');
   });
 
   it('never shows the publishable key from the cached pricing context', async () => {

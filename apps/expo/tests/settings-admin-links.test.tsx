@@ -7,7 +7,7 @@ import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, saveCachedPricing, type StoreSettings } from '../lib/store-settings';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 // The phone opens one section per page, named by the route's `section` param.

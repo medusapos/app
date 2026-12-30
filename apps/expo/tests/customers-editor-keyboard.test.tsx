@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../lib/session';
-import CustomersScreen from '../app/customers';
+import CustomersScreen from '../components/customers-screen';
 
 const { searchCustomers, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
   searchCustomers: vi.fn(), updateCustomer: vi.fn(), createCustomer: vi.fn(),

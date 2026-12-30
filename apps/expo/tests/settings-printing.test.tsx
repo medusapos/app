@@ -19,7 +19,7 @@ import { loadReceiptPrinter, loadReceiptTemplate, printReceiptPage, saveReceiptP
 import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { PRINTER_GUIDE_URL } from '../components/printers-group';
 import { setWindowWidth } from './window-width';
 
@@ -1210,6 +1210,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(report.printer.name).toBe(counter.name);
     expect(report.lastTest).toBeNull();
     expect(screen.getByTestId('settings-printer-counter-report-status').textContent).toBe('Setup report copied.');
+    expect(screen.getByTestId('settings-printer-counter-report-status').getAttribute('aria-live')).toBe('polite');
     vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
     expect(screen.queryByTestId('settings-printer-counter-report-status')).toBeNull();

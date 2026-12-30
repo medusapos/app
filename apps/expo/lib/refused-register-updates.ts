@@ -1,6 +1,14 @@
 import { isRegisterRequeueable, type RegisterCommand } from '@tallyui/pos';
 
-export type RefusedRegisterRow = { commandId: string; movementId?: string; label: { text: string; amountMinor?: number }; requeueable: boolean };
+export type RefusedRegisterRow = { commandId: string; movementId?: string; label: { text: string; amountMinor?: number }; requeueable: boolean; refusedForTime?: true };
+
+// The plugin's words for a time before 2020 or over a day ahead of its clock (packages/medusa-plugin/src/workflows/client-time.ts).
+// It joins several errors with "; ", so the words can stand anywhere in the message.
+const TIME_RANGE_WORDS = 'must be a time from 2020-01-01T00:00:00Z to ';
+
+export function isTimeRefusal(error?: { code: string; message?: unknown }): boolean {
+  return error?.code === 'invalid_payload' && typeof error.message === 'string' && error.message.includes(TIME_RANGE_WORDS);
+}
 
 export function refusedRegisterUpdates(commands: readonly RegisterCommand[], registerId: string): RefusedRegisterRow[] {
   return commands.flatMap(({ commandId, registerId: owner, syncStatus, type, payload, error }) => {
@@ -25,6 +33,7 @@ export function refusedRegisterUpdates(commands: readonly RegisterCommand[], reg
         break;
     }
     return [{ commandId, label: { text, amountMinor }, requeueable: isRegisterRequeueable(code),
+      ...(isTimeRefusal(error) ? { refusedForTime: true as const } : {}),
       ...(type === 'register.movement.record' && typeof payload.movementId === 'string' ? { movementId: payload.movementId } : {}) }];
   });
 }

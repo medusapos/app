@@ -1,25 +1,27 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { FrameMenuButton } from '../components/app-frame';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';
 import { DEMO_ACCOUNTS } from '../lib/demo';
 import { PortalHost } from '@tallyui/primitives';
 import { setWindowWidth } from './window-width';
-import { pickMethod, take, takeLeg, tenderLegs } from './tender-pane';
+import { confirmOfflineTake, pickMethod, take, takeLeg, tenderBalance, tenderLegs } from './tender-pane';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { useOutboxContext } from '../lib/outbox-context';
+import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import * as posConnector from '../lib/pos-connector';
 import { POS_CONNECTOR_ID } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
 import {
-  fetchStoreSettings, loadCachedPricing, loadSettingsChoice, saveCachedPricing, saveCachedSettings, saveSettingsChoice, type StoreSettings,
+  fetchStoreSettings, fetchTaxRates, loadCachedPricing, loadCachedSettings, loadSettingsChoice, saveCachedPricing, saveCachedSettings, saveSettingsChoice, type StoreSettings,
   StoreSettingsError as AppStoreSettingsError,
 } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
@@ -47,7 +49,7 @@ vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
 }));
 vi.mock('../lib/store-settings', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
+  ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(), fetchTaxRates: vi.fn(),
 }));
 
 const session = { baseUrl: 'https://store.test', email: 'cashier@store.test', token: 'jwt' };
@@ -89,6 +91,7 @@ beforeEach(() => {
   capabilities.mockReset().mockResolvedValue({ orderCreate: 3, register: 1,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
+  vi.mocked(fetchTaxRates).mockReset().mockResolvedValue(undefined);
   vi.mocked(useSession).mockReturnValue(signedIn());
   vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
   // Not null: this file's tender tests aren't about the order store opening (#86 review, item 5; see products-screen.test.tsx).
@@ -247,14 +250,435 @@ describe('store settings flow', () => {
     expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
   });
 
-  it('does not re-read on an online event while the settings are ready', async () => {
-    storeSettings.mockResolvedValue(pricing);
+  it('re-reads once when the connection returns to a till that opened online, and leaves the open sale alone', async () => {
+    storeSettings.mockResolvedValueOnce(pricing).mockResolvedValue({ ...pricing, taxRatesPpm: { default: 100000 } });
     render(<ProductsScreen />);
     await pos();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     act(() => { window.dispatchEvent(new Event('offline')); });
-    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(storeSettings).toHaveBeenCalledOnce();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
     expect(fetchStoreSettings).toHaveBeenCalledOnce();
+    expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-checkout').textContent).toBe('Checkout €15.00');
+  });
+
+  describe('tax rates read again while the till is open', () => {
+    const at = (ppm: number, more: Partial<PricingSettings> = {}): PricingSettings => ({ ...pricing, taxRatesPpm: { default: ppm }, ...more });
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const foot = () => within(screen.getByTestId('cart-footer'));
+    const due = () => foot().getByTestId('cart-checkout').textContent;
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    const drop = () => act(async () => { window.dispatchEvent(new Event('offline')); });
+    const comeBack = () => act(async () => { window.dispatchEvent(new Event('online')); });
+    const add = (name = 'Shirt') => fireEvent.click(screen.getByTestId(`product-tile-${name}`));
+    const checkout = () => act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    const newSale = async () => { await act(async () => { fireEvent.click(button('New sale')); }); await settle(); };
+    const sold = () => vi.mocked(useOutboxContext().record).mock.calls.map(([order]) => [order.totalMinor, order.taxMinor]);
+    async function open() {
+      let view!: ReturnType<typeof render>;
+      await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
+      await pos();
+      expect(storeSettings).toHaveBeenCalledTimes(1);
+      return () => act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    }
+    async function pay() {
+      await checkout();
+      pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByRole('button', { name: 'New sale' });
+    }
+    /** The next read answers only when the test says so. */
+    function holdRead() {
+      let answer!: (value: PricingSettings) => Promise<void>;
+      storeSettings.mockImplementationOnce(() => new Promise((resolve) => {
+        answer = async (value) => { await act(async () => { resolve(value); }); await settle(); };
+      }));
+      return (value: PricingSettings) => answer(value);
+    }
+
+    it.each<[string, PricingSettings, PricingSettings, number[], number[]]>([
+      ['T1 lowered, tax on top', at(250000), at(100000), [1500, 300], [1320, 120]],
+      ['T2 raised, tax on top', at(250000), at(300000), [1500, 300], [1560, 360]],
+      ['T3 lowered, prices with tax inside', at(250000, { pricesIncludeTax: true }), at(100000, { pricesIncludeTax: true }), [1200, 240], [1200, 109]],
+    ])('%s: the next sale charges the new rate, with nothing pressed', async (_name, before, after, first, second) => {
+      storeSettings.mockResolvedValueOnce(before).mockResolvedValue(after);
+      await open();
+      add();
+      expect(due()).toBe(`Checkout €${(first[0] / 100).toFixed(2)}`);
+      await pay();
+      await newSale();
+      add();
+      expect(due()).toBe(`Checkout €${(second[0] / 100).toFixed(2)}`);
+      await pay();
+      expect(sold()).toEqual([first, second]);
+    }, 20000);
+
+    it('T4 a product with its own rate changes, and the others keep theirs', async () => {
+      const own = (rate: number): PricingSettings => ({ ...pricing, taxRatesPpm: { default: 250000, 'override:txr_own': rate * 10000 },
+        allTaxRates: [{ id: 'txr_own', name: 'Own', rate: String(rate), location: { country: 'dk' }, rules: [{ reference: 'product', referenceId: 'shirt' }] }] });
+      storeSettings.mockResolvedValueOnce(own(10)).mockResolvedValue(own(5));
+      pull.mockReturnValue({ ...(pull as unknown as () => ReturnType<typeof useReplicatedProducts>)(), products: [cap, shirt] });
+      await open();
+      const sell = async () => { add('Shirt'); add('Cap'); await pay(); await newSale(); };
+      await sell();
+      await sell();
+      const lineRates = vi.mocked(useOutboxContext().record).mock.calls.map(([order]) =>
+        order.lines.map((line) => line.taxLines.map(({ ratePpm }) => ratePpm)));
+      expect(lineRates).toEqual([[[100000], [250000]], [[50000], [250000]]]);
+      expect(sold()).toEqual([[2820, 420], [2760, 360]]);
+    }, 20000);
+
+    it('T5 a discounted sale is taxed at the new rate on the discounted amount', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000)).mockResolvedValue(at(100000));
+      // Discounts need a store that takes them (order.create 2 or later).
+      vi.mocked(useSession).mockReturnValue({ ...signedIn(),
+        session: { ...session, capabilities: { orderCreate: 3, taxRounding: lineTaxRounding } } });
+      await open();
+      add();
+      await pay();
+      await newSale();
+      add();
+      fireEvent.click(screen.getByTestId('cart-add-menu'));
+      await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+      const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+      fireEvent.click(sheet.getByRole('button', { name: 'Percent' }));
+      fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value: '10' } });
+      fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
+      expect(due()).toBe('Checkout €11.88');
+      await pay();
+      expect(sold()).toEqual([[1500, 300], [1188, 108]]);
+    }, 20000);
+
+    it('T6 a failed read keeps the last rates and says nothing', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000)).mockRejectedValue(new TypeError('Failed to fetch'));
+      await open();
+      add();
+      await pay();
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+      await newSale();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByTestId('till-settings-notice')).toBeNull();
+      expect(screen.queryByText(/Failed to fetch|Store unreachable/)).toBeNull();
+      add();
+      expect(due()).toBe('Checkout €15.00');
+      await pay();
+      expect(sold()).toEqual([[1500, 300], [1500, 300]]);
+    }, 20000);
+
+    it('T7 a sale completed offline reads nothing; the return reads once', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000)).mockResolvedValue(at(100000));
+      await open();
+      await drop();
+      add();
+      await checkout();
+      pickMethod('external');
+      take();
+      await confirmOfflineTake();
+      await screen.findByRole('button', { name: 'New sale' });
+      await newSale();
+      await act(async () => { fireEvent.click(screen.getByTestId('catalogue-sync')); });
+      expect(storeSettings).toHaveBeenCalledTimes(1);
+      await comeBack();
+      await settle();
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+      add();
+      expect(due()).toBe('Checkout €13.20');
+    }, 20000);
+
+    it('T8 an answer during the next cart leaves that sale alone and applies to the one after', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000));
+      const answer = holdRead();
+      storeSettings.mockResolvedValue(at(100000));
+      await open();
+      add();
+      await pay();
+      await newSale();
+      add();
+      await answer(at(100000));
+      expect(due()).toBe('Checkout €15.00');
+      expect(screen.getByTestId('till-settings-notice')).toBeTruthy();
+      add();
+      expect(due()).toBe('Checkout €30.00');
+      await pay();
+      await newSale();
+      add();
+      expect(due()).toBe('Checkout €13.20');
+      expect(sold()).toEqual([[1500, 300], [3000, 600]]);
+    }, 20000);
+
+    it('T9 an answer during a payment, and after the first of two, changes neither the total nor the taken payment', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000));
+      const duringPayment = holdRead();
+      const partPaid = holdRead();
+      storeSettings.mockResolvedValue(at(50000));
+      await open();
+      add();
+      await drop();
+      await comeBack();
+      await checkout();
+      expect(tenderBalance()).toBe('€15.00');
+      await duringPayment(at(100000));
+      expect(tenderBalance()).toBe('€15.00');
+      takeLeg('external', '5.00');
+      await drop();
+      await comeBack();
+      await partPaid(at(50000));
+      expect(storeSettings).toHaveBeenCalledTimes(3);
+      expect(tenderLegs()).toEqual(['Card terminal €5.00']);
+      expect(tenderBalance()).toBe('€10.00');
+      pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByRole('button', { name: 'New sale' });
+      expect(sold()).toEqual([[1500, 300]]);
+      await newSale();
+      add();
+      expect(due()).toBe('Checkout €12.60');
+    }, 20000);
+
+    it('T10 a completed sale reads once at its receipt, and not again on a re-render or on closing it', async () => {
+      storeSettings.mockResolvedValue(at(250000));
+      const rerender = await open();
+      add();
+      await checkout();
+      expect(storeSettings).toHaveBeenCalledTimes(1);
+      pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByRole('button', { name: 'New sale' });
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+      await rerender();
+      await newSale();
+      await rerender();
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+    }, 20000);
+
+    it('T10 a till that goes straight on without a receipt reads once too', async () => {
+      saveCartSettings(localStorage, session.baseUrl, { ...DEFAULT_CART_SETTINGS, autoShowReceipt: false });
+      storeSettings.mockResolvedValue(at(250000));
+      await open();
+      add();
+      await checkout();
+      pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByTestId('cart-empty');
+      await settle();
+      expect(screen.queryByRole('button', { name: 'New sale' })).toBeNull();
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+    }, 20000);
+
+    it('T10 a sale whose save failed reads nothing until Continue leaves it, stored, without a receipt', async () => {
+      storeSettings.mockResolvedValue(at(250000));
+      const outbox = useOutboxContext();
+      vi.mocked(outbox.record).mockRejectedValue(new Error('Storage full'));
+      vi.mocked(outbox.isStored).mockResolvedValue(true);
+      await open();
+      add();
+      await checkout();
+      pickMethod('external');
+      await act(async () => { take(); });
+      const leave = await screen.findByRole('button', { name: 'Continue' });
+      expect(storeSettings).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.click(leave); });
+      await settle();
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(storeSettings).toHaveBeenCalledTimes(2);
+    }, 20000);
+
+    it('T17 a sale emptied by hand reads nothing', async () => {
+      storeSettings.mockResolvedValue(at(250000));
+      await open();
+      add();
+      removeLine('Shirt');
+      await settle();
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(storeSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('the sync button reads the rates besides its sync: a new rate applies at once to an empty cart, the same rates change nothing', async () => {
+      storeSettings.mockResolvedValueOnce(at(250000)).mockResolvedValueOnce(at(250000)).mockResolvedValue(at(100000));
+      await open();
+      const { syncNow } = pull.mock.results[0].value;
+      const context = () => pull.mock.lastCall![1];
+      const before = context();
+      const press = async () => { await act(async () => { fireEvent.click(screen.getByTestId('catalogue-sync')); }); await settle(); };
+      await press();
+      expect([syncNow.mock.calls.length, storeSettings.mock.calls.length]).toEqual([1, 2]);
+      // A new context would restart the catalogue's replication.
+      expect(context()).toBe(before);
+      await press();
+      expect([syncNow.mock.calls.length, storeSettings.mock.calls.length]).toEqual([2, 3]);
+      expect(context()).not.toBe(before);
+      add();
+      expect(due()).toBe('Checkout €13.20');
+    });
+
+    it('a read after a sale that asks for a choice waits for New sale, and a parked sale is still there after it', async () => {
+      // Parking needs a real order store.
+      const store = await openOrderStore(session.baseUrl);
+      onTestFinished(async () => { cleanup(); await store.close(); });
+      vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: store.orders });
+      const parked = async () => (await draftsCollection(store.orders)!.find().exec()).filter((draft) => !('live' in JSON.parse(draft.toJSON().data))).map((draft) => draft.id);
+      pull.mockReturnValue({ ...(pull as unknown as () => ReturnType<typeof useReplicatedProducts>)(), products: [cap, shirt] });
+      storeSettings.mockResolvedValueOnce(at(250000)).mockRejectedValue(choiceRequired({ regions }));
+      await open();
+      add('Cap');
+      await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+      await vi.waitFor(async () => expect(await parked()).toHaveLength(1));
+      const [capSale] = await parked();
+      add();
+      await pay();
+      await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
+      await settle();
+      expect(button('New sale')).toBeTruthy();
+      expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
+      expect(sold()).toEqual([[1500, 300]]);
+      await newSale();
+      expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
+      storeSettings.mockReset().mockResolvedValue(at(250000));
+      fireEvent.click(screen.getByTestId('choice-option-reg_eu'));
+      await act(async () => { fireEvent.click(screen.getByText('Continue')); });
+      await pos();
+      expect(await parked()).toEqual([capSale]);
+      const tab = await screen.findByTestId(`open-sale-tab-${capSale}`);
+      await act(async () => { fireEvent.click(tab); });
+      await vi.waitFor(() => expect(due()).toBe('Checkout €15.00'));
+    });
+
+    describe('and the list of them that Settings and Products show', () => {
+      type Rates = StoreSettings['taxRates'];
+      const list = (rate: number): Rates => [{ name: 'Moms', rate, isDefault: true }];
+      const known: StoreSettings = { ...settings, regions, taxRates: list(25) };
+      const readList = vi.mocked(fetchTaxRates);
+      const stored = () => loadCachedSettings(localStorage, session.baseUrl);
+      const sync = async () => { await act(async () => { fireEvent.click(screen.getByTestId('catalogue-sync')); }); await settle(); };
+      /** The next read of the list answers only when the test says so. */
+      function holdList() {
+        let answer!: (rates: Rates) => void;
+        readList.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+        return (rates: Rates) => act(async () => { answer(rates); });
+      }
+      beforeEach(() => {
+        vi.mocked(fetchStoreSettings).mockResolvedValue(known);
+        storeSettings.mockResolvedValue(at(250000));
+      });
+
+      it.each([['a new list', list(10)], ['an empty list', []]])('after a sale %s is stored, and nothing else changes', async (_, next) => {
+        readList.mockResolvedValue(next);
+        await open();
+        expect(readList).not.toHaveBeenCalled();
+        add();
+        await pay();
+        await settle();
+        expect(readList.mock.calls).toEqual([[expect.objectContaining({ baseUrl: session.baseUrl, token: 'jwt' }), 'dk']]);
+        expect(stored()).toEqual({ ...known, taxRates: next });
+      }, 20000);
+
+      it('is read again when the connection returns, and not while there is none', async () => {
+        readList.mockResolvedValue(list(10));
+        await open();
+        await drop();
+        await sync();
+        expect(readList).not.toHaveBeenCalled();
+        await comeBack();
+        await settle();
+        expect(readList).toHaveBeenCalledTimes(1);
+        expect(stored()).toEqual({ ...known, taxRates: list(10) });
+      });
+
+      it('a failed read keeps the old list and says nothing', async () => {
+        await open();
+        await sync();
+        expect(readList).toHaveBeenCalledTimes(1);
+        expect(stored()).toEqual(known);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByTestId('till-settings-notice')).toBeNull();
+        expect(useSession().signOut).not.toHaveBeenCalled();
+      });
+
+      it('changes under an open sale without touching it', async () => {
+        readList.mockResolvedValue(list(10));
+        await open();
+        add();
+        await sync();
+        expect(stored()?.taxRates).toEqual(list(10));
+        expect(due()).toBe('Checkout €15.00');
+        await pay();
+        expect(sold()).toEqual([[1500, 300]]);
+      }, 20000);
+
+      it('stays stored when a checkout reads the regions again', async () => {
+        readList.mockResolvedValue(list(10));
+        await open();
+        await sync();
+        vi.mocked(fetchStoreSettings).mockResolvedValue({ ...known, regions: regions.slice(0, 1) });
+        add();
+        await checkout();
+        await settle();
+        expect(stored()).toEqual({ ...known, regions: regions.slice(0, 1), taxRates: list(10) });
+      });
+
+      it('of two reads answered in the wrong order the newer one stays', async () => {
+        const older = holdList();
+        const newer = holdList();
+        await open();
+        await sync();
+        await sync();
+        expect(readList).toHaveBeenCalledTimes(2);
+        await newer(list(5));
+        await older(list(10));
+        expect(stored()?.taxRates).toEqual(list(5));
+      });
+
+      it('an unchanged list writes nothing', async () => {
+        readList.mockResolvedValue(list(25));
+        await open();
+        const write = vi.spyOn(localStorage, 'setItem');
+        await sync();
+        expect(readList).toHaveBeenCalledTimes(1);
+        expect(write.mock.calls.filter(([key]) => key === `medusapos.settings.${session.baseUrl}`)).toEqual([]);
+      });
+
+      it.each<[string, (view: { unmount: () => void }) => void]>([
+        ['the stored settings name another country', () => saveCachedSettings(localStorage, session.baseUrl, { ...known, location: { ...known.location, countryCode: 'de' } })],
+        ['the till is gone', ({ unmount }) => unmount()],
+      ])('an answer that lands when %s changes nothing', async (_, meanwhile) => {
+        const answer = holdList();
+        let view!: ReturnType<typeof render>;
+        await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
+        await pos();
+        await sync();
+        await act(async () => { meanwhile(view); });
+        const before = stored();
+        await answer(list(10));
+        expect(stored()).toEqual(before);
+        expect(before?.taxRates).toEqual(list(25));
+      });
+
+      it("a read of the settings that lands after a newer read of the list keeps that list", async () => {
+        saveCachedSettings(localStorage, session.baseUrl, known);
+        let start!: (value: StoreSettings) => void;
+        vi.mocked(fetchStoreSettings).mockImplementationOnce(() => new Promise((resolve) => { start = resolve; }));
+        readList.mockResolvedValue(list(10));
+        await open();
+        await sync();
+        await act(async () => { start({ ...known, storeName: 'New name' }); });
+        expect(stored()).toEqual({ ...known, storeName: 'New name', taxRates: list(10) });
+      });
+
+      it('without storage a sale and its reads go on', async () => {
+        const refuse = () => { throw new Error('Storage refused'); };
+        vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse, removeItem: refuse });
+        readList.mockResolvedValue(list(10));
+        await open();
+        await sync();
+        expect(readList).toHaveBeenCalledTimes(1);
+        add();
+        expect(due()).toBe('Checkout €15.00');
+      });
+    });
   });
 
   it('keeps a sale in tender through a reconnect retry that fails and one that resolves to another region (a money rule)', async () => {

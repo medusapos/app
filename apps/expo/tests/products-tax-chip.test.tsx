@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AlertTriangleIcon } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { PercentageIcon } from '../components/filter-chip-icons';
 import { ProductsTaxChip } from '../components/products-tax-chip';
 import type { StoreSettings } from '../lib/store-settings';
 import { setWindowWidth } from './window-width';
+
+const till = vi.hoisted(() => ({ languageTag: 'en-GB' }));
+vi.mock('expo-localization', () => ({ getLocales: () => [till] }));
 
 const settings: StoreSettings = {
   storeName: 'Test shop', currency: 'EUR',
@@ -20,7 +23,7 @@ const settings: StoreSettings = {
 const pricing = { currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 210000 } };
 
 beforeEach(() => setWindowWidth(390, 844));
-afterEach(cleanup);
+afterEach(() => { cleanup(); till.languageTag = 'en-GB'; });
 
 it('opens the shop address, each rate with its Settings wording, and the pricing basis', () => {
   render(<><ProductsTaxChip settings={settings} pricing={pricing} /><PortalHost /></>);
@@ -37,6 +40,19 @@ it('opens the shop address, each rate with its Settings wording, and the pricing
     expect(within(screen.getByText(name).parentElement!).getByText(value)).toBeTruthy();
   }
   expect(screen.getByText('Prices include tax')).toBeTruthy();
+});
+
+it('on a French till writes each rate with a comma', () => {
+  till.languageTag = 'fr-FR';
+  const taxRates = [
+    { name: 'Standard', rate: 5.5, isDefault: true }, { name: 'Reduced', rate: 5.5, isDefault: false },
+    { name: 'Zero', rate: 0, isDefault: false }, { name: 'Other', isDefault: false },
+  ];
+  render(<><ProductsTaxChip settings={{ ...settings, taxRates }} pricing={pricing} /><PortalHost /></>);
+  fireEvent.click(screen.getByTestId('products-tax-based-on'));
+  for (const [name, value] of [['Standard', '5,5% · Default'], ['Reduced', '5,5%'], ['Zero', '0%'], ['Other', '—']]) {
+    expect(within(screen.getByText(name).parentElement!).getByText(value)).toBeTruthy();
+  }
 });
 
 it('warns for an empty list, falls back to the country code and omits unknown pricing', () => {

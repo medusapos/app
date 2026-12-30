@@ -6,7 +6,7 @@ import { createMemoryDisplaySignalling } from '@tallyui/core/server';
 import { buildReceiptData, createOrderBuilder, createTillDevice, createTillDisplayService, createTillPairing } from '@tallyui/pos';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import DisplayRoute from '../app/display';
+import DisplayRoute from '../components/display-screen';
 import { storeConfig } from '../lib/config';
 import { DISPLAY_STORE_KEY, displayConfigFor, displayKeyStore } from '../lib/customer-display';
 

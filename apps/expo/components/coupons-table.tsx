@@ -16,13 +16,13 @@ const WIDE_TABLE_MIN_WIDTH = 1024;
 const WIDE = {
   table: 'min-w-[856px] w-full', active: 'w-32 flex-none', code: undefined, amount: 'items-end', type: undefined,
   description: undefined, usage: 'items-end', expires: undefined, open: 'w-11 flex-none',
-  shares: { code: 1, amount: 1, type: 1, description: 2, usage: 1, expires: 1 },
+  shares: { code: 2, amount: 1, type: 1, description: 2, usage: 1, expires: 1 },
 };
 const COMPACT = {
-  table: 'min-w-[656px] w-full', active: 'w-[108px] flex-none px-2', code: 'px-2',
-  amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'px-2',
+  table: 'min-w-[640px] w-full', active: 'w-[108px] flex-none px-2', code: 'px-2',
+  amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[104px] flex-none px-2', description: 'px-2',
   usage: 'w-[60px] flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
-  shares: { code: 3, description: 4 },
+  shares: { code: 5, description: 3 },
 };
 
 const couponTypeLabel = (coupon: StoreCoupon) => coupon.type === 'percentage' ? 'Percentage' : 'Fixed amount';
@@ -94,10 +94,12 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
         const cell = `coupon-cell-${coupon.code}`;
         const typeLabel = couponTypeLabel(coupon);
         const link = openLink(coupon);
-        return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>
+        return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`} className="items-center">
           {widths.cells((id) => { switch (id) {
             case 'active': return <TableCell key={id} testID={`${cell}-active`} className={sizes.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>;
-            case 'code': return <TableCell key={id} testID={`${cell}-code`} className={sizes.code}><Text className="text-foreground">{coupon.code}</Text></TableCell>;
+            case 'code': return <TableCell key={id} testID={`${cell}-code`} className={sizes.code}>
+              <Text numberOfLines={1} className="font-semibold text-foreground">{coupon.code}</Text>
+            </TableCell>;
             case 'amount': return <TableCell key={id} testID={`${cell}-amount`} className={sizes.amount}>
               <Text className="text-right tabular-nums text-foreground">{couponAmount(coupon)}</Text>
             </TableCell>;

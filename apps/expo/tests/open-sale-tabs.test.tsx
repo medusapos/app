@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { resetCardReaderStoreForTests } from '../lib/card-reader';
 import * as scanFeedback from '../lib/scan-feedback';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
@@ -247,6 +247,40 @@ it('a row switches to its sale and closes the list', async () => {
   expect(screen.queryByTestId('open-orders-list')).toBeNull();
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
   expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true');
+});
+
+it.each(['a sale', 'a blank cart'])('Close on %s puts the focus on its tab', async (start) => {
+  overflowTabs();
+  await parkTwo();
+  if (start === 'a sale') add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  const close = await screen.findByTestId('open-orders-close');
+  act(() => { close.focus(); }); // as a press does in a browser
+  fireEvent.click(close);
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(document.activeElement).toBe(start === 'a sale' ? saleTabs().getByRole('tab', { selected: true }) : screen.getByTestId('new-sale-tab'));
+});
+
+it('a picked row puts the focus on its sale\'s tab', async () => {
+  overflowTabs();
+  const [first] = await parkTwo();
+  add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  await act(async () => { fireEvent.click(await screen.findByTestId(`open-orders-row-${first}`)); });
+  await waitFor(() => expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true'));
+  expect(document.activeElement).toBe(screen.getByTestId(`open-sale-tab-${first}`));
+});
+
+it('the count keeps the focus when its press closes the list', async () => {
+  overflowTabs();
+  await parkTwo();
+  const count = await screen.findByTestId('open-orders-count');
+  fireEvent.click(count);
+  await screen.findByTestId('open-orders-list');
+  act(() => { count.focus(); });
+  fireEvent.click(count);
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(document.activeElement).toBe(count);
 });
 
 it.each(['another', 'the current'])('pressing %s tab closes Open orders and shows that sale', async (which) => {
@@ -735,7 +769,8 @@ it.each(['tab strip', 'Orders resume'])('keeps Ada when the Grace refresh settle
   vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise(() => {}));
   await act(async () => {
     if (route === 'tab strip') {
-      const resumed = new Promise<void>((resolve) => drafts().postRemove(() => { setTimeout(resolve, 0); }, false));
+      // The resumed sale is saved over its own draft.
+      const resumed = new Promise<void>((resolve) => drafts().postSave((_data, doc) => { if (doc.id === parked.id) setTimeout(resolve, 0); }, false));
       fireEvent.click(screen.getByTestId(tabId));
       await resumed;
     } else await resumeTillSale(parked.id);

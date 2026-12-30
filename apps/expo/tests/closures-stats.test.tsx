@@ -6,7 +6,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { useFrameMenu } from '../components/app-frame';
 import { ClosuresStats } from '../components/closures-stats';
 import { closureContext } from '../components/register-close';

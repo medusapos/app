@@ -4,6 +4,7 @@ import {
   buildReceiptDataFromPosOrder, isRequeueableOrder, lineGrossMinor, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
 } from '@tallyui/pos';
 import { medusaOrderStatus } from './order-filters';
+import { isTimeRefusal } from './refused-register-updates';
 
 // The sheet's badge uses the Orders filter's Medusa words; TallyUI's key for "canceled" is 'cancelled'.
 export function orderStatusBadge(order: PosOrder, storeStatus?: string): OrderStatus {
@@ -77,6 +78,8 @@ export function paymentLabel(method: PosOrderPayment['method']): string {
 
 export const TERMINAL_REFUSAL_TEXT = "The store refused the payments on this sale, so it can't be sent again. Take it again as a new sale.";
 export const LINES_REFUSAL_TEXT = "The store refused the lines on this sale, so it can't be sent again. Take it again as a new sale.";
+export const SALE_BEFORE_2020_TEXT = "The date on this sale is before 2020, so the store refuses it, also when it is sent again. Check this till's date and time before the next sale.";
+export const SALE_AHEAD_TEXT = "The time on this sale is more than a day ahead of the store's clock. Check this till's date and time before the next sale.";
 
 // The app supplies the reason line; TallyUI's isRequeueableOrder decides whether to offer a resend.
 const refusalTextByCode = new Map([
@@ -84,9 +87,11 @@ const refusalTextByCode = new Map([
   ['invalid_quantity', LINES_REFUSAL_TEXT],
 ]);
 
-// The line the order sheet adds under TallyUI's generic refusal sentence for those codes.
-export function terminalRefusalText(order: Pick<PosOrder, 'syncStatus' | 'error'>): string | undefined {
-  return order.syncStatus === 'rejected' ? refusalTextByCode.get(order.error?.code ?? '') : undefined;
+// The line the order sheet adds under TallyUI's generic refusal sentence for those codes, and for a sale time the store refuses.
+export function terminalRefusalText(order: Pick<PosOrder, 'syncStatus' | 'error' | 'createdAt'>): string | undefined {
+  if (order.syncStatus !== 'rejected') return undefined;
+  if (isTimeRefusal(order.error)) return Date.parse(order.createdAt) < Date.UTC(2020, 0, 1) ? SALE_BEFORE_2020_TEXT : SALE_AHEAD_TEXT;
+  return refusalTextByCode.get(order.error?.code ?? '');
 }
 
 // Sync flushes pending sales and only offers to requeue rejected sales the outbox can resend.

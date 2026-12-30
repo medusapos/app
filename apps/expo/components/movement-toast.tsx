@@ -5,6 +5,7 @@ import { formatMoney } from '@tallyui/core';
 import type { MovementType } from '@tallyui/pos';
 import { Portal } from '@tallyui/primitives';
 import { useRegister } from '../lib/register-context';
+import { undoErrorText } from '../lib/register-error-text';
 import { CheckCircleIcon } from './customer-saved-toast';
 import { WarningIcon } from './offline-toast';
 
@@ -37,8 +38,7 @@ export function useMovementToast() {
       setToast(current => current === toast ? null : current);
     } catch (error) {
       console.warn(error);
-      const message = error && typeof error === 'object' && 'message' in error ? error.message : String(error);
-      setToast({ id: null, text: `The movement could not be undone: ${message}` });
+      setToast({ id: null, text: undoErrorText(error) });
     } finally {
       if (pending.current === toast) pending.current = null;
     }

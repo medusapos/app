@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
-import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, RegisterSessionRequiredError, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
 import { rememberCashierSignIn } from '../lib/cashiers';
@@ -570,6 +570,20 @@ it('keeps the sheet open after a count refusal and clears the error when the she
   open();
   expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
   expect(screen.queryByTestId('user-sheet-count-error')).toBeNull();
+});
+
+it.each([
+  ['no open session', new RegisterSessionRequiredError(), "The count could not start: the register isn't open for sales now."],
+  ['only a code', new Error('invalid_session_transition:closed->counting'), 'The count could not start.'],
+])('says in plain words why a count could not start: %s', async (_name, error, text) => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.mocked(useRegister().register.actions.startCounting).mockRejectedValueOnce(error);
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+  await act(async () => { fireEvent.click(screen.getByTestId('switch-confirm-close-register')); });
+  expect(screen.getByTestId('user-sheet-count-error').textContent).toBe(text);
+  expect(warn).toHaveBeenCalledWith('The count could not start:', error);
+  warn.mockRestore();
 });
 
 // As v2: the sheet stays open and the confirm portals after it, on top (jsdom has no z-order).

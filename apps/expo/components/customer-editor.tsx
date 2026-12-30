@@ -9,6 +9,7 @@ import { billingAddress, billingChanged, billingCountryValid, billingFields, has
 import { COUNTRIES, countryName } from '../lib/countries';
 import { EMAIL_SHAPE } from '../lib/email-shape';
 import { foldText as fold } from '../lib/search-words';
+import { useNetworkOnline } from '../lib/use-network-online';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
@@ -67,6 +68,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const [sameAsBilling, setSameAsBilling] = useState(() => shippingIsBilling({ billing: stored, shipping: storedShipping }));
   const [billingStatus, setBillingStatus] = useState(customer && loadAddresses ? 'loading' : 'ready');
   const [addressAttempt, setAddressAttempt] = useState(0);
+  const addressesRefused = useRef(false);
   const [companyOpen, setCompanyOpen] = useState(() => !!customer?.company?.trim());
   const [open, setOpen] = useState(() => openBlocks({ billing: stored, shipping: storedShipping }));
   const initial = useRef({ values, fields, shippingFields, sameAsBilling });
@@ -102,10 +104,19 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     }, (error) => {
       if (!live) return;
       setBillingStatus('failed');
-      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      addressesRefused.current = error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized';
+      if (addressesRefused.current) onUnauthorized();
     });
     return () => { live = false; };
   }, [customer?.id, addressAttempt]);
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // When the network comes back, press Retry for addresses that couldn't load, unless the sign-in was refused.
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned && billingStatus === 'failed' && !addressesRefused.current) setAddressAttempt((previous) => previous + 1);
+  }, [online]);
   async function submit() {
     if (saving || !countryValid || !shippingCountryValid) return;
     if (!EMAIL_SHAPE.test(values.email.trim())) {
@@ -139,7 +150,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     }
   }
   const addressError = billingStatus === 'failed' && <>
-    <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
+    <Text role="alert" className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
     <Button variant="outline" className="self-start" testID="customer-addresses-retry" onPress={() => setAddressAttempt(addressAttempt + 1)}>
       <Text>Retry</Text>
     </Button>

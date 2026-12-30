@@ -22,6 +22,9 @@ export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc
 
 // The columns that share the free width, and so can be resized; Avatar and Actions are fixed.
 const SHARES = { id: 1, firstName: 1, lastName: 1, email: 2, billing: 2, shipping: 2, createdAt: 1 };
+// Below 1024 px, as in the coupons table, the names and the date take room from the email and the addresses.
+const WIDE_TABLE_MIN_WIDTH = 1024;
+const COMPACT_SHARES = { id: 1, firstName: 1.5, lastName: 1.5, email: 1.5, billing: 1.4, shipping: 1.4, createdAt: 1.6 };
 
 // v2's customers table, with a multi-line billing address. Below PHONE_BREAKPOINT it is v2's phone list instead: one row
 // per customer, avatar, name over email, billing city and country at the right, as in v2's customers/row.tsx.
@@ -34,9 +37,10 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   const [localSort, setLocalSort] = useState<ProductSort | null>(DEFAULT_CUSTOMER_SORT);
   const sort = onSortChange ? controlledSort : localSort;
   const setSort = onSortChange ?? setLocalSort;
-  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const { width } = useWindowDimensions();
+  const phone = width < PHONE_BREAKPOINT;
   const visible = order.filter((id) => columns[id]);
-  const widths = useTableColumnWidths<CustomerColumn>('customers', visible, SHARES);
+  const widths = useTableColumnWidths<CustomerColumn>('customers', visible, width < WIDE_TABLE_MIN_WIDTH ? COMPACT_SHARES : SHARES);
   const chevronOpens = usePointer() === 'fine' && visible.includes('actions');
   if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const activeSort = sort; // v2's DataTable only hides the column, so its sort stays active.
@@ -111,13 +115,13 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
               <Avatar fallback={avatarInitials(customer.name)} tone="primary" />
             </TableCell>;
             case 'id': return <TableCell key={id} testID={`${cell}-id`}><Text numberOfLines={1} className="text-foreground">{customer.id}</Text></TableCell>;
-            case 'firstName': return <TableCell key={id} testID={`${cell}-first`}><Text className="text-foreground">{customer.firstName ?? ''}</Text></TableCell>;
-            case 'lastName': return <TableCell key={id} testID={`${cell}-last`}><Text className="text-foreground">{customer.lastName ?? ''}</Text></TableCell>;
+            case 'firstName': return <TableCell key={id} testID={`${cell}-first`}><Text numberOfLines={1} className="text-foreground">{customer.firstName ?? ''}</Text></TableCell>;
+            case 'lastName': return <TableCell key={id} testID={`${cell}-last`}><Text numberOfLines={1} className="text-foreground">{customer.lastName ?? ''}</Text></TableCell>;
             case 'email': return <TableCell key={id} testID={`${cell}-email`}><Text numberOfLines={1} className="text-foreground">{customer.email ?? ''}</Text></TableCell>;
             case 'billing': case 'shipping': return <TableCell key={id} testID={`${cell}-${id}`}>
               {customerAddressLines(customer[id]).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
             </TableCell>;
-            case 'createdAt': return <TableCell key={id} testID={`${cell}-created`}><Text className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell>;
+            case 'createdAt': return <TableCell key={id} testID={`${cell}-created`}><Text numberOfLines={1} className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell>;
             case 'actions': return onOpen ? <TableCell key={id} className="w-10 flex-none items-end">
               {chevronOpens ? <IconButton testID={`${props.testID}-open`}
                 accessibilityLabel={`Open customer ${customer.name || customer.email || customer.phone || customer.id}`}

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { PortalHost } from '@tallyui/primitives';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { HealthLogs } from '../components/health-logs';
 import { clearRecentLogs, recentLogSink } from '../lib/logging';
 import { localDayStartIso } from '../lib/reports';
@@ -63,7 +63,7 @@ const reports = () => render(<><ReportsScreen /><PortalHost /></>);
 const logs = () => render(<HealthLogs {...session} plugin={null} waiting={0} fill={false} />);
 const get = (id: string) => screen.getByTestId(id);
 const press = (id: string) => fireEvent.click(get(id));
-const selected = (id: string) => expect(get(id).getAttribute('aria-pressed')).toBe('true');
+const selected = (id: string, state = 'aria-pressed') => expect(get(id).getAttribute(state)).toBe('true');
 const openClosures = () => press('reports-open-closures');
 const expectChart = (mode: 'period' | 'running') => {
   for (const option of ['period', 'running']) {
@@ -152,7 +152,7 @@ it('keeps the Closures register, cashier, period and tab separately from sales',
   expect(get('closures-register').textContent).toContain('Second');
   expect(get('closures-cashier').textContent).toBe('Ana');
   expect(get('closures-period-preset').textContent).toBe('Yesterday');
-  selected('closures-tab-closed');
+  selected('closures-tab-closed', 'aria-selected');
   press('closures-back');
   expect(get('sales-filter-period-preset').textContent).toBe('Last Week');
 });
@@ -245,7 +245,7 @@ it.each([
   expect(get('closures-period-preset').textContent).toBe(preset);
   expect(get('closures-register').textContent).toContain('Second');
   expect(get('closures-cashier').textContent).toBe('Ana');
-  selected('closures-tab-closed');
+  selected('closures-tab-closed', 'aria-selected');
   // No read of the old day under the new day's name.
   const reads = history.mock.calls.map(([url]) => new URL(url).searchParams).filter((query) => query.get('cashier'));
   expect(reads.map((query) => [query.get('from'), query.get('to')])).toEqual([[from, to]]);
@@ -281,7 +281,7 @@ it('starts another cashier on the defaults in all three areas', async () => {
   expect(get('closures-register').textContent).toContain('First');
   expect(get('closures-cashier').textContent).toBe('All cashiers');
   expect(get('closures-period-preset').textContent).toBe('Today');
-  selected('closures-tab-all');
+  selected('closures-tab-all', 'aria-selected');
   next.unmount();
   logs();
   expect(screen.getByTestId<HTMLInputElement>('settings-health-logs-search').value).toBe('');

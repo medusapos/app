@@ -1,6 +1,6 @@
 import { forwardRef, type ComponentProps, type ComponentRef } from 'react';
 import { Platform, Text, type TextStyle } from 'react-native';
-import { useFontType } from '@tallyui/components';
+import { useFontType } from '../lib/first-screen';
 import { fontFamilyStyle } from '@tallyui/theme';
 
 // Mirrors TallyUI Text's internal withFont rule (not exported), so the app's own react-native Text takes the

@@ -15,8 +15,8 @@ import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 const HOST = 'till.test';
 const EPSON_PORT = 8008;
 const lan = Object.values(networkInterfaces()).flat().find(address => address?.family === 'IPv4' && !address.internal)?.address;
-const policy = (JSON.parse(readFileSync('apps/expo/vercel.json', 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] })
-  .headers.flatMap(({ headers }) => headers).find(({ key }) => key === 'Content-Security-Policy')!.value;
+const policy = (JSON.parse(readFileSync('apps/expo/vercel.json', 'utf8')) as { routes: { headers?: Record<string, string> }[] })
+  .routes.find(({ headers }) => headers?.['Content-Security-Policy'])!.headers!['Content-Security-Policy'];
 
 let printer: Server;
 let hosted: ReturnType<typeof createHttpsServer>;

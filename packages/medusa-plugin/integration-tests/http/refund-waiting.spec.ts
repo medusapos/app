@@ -227,6 +227,25 @@ medusaIntegrationTestRunner({
         "This sale was paid through pp_stripe_stripe, which the till can't refund.") }, unconfirmed)
     })
 
+    it('W9 a refund from before its payments were stored is unconfirmed only while Medusa\'s refund is not recorded', async () => {
+      const sale = await sell(3, 400, 0), item = await waiting(await never(sale))
+      await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]' })
+      expect(await row(item.id)).toMatchObject({ money_started_at: expect.anything(), medusa_refund_id: null })
+      await setOrder(sale, 'canceled')
+      await parks(sale, item, { reason: 'money_unconfirmed', message: text((await row(item.id)).id, item, CANCELED) }, unconfirmed)
+      await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refund_id: 'ref_recorded' })
+      await waiting(item)
+      await parkCanceled(sale, item)
+    })
+
+    it('W9 a recorded refund whose payment is unknown still parks as unconfirmed', async () => {
+      const sale = await sell(3, 400, 0), item = await waiting(await never(sale))
+      await db()('tally_refund').where({ command_id: item.id }).update({ medusa_refunds: '[]', medusa_refund_id: 'ref_recorded' })
+      await db()('payment').where({ id: sale.system! }).update({ provider_id: 'pp_stripe_stripe' })
+      await parks(sale, item, { reason: 'money_unconfirmed', message: text((await row(item.id)).id, item,
+        "This sale was paid through pp_stripe_stripe, which the till can't refund.") }, unconfirmed)
+    })
+
     it('W10 parks while the till has no stock location, and resume finishes it once the location is back', async () => {
       const sale = await webSale(), other = await getContainer().resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another channel' })
       await db()('order').where({ id: sale.orderId }).update({ sales_channel_id: other.id })

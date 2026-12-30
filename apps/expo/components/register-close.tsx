@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, type TextInput, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
-import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '../lib/first-screen';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
 import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
@@ -173,6 +173,11 @@ const I18N = {
   late_card_in: ENGLISH_CLOSURE_LABELS.late_card_in,
   late_card_out: ENGLISH_CLOSURE_LABELS.late_card_out,
   late_card_net: ENGLISH_CLOSURE_LABELS.late_card_net,
+  outside_session_cash: ENGLISH_CLOSURE_LABELS.outside_session_cash,
+  outside_session_payment: ENGLISH_CLOSURE_LABELS.outside_session_payment,
+  outside_session_counted: ENGLISH_CLOSURE_LABELS.outside_session_counted,
+  outside_session_not_counted: ENGLISH_CLOSURE_LABELS.outside_session_not_counted,
+  outside_session_discarded: ENGLISH_CLOSURE_LABELS.outside_session_discarded,
 };
 
 export function closureContext(currency: string, store: { name: string; address?: string }): ClosureContext {
