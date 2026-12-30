@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
-import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
+import { MoneyFormatProvider, StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
@@ -61,6 +61,12 @@ vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: 
 vi.mock('@tallyui/pos', async (importOriginal) => ({
   ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn(),
 }));
+// The price and count cells open a keypad on the web and are inputs on a native till: both ways are driven here.
+const cells = vi.hoisted(() => ({ keypad: true, open: false }));
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, get KEYPAD_CELLS() { return cells.keypad && actual.KEYPAD_CELLS; } };
+});
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
@@ -107,6 +113,38 @@ const classes = (node: Element) => {
 };
 // The node's own classes only: the first entry that is not the css-… class react-native-web puts in the DOM.
 const ownClasses = (node: Element) => classes(node).split(' | ').find((entry) => !entry.startsWith('css-')) ?? '';
+/** A price or count cell with what it shows as `value`, which a keypad's button lacks. */
+const findCell = async (testID: string) => {
+  const cell = await screen.findByTestId(testID);
+  if (cells.keypad) Object.defineProperty(cell, 'value', { configurable: true, get: () => cell.textContent });
+  return cell as HTMLInputElement;
+};
+const enterCell = async (cell: HTMLElement) => {
+  await act(async () => { if (cells.keypad) fireEvent.click(cell); else fireEvent.focus(cell); });
+  cells.open = true;
+};
+const leaveCell = async (cell: HTMLElement) => {
+  await act(async () => { if (cells.keypad) press(`${cell.dataset.testid}-done`); else fireEvent.blur(cell); });
+  cells.open = false;
+};
+/** One key of a keyboard at a cashier's pace, 200 ms after the last one: a quick burst reads as a scan. */
+let keyAt = 0;
+const pressKey = (key: string) => {
+  vi.setSystemTime(keyAt = Math.max(keyAt, Date.now()) + 200);
+  fireEvent.keyDown(document, { key });
+  vi.useRealTimers();
+};
+/** Replaces the cell's text. A keypad that a commit has closed is opened again, as the cashier must. */
+const typeInCell = async (cell: HTMLElement, text: string) => {
+  if (!cells.keypad) return void fireEvent.change(cell, { target: { value: text } });
+  const id = cell.dataset.testid;
+  if (!cells.open) await enterCell(cell);
+  for (const _ of screen.getByTestId(`${id}-value`).textContent!) press(`${id}-keypad-key-backspace`);
+  for (const key of text) {
+    const button = `${id}-keypad-key-${key === '.' ? 'decimal' : key}`;
+    if (screen.queryByTestId(button)) press(button); else pressKey(key);
+  }
+};
 const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
@@ -148,6 +186,7 @@ const stubExpandedRows = () => {
 };
 
 beforeEach(() => {
+  Object.assign(cells, { keypad: true, open: false });
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   stubExpandedRows();
   capabilities.mockResolvedValue(undefined);
@@ -3814,7 +3853,9 @@ describe('the Barcode column edit', () => {
 });
 
 // Row 78: a user the store allows edits a variant row's Regular price in place, through TallyUI's useProductEdit.
-describe('the Regular price edit', () => {
+describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
+  const keypad = way === 'keypad';
+  beforeEach(() => { cells.keypad = keypad; });
   const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
   const snapshot = (amount: number) => ({ basePrice: { amount, currency: 'EUR', taxInclusive: false } });
   const setUp = ({ editProducts = true, contract = 12, withEdit = true } = {}) => {
@@ -3835,15 +3876,15 @@ describe('the Regular price edit', () => {
   };
   const inputs = () => document.querySelectorAll('[data-testid^="product-edit-basePrice-"]');
   const openInput = async (productEdit: ReturnType<typeof setUp>['productEdit']) => {
-    const input = await screen.findByTestId('product-edit-basePrice-v1') as HTMLInputElement;
-    await act(async () => { fireEvent.focus(input); });
+    const input = await findCell('product-edit-basePrice-v1');
+    await enterCell(input);
     await vi.waitFor(() => expect(input.value).toBe('10.00'));
     expect(productEdit.read).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' });
     return input;
   };
   const typeAndBlur = async (input: HTMLInputElement, text: string) => {
-    fireEvent.change(input, { target: { value: text } });
-    await act(async () => { fireEvent.blur(input); });
+    await typeInCell(input, text);
+    await leaveCell(input);
   };
 
   it('U1: with editProducts each variant row has an input, a product row none, and the note says prices can be edited', async () => {
@@ -3855,11 +3896,12 @@ describe('the Regular price edit', () => {
     expect(screen.getByTestId('product-edit-basePrice-v4b')).toBeTruthy();
     expect(screen.queryByTestId('product-edit-basePrice-p4')).toBeNull();
     expect(screen.getByTestId('product-regular-price-p4').textContent).toBe('€20.00 – €25.00');
-    expect((screen.getByTestId('product-edit-basePrice-v1') as HTMLInputElement).value).toBe('€10.00');
+    expect((await findCell('product-edit-basePrice-v1')).value).toBe('€10.00');
+    expect(screen.getByTestId('product-edit-basePrice-v1').tagName).toBe(keypad ? 'BUTTON' : 'INPUT');
     expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices can be edited here. Edit names, sale prices and stock in Medusa Admin.');
   });
 
-  it.each([['ios', false], ['web', false], ['ios', true]] as const)(
+  it.runIf(!keypad).each([['ios', false], ['web', false], ['ios', true]] as const)(
     'selects the fresh regular price once only on focused native inputs (%s, early blur %s)', async (os, earlyBlur) => {
       const original = Platform.OS;
       Platform.OS = os;
@@ -3867,7 +3909,7 @@ describe('the Regular price edit', () => {
         const { productEdit } = setUp();
         productEdit.read.mockResolvedValue(snapshot(725));
         await mountRead();
-        const input = await screen.findByTestId('product-edit-basePrice-v1') as HTMLInputElement;
+        const input = await findCell('product-edit-basePrice-v1');
         const setSelection = vi.fn(() => input.value);
         Object.assign(input, { setSelection });
         await act(async () => { input.focus(); if (earlyBlur) input.blur(); });
@@ -4000,7 +4042,7 @@ describe('the Regular price edit', () => {
     const { productEdit, catalogue } = setUp();
     await mountRead();
     const input = await openInput(productEdit);
-    await act(async () => { fireEvent.blur(input); });
+    await leaveCell(input);
     expect(input.value).toBe('10.00');
     const variant = { ...products[0].variants[0], prices: eur(1400) };
     act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
@@ -4011,7 +4053,7 @@ describe('the Regular price edit', () => {
     const { productEdit, catalogue } = setUp();
     await mountRead();
     const input = await openInput(productEdit);
-    fireEvent.change(input, { target: { value: '12.50' } });
+    await typeInCell(input, '12.50');
     const variant = { ...products[0].variants[0], prices: eur(1400) };
     act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
     await typeAndBlur(input, '10.00');
@@ -4026,7 +4068,7 @@ describe('the Regular price edit', () => {
     const { productEdit, input } = await blurWithStalePrice();
     productEdit.read.mockResolvedValue(snapshot(1400));
     productEdit.update.mockResolvedValue({ status: 'saved', snapshot: snapshot(1000) });
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
     expect(input.value).toBe('14.00');
     await typeAndBlur(input, '10.00');
@@ -4038,10 +4080,10 @@ describe('the Regular price edit', () => {
   it('says nothing when the price field is read again and left untouched while the catalogue changes', async () => {
     const { productEdit, input, catalogue } = await blurWithStalePrice();
     productEdit.read.mockResolvedValue(snapshot(1400));
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     const variant = { ...products[0].variants[0], prices: eur(1600) };
     act(() => publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [variant] }, products[1]] }));
-    await act(async () => { fireEvent.blur(input); });
+    await leaveCell(input);
     expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
     expect(input.value).toBe('€16.00');
   });
@@ -4050,13 +4092,13 @@ describe('the Regular price edit', () => {
     const { productEdit } = setUp();
     await mountRead();
     const input = await openInput(productEdit);
-    fireEvent.change(input, { target: { value: '12.50' } });
+    await typeInCell(input, '12.50');
     await typeAndBlur(input, '10.00');
     expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
-  it('Escape clears the stale price warning and shows the catalogue price', async () => {
+  it.runIf(!keypad)('Escape clears the stale price warning and shows the catalogue price', async () => {
     const { productEdit, input } = await blurWithStalePrice();
     await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
     expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
@@ -4075,7 +4117,7 @@ describe('the Regular price edit', () => {
     expect(notice.textContent).toContain('This store does not let you edit products.');
     expect(input.value).toBe('10.00');
     expect(sync).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: '11.00' } });
+    await typeInCell(input, '11.00');
     expect(input.value).toBe('11.00');
     fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
@@ -4101,7 +4143,7 @@ describe('the Regular price edit', () => {
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
-  it('E1: Escape restores the price and blurs without writing', async () => {
+  it.runIf(!keypad)('E1: Escape restores the price and blurs without writing', async () => {
     const { productEdit } = setUp();
     await mountRead();
     const input = await openInput(productEdit);
@@ -4115,7 +4157,7 @@ describe('the Regular price edit', () => {
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
-  it('E2: Escape clears the price error and restores the price without writing', async () => {
+  it.runIf(!keypad)('E2: Escape clears the price error and restores the price without writing', async () => {
     const { productEdit } = setUp();
     await mountRead();
     const input = await openInput(productEdit);
@@ -4127,9 +4169,39 @@ describe('the Regular price edit', () => {
     expect(input.value).toBe('10.00');
     expect(productEdit.update).not.toHaveBeenCalled();
   });
+
+  it.runIf(keypad).each([
+    ['EUR', { decimalSeparator: ',' }, '10,00', ['1', '2', 'decimal', '5'], '12,5', 1250],
+    ['JPY', undefined, '1000', ['7', '0', '0'], '700', 700],
+  ] as const)('the keypad types a price in %s with the separator %o', async (currency, format, shown, keys, typed, to) => {
+    const { productEdit, catalogue } = setUp();
+    const read = { basePrice: { amount: 1000, currency, taxInclusive: false } };
+    productEdit.read.mockResolvedValue(read);
+    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: read });
+    publishCatalogue({ ...catalogue, currency, products: [{ ...products[0],
+      variants: [{ ...products[0].variants[0], prices: [{ amount: 1000, currency, kind: 'base' }] }] }] });
+    await act(async () => { render(<MoneyFormatProvider format={format}><ProductsAreaScreen /><PortalHost /></MoneyFormatProvider>); });
+    const id = 'product-edit-basePrice-v1';
+    const cell = await findCell(id);
+    let answer!: () => void;
+    productEdit.read.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(read); }));
+    await enterCell(cell);
+    // The same figure and places before the read as after it.
+    for (const settle of [() => {}, () => answer()]) {
+      await act(async () => { settle(); });
+      expect(screen.getByTestId(`${id}-value`).textContent).toBe(shown);
+      expect(!!screen.queryByTestId(`${id}-keypad-key-decimal`)).toBe(currency === 'EUR');
+    }
+    for (const key of keys) press(`${id}-keypad-key-${key}`);
+    expect(screen.getByTestId(`${id}-value`).textContent).toBe(typed);
+    await leaveCell(cell);
+    expect(productEdit.update.mock.calls.map(([, , edit]) => edit.to)).toEqual([to]);
+  });
 });
 
-describe('the Stock count edit', () => {
+describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
+  const keypad = way === 'keypad';
+  beforeEach(() => { cells.keypad = keypad; });
   const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
   const setUp = ({ editProducts = true, contract = 19, level = 200, getBody }: { editProducts?: boolean; contract?: number; level?: number; getBody?: unknown } = {}) => {
     const store = { quantity: 6 };
@@ -4159,20 +4231,20 @@ describe('the Stock count edit', () => {
     publishCatalogue(catalogue);
     const writes = () => fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith('/tally/v1/stock-levels') && options?.method === 'POST')
       .map(([, options]) => JSON.parse(String(options?.body)));
-    return { store, fetchMock, writes, sync, catalogue };
+    return { store, fetchMock, writes, sync, catalogue, productEdit };
   };
   const updatedVariant = { ...products[0].variants[0], stock: { status: 'in_stock', quantity: 8 } };
   const updatedProducts = [{ ...products[0], variants: [updatedVariant] }, products[1]];
   const openInput = async () => {
-    const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
+    const input = await findCell('product-edit-stockOnHand-v1');
     expect(input.value).toBe('5');
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     await vi.waitFor(() => expect(input.value).toBe('6'));
     return input;
   };
   const typeAndBlur = async (input: HTMLInputElement, text: string) => {
-    fireEvent.change(input, { target: { value: text } });
-    await act(async () => { fireEvent.blur(input); });
+    await typeInCell(input, text);
+    await leaveCell(input);
   };
 
   it('names editable prices and stock counts with the product and its variant attributes', async () => {
@@ -4185,10 +4257,11 @@ describe('the Stock count edit', () => {
     publishCatalogue({ ...catalogue, products: [shirt] });
     await mountRead();
     fireEvent.click(screen.getByTestId('product-variations-p4'));
-    for (const [id, size] of [['v4a', 'M'], ['v4b', 'L']]) {
-      expect(screen.getByRole('textbox', { name: `Regular price of Shirt · ${size} (Size: ${size})` }))
+    const role = keypad ? 'button' : 'textbox';
+    for (const [id, size, price] of [['v4a', 'M', '€20.00'], ['v4b', 'L', '€25.00']]) {
+      expect(screen.getByRole(role, { name: `Regular price of Shirt · ${size} (Size: ${size})${keypad ? `: ${price}` : ''}` }))
         .toBe(screen.getByTestId(`product-edit-basePrice-${id}`));
-      expect(screen.getByRole('textbox', { name: `Stock of Shirt · ${size} (Size: ${size})` }))
+      expect(screen.getByRole(role, { name: `Stock of Shirt · ${size} (Size: ${size})${keypad ? ': 2' : ''}` }))
         .toBe(screen.getByTestId(`product-edit-stockOnHand-${id}`));
     }
   });
@@ -4200,6 +4273,7 @@ describe('the Stock count edit', () => {
     const field = ownClasses(screen.getByTestId('product-edit-stockOnHand-v1'));
     expect(field).toContain('text-center');
     expect(field).not.toContain('text-right');
+    expect(screen.getByTestId('product-edit-stockOnHand-v1').tagName).toBe(keypad ? 'BUTTON' : 'INPUT');
     fireEvent.click(screen.getByTestId('product-variations-p4'));
     expect(screen.getByTestId('product-edit-stockOnHand-v4a')).toBeTruthy();
     expect(screen.queryByTestId('product-edit-stockOnHand-v4b')).toBeNull();
@@ -4209,7 +4283,7 @@ describe('the Stock count edit', () => {
     expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.');
   });
 
-  it.each([['ios', false], ['web', false], ['ios', true]] as const)(
+  it.runIf(!keypad).each([['ios', false], ['web', false], ['ios', true]] as const)(
     'selects the fresh stock count once only on focused native inputs (%s, early blur %s)', async (os, earlyBlur) => {
       const original = Platform.OS;
       Platform.OS = os;
@@ -4217,7 +4291,7 @@ describe('the Stock count edit', () => {
         const { store } = setUp();
         store.quantity = 62;
         await mountRead();
-        const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
+        const input = await findCell('product-edit-stockOnHand-v1');
         const setSelection = vi.fn(() => input.value);
         Object.assign(input, { setSelection });
         await act(async () => { input.focus(); if (earlyBlur) input.blur(); });
@@ -4286,7 +4360,7 @@ describe('the Stock count edit', () => {
     await typeAndBlur(input, '9');
     expect((await screen.findByTestId('product-edit-stock-notice-v1')).textContent).toContain('The store refused this value.');
     expect(input.value).toBe('6');
-    fireEvent.change(input, { target: { value: '8' } });
+    await typeInCell(input, '8');
     expect(input.value).toBe('8');
   });
 
@@ -4318,7 +4392,7 @@ describe('the Stock count edit', () => {
     setUp({ level });
     await mountRead();
     const input = await screen.findByTestId('product-edit-stockOnHand-v1');
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
     expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
@@ -4344,7 +4418,7 @@ describe('the Stock count edit', () => {
     const { catalogue } = setUp();
     await mountRead();
     const input = await openInput();
-    await act(async () => { fireEvent.blur(input); });
+    await leaveCell(input);
     expect(input.value).toBe('6');
     act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
     expect(input.value).toBe('8');
@@ -4354,7 +4428,7 @@ describe('the Stock count edit', () => {
     const { catalogue, writes, store } = setUp();
     await mountRead();
     const input = await openInput();
-    fireEvent.change(input, { target: { value: '9' } });
+    await typeInCell(input, '9');
     store.quantity = 8;
     act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
     await typeAndBlur(input, '6');
@@ -4367,7 +4441,7 @@ describe('the Stock count edit', () => {
 
   it('keeps the typed old count with a warning until refocus, then writes from the fresh count', async () => {
     const { input, writes } = await blurWithStaleCount();
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
     expect(input.value).toBe('8');
     await typeAndBlur(input, '6');
@@ -4376,9 +4450,9 @@ describe('the Stock count edit', () => {
 
   it('says nothing when the count field is read again and left untouched while the catalogue changes', async () => {
     const { input, writes, catalogue } = await blurWithStaleCount();
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     act(() => publishCatalogue({ ...catalogue, products }));
-    await act(async () => { fireEvent.blur(input); });
+    await leaveCell(input);
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
     expect(input.value).toBe('5');
     expect(writes()).toEqual([]);
@@ -4388,13 +4462,13 @@ describe('the Stock count edit', () => {
     const { writes } = setUp();
     await mountRead();
     const input = await openInput();
-    fireEvent.change(input, { target: { value: '9' } });
+    await typeInCell(input, '9');
     await typeAndBlur(input, '6');
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
     expect(writes()).toEqual([]);
   });
 
-  it('Escape clears the stale count warning and shows the catalogue count', async () => {
+  it.runIf(!keypad)('Escape clears the stale count warning and shows the catalogue count', async () => {
     const { input, writes } = await blurWithStaleCount();
     await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
@@ -4417,12 +4491,12 @@ describe('the Stock count edit', () => {
     const { catalogue } = setUp();
     await mountRead();
     const input = await openInput();
-    fireEvent.change(input, { target: { value: '9' } });
+    await typeInCell(input, '9');
     act(() => publishCatalogue({ ...catalogue, products: updatedProducts }));
     expect(input.value).toBe('9');
   });
 
-  it('E4: Escape restores the count and blurs without writing', async () => {
+  it.runIf(!keypad)('E4: Escape restores the count and blurs without writing', async () => {
     const { writes } = setUp();
     await mountRead();
     const input = await openInput();
@@ -4436,7 +4510,7 @@ describe('the Stock count edit', () => {
     expect(writes()).toEqual([]);
   });
 
-  it('E5: Escape clears the stock error and restores the count without writing', async () => {
+  it.runIf(!keypad)('E5: Escape clears the stock error and restores the count without writing', async () => {
     const { writes } = setUp();
     await mountRead();
     const input = await openInput();
@@ -4453,12 +4527,179 @@ describe('the Stock count edit', () => {
     setUp({ level: 422, getBody: { code: 'store_configuration', message } });
     await mountRead();
     const input = await screen.findByTestId('product-edit-stockOnHand-v1');
-    await act(async () => { fireEvent.focus(input); });
+    await enterCell(input);
     expect(screen.getAllByTestId('products-stock-setup')).toHaveLength(1);
     expect(screen.getByTestId('products-stock-setup').textContent).toBe(message);
     expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
     expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
     expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
     expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
+  });
+
+  // Both cells in one go: the row shows 5, the store has 6.
+  describe.runIf(keypad).each(['basePrice', 'stockOnHand'] as const)('the keypad of %s', (field) => {
+    const price = field === 'basePrice';
+    const id = `product-edit-${field}-v1`;
+    const line = (name: string) => screen.queryByTestId(`product-edit-${price ? '' : 'stock-'}${name}-v1`);
+    const amount = (value: number) => ({ basePrice: { amount: value * 100, currency: 'EUR', taxInclusive: false } });
+    const [row, store] = price ? ['€5.00', '6.00'] : ['5', '6'];
+    const start = async (options: Parameters<typeof setUp>[0] = {}) => {
+      const made = setUp(options);
+      const { productEdit, fetchMock, catalogue } = made;
+      productEdit.read.mockImplementation(async () => amount(6));
+      productEdit.update.mockImplementation(async (_context, _target, edit) =>
+        ({ status: 'saved', snapshot: amount(Number(edit.to) / 100) }));
+      publishCatalogue({ ...catalogue, products: [{ ...products[0], variants: [{ ...products[0].variants[0], prices: eur(500) }] }] });
+      await mountRead();
+      const cell = await findCell(options.editProducts === false ? `product-${price ? 'regular-price' : 'stock'}-v1` : id);
+      expect(cell.value).toBe(row);
+      /** The next read waits for the returned function: true lets it through, false fails the product's own read or only the count's. */
+      const hold = (countOnly = false) => {
+        let settle!: (ok: boolean) => void;
+        const answer = new Promise<void>((resolve, reject) => { settle = (ok) => (ok ? resolve() : reject(new Error('down'))); });
+        if (!countOnly) productEdit.read.mockImplementationOnce(() => answer.then(() => amount(6)));
+        if (!price) fetchMock.mockImplementationOnce(() => (countOnly ? answer : answer.catch(() => {})).then(() => Response.json({ variantId: 'v1', inventoryItemId: 'i1',
+          location: { id: 'sloc_1', name: 'Main' }, stockedQuantity: 6 })));
+        return (ok: boolean) => act(async () => { settle(ok); });
+      };
+      const sent = () => price ? productEdit.update.mock.calls.map(([, , edit]) => [Number(edit.from) / 100, Number(edit.to) / 100])
+        : made.writes().map((body) => [body.expectedStockedQuantity, body.stockedQuantity]);
+      return { cell, hold, sent };
+    };
+
+    it('writes what was typed once, as the keypad closes', async () => {
+      const { cell, sent } = await start();
+      await enterCell(cell);
+      expect(screen.getByTestId(`${id}-value`).textContent).toBe(store);
+      press(`${id}-keypad-key-7`);
+      expect(sent()).toEqual([]);
+      await leaveCell(cell);
+      expect(sent()).toEqual([[6, 7]]);
+    });
+
+    it.each(['Escape', 'a scan', 'no key'])('writes nothing after %s and shows the store\'s value', async (end) => {
+      const { cell, sent } = await start();
+      await enterCell(cell);
+      if (end !== 'no key') press(`${id}-keypad-key-7`);
+      await act(async () => {
+        if (end === 'Escape') pressKey('Escape');
+        else if (end === 'no key') press(`${id}-done`);
+        else for (const key of [...'4006381333931', 'Enter']) fireEvent.keyDown(document, { key });
+      });
+      expect(cell.value).toBe(store);
+      expect(sent()).toEqual([]);
+      expect(line('error')).toBeNull();
+    });
+
+    it.each(['after', 'before', 'by Escape before'])('keeps a number typed during the read, closed %s the answer', async (when) => {
+      const { cell, hold, sent } = await start();
+      const answer = hold();
+      await enterCell(cell);
+      press(`${id}-keypad-key-7`);
+      if (when === 'before') await leaveCell(cell);
+      if (when === 'by Escape before') await act(async () => { pressKey('Escape'); });
+      expect(cell.value).toBe(when === 'by Escape before' ? row : '7');
+      expect(sent()).toEqual([]);
+      await answer(true);
+      if (when === 'after') {
+        press(`${id}-keypad-key-1`);
+        expect(screen.getByTestId(`${id}-value`).textContent).toBe('71');
+        await leaveCell(cell);
+      }
+      expect(sent()).toEqual(when === 'after' ? [[6, 71]] : when === 'before' ? [[6, 7]] : []);
+    });
+
+    it.each([true, false])('a failed read sends nothing and drops the number (closed before it: %s)', async (closed) => {
+      const { cell, hold, sent } = await start();
+      const answer = hold();
+      await enterCell(cell);
+      press(`${id}-keypad-key-7`);
+      if (closed) await leaveCell(cell);
+      await answer(false);
+      expect(line('notice')!.textContent).toBe('Could not read this product from the store.Dismiss');
+      expect(line('error')).toBeNull();
+      if (!closed) await leaveCell(cell);
+      expect(cell.value).toBe(row);
+      await enterCell(cell);
+      expect(cell.value).toBe(store);
+      await leaveCell(cell);
+      expect(sent()).toEqual([]);
+    });
+
+    it.runIf(!price).each(['still open', 'already closed', 'without a key'])('says when only the count could not be read, keypad %s', async (when) => {
+      const { cell, hold, sent } = await start();
+      const answer = hold(true);
+      await enterCell(cell);
+      if (when !== 'without a key') press(`${id}-keypad-key-7`);
+      if (when === 'already closed') await leaveCell(cell);
+      await answer(false);
+      expect(screen.getByTestId('product-stock-v1').textContent).toBe(row);
+      expect(screen.queryByTestId(id)).toBeNull();
+      expect(line('notice')).toBeNull();
+      const said = when === 'without a key' ? undefined : 'Could not read this count from the store. Nothing was saved.';
+      expect(line('error')?.textContent).toBe(said);
+      expect(line('error')?.getAttribute('role')).toBe(said && 'alert');
+      // The price's keypad reads the product again, this time with its count.
+      const again = hold(true);
+      const priceCell = screen.getByTestId('product-edit-basePrice-v1');
+      await enterCell(priceCell);
+      expect(screen.getByTestId(id).textContent).toBe(row);
+      expect(line('error')?.textContent).toBe(said);
+      await again(true);
+      expect(line('error')).toBeNull();
+      expect(screen.getByTestId(id).textContent).toBe(store);
+      await leaveCell(priceCell);
+      await enterCell(screen.getByTestId(id));
+      expect(screen.getByTestId(`${id}-value`).textContent).toBe(store);
+      await leaveCell(screen.getByTestId(id));
+      expect(sent()).toEqual([]);
+    });
+
+    it.each([true, false])('says so when the row\'s own figure was typed and the store has another (closed before the read: %s)', async (closed) => {
+      const { cell, hold, sent } = await start();
+      const answer = hold();
+      await enterCell(cell);
+      press(`${id}-keypad-key-5`);
+      if (closed) await leaveCell(cell);
+      await answer(true);
+      if (!closed) await leaveCell(cell);
+      expect(sent()).toEqual([]);
+      expect(line('error')!.textContent).toBe(
+        `The ${price ? 'price changed to €6.00' : 'count changed to 6'} while this field was open. Press the field to read it again.`);
+      // Told once, the cashier may mean it.
+      const again = hold();
+      await enterCell(cell);
+      press(`${id}-keypad-key-5`);
+      await leaveCell(cell);
+      await again(true);
+      expect(sent()).toEqual([[6, 5]]);
+    });
+
+    it('opens nothing without the right to edit', async () => {
+      const { cell } = await start({ editProducts: false });
+      await act(async () => { fireEvent.click(cell); });
+      expect(screen.queryByTestId(`${id}-dialog`)).toBeNull();
+    });
+  });
+
+  it.runIf(keypad)('the steps wait for the count and stop at 0', async () => {
+    const { fetchMock, store, writes } = setUp();
+    store.quantity = 1;
+    await mountRead();
+    const cell = await findCell('product-edit-stockOnHand-v1');
+    let answer!: () => void;
+    const read = new Promise<void>((resolve) => { answer = resolve; });
+    fetchMock.mockImplementationOnce(() => read.then(() => Response.json({ variantId: 'v1', inventoryItemId: 'i1',
+      location: { id: 'sloc_1', name: 'Main' }, stockedQuantity: 1 })));
+    await enterCell(cell);
+    const step = (name: string) => screen.getByTestId(`product-edit-stockOnHand-v1-step-${name}`) as HTMLButtonElement;
+    expect([step('up').disabled, step('down').disabled]).toEqual([true, true]);
+    await act(async () => { answer(); });
+    expect([step('up').disabled, step('down').disabled]).toEqual([false, false]);
+    fireEvent.click(step('down'));
+    await waitFor(() => expect(step('down').disabled).toBe(true));
+    expect(screen.getByTestId('product-edit-stockOnHand-v1-value').textContent).toBe('0');
+    await leaveCell(cell);
+    expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 1, stockedQuantity: 0 }]);
   });
 });
