@@ -10,7 +10,7 @@ import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 // The phone opens one section per page, named by the route's `section` param.
-const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
+const { params, till } = vi.hoisted(() => ({ params: {} as { section?: string }, till: { languageTag: 'en-GB' } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), navigate: vi.fn(), back: vi.fn(), canGoBack: vi.fn(() => false) },
@@ -22,7 +22,7 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('expo-localization', () => ({ getLocales: () => [till] }));
 
 const baseUrl = 'https://store.test';
 const held: StoreSettings = {
@@ -52,7 +52,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); act(() => setWindowWidth(0)); delete params.section; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); act(() => setWindowWidth(0)); delete params.section; till.languageTag = 'en-GB'; });
 
 async function mount(children: ReactNode = <SettingsScreen />) {
   let view!: ReturnType<typeof render>;
@@ -88,6 +88,15 @@ describe('Settings › Tax', () => {
     expect(follows(standard, rates.getByText('Reduced'))).toBe(true);
     expect(follows(rates.getByText('Reduced'), reduced)).toBe(true);
     expect(tax.queryByTestId('settings-tax-rates-none')).toBeNull();
+  });
+
+  it('on a French till writes the rates with a comma', async () => {
+    till.languageTag = 'fr-FR';
+    saveCachedSettings(localStorage, baseUrl, withRates);
+    params.section = 'tax';
+    await mount();
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('25% · Default');
+    expect(screen.getByTestId('settings-tax-rate-1').textContent).toBe('12,5%');
   });
 
   it('an older cache without tax rates shows —, and a region with no rates shows None', async () => {

@@ -14,6 +14,7 @@ import { useProductPermissions } from '../lib/product-edit-permission';
 import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
   useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));

@@ -5,7 +5,7 @@ import {
   buildReceiptDataFromPosOrder, createOrderBuilder, createTaxContext, finalizeOrder, sameSale, toOrderCreateEnvelope, type OrderBuilder, type PosOrder,
 } from '@tallyui/pos';
 import {
-  clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
+  clearSettingsRegion, fetchStoreSettings, formatTaxRate, loadCachedPricing, loadCachedSettings, loadSettingsChoice,
   saleTaxLabels, saveCachedPricing, saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings, withTaxNames,
 } from './store-settings';
 
@@ -231,6 +231,17 @@ describe('fetchStoreSettings', () => {
     const { location } = await fetchStoreSettings(session, fetcher(bodies));
     expect(location.receiptAddress).toBe(expected);
     if (expected === undefined) expect(location).not.toHaveProperty('receiptAddress');
+  });
+});
+
+describe('formatTaxRate', () => {
+  it.each([
+    [5.5, '5.5%', '5,5%'], [25, '25%', '25%'], [0, '0%', '0%'], [12.3456, '12.3456%', '12,3456%'], [12.34567, '12.3457%', '12,3457%'],
+    [1000, '1000%', '1000%'], [undefined, '—', '—'],
+  ])('writes %s with the decimal sign of the till', (rate, english, french) => {
+    expect(formatTaxRate({ name: 'Tax', rate, isDefault: false }, 'en-GB')).toBe(english);
+    expect(formatTaxRate({ name: 'Tax', rate, isDefault: false }, 'fr-FR')).toBe(french);
+    expect(formatTaxRate({ name: 'Tax', rate, isDefault: true }, 'fr-FR')).toBe(`${french} · Default`);
   });
 });
 
