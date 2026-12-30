@@ -294,4 +294,45 @@ describe('CustomerAddressDialog', () => {
     fireEvent.click(screen.getByTestId('customer-address-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  describe('when the network returns', () => {
+    const network = (state: 'online' | 'offline') => act(async () => { window.dispatchEvent(new Event(state)); });
+    /** Opens the sheet online and drops the connection before the read answers with `error`. */
+    async function failOffline(error: Error) {
+      const read = Promise.withResolvers<Customer>();
+      const fakes = setup(() => read.promise);
+      await network('offline');
+      await act(async () => { read.reject(error); });
+      expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
+      return fakes;
+    }
+
+    it('reads a failed customer again once per return, and keeps the failure when that fails too', async () => {
+      const { getCustomer } = await failOffline(new Error('offline'));
+      await network('online');
+      expect(getCustomer).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
+      expect(screen.getByTestId('customer-address-retry')).toBeTruthy();
+      getCustomer.mockResolvedValue(ada);
+      await network('offline');
+      await network('online');
+      expect(getCustomer.mock.calls).toEqual([['ada'], ['ada'], ['ada']]);
+      expect(input('City').value).toBe('London');
+    });
+
+    it('does not repeat a read refused because of the sign-in', async () => {
+      const { getCustomer } = await failOffline(new ConnectorUnauthorizedError('expired', 401));
+      await network('online');
+      expect(getCustomer).toHaveBeenCalledOnce();
+    });
+
+    it.each(['loaded', 'loading', 'closed'])('reads nothing for a customer that is %s', async (state) => {
+      const { getCustomer, rerender } = state === 'closed' ? await failOffline(new Error('offline'))
+        : setup(state === 'loading' ? () => new Promise(() => {}) : undefined);
+      if (state === 'closed') rerender(null);
+      await network('offline');
+      await network('online');
+      expect(getCustomer).toHaveBeenCalledOnce();
+    });
+  });
 });

@@ -1311,6 +1311,55 @@ describe('CouponsScreen', () => {
       expect(promotionCalls()).toHaveLength(refreshFailed ? 2 : 1);
       expect(rows()).toEqual(['coupon-row-SAVE10']);
     });
+
+    describe('after a next page', () => {
+      const pageOf = (coupon: { code: string }, offset: number) => () =>
+        json({ ...listBody([{ ...inactive, ...coupon, id: coupon.code }]), count: 2, offset });
+      const offsets = () => fetchStub.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('offset'));
+      /** Opens the list online, drops the connection and presses Load more; the answers after the first follow in order. */
+      async function nextPageOffline(...answers: Array<() => Response | Promise<Response>>) {
+        sessionState.session!.capabilities!.pluginContract = 33;
+        const network = await mountWith(true, [pageOf(save10, 0), ...answers]);
+        await network(false);
+        fireEvent.click(screen.getByTestId('coupons-load-more'));
+        await settle();
+        expect(offsets()).toEqual(['0', '1']);
+        return network;
+      }
+
+      it('reads the failed page again once per return, and keeps the failure when that fails too', async () => {
+        const network = await nextPageOffline(() => Promise.reject(new Error('offline')), () => json({}, 503), pageOf(flat5, 1));
+        expect(screen.getByTestId('coupons-load-more-error')).toBeTruthy();
+        await network(true);
+        expect(offsets()).toEqual(['0', '1', '1']);
+        expect(screen.getByTestId('coupons-load-more-error')).toBeTruthy();
+        expect(screen.getByTestId('coupons-load-more')).toBeTruthy();
+        await network(false);
+        await network(true);
+        expect(offsets()).toEqual(['0', '1', '1', '1']);
+        expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+        expect(screen.queryByTestId('coupons-load-more-error')).toBeNull();
+      });
+
+      it.each([['refused because of the sign-in', () => json({}, 401)], ['still being read', () => new Promise<Response>(() => {})],
+      ])('leaves a page alone that is %s', async (_, answer) => {
+        const network = await nextPageOffline(answer);
+        await network(true);
+        expect(offsets()).toEqual(['0', '1']);
+        expect(rows()).toEqual(['coupon-row-SAVE10']);
+      });
+
+      it('reads only the first page of a text typed after the failure', async () => {
+        const network = await nextPageOffline(() => json({}, 503), pageOf(flat5, 0));
+        search('FLAT');
+        await network(true);
+        expect(offsets()).toEqual(['0', '1']);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
+        await settle();
+        expect(offsets()).toEqual(['0', '1', '0']);
+        expect(rows()).toEqual(['coupon-row-FLAT5']);
+      });
+    });
   });
 
   it('redirects to the sign-in when signed out', () => {

@@ -87,6 +87,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     typeof customerId === 'string' && customerId && connector.getCustomer && connector.updateCustomer ? customerId : null);
   const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const restoreRefused = useRef(false);
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
@@ -133,7 +134,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     }, (error) => {
       if (!live) return;
       setRestoreMessage(CUSTOMER_LOAD_FAILED);
-      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      restoreRefused.current = error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized';
+      if (restoreRefused.current) onUnauthorized();
     });
     return () => { live = false; };
   }, [restoreId, restoreAttempt]);
@@ -196,13 +198,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
-  // When the network comes back, press Retry for a list or an opened customer that couldn't load.
+  // When the network comes back, press Retry for a list, its next page or an opened customer that couldn't load.
+  // A read refused because of the sign-in is not repeated.
   useEffect(() => {
     const returned = online && !wasOnline.current;
     wasOnline.current = online;
     if (!returned) return;
     if (failed) setAttempt((previous) => previous + 1);
-    if (restoreId && restoreMessage === CUSTOMER_LOAD_FAILED) setRestoreAttempt((previous) => previous + 1);
+    else if (pageError && !reading.current) void loadMore();
+    if (restoreId && restoreMessage === CUSTOMER_LOAD_FAILED && !restoreRefused.current) setRestoreAttempt((previous) => previous + 1);
   }, [online]);
 
   // The answer of a read under way may be from before the save: drop it at once, not at the next render, and ask again.
