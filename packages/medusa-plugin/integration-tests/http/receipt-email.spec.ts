@@ -112,6 +112,50 @@ medusaIntegrationTestRunner({
         order: { ...before.order, refundedMinor: refundMinor, items: [{ ...before.order.items[0], returnedQuantity: 1 }] } })
     })
 
+    it.each([
+      { name: 'without shipping', taxMinor: 570, totalMinor: 3570, shippingTotalMinor: 0, shipping: [] },
+      { name: 'with shipping', taxMinor: 683, totalMinor: 4278, shippingTotalMinor: 708,
+        shipping: [{ name: 'Delivery', amountMinor: 595, taxStatus: 'taxable' as const, taxMinor: 113 }] },
+    ])('leaves the shipping of a return made in Admin out of the email, a sale $name', async ({ taxMinor, totalMinor, shippingTotalMinor, shipping }) => {
+      const created = await post([{ ...command({ pricesIncludeTax: false, subtotalMinor: 3000, taxMinor, totalMinor,
+        ...(shipping.length ? { shipping: shipping.map(charge => ({ ...charge, clientShippingId: randomUUID() })) } : {}),
+        lines: [{ clientLineId: randomUUID(), variantId: data.variantA, quantity: 3, unitPriceMinor: 1000 }],
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor }] }), version: shipping.length ? 5 : 1 }])
+      expect(created.data.results).toMatchObject([{ status: 'applied' }])
+      const { orderId } = created.data.results[0].serverRefs
+      const emailed = async () => {
+        const response = await email(orderId, { email: 'buyer@example.com' })
+        expect(response.status).toBe(202)
+        return (await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)).data as Record<string, any>
+      }
+      const stored = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: 'order', fields: ['total', 'items.id', 'shipping_methods.id'], filters: { id: orderId } })).data[0]
+      const before = await emailed()
+      expect(before.order).toMatchObject({ totalMinor, taxTotalMinor: taxMinor, shippingTotalMinor, refundedMinor: 0,
+        items: [{ quantity: 3, totalMinor: 3570, returnedQuantity: 0 }] })
+
+      const sold = await stored()
+      const admin = async (path: string, body: Record<string, unknown> = {}) => {
+        const response = await api.post(path, body, { headers })
+        expect(response.status).toBe(200)
+        return response.data
+      }
+      const { return: { id } } = await admin('/admin/returns', { order_id: orderId, location_id: data.berlinId })
+      const items = [{ id: sold.items![0]!.id, quantity: 1 }]
+      await admin(`/admin/returns/${id}/request-items`, { items })
+      await admin(`/admin/returns/${id}/shipping-method`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+      await admin(`/admin/returns/${id}/request`)
+      await admin(`/admin/returns/${id}/receive`)
+      await admin(`/admin/returns/${id}/receive-items`, { items })
+      await admin(`/admin/returns/${id}/receive/confirm`)
+      // Medusa's own total has moved: one unit less, the return's 4.00 with its tax more.
+      const returned = await stored()
+      expect(returned.shipping_methods).toHaveLength(shipping.length + 1)
+      expect(Number(returned.total) - Number(sold.total)).toBeCloseTo(4.76 - 11.9, 2)
+      expect(await emailed()).toEqual({ ...before,
+        order: { ...before.order, items: [{ ...before.order.items[0], returnedQuantity: 1 }] } })
+    })
+
     // Outside the region's countries the address stays in the order's metadata, with the till's key names.
     it.each(['DK', 'US'])('emails how the sale was paid, its note and the customer, billed in %s', async country => {
       const created = await post([{ ...command({ note: 'Gift wrap',

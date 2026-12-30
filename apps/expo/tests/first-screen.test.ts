@@ -35,7 +35,7 @@ it.each(web)('%s is a file of the installed package with those exports', async (
 // One value import from the package in any of these puts all of it back in the JavaScript index.html loads.
 it.each([
   'app/_layout.tsx', 'app/login.tsx',
-  ...['account-button', 'about-dialog', 'app-frame', 'app-scale', 'app-text', 'clear-local-data', 'font-choice', 'gate-screen',
+  ...['account-button', 'about-dialog', 'app-frame', 'app-scale', 'app-text', 'clear-local-data', 'crash-boundary', 'font-choice', 'gate-screen',
     'icon-choice', 'live-tab-gate', 'register-close', 'saved-mark', 'shortcuts-sheet', 'sign-in-again', 'later-screen',
     'setting-not-saved-toast', 'offline-toast', 'customer-saved-toast',
   ].map((name) => `components/${name}.tsx`),

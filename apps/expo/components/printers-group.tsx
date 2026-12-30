@@ -11,7 +11,7 @@ import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
+import { isPrintCancelled, PRINT_FAILED, testPrintFailureText } from '../lib/print-failure';
 import { findPrinters, localNetworkPermission, type PrinterSearch } from '../lib/printer-discovery';
 import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printerWebEndpoint, printTestPage, savePrinter, usePrinterProfilesRead } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
@@ -86,6 +86,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const { profiles, reading } = usePrinterProfilesRead(orders);
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
+  // Why each printer's last Test print failed, as its row and its setup report say it.
+  const [failures, setFailures] = useState<Record<string, string | undefined>>({});
   const toast = useRefundProcessedToast('settings-test-print-toast');
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
   const pending = useRef(new Set<string>());
@@ -112,7 +114,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     const report = buildPrinterSetupReport({
       app: { version, platform: Platform.OS }, printer,
       lastTest: result === 'sent' || result === 'failed'
-        ? { status: result, message: result === 'sent' ? `Sent to ${printer.name}` : NETWORK_PRINT_FAILED } : null,
+        ? { status: result, message: result === 'sent' ? `Sent to ${printer.name}` : failures[printer.id] ?? PRINT_FAILED } : null,
     });
     const feedback = (message: string) => {
       if (web) setReportStatus((current) => ({ ...current, [printer.id]: message }));
@@ -124,18 +126,24 @@ export function PrintersGroup({ session }: { session: Session }) {
     pending.current.add(profile.id);
     toast.clear();
     setReportStatus((current) => ({ ...current, [profile.id]: undefined }));
-    const settle = (next: PrintStatus) => {
+    const settle = (next: PrintStatus, failure?: string) => {
       pending.current.delete(profile.id);
+      setFailures((current) => ({ ...current, [profile.id]: failure }));
       setStatus((current) => ({ ...current, [profile.id]: next }));
     };
     setStatus((current) => ({ ...current, [profile.id]: 'printing' }));
+    setFailures((current) => ({ ...current, [profile.id]: undefined }));
     const printed = profile.connectionType === 'system'
       ? printTestPage(profile, printerTestPage({ printerName: profile.name, storeName: store().name }))
       : printTestReceipt(profile, store());
     printed.then(() => {
       settle('sent');
       toast.show(`${printerAcknowledgesJob(profile) ? 'Printed on' : 'Sent to'} ${profile.name}`);
-    }, (error: unknown) => settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
+    }, (error: unknown) => {
+      const system = profile.connectionType === 'system';
+      if (!web && system && isPrintCancelled(error)) settle('idle');
+      else settle('failed', system ? PRINT_FAILED : testPrintFailureText(error));
+    });
   };
   const showForm = (next: typeof editing) => {
     opening.current += 1; formPending.current = new Set(); testPages.current = 0;
@@ -264,7 +272,7 @@ export function PrintersGroup({ session }: { session: Session }) {
         </Text> : null}
         {status[profile.id] === 'failed' ? <View className="px-4 pb-4">
           <Notice tone="bad" testID={`${id}-print-status`}
-            title={profile.connectionType === 'system' ? PRINT_FAILED : NETWORK_PRINT_FAILED}
+            title={failures[profile.id] ?? PRINT_FAILED}
             actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: `${id}-print-status-help` }]} />
         </View> : null}
       </Fragment>;

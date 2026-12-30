@@ -40,26 +40,41 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   const [draft, setDraft] = useState('');
   const replaceOnDigit = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  // Enter and then blur both land here; the second call finds no key open and does nothing.
-  function commit() {
-    if (editing === null) return;
-    const value = Number(draft.trim());
+  // True from leaving a key with a refused value until the next press starts, so the key opened by that same press keeps the message.
+  const refusedByPress = useRef(false);
+  const value = Number(draft.trim());
+  const double = editing !== null && value !== settings.quickDiscounts[editing] && settings.quickDiscounts.includes(value);
+  const refused = double || !(value >= 0 && value <= 100 && value % 1 === 0);
+  // A press outside and then blur both land here; the second call finds no key open. `stay` (Done, Enter) keeps a refused value open.
+  function commit(stay = false): number[] {
+    if (editing === null) return settings.quickDiscounts;
     const list = [...settings.quickDiscounts];
     if (value === 0) list.splice(editing, 1);
     else list.splice(editing, 1, value);
     try {
-      if (value !== 0 || editing < settings.quickDiscounts.length) save({ ...settings, quickDiscounts: list });
+      if (double) throw new Error('That discount is already a key');
+      if (value !== (settings.quickDiscounts[editing] ?? 0)) save({ ...settings, quickDiscounts: list.sort((a, b) => a - b) });
       setError(null);
     }
-    catch (err) { setError((err as Error).message); }
+    catch (err) {
+      setError((err as Error).message);
+      if (stay && refused) return settings.quickDiscounts;
+      refusedByPress.current = true;
+      if (Platform.OS === 'web') for (const press of ['pointerdown', 'keydown'])
+        window.addEventListener(press, () => { refusedByPress.current = false; }, { capture: true, once: true });
+      setEditing(null); return settings.quickDiscounts;
+    }
     setEditing(null);
+    return list;
   }
   function edit(i: number) {
-    commit(); setDraft(String(settings.quickDiscounts[i] ?? '')); setEditing(i);
+    setDraft(String(commit()[i] ?? '')); setEditing(i);
+    if (!refusedByPress.current) setError(null);
+    refusedByPress.current = false;
     replaceOnDigit.current = true;
   }
   function pressDigitKey(key: string) {
-    if (key === 'done') return commit();
+    if (key === 'done') return void commit(true);
     if (key === 'backspace') setDraft(draft.slice(0, -1));
     else if (replaceOnDigit.current || draft.length < 3) setDraft(replaceOnDigit.current ? key : draft + key);
     replaceOnDigit.current = false;
@@ -119,19 +134,20 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
                   keyboardType="number-pad" autoFocus selectTextOnFocus value={draft}
                   onChangeText={(text) => { replaceOnDigit.current = false; setDraft(text); }}
                   onKeyPress={Platform.OS === 'web' ? ({ nativeEvent }) => { if (nativeEvent.key === 'Escape') setEditing(null); } : undefined}
-                  onSubmitEditing={commit} onBlur={commit} /></Input>
+                  blurOnSubmit={false} aria-invalid={error !== null && refused}
+                  onSubmitEditing={() => commit(true)} onBlur={() => commit()} /></Input>
               : <Pressable testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
                   accessibilityLabel={value === undefined ? `Add quick discount ${i + 1}` : `Edit quick discount ${i + 1} (${value}%)`}
                   onPress={() => trigger ? trigger.current?.open() : edit(i)}
                   className="px-3 py-2 items-center justify-center flex-1 bg-card">
-                  {value !== undefined && <Text className="text-primary">{`−${value}%`}</Text>}
+                  {(value !== undefined || i === settings.quickDiscounts.length) && <Text className="text-primary">{value === undefined ? '+' : `−${value}%`}</Text>}
                 </Pressable>}
             </View>;
             if (!trigger) return cell;
             return <Popover key={i} open={editing === i} onOpenChange={(next) => next ? edit(i) : commit()}>
               <PopoverTrigger asChild role="presentation" ref={trigger}>{cell}</PopoverTrigger>
               {/* No bottom sheet on a phone: it takes the focus, and the field's blur commits the edit. */}
-              <PopoverContent sheet={false} focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); }}
+              <PopoverContent sheet={false} focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); setError(null); }}
                 onPointerDown={(event) => event.preventDefault()} {...{ onMouseDown: (event: React.MouseEvent) => event.preventDefault() }}>
                 <Keypad face="cell" testID="cart-settings-discount-keypad" onPress={pressDigitKey}
                   rows={[...DIGIT_ROWS, [{ name: 'backspace', label: 'Backspace', icon: BackspaceIcon },
