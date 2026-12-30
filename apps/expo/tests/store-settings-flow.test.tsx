@@ -576,6 +576,17 @@ describe('store settings flow', () => {
         expect(sold()).toEqual([[1500, 300]]);
       }, 20000);
 
+      it('stays stored when a checkout reads the regions again', async () => {
+        readList.mockResolvedValue(list(10));
+        await open();
+        await sync();
+        vi.mocked(fetchStoreSettings).mockResolvedValue({ ...known, regions: regions.slice(0, 1) });
+        add();
+        await checkout();
+        await settle();
+        expect(stored()).toEqual({ ...known, regions: regions.slice(0, 1), taxRates: list(10) });
+      });
+
       it('of two reads answered in the wrong order the newer one stays', async () => {
         const older = holdList();
         const newer = holdList();
