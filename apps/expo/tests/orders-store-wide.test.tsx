@@ -481,7 +481,8 @@ describe('Orders Customer pill search', () => {
     });
 
     // The orders read again can name a customer and then none.
-    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(connector as never, context, true, true, noSignOut, none),
+    const store = { searchCustomersPage } as never;
+    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(store, context, true, true, noSignOut, none),
       { initialProps: { none: noCustomers } });
     const noSignOut = () => {};
 
