@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
@@ -21,6 +21,7 @@ import { loadReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { formatDate, formatOrderDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
+import { useOrderCustomerSearch } from '../lib/order-customer-search';
 import { orderRowFilterStatus } from '../lib/order-filters';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -438,6 +439,22 @@ describe('Orders Customer pill search', () => {
       expect(searchCustomersPage).toHaveBeenCalledOnce();
     });
 
+    it("waits for the next sign-in's orders after a refused one", async () => {
+      let answer!: (orders: StoreOrderPage) => void;
+      listOrders.mockResolvedValueOnce(page([])).mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401))
+        .mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      const view = await mount();
+      expect(asked()).toEqual([['', 1]]);
+      fireEvent.click(screen.getByTestId('orders-refresh'));
+      await settle();
+      sessionState.session = { ...sessionState.session!, token: 'u' };
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      await act(async () => answer(page([])));
+      await settle();
+      expect(asked()).toEqual([['', 1], ['', 1]]);
+    });
+
     it('does not ask again after an empty answer', async () => {
       const view = await openPill();
       typeQuery('ada');
@@ -461,6 +478,28 @@ describe('Orders Customer pill search', () => {
       await settle();
       expect(rows()).toEqual(['cus_grace']);
       expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+    });
+
+    // The orders read again can name a customer and then none.
+    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(connector, context, true, true, noSignOut, none),
+      { initialProps: { none: noCustomers } });
+    const noSignOut = () => {};
+
+    it('does not repeat a failed read when the orders name nobody once more', async () => {
+      searchCustomersPage.mockRejectedValue(new Error('Down'));
+      const { rerender } = hook(true);
+      await settle();
+      for (const none of [false, true]) { rerender({ none }); await settle(); }
+      expect(asked()).toEqual([['', 1]]);
+    });
+
+    it('reads no second page by itself when the list read the first', async () => {
+      searchCustomersPage.mockResolvedValue({ customers: people(1, 20) });
+      const { result, rerender } = hook(false);
+      await act(async () => result.current.onEndReached?.());
+      rerender({ none: true });
+      await settle();
+      expect(asked()).toEqual([['', 1]]);
     });
 
     it('reads nothing offline and once when the connection is back', async () => {
@@ -500,6 +539,8 @@ describe('Orders Customer pill search', () => {
       await fill();
       expect(rows()).toEqual(['cus_grace']);
       typeQuery('');
+      // Asked before the list reports anything: back to Guest alone it may report nothing.
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
       // The end reported while that read is on its way asks nothing more.
       fireEvent.scroll(screen.getByTestId('order-filter-customer-list'));
       await fill();
