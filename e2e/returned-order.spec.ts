@@ -2,8 +2,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { adminToken, backend, closeOrderDetail, expectSalesSynced, fulfilWebOrder, inventoryLevel, openArea, placeWebOrder, refundInModal, sellBySku,
   setInventoryLevel, signIn, test } from './helpers';
 
-// TallyUI 6.62.0: an order read from Medusa after a return shows what was sold, on the sheet, on its reprint and in Reports.
-// Medusa's own line totals cover only the units not returned, so before that a returned order read 0.00. E2E-1 is €2.00;
+// Since TallyUI 6.62.0 an order read from Medusa after a return shows what was sold, on the sheet, on its reprint and in
+// Reports. Medusa's own line totals cover only the units not returned: a fully returned order read 0.00. E2E-1 is €2.00;
 // Denmark's rate is 25 %: €2.50 with the tax added, and €2.00 (€0.40 of it tax) with the tax in the price. Each test puts
 // the price preferences and E2E-1's stock back.
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -61,7 +61,7 @@ async function expectSoldFigures(page: Page, sheet: Locator, sold: { total: stri
   await expect(receipt).toHaveCount(0);
 }
 
-/** The Online amount and count of the Where sold sheet, once the store's orders are read. */
+/** The Online amount of the Where sold sheet, once the store's orders are read. */
 async function onlineShown(page: Page): Promise<number> {
   await expect(page.getByTestId('card-refunds')).toBeVisible();
   await expect(page.getByTestId('reports-refunds-reading')).toHaveCount(0);
