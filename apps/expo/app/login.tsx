@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type TextInput, View } from 'react-native';
-import { IconButton, Input, InputField, XIcon } from '@tallyui/components';
+import { IconButton, Input, InputField, XIcon } from '../lib/first-screen';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack } from 'expo-router';

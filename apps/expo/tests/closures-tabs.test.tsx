@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { closureContext } from '../components/register-close';
 import { rememberApprover } from '../lib/approval';
 import { rememberCashierName } from '../lib/cashiers';
@@ -312,5 +312,46 @@ describe('Closures tabs and the open session row', () => {
     await waitFor(() => expect(screen.queryByTestId('closures-open-session')).toBeNull());
     expect(screen.getByTestId('closure-row-c1')).toBeTruthy();
     expect(screen.getByTestId('closures-count').textContent).toBe('1 session');
+  });
+
+  const cashierMenu = () => screen.getAllByTestId(/^closures-cashier-option-/).map((option) => option.textContent);
+
+  it('offers the opener before any closure, and choosing them keeps the open session listed', async () => {
+    rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Diaz');
+    await mountClosures();
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    expect(cashierMenu()).toEqual(['All cashiers', 'Ana Diaz']);
+    fireEvent.click(screen.getByTestId('closures-cashier-option-ana@store.test'));
+    await waitFor(() => expect(screen.getByTestId('closures-cashier').textContent).toBe('Ana Diaz'));
+    expect(screen.getByTestId('closures-open-session-detail').textContent).toContain(' · Ana Diaz · 2 sales');
+    expect(screen.getByTestId('closures-count').textContent).toBe('1 session');
+  });
+
+  it('offers an opener who also closed once, in name order, whoever is chosen', async () => {
+    const closures = registerCollections(store.orders).closures;
+    await closures.insert(closure({ closed_by: 'user-2', breakdowns: { closed_by_name: 'Ben' } }));
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    expect(cashierMenu()).toEqual(['All cashiers', 'ana@store.test', 'Ben']);
+    fireEvent.click(screen.getByTestId('closures-cashier-option-user-2'));
+    await waitFor(() => expect(screen.queryByTestId('closures-open-session')).toBeNull());
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    expect(cashierMenu()).toEqual(['All cashiers', 'ana@store.test', 'Ben']);
+    await closures.insert(closure({ id: 'c2', number: 2, closed_by: 'ana@store.test', breakdowns: { closed_by_name: 'Ana Diaz' } }));
+    await waitFor(() => expect(cashierMenu()).toEqual(['All cashiers', 'Ana Diaz', 'Ben']));
+  });
+
+  it.each([['Ana Diaz', 'Ana Diaz'], [null, 'ana@store.test']])('a chosen cashier who left the list (remembered as %s) reads as %s', async (name, shown) => {
+    if (name) rememberCashierName(localStorage, baseUrl, 'ana@store.test', name);
+    const view = await mountClosures();
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    fireEvent.click(screen.getByTestId('closures-cashier-option-ana@store.test'));
+    openRegister(null);
+    view.rerender(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    expect(await screen.findByTestId('closures-empty')).toBeTruthy();
+    expect(screen.getByTestId('closures-cashier').textContent).toBe(shown);
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    expect(cashierMenu()).toEqual(['All cashiers', shown]);
   });
 });

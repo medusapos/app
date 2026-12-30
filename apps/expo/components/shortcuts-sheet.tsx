@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon } from '../lib/first-screen';
 import { chordLabel, otherOverlayOpen, runShortcut, SHORTCUTS, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(`${navigator.platform} ${navigator.userAgent}`);

@@ -326,6 +326,15 @@ describe('formatLogLine', () => {
     expect(formatLogLine({ ...entry({ a: 1 }), count: 3 })).toBe(head + ' {"a":1} (×3)');
   });
 
+  it('gives the last time after a repeat count, and none for an event that happened once', () => {
+    const head = '2026-11-26T09:30:00.000Z WARN [sale] save failed';
+    const lastSeen = Date.UTC(2026, 11, 29, 14, 5, 9);
+    expect(formatLogLine({ ...entry(), count: 3, lastSeen })).toBe(head + ' (×3, last 2026-12-29T14:05:09.000Z)');
+    expect(formatLogLine({ ...entry({ a: 1 }), count: 3, lastSeen })).toBe(head + ' {"a":1} (×3, last 2026-12-29T14:05:09.000Z)');
+    expect(formatLogLine({ ...entry(), count: 1, lastSeen })).toBe(head);
+    expect(formatLogLine({ ...entry(), lastSeen })).toBe(head);
+  });
+
   it('cyclic data is unserialisable, and long data is cut to 1000 characters', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;

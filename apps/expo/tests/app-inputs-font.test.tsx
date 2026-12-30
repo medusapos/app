@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FontProvider } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import LoginScreen from '../app/login';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { CustomerEditor } from '../components/customer-editor';
 import { AppFontProvider } from '../components/font-choice';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';

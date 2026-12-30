@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthPage, useHealthOverview } from '../components/health-section';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import * as collections from '../lib/health-collections';
+import { logTime } from '../lib/health-logs';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import * as logging from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
@@ -322,6 +323,33 @@ describe('Store health pages', () => {
     const repeated = within(lines[1]!);
     expect(repeated.getByTestId('settings-health-log-scope').textContent).toBe('sale');
     expect(repeated.getByTestId('settings-health-log-count').textContent).toBe('×3');
+  });
+
+  it.each([768, 390])('shows when a repeated event last happened beside its count at width %i', async width => {
+    setWindowWidth(width);
+    const now = new Date(2026, 11, 29, 14, 6).getTime();
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const first = new Date(2026, 11, 27, 9, 0).getTime();
+    const today = new Date(2026, 11, 29, 14, 5).getTime();
+    const earlier = new Date(2026, 11, 28, 16, 30).getTime();
+    const entry = { level: 'warn', scope: 'sale', message: 'Sync delayed', timestamp: first } as const;
+    // Oldest first; the list shows them newest first.
+    vi.spyOn(logging, 'recentLogs').mockReturnValue([
+      { ...entry, count: 1, lastSeen: today }, { ...entry, count: 4 },
+      { ...entry, count: 2, lastSeen: earlier }, { ...entry, count: 3, lastSeen: today },
+    ]);
+    await mount();
+    expect(!!screen.queryByTestId('settings-health-logs-header')).toBe(width === 768);
+    const lines = screen.getAllByTestId('settings-health-log-line');
+    const last = lines.map(line => within(line).queryByTestId('settings-health-log-last'));
+    expect(last.map(node => node?.textContent)).toEqual(
+      [`last ${logTime(today, now)}`, `last ${logTime(earlier, now)}`, undefined, undefined]);
+    expect(last[0]!.textContent).not.toContain('29');
+    expect(last[1]!.textContent).toContain('28');
+    const badge = within(lines[0]!).getByTestId('settings-health-log-count').parentElement!;
+    expect(badge.nextElementSibling).toBe(last[0]);
+    expect(classes(badge.parentElement!)).toContain('flex-wrap');
+    for (const line of lines) expect(within(line).getByTestId('settings-health-log-time').textContent).toBe(logTime(first, now));
   });
 
   it('groups both numbers in the log footer', async () => {

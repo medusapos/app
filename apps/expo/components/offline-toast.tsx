@@ -1,7 +1,7 @@
 // v2's amber "Device went offline" toast on the Sale screen (DEMO-PARITY row 19).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { AlertTriangleIcon, Button, Text, Toast, ToastClose, ToastDescription, ToastTitle } from '@tallyui/components';
+import { AlertTriangleIcon, Button, Text, Toast, ToastClose, ToastDescription, ToastTitle } from '../lib/first-screen';
 import type { SyncState } from '../lib/use-replicated-products';
 import { CheckCircleIcon } from './customer-saved-toast';
 

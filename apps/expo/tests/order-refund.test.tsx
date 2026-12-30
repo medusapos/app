@@ -15,6 +15,7 @@ import {
   type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { outcomeMessage } from '../components/order-refund-dialog';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
@@ -155,6 +156,10 @@ it('restarts the refund toast timeout, dismisses the text, and clears the timer 
     unmount();
     expect(vi.getTimerCount()).toBe(timers);
   } finally { vi.useRealTimers(); }
+});
+
+it('shows the message of a refund that was not sent because of another refund', () => {
+  expect(outcomeMessage({ kind: 'refunded_since', message: 'This refund was not sent.' })).toBe('This refund was not sent.');
 });
 
 describe('Refund tax by rate (X3, ADR-097)', () => {

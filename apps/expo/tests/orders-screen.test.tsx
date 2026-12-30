@@ -17,7 +17,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useOutstandingSales } from '../lib/outstanding-sales';
 import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
 import { formatOrderDate, formatShortDay } from '../lib/format-date';
-import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
+import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../components/orders-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { orderPillIcon } from '../components/filter-chip-icons';
 import { OrdersTable } from '../components/orders-table';

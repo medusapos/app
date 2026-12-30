@@ -20,6 +20,17 @@ const mount = (options = () => lists) => render(<>
   <AddQuickFilter options={options} onAdd={onAdd} matchNames={matchNames} /><PortalHost />
 </>);
 
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+function classes(node: Element): string[] {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 beforeEach(() => { matchNames.mockImplementation((filters) => filters.collection === 'any' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -108,6 +119,19 @@ it('waits for a category even with On sale set and saves the named conditions on
   expect(onAdd).toHaveBeenCalledTimes(1);
   expect(onAdd).toHaveBeenCalledWith('Sale drinks', { categoryId: 'drinks', onSale: true, tag: null, collection: null }, undefined, undefined);
   expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
+});
+
+it('keeps the preview of a long name inside the dialog, on one line', () => {
+  mount(); open(); click('quick-filter-start-scratch');
+  const long = 'n'.repeat(80);
+  typeName(long);
+  const preview = get('add-quick-filter-preview');
+  const text = preview.firstElementChild!;
+  const { whiteSpace, textOverflow, overflowX } = getComputedStyle(text);
+  expect(preview.textContent).toBe(long);
+  expect([whiteSpace, textOverflow, overflowX]).toEqual(['nowrap', 'ellipsis', 'hidden']);
+  expect(classes(preview)).toContain('max-w-full');
+  expect(classes(text)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
 });
 
 it('adds Low stock with only a stock sort and disables it in the usual order', () => {

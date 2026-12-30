@@ -1,8 +1,9 @@
+import { useMemo, useSyncExternalStore } from 'react';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
 import type { MedusaAdminPage } from './medusa-admin';
-import { NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
+import { defaultStorage, NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
 
 export type StoreSettings = {
@@ -15,8 +16,9 @@ export type StoreSettings = {
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
 
-export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number]): string {
-  return `${rate !== undefined ? `${rate}%` : '—'}${isDefault ? ' · Default' : ''}`;
+// For the screen only: `locale` gives the till's decimal sign.
+export function formatTaxRate({ rate, isDefault }: NonNullable<StoreSettings['taxRates']>[number], locale: string): string {
+  return `${rate !== undefined ? `${rate.toLocaleString(locale, { maximumFractionDigits: 4, useGrouping: false })}%` : '—'}${isDefault ? ' · Default' : ''}`;
 }
 
 // A tax row's words: the store's name for the rate with its percent, or the name alone when it already has one.
@@ -124,6 +126,18 @@ function isStrings(value: unknown): value is Record<string, string> {
 }
 const isPpm = (rate: unknown) => typeof rate === 'number' && Number.isSafeInteger(rate) && rate >= 0;
 
+/** The tax rates of the shop's country, the default first; undefined when the read fails or its answer has no list. */
+export async function fetchTaxRates(session: Session, countryCode: string, fetchImpl = globalThis.fetch): Promise<StoreSettings['taxRates']> {
+  try {
+    const response = await fetchImpl(`${session.baseUrl}/admin/tax-regions?country_code=${encodeURIComponent(countryCode)}&limit=1000&fields=id,country_code,province_code,*tax_rates`, { headers: authHeaders(session.token) });
+    const body: unknown = response.ok && await response.json();
+    const country = isRecord(body) && Array.isArray(body.tax_regions) ? body.tax_regions.find((entry) => isRecord(entry) && entry.province_code === null) : undefined;
+    return !isRecord(country) || !Array.isArray(country.tax_rates) ? undefined : country.tax_rates.flatMap((entry) => isRecord(entry) && typeof entry.name === 'string' && entry.name
+      ? [{ name: entry.name, ...(Number.isFinite(entry.rate) && { rate: entry.rate as number }), isDefault: entry.is_default === true }] : [])
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  } catch { return undefined; }
+}
+
 export async function fetchStoreSettings(session: Session, fetchImpl = globalThis.fetch): Promise<StoreSettings> {
   async function request(path: string): Promise<Record<string, unknown>> {
     let response: Response;
@@ -201,17 +215,8 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
       return [{ id: entry.id, name: entry.name, ...(typeof increment === 'string' && { cashRoundingIncrement: increment }) }];
     });
   } catch {}
-  let taxRates: StoreSettings['taxRates'];
   // Tax rate names for the country, likewise display only and never blocking.
-  try {
-    const body = await request(`/admin/tax-regions?country_code=${encodeURIComponent(countryCode)}&limit=1000&fields=id,country_code,province_code,*tax_rates`);
-    const country = Array.isArray(body.tax_regions) ? body.tax_regions.find((entry) => isRecord(entry) && entry.province_code === null) : undefined;
-    if (isRecord(country) && Array.isArray(country.tax_rates)) {
-      const rates = country.tax_rates.flatMap((entry) => isRecord(entry) && typeof entry.name === 'string' && entry.name
-        ? [{ name: entry.name, ...(Number.isFinite(entry.rate) && { rate: entry.rate as number }), isDefault: entry.is_default === true }] : []);
-      taxRates = [...rates.filter((rate) => rate.isDefault), ...rates.filter((rate) => !rate.isDefault)];
-    }
-  } catch {}
+  const taxRates = await fetchTaxRates(session, countryCode, fetchImpl);
   // The tax rate names here are for display only; the cart's tax, tax inclusivity and the sale currency still come
   // from TallyUI's store settings (TV4).
   return {
@@ -303,8 +308,22 @@ export function loadCachedPricing(storage: SessionStorage | null, baseUrl: strin
 
 export function saveCachedPricing(storage: SessionStorage | null, baseUrl: string, settings: PricingSettings): void {
   try { storage?.setItem(PRICING_PREFIX + baseUrl, JSON.stringify(settings)); } catch { /* Web storage may be unavailable. */ }
+  notifyStored();
 }
 
 export function saveCachedSettings(storage: SessionStorage | null, baseUrl: string, settings: StoreSettings): void {
   try { storage?.setItem(CACHE_PREFIX + baseUrl, JSON.stringify(settings)); } catch { /* Web storage may be unavailable. */ }
+  notifyStored();
+}
+
+const storedListeners = new Set<() => void>();
+// After the current work: the gate also stores from inside a state update, where no other screen may be told.
+const notifyStored = () => void Promise.resolve().then(() => { for (const listener of [...storedListeners]) listener(); });
+const subscribeStored = (listener: () => void) => { storedListeners.add(listener); return () => { storedListeners.delete(listener); }; };
+
+/** This store's stored settings and pricing, followed while the screen is open: only a changed text of its own renders again. */
+export function useStoredSettings(baseUrl: string) {
+  const read = () => { try { return JSON.stringify([CACHE_PREFIX, PRICING_PREFIX].map((prefix) => defaultStorage()?.getItem(prefix + baseUrl))); } catch { return ''; } };
+  const texts = useSyncExternalStore(subscribeStored, read, read);
+  return useMemo(() => ({ settings: loadCachedSettings(defaultStorage(), baseUrl), pricing: loadCachedPricing(defaultStorage(), baseUrl) }), [texts, baseUrl]);
 }

@@ -7,7 +7,7 @@ import { useStoreTerminal } from '../lib/card-reader';
 import { loadSession, login, saveSession } from '../lib/session';
 import { saveCachedPricing } from '../lib/store-settings';
 import { SessionProvider, useSession } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
@@ -180,6 +180,8 @@ describe('Settings › Card readers', () => {
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-card-readers'));
     await screen.findByTestId('settings-payment-provider-pp_system_default');
+    // The payment methods can be listed before the plugin's contract is read, which the card readers also wait for.
+    await waitFor(() => expect(screen.queryByTestId('settings-card-readers-loading')).toBeNull());
     expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-update')).toBeNull();
     expect(screen.queryByTestId(/^settings-card-readers-(loading|read-failed|read-retry)$/)).toBeNull();
@@ -442,6 +444,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     vi.stubGlobal('fetch', terminalStore(null));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.getByTestId('settings-card-readers-failed').getAttribute('role')).toBe('alert');
     expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
     expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();

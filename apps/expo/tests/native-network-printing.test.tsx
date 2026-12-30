@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import { addPrinterProfileCollection, useStoreSettings, type PosOrder, type PrinterProfile } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { PrintersGroup } from '../components/printers-group';
 import { useOutboxContext, useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';

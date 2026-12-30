@@ -139,6 +139,35 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(receipt.getByLabelText(`Total: ${formatMoney({ amount: 800, currency: 'EUR' })}`)).toBeTruthy();
   });
 
+  // 1 of 3 units (€2.00 and 25 % tax each) came back: Medusa's live figures cover 2, the payment stays whole.
+  it.each([['another till\'s sale', 'pos_sale_1'], ['a web order', undefined]])('%s with a return changes to the sold figures when the reread arrives, on the open sheet and its open reprint', async (_, clientOrderId) => {
+    const rate = { code: 'DK25', ratePpm: 250_000 };
+    const line = { id: 'hat', name: 'Hat', quantity: 3, subtotalMinor: 400, subtotalTaxMinor: 100, totalMinor: 400, taxMinor: 100, taxLines: [{ ...rate, amountMinor: 100 }] };
+    const listed = storeOrder({ clientOrderId, lines: [line], taxLines: [{ label: 'VAT', ...rate, amountMinor: 100 }], taxMinor: 100, totalMinor: 500,
+      payments: [{ method: 'pp_system_default', amountMinor: 750 }], refunds: [{ id: 'ref_1', amountMinor: 250 }] });
+    const reread = { ...listed, lines: [{ ...line, soldTotalMinor: 600, soldTaxMinor: 150, returnedQuantity: 1, taxLines: [{ ...rate, amountMinor: 150 }] }] };
+    const onClose = vi.fn();
+    // Before the reread arrives the screen passes the list copy itself.
+    const shown = (refundOrder: StoreOrder) => <SessionProvider><StoreOrderDetailSheet order={listed} refundOrder={refundOrder} onClose={onClose}
+      formatDate={formatDate} /><PortalHost /></SessionProvider>;
+    const expectSheet = async (lineTotal: string, tax: string, total: string) => {
+      expect((await screen.findByTestId('order-detail-line-total-0')).textContent).toBe(lineTotal);
+      expect(screen.getByTestId('order-detail-tax').textContent).toContain(tax);
+      expect(screen.getByTestId('order-detail-total').textContent).toContain(total);
+    };
+    const { rerender } = render(shown(listed));
+    await expectSheet('€4.00', '€1.00', '€5.00');
+    rerender(shown(reread));
+    await expectSheet('€6.00', '€1.50', '€7.50');
+    rerender(shown(listed));
+    const receipt = await openReceipt();
+    expect(receipt.getByLabelText('Total: €5.00')).toBeTruthy();
+    rerender(shown(reread));
+    expect(receipt.getByLabelText('Total: €7.50')).toBeTruthy();
+    expect(receipt.getByLabelText('VAT 25%: €1.50')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("a web order paid by Medusa's manual provider reprints Manual payment", async () => {
     render(sheet(storeOrder({ clientOrderId: undefined, payments: [{ method: 'pp_system_default', amountMinor: 1200 }] })));
     const receipt = await openReceipt();

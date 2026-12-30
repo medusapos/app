@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, type CustomerAddress } from '@tallyui/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import CustomersScreen from '../app/customers';
+import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
 import { CustomerEditor } from './customer-editor';
 
@@ -124,6 +124,54 @@ describe('CustomerEditor billing', () => {
     }
   });
 
+  describe('when the network returns', () => {
+    const network = (state: 'online' | 'offline') => act(async () => { window.dispatchEvent(new Event(state)); });
+    /** Opens Ada online and drops the connection before the addresses answer with `error`. */
+    async function failOffline(error: Error) {
+      const read = Promise.withResolvers<{ billing?: CustomerAddress }>();
+      const load = vi.fn(() => read.promise);
+      render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={vi.fn()} />);
+      await network('offline');
+      await act(async () => { read.reject(error); });
+      expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      return load;
+    }
+
+    it('reads failed addresses again once per return, keeping what was typed and a second failure', async () => {
+      const load = await failOffline(new Error('offline'));
+      changeForm('First name', 'Augusta');
+      changeForm('email@example.com', 'augusta@example.com');
+      changeForm('Phone number', '+44 2');
+      await network('online');
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect(screen.getByTestId('customer-addresses-retry')).toBeTruthy();
+      load.mockResolvedValue({ billing: stored });
+      await network('offline');
+      expect(load).toHaveBeenCalledTimes(2);
+      await network('online');
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(input('City').value).toBe('London');
+      expect(screen.queryByText(BILLING_LOAD_FAILED)).toBeNull();
+      for (const typed of ['Augusta', 'augusta@example.com', '+44 2']) expect(screen.getByDisplayValue(typed)).toBeTruthy();
+    });
+
+    it('does not repeat a read refused because of the sign-in', async () => {
+      const load = await failOffline(new ConnectorUnauthorizedError('expired', 401));
+      await network('online');
+      expect(load).toHaveBeenCalledOnce();
+    });
+
+    it.each(['loaded', 'loading'])('reads nothing for addresses that are %s', async (state) => {
+      const { load, settle } = deferredLoad({ billing: stored });
+      render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={vi.fn()} />);
+      if (state === 'loaded') await settle();
+      await network('offline');
+      await network('online');
+      expect(load).toHaveBeenCalledOnce();
+    });
+  });
+
   it('sends the new billing address with trimmed names and an uppercase country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const loadAddresses = vi.fn();
@@ -195,7 +243,7 @@ describe('CustomerEditor billing', () => {
       const save = vi.fn().mockResolvedValue(undefined);
       const onUnauthorized = vi.fn();
       render(<CustomerEditor customer={ada} save={save} onUnauthorized={onUnauthorized} loadAddresses={async () => { throw error; }} />);
-      expect(await screen.findByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect((await screen.findByText(BILLING_LOAD_FAILED)).getAttribute('role')).toBe('alert');
       expect(input('Address line 1').readOnly).toBe(true);
       changeForm('Phone number', '123');
       await submit();

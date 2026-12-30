@@ -37,9 +37,9 @@ import { loadProductSettings } from '../lib/product-settings';
 import { DEFAULT_FILTER_BAR_ORDER } from '../lib/filter-bar-order';
 import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { runShortcut, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { AppFrame } from '../components/app-frame';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { useOutstandingSales } from '../lib/outstanding-sales';
 import { OutboxStrip, StoreRefused } from '../components/store-refused';
@@ -639,7 +639,7 @@ describe('ProductsScreen catalogue', () => {
       state: 'offline', error: 'Failed to fetch',
     }));
     await mount();
-    expect(screen.getByText('Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
+    expect(screen.getByText('Offline · cached catalogue · 2 products')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
       .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Apple', 'Zebra', 'Sync products', 'Customer: Guest', 'Add to cart', 'Cart settings']);
@@ -2773,6 +2773,56 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
   });
 });
 
+// A cashier can't act on "Failed to fetch": the status line says what it means, and the console keeps the error.
+describe('ProductsScreen status line after a failed update', () => {
+  const statusLine = () => screen.getByTestId('catalogue-status-row').textContent;
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { warn.mockRestore(); });
+
+  it.each([
+    ['connecting', 'Connecting'],
+    ['syncing', 'Syncing'],
+    ['synced', "Couldn't update"],
+    ['error', "Couldn't update"],
+    ['offline', 'Offline · cached catalogue'],
+  ] as const)('%s with an error reads "%s", then the counts, on a desktop and a phone', async (state, words) => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, error: 'HTTP 500', unlisted: { count: 2, stale: true } }));
+    const view = await mount();
+    expect(statusLine()).toBe(`${words} · 0 products · 2 not sold in this channel (last check failed)`);
+    expect(statusLine()).not.toContain('HTTP 500');
+    view.unmount();
+    setWindowWidth(390, 844);
+    await mount();
+    expect(statusLine()).toBe(`${words} · 0 products`);
+    expect(statusLine()).not.toContain('HTTP 500');
+  });
+
+  it('still says "Sync error" when the update failed without an error text', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'error' }));
+    await mount();
+    expect(statusLine()).toBe('Sync error · 0 products');
+  });
+
+  it('writes each new error to the console once, and the same one again only after a good update', async () => {
+    const written = () => warn.mock.calls.filter((call: unknown[]) => call[0] === "The catalogue couldn't be updated:").map((call: unknown[]) => call[1]);
+    const view = await mount();
+    const show = async (over: Partial<Replicated>) => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated(over));
+      await act(async () => { view.rerender(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>); });
+    };
+    expect(written()).toEqual([]);
+    await show({ state: 'offline', error: 'Failed to fetch' });
+    await show({ state: 'syncing', error: 'Failed to fetch' });
+    expect(written()).toEqual(['Failed to fetch']);
+    await show({ state: 'error', error: 'HTTP 500' });
+    expect(written()).toEqual(['Failed to fetch', 'HTTP 500']);
+    await show({});
+    await show({ state: 'error', error: 'HTTP 500' });
+    expect(written()).toEqual(['Failed to fetch', 'HTTP 500', 'HTTP 500']);
+  });
+});
+
 // v2's header "● Offline": the browser's offline event shows it at once, before any pull fails.
 describe('ProductsScreen network offline header', () => {
   const setOnLine = (value: boolean) => Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => value });
@@ -4780,18 +4830,19 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
-  it('keeps the offline label and error before the phone search count', async () => {
+  it('keeps the offline label before the phone search count', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline', error: 'Failed to fetch',
       products: [{ id: 'apple', title: 'Apple', status: 'published',
         variants: [{ id: 'apple-one', title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }] }] }));
     await mountPhone();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Zebra' } });
-    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Offline · cached catalogue · Failed to fetch · 0 products');
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Offline · cached catalogue · 0 products');
   });
 
   it.each([
     [{ state: 'offline' as const }, 'Offline · cached catalogue · 0 products'],
-    [{ state: 'synced' as const, error: 'Failed to fetch' }, 'Up to date · Failed to fetch · 0 products'],
+    [{ state: 'synced' as const }, '0 products'],
+    [{ state: 'synced' as const, error: 'Failed to fetch' }, "Couldn't update · 0 products"],
   ])('keeps the status beside the phone search count for %o', async (state, text) => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ ...state, products: [] }));
     await mountPhone();
@@ -5518,6 +5569,29 @@ describe('ProductsScreen sale filter pills', () => {
         .toEqual(DEFAULT_FILTER_BAR_ORDER.map((id) => `product-settings-filter-bar-${id}`));
       fireEvent.click(sheet.getByTestId('filter-bar-close'));
       expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
+    });
+
+    it('lists the quick filters, and Remove from bar in one\'s Edit sheet takes it off the bar and the sheet', async () => {
+      const storageKey = 'medusapos.saved-filter-buttons.https://store.test';
+      localStorage.setItem(storageKey, JSON.stringify([{ id: 'one', name: 'Organic deals', filters: { onSale: true, tag: 'ptag_organic' } },
+        { id: 'two', name: 'Apples', filters: {}, search: 'apple' }]));
+      await mount();
+      const press = async (id: string, shows: string) => {
+        fireEvent.click(screen.getByTestId(id));
+        await waitFor(() => expect(screen.getByTestId(shows)).toBeTruthy());
+      };
+      await press('product-settings-button', 'product-settings-customise-filter-bar');
+      await press('product-settings-customise-filter-bar', 'filter-bar-quick-1');
+      expect(screen.getByTestId('filter-bar-quick-0').getAttribute('aria-label')).toBe('Organic deals, On Sale · Organic');
+      await press('filter-bar-quick-0', 'edit-quick-filter-remove');
+      await press('edit-quick-filter-remove', 'delete-quick-filter-confirm');
+      fireEvent.click(screen.getByTestId('delete-quick-filter-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('filter-bar-quick-1')).toBeNull());
+      expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
+      expect(screen.getByTestId('filter-bar-quick-0').getAttribute('aria-label')).toBe('Apples, “apple”');
+      expect(screen.getByTestId('saved-filter-0').textContent).toBe('Apples');
+      expect(screen.queryByTestId('saved-filter-1')).toBeNull();
+      expect(JSON.parse(localStorage.getItem(storageKey)!).map(({ id }: { id: string }) => id)).toEqual(['two']);
     });
 
     it('draws the bar and the sheet rows in the stored order', async () => {

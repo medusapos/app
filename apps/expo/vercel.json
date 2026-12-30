@@ -3,45 +3,26 @@
   "installCommand": "bash ../../scripts/vercel-install.sh",
   "buildCommand": "EXPO_PUBLIC_MEDUSA_URL=https://demo-api.medusapos.com CI=1 pnpm run build:web && bash ../../scripts/check-web-bundle.sh dist",
   "outputDirectory": "dist",
-  "redirects": [
+  "routes": [
+    { "src": "/", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "status": 307, "headers": { "Location": "/demo" } },
     {
-      "source": "/",
-      "destination": "/demo",
-      "permanent": false,
-      "has": [{ "type": "host", "value": "demo.medusapos.com" }]
-    }
-  ],
-  "rewrites": [
-    { "source": "/robots.txt", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "destination": "/robots-demo.txt" },
-    { "source": "/robots.txt", "has": [{ "type": "host", "value": "app.medusapos.com" }], "destination": "/robots-app.txt" },
-    { "source": "/sitemap.xml", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "destination": "/sitemap-demo.xml" },
-    { "source": "/((?!_expo/|assets/|sqlite/|scanner/|robots\\.txt$|sitemap\\.xml$).*)", "destination": "/index.html" }
-  ],
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: http://localhost:* http://127.0.0.1:*; connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://*:80/StarWebPRNT/SendMessage http://*:80/cgi-bin/epos/service.cgi http://*:8008/StarWebPRNT/SendMessage http://*:8008/cgi-bin/epos/service.cgi; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
-        },
-        { "key": "Referrer-Policy", "value": "no-referrer" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Permissions-Policy", "value": "camera=(self), microphone=(), geolocation=()" }
-      ]
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: http://localhost:* http://127.0.0.1:*; connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://*:80/StarWebPRNT/SendMessage http://*:80/cgi-bin/epos/service.cgi http://*:8008/StarWebPRNT/SendMessage http://*:8008/cgi-bin/epos/service.cgi; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Permissions-Policy": "camera=(self), microphone=(), geolocation=()"
+      },
+      "continue": true
     },
-    {
-      "source": "/_expo/static/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
-      ]
-    },
-    {
-      "source": "/demo",
-      "has": [{ "type": "host", "value": "demo.medusapos.com" }],
-      "headers": [
-        { "key": "Link", "value": "<https://demo.medusapos.com/demo>; rel=\"canonical\"" }
-      ]
-    }
+    { "src": "/demo", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "headers": { "Link": "<https://demo.medusapos.com/demo>; rel=\"canonical\"" }, "continue": true },
+    { "handle": "filesystem" },
+    { "src": "/robots\\.txt", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "dest": "/robots-demo.txt", "check": true },
+    { "src": "/robots\\.txt", "has": [{ "type": "host", "value": "app.medusapos.com" }], "dest": "/robots-app.txt", "check": true },
+    { "src": "/sitemap\\.xml", "has": [{ "type": "host", "value": "demo.medusapos.com" }], "dest": "/sitemap-demo.xml", "check": true },
+    { "src": "/(?:(?:_expo|assets|fonts|sqlite|scanner)/.*|[^/]*\\.(?:css|js|wasm))", "status": 404, "headers": { "Cache-Control": "no-store" } },
+    { "src": "/(?!robots\\.txt$|sitemap\\.xml$).*", "dest": "/index.html", "check": true },
+    { "handle": "hit" },
+    { "src": "/_expo/static/(.*)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "continue": true, "important": true }
   ]
 }

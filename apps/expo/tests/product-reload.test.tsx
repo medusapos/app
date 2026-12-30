@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { router } from 'expo-router';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
 let productId: string | string[] | undefined;
 let variantId: string | string[] | undefined;
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
   useLocalSearchParams: () => ({ productId, variantId }), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));

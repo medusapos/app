@@ -16,7 +16,30 @@ export function OpenOrdersStrip({ sales, currency, listOpen, position = 'bottom'
 }) {
   const [overflowing, setOverflowing] = useState(false);
   useEffect(() => { if (!overflowing && listOpen) onListOpenChange(false); }, [overflowing, listOpen, onListOpenChange]);
-  return <View className="flex-row items-stretch">
+  const strip = useRef<View>(null);
+  const wasOpen = useRef(listOpen);
+  const given = useRef<HTMLElement | null>(null); // The tab the closing list gave the focus to, while it may still move along.
+  const currentId = sales.find((sale) => sale.current)?.id;
+  // v2's closeList (pos/cart/tabs.tsx): the closed list takes the focused row with it, so the current tab gets the focus.
+  // A picked sale comes on screen later, after a blank cart: the focus follows by way of + until that sale's tab has it.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const closed = wasOpen.current && !listOpen;
+    const tab = given.current;
+    wasOpen.current = listOpen;
+    given.current = null;
+    const active = document.activeElement;
+    const unheld = !active || active === document.body;
+    const follows = !listOpen && !!tab && (active === tab || (unheld && !tab.isConnected));
+    if (!(closed ? unheld : follows)) return;
+    const next = (strip.current as unknown as HTMLElement | null)?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    next?.focus({ preventScroll: true });
+    if (next && (closed || currentId === undefined)) given.current = next;
+  }, [listOpen, currentId]);
+  // A window that loses the focus keeps its active element; React sends no blur for a tab it removes itself.
+  const onBlur = () => { if (given.current && document.activeElement !== given.current) given.current = null; };
+  const pressed = () => { given.current = null; if (listOpen) onListOpenChange(false); };
+  return <View ref={strip} onBlur={Platform.OS === 'web' ? onBlur : undefined} className="flex-row items-stretch">
     {overflowing && <Pressable testID="open-orders-count" accessibilityRole="button"
       accessibilityLabel={`Open orders (${sales.length})`} accessibilityState={{ expanded: listOpen }}
       onPress={() => onListOpenChange(!listOpen)} className="h-14 justify-center border-t border-r border-border bg-card px-3">
@@ -24,9 +47,9 @@ export function OpenOrdersStrip({ sales, currency, listOpen, position = 'bottom'
     </Pressable>}
     <View className="min-w-0 flex-1">
       <OpenSaleTabs sales={sales} currency={currency} onOverflowChange={setOverflowing}
-        onSelect={(id) => { if (listOpen) onListOpenChange(false); onSelect(id); }}
-        onNew={() => { if (listOpen) onListOpenChange(false); onNew(); }}
-        onNewWhenBlank={() => { if (listOpen) onListOpenChange(false); }} />
+        onSelect={(id) => { pressed(); onSelect(id); }}
+        onNew={() => { pressed(); onNew(); }}
+        onNewWhenBlank={pressed} />
     </View>
   </View>;
 }

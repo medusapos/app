@@ -1,5 +1,5 @@
 import { Pressable } from 'react-native';
-import { Avatar } from '@tallyui/components';
+import { Avatar } from '../lib/first-screen';
 
 /** v2's account avatar, the Sale's header button and every area's: it opens the Sale's user sheet. */
 export function AccountButton({ displayName, initials, onPress, testID }: {

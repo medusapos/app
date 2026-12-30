@@ -5,7 +5,7 @@ import type { Tender } from '@tallyui/components';
 import type { PosOrder } from '@tallyui/pos';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { TenderBackStep } from '../components/tender-back-step';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';

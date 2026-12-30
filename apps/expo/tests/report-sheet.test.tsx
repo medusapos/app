@@ -154,3 +154,37 @@ it('at 599 px still shows phone rows without a table', () => {
   expect(screen.queryByRole('columnheader')).toBeNull();
   expect(within(screen.getByTestId('report-sheet-row')).getByText(productDetail)).toBeTruthy();
 });
+
+const refunds: ReportPanel = {
+  ...base, card: 'refunds', title: 'Refunds',
+  columns: [{ label: 'Refunds', align: 'left' }, { label: 'Orders', align: 'right' }, { label: 'Amount', align: 'right' }],
+  rows: [['Refunds', '1', '€5.00']],
+};
+
+it.each([390, 1024])('at %i px says above its own rows that the refunds could not be read, and offers Try again', (width) => {
+  viewport.width = width;
+  const onRetryRefunds = vi.fn();
+  render(<><ReportSheet {...props} panel={refunds} onRetryRefunds={onRetryRefunds} /><PortalHost /></>);
+  const text = screen.getByTestId('report-sheet-refunds-unread');
+  const button = screen.getByTestId('report-sheet-refunds-retry');
+  expect(text.textContent).toBe("Refunds couldn't be read from the store.");
+  expect(text.getAttribute('role')).toBe('alert');
+  expect(text.nextElementSibling).toBe(button);
+  expect(button.textContent).toBe('Try again');
+  expect(button.compareDocumentPosition(screen.getByTestId('report-sheet-row')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(button);
+  expect(onRetryRefunds).toHaveBeenCalledOnce();
+});
+
+it('without rows puts Try again below the one sentence', () => {
+  const empty = "Refunds couldn't be read from the store.";
+  render(<><ReportSheet {...props} panel={{ ...refunds, rows: [], empty }} onRetryRefunds={vi.fn()} /><PortalHost /></>);
+  expect(screen.getAllByText(empty)).toEqual([screen.getByTestId('report-sheet-empty')]);
+  expect(screen.getByTestId('report-sheet-empty').nextElementSibling).toBe(screen.getByTestId('report-sheet-refunds-retry'));
+});
+
+it('shows neither once there is nothing to try again', () => {
+  render(<><ReportSheet {...props} panel={refunds} /><PortalHost /></>);
+  expect(screen.queryByTestId('report-sheet-refunds-unread')).toBeNull();
+  expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
+});

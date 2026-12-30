@@ -259,7 +259,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           </View>
           {phone ? actions : null}
         </View>
-        {reportStatus[profile.id] ? <Text testID={`${id}-report-status`} className="px-4 pb-4 text-sm text-muted-foreground">
+        {reportStatus[profile.id] ? <Text testID={`${id}-report-status`} accessibilityLiveRegion="polite" className="px-4 pb-4 text-sm text-muted-foreground">
           {reportStatus[profile.id]}
         </Text> : null}
         {status[profile.id] === 'failed' ? <View className="px-4 pb-4">

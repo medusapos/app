@@ -10,14 +10,15 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
 import { defaultStorage, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
-import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
+import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../components/customers-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_GONE } from '../components/customer-address-dialog';
 import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
 
-const { searchCustomers, searchCustomersPage, paging, getCustomer, reading, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
+const { params, searchCustomers, searchCustomersPage, paging, getCustomer, reading, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
+  params: {} as { customerId?: string },
   searchCustomersPage: vi.fn(), paging: { enabled: false }, getCustomer: vi.fn(), reading: { enabled: false },
   searchCustomers: vi.fn(), updateCustomer: vi.fn(), createCustomer: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
@@ -25,7 +26,7 @@ const { searchCustomers, searchCustomersPage, paging, getCustomer, reading, upda
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/customers',
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => params,
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>
@@ -56,8 +57,10 @@ beforeEach(() => {
   updateCustomer.mockReset().mockImplementation(async (_context, _id, patch) => ({ ...ada, ...patch }));
   createCustomer.mockReset().mockResolvedValue({ id: 'nia', name: 'Nia', firstName: 'Nia', email: 'new@example.com' });
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
+  // The editor reads the addresses; a failed read would add an alert of its own.
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ customer: { addresses: [] } }) })));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 const typeQuery = (value: string) => fireEvent.change(screen.getByTestId('customers-search'), { target: { value } });
 const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
@@ -1211,7 +1214,7 @@ describe('with searchCustomersPage', () => {
       expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
     });
 
-    it.each([null, 'customers-refresh', 'customers-load-more'])('leaves a loaded list alone (failed after it: %s)', async (button) => {
+    it.each([null, 'customers-refresh'])('leaves a loaded list alone (failed after it: %s)', async (button) => {
       const view = render(<CustomersScreen />);
       await debounce();
       if (button) {
@@ -1223,6 +1226,84 @@ describe('with searchCustomersPage', () => {
       await network(view, true);
       expect(searchCustomersPage).toHaveBeenCalledTimes(button ? 2 : 1);
       expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    });
+
+    /** Opens the list online, drops the connection and presses Load more. */
+    async function nextPageOffline(answer: () => Promise<CustomerPage>) {
+      const view = render(<CustomersScreen />);
+      await debounce();
+      await network(view, false);
+      searchCustomersPage.mockImplementationOnce(answer);
+      await loadMore();
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+      return view;
+    }
+    const offline = () => Promise.reject(new CustomerServiceError('network', 'offline'));
+
+    it('reads a failed next page again once per return, and keeps the failure when that fails too', async () => {
+      const view = await nextPageOffline(offline);
+      expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+      searchCustomersPage.mockImplementationOnce(offline);
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+      expect(screen.getByTestId('customers-load-more')).toBeTruthy();
+      searchCustomersPage.mockResolvedValueOnce({ customers: [{ id: 'nia', name: 'Nia' }], total: 3 });
+      await network(view, false);
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(4);
+      expect(searchCustomersPage).toHaveBeenLastCalledWith(context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
+      expect(count()).toBe('Showing 3 of 3');
+      expect(screen.getByTestId('customer-row-nia')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('does not repeat a next page refused because of the sign-in', async () => {
+      const view = await nextPageOffline(() => Promise.reject(new ConnectorUnauthorizedError('expired', 401)));
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a next page alone that is still being read', async () => {
+      const view = await nextPageOffline(() => new Promise(() => {}));
+      await network(view, true);
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['a search that failed after it', 'a search begun as the network returns'])('reads the first page alone: %s', async (when) => {
+      const view = await nextPageOffline(offline);
+      if (when.includes('failed')) {
+        searchCustomersPage.mockImplementationOnce(offline);
+        typeQuery('ada');
+        await debounce();
+        await network(view, true);
+      } else {
+        vi.mocked(useNetworkOnline).mockReturnValue(true); // The render of the new text sees the connection as well.
+        typeQuery('ada');
+        await debounce();
+      }
+      expect(searchCustomersPage.mock.calls.slice(2).map(([, text, { page }]) => [text, page]))
+        .toStrictEqual(when.includes('failed') ? [['ada', 1], ['ada', 1]] : [['ada', 1]]);
+      expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    });
+
+    it.each([['reads', new CustomerServiceError('network', 'offline'), 2], ['does not read', new ConnectorUnauthorizedError('expired', 401), 1],
+    ])('%s an opened customer again after: %s', async (_, error, reads) => {
+      reading.enabled = true;
+      params.customerId = 'ada';
+      try {
+        getCustomer.mockReset().mockRejectedValue(error);
+        const view = render(<CustomersScreen />);
+        await debounce();
+        await network(view, false);
+        expect(getCustomer).toHaveBeenCalledOnce();
+        await network(view, true);
+        expect(getCustomer).toHaveBeenCalledTimes(reads);
+      } finally {
+        reading.enabled = false;
+        delete params.customerId;
+      }
     });
   });
 

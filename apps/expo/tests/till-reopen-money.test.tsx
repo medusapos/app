@@ -6,8 +6,8 @@ import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
 import { buildClosureDocument, createOrderBuilder, DISCARD_PAY_BACK_FAILED, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
   REOPEN_LINE_UNAVAILABLE_DISCARD, replacedOrderIds, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
-import ProductsScreen from '../app/index';
-import OrdersScreen from '../app/orders';
+import ProductsScreen from '../components/sale-screen';
+import OrdersScreen from '../components/orders-screen';
 import { closureContext } from '../components/register-close';
 import { draftsCollection, openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
