@@ -13,6 +13,10 @@ import { SignInAgain } from '../components/sign-in-again';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 
+// The Regular price is an input on a native till only.
+vi.mock('@tallyui/components', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@tallyui/components')>(), KEYPAD_CELLS: false,
+}));
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, useLocalSearchParams: () => ({ section: 'register' }) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn() }));

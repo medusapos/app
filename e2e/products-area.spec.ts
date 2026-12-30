@@ -428,13 +428,14 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     // E2E product 3 is on sale at €3.00: its €4.25 regular price is greyed, as v2's demo, not struck through.
     await expect(page.getByTestId(`product-sale-price-${variantId}`)).toHaveText('€3.00');
     const saleRegular = page.getByTestId(`product-edit-basePrice-${variantId}`);
-    await expect(saleRegular).toHaveValue('€4.25');
+    await expect(saleRegular).toHaveText('€4.25');
     // E2E product 1 has no sale, so its sale cell shows a dash.
     const first = page.locator('[data-testid^="product-row-"]', { hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
     const regular = first.locator('[data-testid^="product-edit-basePrice-"]');
-    await expect(regular).toHaveValue('€2.00');
+    await expect(regular).toHaveText('€2.00');
     await expect(saleRegular).not.toHaveCSS('text-decoration-line', /line-through/);
-    const colour = (cell: typeof regular) => cell.evaluate((el) => getComputedStyle(el).color);
+    // The keypad's button holds the figure in a text of its own, which has the colour.
+    const colour = (cell: typeof regular) => cell.evaluate((el) => getComputedStyle(el.firstElementChild!).color);
     expect(await colour(saleRegular)).not.toBe(await colour(regular));
     await expect(first.locator('[data-testid^="product-sale-price-"]')).toHaveText('–');
     await page.getByTestId('products-settings-button').click();
@@ -674,19 +675,20 @@ test('the Products area edits E2E-4B\'s Regular price in place, Medusa stores it
     await page.getByTestId('products-settings-close').click();
     await page.getByTestId('products-search').fill('E2E-4B');
     const input = page.getByTestId(`product-edit-basePrice-${bId}`);
-    await expect(input).toHaveValue(`€${base.amount.toFixed(2)}`);
+    await expect(input).toHaveText(`€${base.amount.toFixed(2)}`);
     await input.click();
     await expect(page.getByTestId(`product-edit-busy-${bId}`)).toHaveCount(0);
     await expect(page.getByTestId(`product-edit-locked-${bId}`)).toHaveCount(0);
-    await expect(input).toHaveValue(base.amount.toFixed(2));
-    await input.fill(next.toFixed(2));
-    await input.press('Enter');
+    await expect(input).toHaveText(base.amount.toFixed(2));
+    // A hardware keyboard, at a cashier's pace: a quick burst would be a scan.
+    await page.keyboard.type(next.toFixed(2), { delay: 100 });
+    await page.keyboard.press('Enter');
     await expect.poll(async () => (await prices()).find(({ id }) => id === base.id)?.amount).toBe(next);
     await expect(page.getByTestId(`product-edit-busy-${bId}`)).toHaveCount(0);
     await expect(page.getByTestId(`product-edit-notice-${bId}`)).toHaveCount(0);
     await page.reload();
     await page.getByTestId('products-search').fill('E2E-4B');
-    await expect(page.getByTestId(`product-edit-basePrice-${bId}`)).toHaveValue(`€${next.toFixed(2)}`, { timeout: 30_000 });
+    await expect(page.getByTestId(`product-edit-basePrice-${bId}`)).toHaveText(`€${next.toFixed(2)}`, { timeout: 30_000 });
   } finally {
     // Other specs price E2E-4B: put the amount back, in the shape the connector writes (every default price by id).
     const restored = await fetch(`${backend}/admin/products/${productId}/variants/${bId}`, { method: 'POST', headers,
@@ -773,22 +775,22 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
     const input = page.getByTestId(`product-edit-stockOnHand-${bId}`);
     await input.click();
     await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
-    await expect(input).toHaveValue(String(level.stockedQuantity));
+    await expect(input).toHaveText(String(level.stockedQuantity));
     // A sale elsewhere: Medusa's count moves after the till read it.
     await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity - 1);
-    await input.fill(String(level.stockedQuantity + 3));
-    await input.press('Enter');
+    await page.keyboard.type(String(level.stockedQuantity + 3), { delay: 100 });
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId(`product-edit-stock-notice-${bId}`))
       .toContainText(`The store has changed this to ${level.stockedQuantity - 1}. Nothing was saved.`);
     expect(await stored()).toBe(level.stockedQuantity - 1);
-    await expect(input).toHaveValue(String(level.stockedQuantity - 1));
+    await expect(input).toHaveText(String(level.stockedQuantity - 1));
     // The fresh count is now the one the cashier saw, so the same entry saves.
-    // Enter blurred the input, so the cashier clicks back in to reread the count.
+    // Enter closed the keypad, so the cashier opens it again to reread the count.
     await input.click();
     await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
-    await expect(input).toHaveValue(String(level.stockedQuantity - 1));
-    await input.fill(String(level.stockedQuantity + 3));
-    await input.press('Enter');
+    await expect(input).toHaveText(String(level.stockedQuantity - 1));
+    await page.keyboard.type(String(level.stockedQuantity + 3), { delay: 100 });
+    await page.keyboard.press('Enter');
     await expect.poll(stored).toBe(level.stockedQuantity + 3);
     await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
     await expect(page.getByTestId(`product-edit-stock-notice-${bId}`)).toHaveCount(0);

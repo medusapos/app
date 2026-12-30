@@ -135,8 +135,10 @@ test('a POS manager changes a price, a barcode and a stock count, and the store 
       const input = row.getByTestId(field);
       await input.click();
       await expect(row.getByTestId(busy)).toHaveCount(0);
-      await input.fill(value);
-      await input.press('Enter');
+      // The price and the count open a keypad, typed on a keyboard at a cashier's pace; the barcode is an input.
+      if (field === 'product-edit-barcode') await input.fill(value);
+      else await page.keyboard.type(value, { delay: 100 });
+      await page.keyboard.press('Enter');
     };
     await edit(`product-edit-basePrice-${id}`, `product-edit-busy-${id}`, (base.amount + 1).toFixed(2));
     await expect.poll(async () => (await stored()).prices.find(price => price.id === base.id)?.amount).toBe(base.amount + 1);
