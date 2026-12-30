@@ -4593,6 +4593,50 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       expect(sent()).toEqual([]);
     });
 
+    it('a key after a failed read closes the keypad', async () => {
+      const { cell, hold, sent } = await start();
+      const answer = hold();
+      await enterCell(cell);
+      await answer(false);
+      expect(screen.getByTestId(`${id}-dialog`)).toBeTruthy();
+      await act(async () => { press(`${id}-keypad-key-7`); });
+      expect(screen.queryByTestId(`${id}-dialog`)).toBeNull();
+      expect(cell.value).toBe(row);
+      expect(sent()).toEqual([]);
+    });
+
+    it('a number dropped by a failed read is not written when the other cell reads the product again', async () => {
+      const { cell, hold, sent } = await start();
+      const answer = hold();
+      await enterCell(cell);
+      press(`${id}-keypad-key-7`);
+      await leaveCell(cell);
+      await answer(false);
+      const other = screen.getByTestId(`product-edit-${price ? 'stockOnHand' : 'basePrice'}-v1`);
+      await enterCell(other);
+      expect(screen.getByTestId(id).textContent).toBe(store);
+      await leaveCell(other);
+      expect(sent()).toEqual([]);
+    });
+
+    it.runIf(!price)('opening the count again takes the line about the failed read away', async () => {
+      const { cell, hold } = await start();
+      const answer = hold(true);
+      await enterCell(cell);
+      press(`${id}-keypad-key-7`);
+      await answer(false);
+      const again = hold(true);
+      const priceCell = screen.getByTestId('product-edit-basePrice-v1');
+      await enterCell(priceCell);
+      await leaveCell(priceCell);
+      expect(line('error')).not.toBeNull();
+      await enterCell(screen.getByTestId(id));
+      expect(line('error')).toBeNull();
+      await again(true);
+      expect(screen.getByTestId(`${id}-value`).textContent).toBe(store);
+      await leaveCell(screen.getByTestId(id));
+    });
+
     it.runIf(!price).each(['still open', 'already closed', 'without a key'])('says when only the count could not be read, keypad %s', async (when) => {
       const { cell, hold, sent } = await start();
       const answer = hold(true);
