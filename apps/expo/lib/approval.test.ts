@@ -48,6 +48,11 @@ describe('requestApproval', () => {
     await expect(request('mia@store.test', 'wrong', fetch)).rejects.toEqual(new ApprovalError('invalid', "That email and password didn't work."));
   });
 
+  it("gives the approval's sentence, not the sign-in's, when the sign-in fails for another reason", async () => {
+    await expect(request('mia@store.test', 'pw', medusa({}, () => json({}, 500))))
+      .rejects.toEqual(new ApprovalError('failed', "Couldn't check the approval. Try again."));
+  });
+
   it.each([
     ['sign-in', medusa({}, () => { throw new TypeError('Failed to fetch'); })],
     ['/me', medusa(() => { throw new TypeError('Failed to fetch'); })],
@@ -182,7 +187,7 @@ describe('requestDeviceClearApproval', () => {
     [403, { code: 'approval_forbidden', message: "This user can't approve clearing a device." }, 'failed', "This user can't approve clearing a device."],
     [429, { code: 'approval_rate_limited', message: 'Too many failed approvals.' }, 'failed', 'Too many failed approvals.'],
     [401, { code: 'approval_invalid_credentials', message: 'Not correct.' }, 'invalid', "That email and password didn't work."],
-    [404, { message: 'Cannot POST /tally/v1/device-clear-approvals' }, 'unsupported', "This store's MedusaPOS plugin can't approve clearing a device yet."],
+    [404, { message: 'Cannot POST /tally/v1/device-clear-approvals' }, 'unsupported', "This store's MedusaPOS plugin can't approve clearing a device yet. Update the plugin on the store."],
     [500, { code: 'unknown_error', message: 'An unknown error occurred.' }, 'failed', "Couldn't check the approval. Try again."],
   ])('maps each refusal (%i %j)', async (status, body, code, message) => {
     await expect(clearRequest(route(() => json(body, status)))).rejects.toEqual(new ApprovalError(code as ApprovalError['code'], message));
@@ -213,7 +218,7 @@ describe('requestReleaseApproval', () => {
     [401, 'approval_mfa_unsupported', 'failed', 'Store refusal'],
     [403, 'approval_forbidden', 'failed', 'Store refusal'],
     [429, 'approval_rate_limited', 'failed', 'Store refusal'],
-    [404, '', 'unsupported', "This store's MedusaPOS plugin can't approve a release yet."],
+    [404, '', 'unsupported', "This store's MedusaPOS plugin can't approve a release yet. Update the plugin on the store."],
     [500, 'unknown', 'failed', "Couldn't check the approval. Try again."],
   ] as const)('maps %i %s', async (status, code, error, message) => {
     await expect(request(async () => json({ code, message: 'Store refusal' }, status))).rejects.toMatchObject({ code: error, message });

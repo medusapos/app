@@ -329,7 +329,7 @@ describe('discard a parked sale that no longer opens', () => {
 
   it.each([
     ['offline', () => products('offline'), 'Connect to discard a sale that holds a payment.'],
-    ['on an older plugin', () => signedIn(36), "This store's MedusaPOS plugin can't approve a discard yet."],
+    ['on an older plugin', () => signedIn(36), "This store's MedusaPOS plugin can't approve a discard yet. Update the plugin on the store."],
   ])('row 12: a sale with money cannot be discarded %s', async (_name, arrange, text) => {
     arrange();
     const session = await openTestRegister(store.orders, baseUrl);
