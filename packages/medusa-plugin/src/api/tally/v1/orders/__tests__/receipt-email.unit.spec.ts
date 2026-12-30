@@ -244,6 +244,20 @@ it('carries how the sale was paid, without the references', () => {
   ])
 })
 
+it('leaves out only the payments whose ids are handed over as not captured', () => {
+  const cash = { clientPaymentId: 'p1', method: 'cash', amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 }
+  const card = { clientPaymentId: 'p2', method: 'external', methodId: 'pp_stripe', amountMinor: 300 }
+  const { clientPaymentId: _id, ...unnamed } = card
+  const payments = (stored: unknown[], ids?: string[]) => buildReceiptNotification(
+    { ...order, metadata: { tally_client_id: 'client-1', tally_payments: stored } }, 'buyer@example.com', ids).data.order.payments
+  const cashEntry = { method: 'cash', methodId: null, amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 }
+  const cardEntry = { method: 'external', methodId: 'pp_stripe', amountMinor: 300, tenderedMinor: null, changeMinor: null }
+  expect(payments([cash, card], ['p2'])).toStrictEqual([cashEntry])
+  expect(payments([card], ['p2'])).toStrictEqual([])
+  expect(payments([cash, card], ['p3'])).toStrictEqual([cashEntry, cardEntry])
+  expect(payments([unnamed, card, cash], ['p2'])).toStrictEqual([cardEntry, cashEntry])
+})
+
 const kept = { method: 'cash', methodId: null, amountMinor: 5, tenderedMinor: null, changeMinor: null }
 it.each<[string, unknown, unknown[]]>([
   ['missing', undefined, []], ['not an array', { method: 'cash', amountMinor: 5 }, []],

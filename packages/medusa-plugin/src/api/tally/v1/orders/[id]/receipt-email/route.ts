@@ -1,5 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { TALLY_TERMINAL_MODULE } from '../../../../../../modules/tally-terminal'
+import type TallyTerminalModuleService from '../../../../../../modules/tally-terminal/service'
 import { buildReceiptNotification, isTillOrder, parseReceiptEmailBody } from '../../receipt-email'
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -32,9 +34,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
   }
 
+  // The till's record keeps a reader payment whose capture failed or is unconfirmed. An app without the module has none.
+  const uncaptured = req.scope.hasRegistration(TALLY_TERMINAL_MODULE)
+    ? await req.scope.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE)
+      .listTallyTerminalPayments({ order_id: order.id, capture_state: { $ne: 'captured' } }) : []
+
   let notification
   try {
-    notification = await req.scope.resolve(Modules.NOTIFICATION).createNotifications(buildReceiptNotification(order, value.email))
+    notification = await req.scope.resolve(Modules.NOTIFICATION).createNotifications(
+      buildReceiptNotification(order, value.email, uncaptured.map(record => record.client_payment_id)))
   } catch (error) {
     const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
     const message = error instanceof Error ? error.message : String(error)

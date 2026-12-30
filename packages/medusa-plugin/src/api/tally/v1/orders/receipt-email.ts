@@ -76,12 +76,14 @@ function receiptTaxIds(stored: unknown): ReceiptTaxId[] {
 }
 
 // The amounts the till recorded. Only these fields: the stored payment also holds references, which must not reach the email.
-function receiptPayments(stored: unknown): ReceiptPayment[] {
+// `uncaptured` holds the clientPaymentIds of reader payments the store has not captured: the email never says those paid.
+function receiptPayments(stored: unknown, uncaptured: string[]): ReceiptPayment[] {
   if (!Array.isArray(stored)) return []
   const minor = (value: unknown) => Number.isSafeInteger(value) ? value as number : null
   return stored.flatMap((entry): ReceiptPayment[] => {
     if (!isPlainObject(entry)) return []
     const { method, methodId } = entry
+    if (uncaptured.includes(entry.clientPaymentId as string)) return []
     const amountMinor = minor(entry.amountMinor)
     if (typeof method !== 'string' || !method || amountMinor === null) return []
     return [{ method, methodId: typeof methodId === 'string' ? methodId : null, amountMinor,
@@ -130,7 +132,8 @@ function soldFigures(order: ReceiptOrder, exponent: number) {
   } catch { return null }
 }
 
-export function buildReceiptNotification(order: ReceiptOrder, to: string): CreateNotificationDTO & { data: ReceiptEmailData } {
+export function buildReceiptNotification(order: ReceiptOrder, to: string,
+  uncapturedPaymentIds: string[] = []): CreateNotificationDTO & { data: ReceiptEmailData } {
   const exponent = currencyDecimals(order.currency_code)
   const metadata = order.metadata ?? {}
   const totals = metadata.tally_pos_totals
@@ -156,7 +159,7 @@ export function buildReceiptNotification(order: ReceiptOrder, to: string): Creat
         shippingTotalMinor: majorToMinor(order.raw_shipping_total.value, exponent), totalMinor: majorToMinor(order.raw_total.value, exponent),
         ...sold?.figures, refundedMinor: medusaSumMinor(exponent, refunds.map(refund => refund.raw_amount.value)),
         customerTaxIds: receiptTaxIds(metadata.tally_customer_tax_ids),
-        payments: receiptPayments(metadata.tally_payments),
+        payments: receiptPayments(metadata.tally_payments, uncapturedPaymentIds),
         note: typeof metadata.tally_note === 'string' && metadata.tally_note.trim() ? metadata.tally_note : null,
         customer: receiptCustomer(metadata.tally_customer_billing, order.billing_address),
       },

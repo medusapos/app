@@ -305,6 +305,39 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.intent(leg.pi).status).toBe('canceled')
     })
 
+    it('receipt email lists a card payment only once it is captured', async () => {
+      const split = async () => {
+        const leg = await tapped(600)
+        const result = await send(command({ payments: [cashLeg(400), card(leg, 600)] }))
+        expect(result.status).toBe('applied')
+        return { leg, orderId: result.serverRefs.orderId as string }
+      }
+      const emailedPayments = async (orderId: string) => {
+        const response = await api.post(`/tally/v1/orders/${orderId}/receipt-email`, { email: 'buyer@example.com' }, { headers })
+        expect(response.status).toBe(202)
+        const { data: stored } = await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)
+        return (stored as Record<string, any>).order.payments
+      }
+      const setRow = (leg: Leg, values: Record<string, unknown>) =>
+        pg()('tally_terminal_payment').where({ client_payment_id: leg.clientPaymentId }).update(values)
+      const cashEntry = { method: 'cash', methodId: null, amountMinor: 400, tenderedMinor: null, changeMinor: null }
+      const cardEntry = { method: 'external', methodId: null, amountMinor: 600, tenderedMinor: null, changeMinor: null }
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'canceled' })
+      const refused = await split()
+      expect(await row(refused.leg.clientPaymentId)).toMatchObject({ order_id: refused.orderId, capture_state: 'failed' })
+      expect(await emailedPayments(refused.orderId)).toEqual([cashEntry])
+      for (const capture_state of ['none', 'uncertain']) {
+        await setRow(refused.leg, { capture_state })
+        expect(await emailedPayments(refused.orderId)).toEqual([cashEntry])
+      }
+      const captured = await split()
+      expect(await row(captured.leg.clientPaymentId)).toMatchObject({ order_id: captured.orderId, capture_state: 'captured' })
+      expect(await emailedPayments(captured.orderId)).toEqual([cashEntry, cardEntry])
+      // Only the order's own reader records count.
+      await setRow(refused.leg, { order_id: captured.orderId })
+      expect(await emailedPayments(refused.orderId)).toEqual([cashEntry, cardEntry])
+    })
+
     it('cancel also fails: holdReleased false', async () => {
       const leg = await tapped()
       fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
