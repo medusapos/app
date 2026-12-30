@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import ProductsScreen from '../components/sale-screen';
@@ -14,6 +14,7 @@ import { setWindowWidth } from './window-width';
 import { confirmOfflineTake, pickMethod, take, takeLeg, tenderBalance, tenderLegs } from './tender-pane';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { useOutboxContext } from '../lib/outbox-context';
+import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import * as posConnector from '../lib/pos-connector';
 import { POS_CONNECTOR_ID } from '../lib/pos-connector';
@@ -511,6 +512,38 @@ describe('store settings flow', () => {
       expect(context()).not.toBe(before);
       add();
       expect(due()).toBe('Checkout €13.20');
+    });
+
+    it('a read after a sale that asks for a choice waits for New sale, and a parked sale is still there after it', async () => {
+      // Parking needs a real order store.
+      const store = await openOrderStore(session.baseUrl);
+      onTestFinished(async () => { cleanup(); await store.close(); });
+      vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: store.orders });
+      const parked = async () => (await draftsCollection(store.orders)!.find().exec()).filter((draft) => !('live' in JSON.parse(draft.toJSON().data))).map((draft) => draft.id);
+      pull.mockReturnValue({ ...(pull as unknown as () => ReturnType<typeof useReplicatedProducts>)(), products: [cap, shirt] });
+      storeSettings.mockResolvedValueOnce(at(250000)).mockRejectedValue(choiceRequired({ regions }));
+      await open();
+      add('Cap');
+      await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+      await vi.waitFor(async () => expect(await parked()).toHaveLength(1));
+      const [capSale] = await parked();
+      add();
+      await pay();
+      await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
+      await settle();
+      expect(button('New sale')).toBeTruthy();
+      expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
+      expect(sold()).toEqual([[1500, 300]]);
+      await newSale();
+      expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
+      storeSettings.mockReset().mockResolvedValue(at(250000));
+      fireEvent.click(screen.getByTestId('choice-option-reg_eu'));
+      await act(async () => { fireEvent.click(screen.getByText('Continue')); });
+      await pos();
+      expect(await parked()).toEqual([capSale]);
+      const tab = await screen.findByTestId(`open-sale-tab-${capSale}`);
+      await act(async () => { fireEvent.click(tab); });
+      await vi.waitFor(() => expect(due()).toBe('Checkout €15.00'));
     });
   });
 
