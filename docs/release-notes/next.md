@@ -22,6 +22,16 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A search that finds nothing says what it looked for.** The sale screen names the search, the filters and how many products it looked through, for example “None of the 312 products match “xyz”, On Sale”. One **Clear filters** button empties them all.
 - **Closing an order with unsaved edits asks first.** When you typed in the Edit tab of an order and then close the sheet, press beside it or go to another tab, the app asks “Discard changes?”. **Keep editing** leaves everything as it was. The browser’s own Back button still closes the sheet without asking.
 - **Columns in Orders, Customers and Coupons can be resized.** Drag the right edge of a column's head, or focus it and press the arrow keys. The last column takes the space that is left. The widths go back when you leave the page.
+- **An open report keeps up with the store.** While a report that starts today is in front, it reads the store's refunds and web orders again every minute, and once when you come back to it. A longer period that reaches today is read again when you come back to it. When refunds couldn't be read, the Refunds card's details offer **Try again**.
+- **The cashier's own customer is looked up again.** When that look-up failed, Settings said there was no such customer until the page was reloaded. Now it says that the look-up failed, and the till looks once more when the connection returns.
+- **A failed product update says so.** The line above the products reads "Couldn't update" instead of "Up to date" with a technical error behind it.
+- **Register messages without internal codes.** An Undo, a close or an approval that fails now says so in plain words. When the store's plugin can't approve something yet, the message says to update it.
+- **The keyboard stays with the sale after Open orders.** On the web, closing the Open orders list puts the keyboard focus back on the sale's tab.
+- **Orders loads by itself when the connection returns.** A list, or a next page, that couldn't load is read again without pressing Retry.
+- **Store health shows when a repeated log line last happened.** The time stands next to the count, also in the copied log.
+- **Tax rates use your decimal sign.** Settings shows 5,5 % on a till that writes numbers that way.
+- **Three more messages are read out by screen readers.** A billing address or a list of card readers that couldn't load, and the result of a test print.
+- **The preview of a new quick filter stays inside its dialog.** A long name ends in "…", as on the button.
 - **A store that isn't set up yet says what is missing.** For example "The store has no default currency. Set one in Medusa Admin under Settings, Store.", with a link to that page in Medusa Admin.
 - **A receipt that didn't print says what to check.** For example the printer's address, the paper or the cover. When the printer answered but didn't confirm, the till says that the receipt may have come out, so look before printing again.
 - **A cash drawer that may not have opened after a sale says so.** The notice stays until you close it or a later cash sale asks the drawer to open. It never holds up the sale.
