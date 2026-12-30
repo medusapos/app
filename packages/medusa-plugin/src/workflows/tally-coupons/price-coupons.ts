@@ -19,6 +19,7 @@ export const TILL_COUPON_TARGETS = ['items', 'order']
 export const messages = {
   not_found: "This coupon code isn't known to the store.",
   not_active: "This coupon isn't active right now.",
+  expired: 'This coupon has expired.',
   not_applicable: "This coupon doesn't apply to this sale.",
   limit_reached: 'This coupon has been used up.',
   budget_exceeded: "This coupon's budget has run out.",
@@ -47,9 +48,10 @@ export async function priceCoupons(
     seenPromotionIds.add(promotion.id)
     const campaign = promotion.campaign
     if (promotion.status !== 'active' ||
-      (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||
-      (campaign?.ends_at && new Date(campaign.ends_at).getTime() < now)) {
+      (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now)) {
       resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })
+    } else if (campaign?.ends_at && new Date(campaign.ends_at).getTime() < now) {
+      resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.expired })
     } else if (!TILL_COUPON_TARGETS.includes(promotion.application_method?.target_type ?? '')) {
       resolved.push({ code, ok: false, storeCode: 'not_applicable', message: "This coupon can't be used at the till yet" })
     } else {

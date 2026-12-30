@@ -292,7 +292,7 @@ medusaIntegrationTestRunner({
       }])
     })
 
-    it('refuses a draft promotion and an ended campaign with not_active', async () => {
+    it('refuses drafts, an ended and an unstarted campaign with not_active, and says expired only for an active coupon that ended', async () => {
       await promotions.createPromotions({
         code: 'coupon-draft', type: 'standard', status: 'draft',
         application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
@@ -301,14 +301,28 @@ medusaIntegrationTestRunner({
         name: 'Ended coupon campaign', campaign_identifier: 'coupon-ended-campaign',
         starts_at: new Date(Date.now() - 172800000), ends_at: new Date(Date.now() - 86400000),
       }])
+      const [upcoming] = await promotions.createCampaigns([{
+        name: 'Upcoming coupon campaign', campaign_identifier: 'coupon-upcoming-campaign',
+        starts_at: new Date(Date.now() + 86400000), ends_at: new Date(Date.now() + 172800000),
+      }])
       await promotions.createPromotions({
         code: 'coupon-ended', type: 'standard', status: 'active', campaign_id: campaign.id,
         application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
       })
+      await promotions.createPromotions({
+        code: 'coupon-draft-ended', type: 'standard', status: 'draft', campaign_id: campaign.id,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+      })
+      await promotions.createPromotions({
+        code: 'coupon-upcoming', type: 'standard', status: 'active', campaign_id: upcoming.id,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+      })
       const context = await buildCouponContext(container, {}, sale)
-      expect(await priceCoupons(container, context, ['coupon-draft', 'coupon-ended'])).toEqual([
+      expect(await priceCoupons(container, context, ['coupon-draft', 'coupon-ended', 'coupon-draft-ended', 'coupon-upcoming'])).toEqual([
         { code: 'coupon-draft', ok: false, storeCode: 'not_active', message: "This coupon isn't active right now." },
-        { code: 'coupon-ended', ok: false, storeCode: 'not_active', message: "This coupon isn't active right now." },
+        { code: 'coupon-ended', ok: false, storeCode: 'not_active', message: 'This coupon has expired.' },
+        { code: 'coupon-draft-ended', ok: false, storeCode: 'not_active', message: "This coupon isn't active right now." },
+        { code: 'coupon-upcoming', ok: false, storeCode: 'not_active', message: "This coupon isn't active right now." },
       ])
     })
 
