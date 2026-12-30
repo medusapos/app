@@ -337,6 +337,8 @@ describe('withSoldFigures', () => {
     ['6: 5 hats after an edit, the read from an earlier copy has 3', hats(0, 5), reads(0), false, '€12.50'],
     ['7: 3 hats, the read from this copy has 5 after an edit', hats(0), reads(0, 5), true, '€7.50'],
     ['8: another price after an edit, read from an earlier copy', hats(0, 3, 300), reads(0), false, '€11.25'],
+    ['9: a line added after this copy was listed', hats(1), around([sold('hat', 3, 200, 1), sold('mug', 1, 400)], 750), true, '€5.00'],
+    ['10: a line taken off after this copy was listed', around([live('hat', 3, 200, 1), live('mug', 1, 400)], 750), reads(1), true, '€10.00'],
   ])('age row %s: the list copy itself', (_, order, read, fromThisCopy, total) => {
     expect(withSoldFigures(order, read, fromThisCopy)).toBe(order);
     expect(figures(order, read, fromThisCopy).total).toBe(total);

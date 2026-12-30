@@ -142,9 +142,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const filterFields = useMemo(() => ordersScreenFilterFields(storeOrderFilters(session.capabilities)), [session.capabilities]);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
-  // Register queries and searches containing a non-digit carry capabilities (TallyUI#2805, plugin contract 26
-  // matches line items). From contract 29, exactly 8 digits also carry capabilities for receipt references.
-  // Guest queries also carry capabilities from contract 34.
+  // Every list without search words carries capabilities, so returned orders come with their sold figures (contract 7).
+  // So do register and guest queries, searches containing a non-digit (TallyUI#2805, plugin contract 26 matches line
+  // items) and, from contract 29, exactly 8 digits for receipt references. Other digits-only searches go without, or they
+  // would take another route; a returned order found that way keeps Medusa's lower live total.
   const registerContext = useMemo<SyncContext>(() => ({ ...context, capabilities: session.capabilities }),
     [context, session.capabilities]);
   const [debounced, setDebounced] = useState(search.trim());
@@ -267,7 +268,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       return;
     }
     const filterQuery = orderFiltersQuery(filters, 'device');
-    const readPage = (page: number, perPage: number) => listOrders(filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
+    const readPage = (page: number, perPage: number) => listOrders(!debounced || filters.registerId || filters.customerId === GUEST_CUSTOMER.value || /\D/.test(debounced) ||
       (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
         (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
       ? registerContext : context, {
