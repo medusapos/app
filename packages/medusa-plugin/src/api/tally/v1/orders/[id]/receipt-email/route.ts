@@ -11,6 +11,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     entity: 'order',
     fields: ['id', 'display_id', 'currency_code', 'created_at', 'is_draft_order', 'metadata', 'total', 'raw_total', 'raw_subtotal',
       'raw_tax_total', 'raw_discount_total', 'raw_shipping_total', 'items.id', 'items.title', 'items.variant_title',
+      'items.metadata', 'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
+      'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'shipping_methods.id', 'shipping_methods.raw_amount',
+      'shipping_methods.metadata', 'shipping_methods.is_tax_inclusive', 'shipping_methods.tax_lines.rate', 'shipping_methods.adjustments.raw_amount',
+      'payment_collections.payments.canceled_at', 'payment_collections.payments.refunds.raw_amount',
       'items.variant_sku', 'items.raw_quantity', 'items.raw_unit_price', 'items.raw_total'],
     filters: { id: req.params.id },
   })
