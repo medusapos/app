@@ -1762,7 +1762,9 @@ describe('a scan during payment', () => {
   const spyFeedback = () => vi.spyOn(scanFeedback, 'playScanFeedback');
   let feedback: ReturnType<typeof spyFeedback>;
   afterEach(() => { feedback.mockRestore(); });
-  const figures = () => [cartLineCells('Shirt'), tenderEntry(), screen.getByTestId('tender-pane').textContent, tenderLegs()];
+  // The tender's summary line has no Remove button: quantity, name, unit price, total.
+  const summaryLine = () => screen.getByText('Shirt').parentElement!.parentElement!.textContent;
+  const figures = () => [summaryLine(), tenderEntry(), screen.getByTestId('tender-pane').textContent, tenderLegs()];
 
   /** A tender with 5.00 taken in cash and 1.25 typed, a key at a time, at a cashier's fast pace. */
   beforeEach(async () => {

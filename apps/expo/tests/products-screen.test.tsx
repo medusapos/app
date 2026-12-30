@@ -13,7 +13,7 @@ import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
 import { SALE_DONE_TOAST_MS } from '../components/sale-done-toast';
-import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS, SCAN_PAID_REFUSED } from '../components/scan-toast';
+import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS, SCAN_PAID_REFUSED, SCAN_PAYING_REFUSED } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
@@ -4678,7 +4678,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     wedgeScan('AB123');
     expect([tenderLine(), tenderBalance(), tenderEntry()]).toEqual(['1Shirt€12.00€12.00', '€15.00', '€15.00']);
     expect(screen.getAllByText('Shirt')).toHaveLength(1);
-    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(screen.getByTestId('scan-toast').textContent).toBe(SCAN_PAYING_REFUSED);
     expect(screen.getByRole('button', { name: 'Complete sale' })).toBeTruthy();
   });
 });
