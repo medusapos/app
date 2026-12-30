@@ -149,10 +149,13 @@ export function clearRecentLogs(): void {
   try { defaultStorage()?.removeItem(RECENT_LOGS_KEY); } catch { /* nothing kept */ }
 }
 
-/** `<ISO time> <LEVEL> [<scope>] <message>`, plus ` <data as JSON>` (cut to 1000 characters) when `data` has keys. */
+/** `<ISO time> <LEVEL> [<scope>] <message>`, plus ` <data as JSON>` (cut to 1000 characters) when `data` has keys,
+ * then ` (×<count>, last <ISO time>)` for a repeated event. */
 export function formatLogLine(entry: KeptLogEntry): string {
   const head = `${new Date(entry.timestamp).toISOString()} ${entry.level.toUpperCase()} [${entry.scope}] ${entry.message}`;
-  const suffix = entry.count && entry.count > 1 ? ` (×${entry.count})` : '';
+  // Entries kept by an older version can have a count and no last time.
+  const last = entry.lastSeen === undefined ? '' : `, last ${new Date(entry.lastSeen).toISOString()}`;
+  const suffix = entry.count && entry.count > 1 ? ` (×${entry.count}${last})` : '';
   if (!entry.data || Object.keys(entry.data).length === 0) return head + suffix;
   let text: string;
   try {
