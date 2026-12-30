@@ -35,6 +35,33 @@ it('announces an unreachable store on sign-in', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Could not reach the store. Check its address and your connection.');
 });
 
+it('links an unreachable store to the help page until a field is edited, and a wrong password to none', async () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const signIn = vi.fn().mockRejectedValueOnce(new LoginError('unreachable', 'Network error'))
+    .mockRejectedValue(new LoginError('invalid_credentials', 'Rejected'));
+  useSession.mockReturnValue({ signIn, signOutNotice: SESSION_EXPIRED_MESSAGE, signedOutAs: { baseUrl: 'https://store.test', email: 'cashier@store.test' } });
+  render(<LoginScreen />);
+  const password = screen.getByLabelText<HTMLInputElement>('Password');
+  expect(screen.queryByTestId('login-error-help')).toBeNull();
+  fireEvent.change(password, { target: { value: 'secret' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  const link = await screen.findByRole('link', { name: 'Learn more' });
+  expect(link).toBe(screen.getByTestId('login-error-help'));
+  expect(screen.getByRole('alert').contains(link)).toBe(false);
+  fireEvent.click(link);
+  await waitFor(() => expect(open.mock.calls).toEqual([
+    ['https://medusapos.com/docs/troubleshooting#setup-problems', '_blank', 'noopener,noreferrer']]));
+  open.mockRestore();
+  expect(password.value).toBe('secret');
+  fireEvent.change(password, { target: { value: 'wrong' } });
+  expect(screen.queryByTestId('login-error-help')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe(SESSION_EXPIRED_MESSAGE);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).not.toBe('true'));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Incorrect email or password.')).toBeTruthy();
+  expect(screen.queryByTestId('login-error-help')).toBeNull();
+});
+
 it('uses cashier-facing wording for every sign-in error', () => {
   for (const message of Object.values(LOGIN_ERROR_MESSAGES)) expect(message).not.toMatch(/\bbackend\b/i);
 });
