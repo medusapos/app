@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DrawerTerms } from '@tallyui/pos';
-import { registerStripEquation } from './register-strip';
+import { registerStripClosedFigures, registerStripEquation } from './register-strip';
 
 const terms: DrawerTerms = {
   floatMinor: 10000, cashSales: { amountMinor: 4500, count: 3 },
@@ -39,5 +39,26 @@ describe('registerStripEquation', () => {
   it('uses expected cash directly even when it differs from the chips, or zero when missing', () => {
     expect(registerStripEquation({ ...terms, expected: { cash: 99999 } }).expectedMinor).toBe(99999);
     expect(registerStripEquation({ ...terms, expected: {} }).expectedMinor).toBe(0);
+  });
+});
+
+describe('registerStripClosedFigures', () => {
+  const count = (cash: number, variance: number) => ({
+    expected: { cash: 10000, card: 700 }, counted: { cash, card: 0 }, variance: { cash: variance, card: -700 },
+  });
+  const uncounted = { expected: { cash: 10000 }, counted: { card: 700 }, variance: { card: 0 } };
+  it.each([
+    ['exact', { active: false, blind: false, lastClosure: count(10000, 0) }, [10000, 10000, 0]],
+    ['short', { active: false, blind: false, lastClosure: count(9500, -500) }, [10000, 9500, -500]],
+    ['over', { active: false, blind: false, lastClosure: count(10500, 500) }, [10000, 10500, 500]],
+    ['counted as zero', { active: false, blind: false, lastClosure: count(0, -10000) }, [10000, 0, -10000]],
+    ['blind', { active: false, blind: true, lastClosure: count(10000, 0) }, null],
+    ['no cash count', { active: false, blind: false, lastClosure: uncounted }, null],
+    ['no closure', { active: false, blind: false, lastClosure: null }, null],
+    ['open or counting', { active: true, blind: false, lastClosure: count(10000, 0) }, null],
+  ])('%s', (_, input, figures) => {
+    expect(registerStripClosedFigures(input)).toEqual(figures && {
+      expectedMinor: figures[0], countedMinor: figures[1], varianceMinor: figures[2],
+    });
   });
 });

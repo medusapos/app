@@ -53,7 +53,9 @@ vi.mock('../lib/session', async (importOriginal) => ({ ...await importOriginal<t
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-native')>();
   return { ...actual, View: (props: React.ComponentProps<typeof actual.View>) =>
-    <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+    <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} />,
+  Text: (props: React.ComponentProps<typeof actual.Text>) =>
+    <actual.Text {...props} {...{ dataSet: { class: props.className ?? '' } }} /> };
 });
 vi.mock('@tallyui/components', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/components')>();
@@ -335,6 +337,52 @@ describe('register strip', () => {
     expect(line).toContain(varianceLabel(1000, ctx));
   });
 
+  describe.each([390, 1024])('a closed register at %i px', (width) => {
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    const strip = (register: object, lastClosure = closure()) => render(<RegisterStrip ctx={ctx}
+      register={{ ...useRegister().register, lastClosure, ...register }}
+      action={<span data-testid="strip-action" />} onOpenClosures={vi.fn()} />);
+    beforeEach(() => {
+      const { clientWidth, clientHeight } = document.documentElement;
+      setWindowWidth(width);
+      return () => setWindowWidth(clientWidth, clientHeight);
+    });
+
+    it.each([
+      [0, '10.00', 'Exact', 'text-foreground'],
+      [-500, '5.00', `${ctx.formatMoney('5.00')} short`, 'text-destructive'],
+      [500, '15.00', `${ctx.formatMoney('5.00')} over`, 'text-success'],
+    ])('shows expected, counted and the cash result for a variance of %i', (cash, counted, result, tone) => {
+      strip({}, closure({ expected: { cash: 1000, card: 900 }, counted: { cash: 1000 + cash, card: 200 },
+        variance: { cash, card: -700 } }));
+      expect(screen.getByTestId('register-strip-closed-figures').textContent)
+        .toBe(`Expected${ctx.formatMoney('10.00')}·Counted${ctx.formatMoney(counted)}=Drawer result${result}`);
+      expect(screen.getByTestId('register-strip-closed-counted').textContent?.startsWith('·')).toBe(width === 390);
+      expect(within(screen.getByTestId('register-strip-closed-result')).getByText(result)
+        .getAttribute('data-class')?.split(' ')).toContain(tone);
+    });
+
+    it('shows no figures while blind, open or counting', () => {
+      const session = (status: string) => ({ session: { status, opened_at_gmt: '2026-09-11T08:00:00Z' } });
+      for (const register of [{ blind: true }, session('open'), session('counting')]) {
+        strip(register);
+        expect(screen.getByTestId('register-strip-last-closure')).toBeTruthy();
+        expect(screen.queryByTestId('register-strip-closed-figures')).toBeNull();
+        cleanup();
+      }
+    });
+
+    it('puts the action and › below the figures on a phone only', () => {
+      strip({});
+      const figures = screen.getByTestId('register-strip-closed-figures');
+      for (const id of ['strip-action', 'register-strip-open-closures']) {
+        const control = screen.getByTestId(id);
+        expect(screen.getByTestId('register-strip-header').contains(control)).toBe(width !== 390);
+        expect(!!(figures.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(width === 390);
+      }
+    });
+  });
+
   it('hides the equation for a blind open session', () => {
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: {
       session: { status: 'open', opened_at_gmt: '2026-09-11T08:00:00Z' },
@@ -419,6 +467,7 @@ describe('register strip', () => {
   });
 
   it('the strip is v2\'s three rows: Register and Last closure on the left, the action and › at the top right, the chips below', () => {
+    wideWindow();
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: {
       session: { status: 'open', opened_at_gmt: '2026-09-11T08:00:00Z', opened_by: 'Ana' },
       terms: { floatMinor: 1000, cashSales: { amountMinor: 3000, count: 2 },
@@ -935,6 +984,7 @@ describe('ReportsScreen', () => {
   });
 
   it('the closed strip offers Print closure, with v2\'s printer icon before its label, in place of Print X-report', () => {
+    wideWindow();
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register,
       lastClosure: closure({ number: 3 }) } });
     mount();
