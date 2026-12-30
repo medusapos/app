@@ -160,6 +160,8 @@ describe('Orders Customer pill search', () => {
   const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
   const rows = () => within(screen.getByTestId('order-filter-customer-list')).getAllByRole('option')
     .map(row => row.getAttribute('data-testid')!.replace('order-filter-customer-', ''));
+  // The list has a customer from the orders, so nothing is read before a search or a scroll.
+  beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
   async function openPill() {
     connector.orderFilters = ['customerId'];
     const view = await mount();
@@ -395,6 +397,122 @@ describe('Orders Customer pill search', () => {
       await reachEnd();
       expect(searchCustomersPage).toHaveBeenCalledTimes(2);
     });
+  });
+
+  describe('with no customer in the orders', () => {
+    const people = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `c${from + i}`, name: `Person ${from + i}` }));
+    const ids = (from: number, to: number) => people(from, to).map(({ id }) => id);
+    const asked = () => searchCustomersPage.mock.calls.map(([, text, { page: number }]) => [text, number]);
+    const again = async (view: ReturnType<typeof render>, online = true) => {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    };
+    beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1, { customer: null })])); });
+
+    it('reads the first page once the orders answered, and the scroll goes on with page 2', async () => {
+      let answer!: (orders: StoreOrderPage) => void;
+      listOrders.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      searchCustomersPage.mockResolvedValueOnce({ customers: people(1, 20) }).mockResolvedValueOnce({ customers: people(21, 22) });
+      const view = await openPill();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await act(async () => answer(page([])));
+      await settle();
+      expect(rows()).toEqual(ids(1, 20));
+      await again(view);
+      expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 20, page: 1 });
+      const list = screen.getByTestId('order-filter-customer-list');
+      Object.defineProperties(list, { offsetHeight: { value: 300 }, scrollHeight: { value: 900 } });
+      fireEvent.scroll(list, { target: { scrollTop: 600 } });
+      await settle();
+      expect(rows()).toEqual(ids(1, 22));
+      expect(asked()).toEqual([['', 1], ['', 2]]);
+    });
+
+    it('reads after a failed orders read, not after a refused one', async () => {
+      listOrders.mockRejectedValue(new Error('Down'));
+      (await openPill()).unmount();
+      expect(asked()).toEqual([['', 1]]);
+      listOrders.mockRejectedValue(new ConnectorUnauthorizedError('unauthorized', 401));
+      await mount();
+      expect(searchCustomersPage).toHaveBeenCalledOnce();
+    });
+
+    it('does not ask again after an empty answer', async () => {
+      const view = await openPill();
+      typeQuery('ada');
+      await debounce();
+      typeQuery('');
+      await again(view, false);
+      await again(view);
+      expect(asked()).toEqual([['', 1], ['ada', 1]]);
+    });
+
+    it('asks again after a failure only for a search, and reads the page when the text is cleared', async () => {
+      searchCustomersPage.mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401)).mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+      typeQuery('grace');
+      await debounce();
+      expect(rows()).toEqual(['cus_grace']);
+      typeQuery('');
+      await settle();
+      expect(rows()).toEqual(['cus_grace']);
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+    });
+
+    it('reads nothing offline and once when the connection is back', async () => {
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
+      expect(rows()).toEqual(['cus_grace']);
+    });
+
+    it("lists Guest first and reads one first page with TallyUI's own fill, also after a search is cleared", async () => {
+      const seen = new Set<Element>();
+      let report!: (entries: { target: Element }[]) => void;
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(notify: typeof report) { report = notify; }
+        observe(target: Element) { if (target.closest('[data-testid="order-filter-customer-list"]')) seen.add(target); }
+        unobserve(target: Element) { seen.delete(target); }
+      });
+      // One row in a 300 px list: it never scrolls, so the list itself reports its end.
+      const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === 'order-filter-customer-list' ? 300 : 44;
+      });
+      const fill = async () => { await act(async () => { report([...seen].map(target => ({ target }))); await vi.advanceTimersByTimeAsync(0); }); };
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 34 } };
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      await openPill();
+      expect(rows()).toEqual(['guest']);
+      expect(searchCustomersPage).not.toHaveBeenCalled();
+      await fill();
+      await fill();
+      expect(rows()).toEqual(['guest', 'cus_grace']);
+      expect(asked()).toEqual([['', 1]]);
+      typeQuery('grace');
+      await debounce();
+      await fill();
+      expect(rows()).toEqual(['cus_grace']);
+      typeQuery('');
+      // The end reported while that read is on its way asks nothing more.
+      fireEvent.scroll(screen.getByTestId('order-filter-customer-list'));
+      await fill();
+      expect(rows()).toEqual(['guest', 'cus_grace']);
+      expect(asked()).toEqual([['', 1], ['grace', 1], ['', 1]]);
+      height.mockRestore();
+    });
+  });
+
+  it('reads no customers on opening Orders while its orders name one', async () => {
+    connector.orderFilters = ['customerId'];
+    await mount();
+    expect(searchCustomersPage).not.toHaveBeenCalled();
   });
 });
 
