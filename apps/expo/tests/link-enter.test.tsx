@@ -105,6 +105,23 @@ it('another key, or the window losing the focus, ends the Enter', () => {
   expect(onLink).toHaveBeenCalledTimes(1);
 });
 
+it('one Enter opens one link: the one it went down on, when Enter itself comes up', () => {
+  mount();
+  const second = document.body.appendChild(document.createElement('div'));
+  second.setAttribute('role', 'link');
+  second.addEventListener('click', onOther);
+  fireEvent.keyDown(link(), ENTER);
+  fireEvent.keyUp(second, ENTER);
+  expect(onOther).not.toHaveBeenCalled();
+  fireEvent.keyDown(link(), ENTER);
+  fireEvent.keyUp(link(), { key: 'Tab' });
+  expect(onLink).not.toHaveBeenCalled();
+  fireEvent.keyUp(link(), ENTER);
+  fireEvent.keyUp(link(), ENTER);
+  expect(onLink).toHaveBeenCalledTimes(1);
+  second.remove();
+});
+
 it.each<KeyboardEventInit>([{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }])(
   'Enter with %o opens nothing', (init) => {
     mount();
@@ -134,7 +151,9 @@ it('clicks nothing after unmount', () => {
   const { unmount } = mount();
   enter(stays);
   expect(onLink).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(stays, ENTER);
   unmount();
+  fireEvent.keyUp(stays, ENTER);
   enter(stays);
   expect(onLink).toHaveBeenCalledTimes(1);
   stays.remove();
