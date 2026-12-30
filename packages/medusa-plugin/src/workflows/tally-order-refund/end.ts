@@ -71,8 +71,12 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     ]
     const hits = [...recordedMoney, ...unrecorded]
     const plain = plainReturn(row)
-    if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain
-      ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+    // Medusa put these units back into stock itself (#1987), so a return would add them a second time.
+    const putBack = outside.filter(goods => goods.status === 'fulfillment'
+      && !goods.notes?.some(note => note.returnId === goods.id && note.refundId === row.id && note.goods === 'other')).map(goods => goods.id)
+    if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain && putBack.length
+      ? `If that money was for this refund, don't return units again that were part of cancelled fulfillment ${putBack.join(' and ')}: Medusa put them back into stock when it was cancelled. If all of this refund's units are part of another fulfillment that still stands, run ${putBack.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If not, the till could pay them again: leave this refund parked, or settle only this refund's units in Medusa Admin. Return those that are part of another fulfillment that still stands, without a refund, unless a return other than this refund's own already holds them (if Medusa refuses, cancel this refund's own return there first). Take the others off the order with an order edit, unless one already did. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once that is done, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      : plain ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
       : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} end <who> other-money <reason>.`)
 
     const cancelled: string[] = []
@@ -95,7 +99,9 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       ...cancelled.map(id => `Its own return ${id} was cancelled in Medusa.`), ...recordedMoney.map(text => `${text}.`),
       ...unrecorded.map(text => `${text}; this command left it as it is.`),
       ...(unrecorded.length ? [`Until that money is recorded, the till may refuse further refunds of this order: run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>.`] : []),
-      ...(row.lines.length ? ['If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
+      ...(row.lines.length ? [putBack.length
+        ? `If the customer was already paid for these goods, settle only this refund's units in Medusa Admin before anyone refunds them again. Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled: don't return those, take them off the order with an order edit, unless one already did. Return those that are part of another fulfillment that still stands, without a refund, unless a return in Medusa already holds them.`
+        : 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
       ...(plain ? [] : ["If the customer was already paid for its shipping or adjustment, don't refund that again."]),
       'A refund in Medusa Admin on a card payment sends the money again.'].join(' ')
   })
