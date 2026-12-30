@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // at1 (desk ruling 2026-12-09, A2): an iOS till prints to and kicks the drawer of a LAN network printer, and nothing else;
 // an Android till says network printers are not available yet and sends nothing.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Platform } from 'react-native';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import { addPrinterProfileCollection, useStoreSettings, type PosOrder, type PrinterProfile } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { PrintersGroup } from '../components/printers-group';
 import { useOutboxContext, useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
@@ -54,7 +54,10 @@ const counter: PrinterProfile = {
 };
 const LAN_URL = 'http://192.168.1.50:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
 
-const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
+const WORKS = '<response success="true"/>';
+const COVER_OPEN = '<response success="false" code="EPTR_COVER_OPEN"/>';
+let printerAnswer = WORKS;
+const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => printerAnswer }));
 const eposCalls = () => requests.mock.calls.filter(([url]) => String(url).includes('/epos/'));
 let db: RxDatabase;
 let orders: RxCollection<PosOrder>;
@@ -85,6 +88,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   Platform.OS = original;
+  printerAnswer = WORKS;
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -182,6 +186,83 @@ describe('on an iOS till', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(eposCalls().map(([url]) => url)).toEqual([LAN_URL]);
     expect(Buffer.from(String(eposCalls()[0]![1]?.body).match(/<command>([0-9a-f]+)<\/command>/)![1]!, 'hex').toString('latin1')).toContain('Shirt');
+  });
+});
+
+describe('the cash drawer after a sale', () => {
+  const SAYS = 'Check the cash drawerIt may not have opened. Check the paper and close the cover.✕';
+  const toast = () => screen.queryByTestId('drawer-failed-toast');
+  const openTill = async () => {
+    await withPrinters(counter);
+    setWindowWidth(1280, 800);
+    shelf.products = [shirt];
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  };
+  const toTender = async (method: 'cash' | 'external') => {
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod(method);
+  };
+  const paid = async (kicks: number) => {
+    await act(async () => { take(); });
+    await screen.findByTestId('paid-pane');
+    await waitFor(() => expect(eposCalls()).toHaveLength(kicks));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  };
+  const newSale = () => waitFor(() => {
+    if (screen.queryByTestId('paid-pane')) fireEvent.click(screen.getByTestId('paid-new-sale'));
+    expect(screen.queryByTestId('paid-pane')).toBeNull();
+  });
+
+  it('that did not open says so on the receipt and over the cart, until a later kick works', async () => {
+    printerAnswer = COVER_OPEN;
+    await openTill();
+    await toTender('cash');
+    await paid(1);
+    expect(toast()!.textContent).toBe(SAYS);
+    expect(toast()!.closest('[data-print="hide"]')).toBeTruthy();
+    await newSale();
+    expect(toast()!.textContent).toBe(SAYS);
+    // A sale that opens no drawer leaves it alone; while the payment is taken there is no host for it.
+    await toTender('external');
+    expect(toast()).toBeNull();
+    await paid(1);
+    expect(toast()!.textContent).toBe(SAYS);
+    await newSale();
+    printerAnswer = WORKS;
+    await toTender('cash');
+    await paid(2);
+    expect(toast()).toBeNull();
+  });
+
+  it('says nothing after an external sale; after a failed kick it says so until Close, and again for the next one', async () => {
+    printerAnswer = COVER_OPEN;
+    await openTill();
+    await toTender('external');
+    await paid(0);
+    expect(toast()).toBeNull();
+    await newSale();
+    await toTender('cash');
+    await paid(1);
+    await newSale();
+    fireEvent.click(screen.getByTestId('drawer-failed-close'));
+    expect(toast()).toBeNull();
+    await toTender('cash');
+    await paid(2);
+    expect(toast()!.textContent).toBe(SAYS);
+  });
+
+  it('that did not open says so over the cart after Continue, which never shows the receipt', async () => {
+    printerAnswer = COVER_OPEN;
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), record: vi.fn().mockRejectedValue(new Error('Storage full')), isStored: vi.fn().mockResolvedValue(true) });
+    await openTill();
+    await toTender('cash');
+    await act(async () => { take(); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    expect((await screen.findByTestId('drawer-failed-toast')).textContent).toBe(SAYS);
+    expect(eposCalls()).toHaveLength(1);
   });
 });
 

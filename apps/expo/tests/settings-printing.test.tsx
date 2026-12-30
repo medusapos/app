@@ -19,7 +19,7 @@ import { loadReceiptPrinter, loadReceiptTemplate, printReceiptPage, saveReceiptP
 import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { PRINTER_GUIDE_URL } from '../components/printers-group';
 import { setWindowWidth } from './window-width';
 

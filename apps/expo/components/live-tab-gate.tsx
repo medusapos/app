@@ -5,7 +5,7 @@ import {
   startLiveTab as startLiveTabDefault,
   type LiveTabHandle, type LiveTabOptions, type LiveTabState,
 } from '@tallyui/database';
-import { LiveTabScreen } from '@tallyui/components';
+import { LiveTabScreen } from '../lib/first-screen';
 import { closeDatabases, isBusy, storageNeedsReload, storageStartFailed$, type StorageStartFailure } from '../lib/live-tab';
 import { UnsupportedStorageError, webStorageAvailable } from '../lib/web-storage';
 

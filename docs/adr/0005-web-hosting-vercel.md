@@ -42,6 +42,15 @@ from the CLI, and a long-lived token in Actions is one more secret to rotate.
 
 - `TALLYUI_REF` lives only in `.github/workflows/ci.yml`;
   `scripts/vercel-install.sh` reads it from there, so one edit bumps both.
+- **What a path answers** is one ordered `routes` list in `vercel.json`
+  (Vercel allows no `rewrites`, `redirects` or `headers` beside it). A code
+  file that does not exist answers 404 with `Cache-Control: no-store`, never
+  the app's HTML: screens load as their own files, and a till that asks for
+  one during a deployment must be able to ask again. The year-long cache
+  header of `/_expo/static/` sits after `handle: hit`, so only a file that
+  was found carries it; as a plain header rule it also marked the 404.
+  `apps/expo/tests/web-routes.test.ts` holds the list to this, and
+  `e2e/serve.mjs` answers a missing code file the same way.
 - `vercel.json` does not use `cleanUrls`: with it, Vercel redirects
   `/index.html` to `/` and the SPA fallback rewrite returns 404 on reload.
 - Preview deployments sit behind Vercel's deployment protection; testers use

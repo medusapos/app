@@ -4,7 +4,7 @@ import { ConnectorUnauthorizedError, type Customer, type TallyConnector } from '
 import type { useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { saveDefaultCustomerIsCashier } from '../lib/cashier-customer';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';

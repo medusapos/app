@@ -8,7 +8,7 @@ import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import { createOrderBuilder, REGISTER_CLOSING, useStoreSettings, writeOrderDraft, type Payment, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { draftsCollection, openOrderStore, refundsCollection, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';

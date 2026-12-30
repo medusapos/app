@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { PortalHost } from '@tallyui/primitives';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { HealthLogs } from '../components/health-logs';
 import { clearRecentLogs, recentLogSink } from '../lib/logging';
 import { localDayStartIso } from '../lib/reports';

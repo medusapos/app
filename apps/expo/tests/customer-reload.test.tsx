@@ -3,9 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, type Customer } from '@tallyui/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import CustomersScreen from '../app/customers';
+import CustomersScreen from '../components/customers-screen';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { useAddressStep } from '../lib/use-address-step';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
 
 const { params, setParams, getCustomer, searchCustomersPage, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
@@ -23,7 +24,7 @@ vi.mock('../lib/pos-connector', () => ({
 vi.mock('../lib/session-context', () => ({ useSession: () => ({
   session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' }, reportUnauthorized,
 }) }));
-vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('../lib/use-address-step', () => ({ useAddressStep: vi.fn(), useOverlayStep: vi.fn() }));
 const step = { open: vi.fn(), close: vi.fn(), leave: vi.fn() };
 const stepOptions = () => vi.mocked(useAddressStep).mock.lastCall![0];
@@ -37,6 +38,7 @@ const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers:
 beforeEach(() => {
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   vi.mocked(useAddressStep).mockReturnValue(step);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ customer: { addresses: [] } }) })));
   setParams.mockImplementation((next) => Object.assign(params, next));
@@ -238,6 +240,24 @@ describe('Customers reload', () => {
     close();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+  });
+
+  it.each(['failed', 'still failing', 'gone'])('reads a %s customer again only when it failed and the network returns', async (state) => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    if (state === 'gone') getCustomer.mockResolvedValue(null);
+    else getCustomer.mockRejectedValueOnce(new Error('offline'));
+    if (state === 'still failing') getCustomer.mockRejectedValueOnce(new Error('offline'));
+    const view = mount('c9');
+    await loadList();
+    expect(getCustomer).toHaveBeenCalledOnce();
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    view.rerender(<><CustomersScreen /><PortalHost /></>);
+    await loadList();
+    expect(getCustomer).toHaveBeenCalledTimes(state === 'gone' ? 1 : 2);
+    expect(searchCustomersPage).toHaveBeenCalledOnce();
+    if (state === 'failed') expect(screen.getByDisplayValue(nia.email)).toBeTruthy();
+    else expect(screen.getByText(state === 'gone' ? CUSTOMER_GONE : CUSTOMER_LOAD_FAILED)).toBeTruthy();
+    expect(!!screen.queryByTestId('customer-load-retry')).toBe(state === 'still failing');
   });
 
   it.each([nia, null])('retries a failed customer read through a 401 and loads the store answer %j', async (answer) => {
