@@ -48,6 +48,20 @@ const session = { id: 's1', register_id: 'register-1', status: 'open', opened_at
 let n = 0;
 let baseUrl: string;
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+// react-native-web keeps the class names off the DOM in jsdom, so they are read from the component.
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+function classes(node: Element) {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  const current = host.alternate && host.alternate.memoizedProps === props ? host.alternate : host;
+  for (let fiber = current.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    const value = fiber.memoizedProps?.className;
+    if (value) return value.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(async () => {
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   baseUrl = `https://closures-tabs-${++n}.test`;
@@ -109,7 +123,8 @@ describe('Closures tabs and the open session row', () => {
     const view = render(<ClosuresTabs value="all" onChange={onChange} count={2} />);
     const list = screen.getByRole('tablist', { name: 'Sessions' });
     expect(within(list).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All', 'Open', 'Closed']);
-    expect(list.className).not.toContain('w-full');
+    expect(classes(list)).toContain('w-auto');
+    expect(classes(list)).not.toContain('w-full');
     expect(within(screen.getByTestId('closures-tabs')).getByTestId('closures-count').textContent).toBe('2 sessions');
     expect(within(list).queryByTestId('closures-count')).toBeNull();
     for (const [index, chosen] of ids.entries()) {
@@ -117,9 +132,9 @@ describe('Closures tabs and the open session row', () => {
       for (const id of ids) {
         const tab = screen.getByTestId(`closures-tab-${id}`);
         expect(tab.getAttribute('aria-selected')).toBe(String(id === chosen));
-        expect(tab.className.split(' ').includes('border-primary')).toBe(id === chosen);
-        expect(tab.className.split(' ')).toEqual(expect.arrayContaining(['flex-none', 'min-h-11']));
-        expect(tab.className.split(' ')).not.toContain('flex-1');
+        expect(classes(tab).includes('border-primary')).toBe(id === chosen);
+        expect(classes(tab)).toEqual(expect.arrayContaining(['flex-none', 'min-h-11']));
+        expect(classes(tab)).not.toContain('flex-1');
       }
       onChange.mockClear();
       fireEvent.click(screen.getByTestId(`closures-tab-${chosen}`));
