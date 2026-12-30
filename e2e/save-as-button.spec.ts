@@ -121,12 +121,35 @@ test('Product settings adds category and Low stock quick filters to the Sale bar
   await low.click();
   await expect(low).toHaveAttribute('aria-pressed', 'true');
   await expect(drinks).toHaveAttribute('aria-pressed', 'false');
-  for (const saved of [low, drinks]) {
-    await saved.click({ button: 'right' });
-    await page.getByTestId('saved-filter-remove').click();
-    await page.getByTestId('delete-quick-filter-confirm').click();
-    await expect(saved).toHaveCount(0);
-  }
+
+  // The Filter bar sheet lists both; Edit opens over it, and the question over Edit.
+  await page.getByTestId('product-settings-button').click();
+  await page.getByTestId('product-settings-customise-filter-bar').click();
+  const row = page.getByRole('button', { name: 'Just drinks, Drinks', exact: true });
+  await expect(page.getByTestId('filter-bar-quick-1')).toBeVisible();
+  await row.click();
+  await page.getByTestId('edit-quick-filter-name').fill('Cold drinks');
+  await page.getByTestId('edit-quick-filter-remove').click();
+  await expect(page.getByTestId('delete-quick-filter-confirm')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('delete-quick-filter-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('edit-quick-filter-name')).toHaveValue('Cold drinks');
+  await page.getByTestId('edit-quick-filter-done').click();
+  await expect(page.getByTestId('edit-quick-filter-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('filter-bar-quick-0')).toHaveAccessibleName('Cold drinks, Drinks');
+  await page.getByTestId('filter-bar-quick-0').click();
+  await page.getByTestId('edit-quick-filter-remove').click();
+  await page.getByTestId('delete-quick-filter-confirm').click();
+  await expect(page.getByTestId('edit-quick-filter-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('filter-bar-quick-1')).toHaveCount(0);
+  await expect(page.getByTestId('filter-bar-quick-0')).toHaveAccessibleName(/^Low stock/);
+  await page.getByTestId('filter-bar-close').click();
+  await expect(page.getByTestId('saved-filter-1')).toHaveCount(0);
+
+  await drinks.click({ button: 'right' });
+  await page.getByTestId('saved-filter-remove').click();
+  await page.getByTestId('delete-quick-filter-confirm').click();
+  await expect(drinks).toHaveCount(0);
 });
 
 test('on a short window Save as button and Edit quick filter keep their foot in view while the body scrolls', async ({ page }) => {
