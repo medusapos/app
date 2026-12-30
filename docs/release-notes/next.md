@@ -75,7 +75,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Discard a parked sale that no longer opens.** When the store's settings changed since a sale was parked, the till may refuse to open it. Under that message there is now a **Discard sale** button. If the sale holds cash taken in a register session, the till asks whether the cash was given back or stays in the drawer. Cash given back lowers the open register's expected cash; cash that stays in the drawer changes nothing. A sale that holds such cash or another payment needs a manager's approval, a connection and an open register; one with only cash taken outside a register session doesn't. A card payment isn't refunded by the discard, and the manager's dialog says so. A sale with a payment still in progress, or in a currency the store no longer uses, has no such button. (TallyUI 6.58.0)
 - **A refund without a clear answer says what to do next.** (#2016)
   - **The store is still working on it:** wait two minutes, then retry on the same till. If the message stays, a manager signs in on that till and retries it there.
-  - **The store didn't answer:** retry to check the same refund. If there is still no answer, a manager checks the order in the store admin.
+  - **The store didn't answer:** retry to check the same refund. If there is still no answer, a manager checks the order in the store admin. If they find no refund there, retry on the same till again. If the order was canceled there meanwhile, a manager retries on the same till after two minutes; the refund then waits for the store to settle it.
   - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
 
 ## Register figures

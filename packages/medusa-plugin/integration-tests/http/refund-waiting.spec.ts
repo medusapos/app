@@ -85,8 +85,10 @@ medusaIntegrationTestRunner({
     }
     const everything = async (sale: Sale) => ({ ...await snapshot(sale), effects: await effects(sale) })
     const text = (id: string, item: Item, refusal: string) => `Refund ${id} began, was interrupted, and its order can't be refunded at the till any more: ${refusal} ` +
-      "Look at the order's refunds in Medusa Admin first: cancelling an order there pays its money back. Do not pay the customer until this refund is settled. " +
-      `Run tally-ledger-resolve ${item.id} resume: it finishes the refund, or says what stops it. If nothing of it is owed any more, run tally-ledger-resolve ${item.id} end <who> <reason>.`
+      "Look at the order's refunds in Medusa Admin first: cancelling an order there refunds its payments. " +
+      "A card payment is really paid back; for a manual payment that is only a record. Do not pay the customer until this refund is settled. " +
+      `Run tally-ledger-resolve ${item.id} resume: it finishes the refund, or says what stops it. ` +
+      `If it can't be finished, or nothing of it is owed any more, run tally-ledger-resolve ${item.id} end <who> <reason>. After that, pay by hand only what the customer is still owed.`
 
     /** Sends `item` again and checks that it was parked without moving money or stock. */
     async function parks(sale: Sale, item: Item, expected: { step?: string; reason?: string; message?: string }, wire: { reason: string; message: string }) {
@@ -153,8 +155,17 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual(before)
     })
 
-    it('W6 resume pays nothing on top of the refund Medusa made at the cancellation', async () => {
-      const sale = await webSale(), item = await interrupted(sale)
+    // Cancelling takes the fulfilment's stock location away; an order of another sales channel uses the till channel's own.
+    it.each([
+      ['of the till\'s channel', false],
+      ['of another channel', true],
+    ])('W6 resume pays nothing on top of the refund Medusa made at the cancellation of an order %s', async (_name, elsewhere) => {
+      const sale = await webSale()
+      if (elsewhere) {
+        const other = await getContainer().resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another channel' })
+        await db()('order').where({ id: sale.orderId }).update({ sales_channel_id: other.id })
+      }
+      const item = await interrupted(sale)
       await cancelInMedusa(sale)
       await parkCanceled(sale, item)
       const before = await effects(sale)
@@ -163,7 +174,7 @@ medusaIntegrationTestRunner({
       expect(await row(item.id)).toMatchObject({ status: 'needs_admin', money_started_at: null })
       const command = await ledger(item.id)
       expect(command.status).toBe('needs_admin')
-      expect(command.needs_admin_reason.message).toContain(sale.system)
+      expect(command.needs_admin_reason.message).toContain(elsewhere ? `Order with id ${sale.orderId} has been canceled` : `Order ${sale.orderId} has no stock location`)
     })
 
     it('W7 parks money that started and was not recorded as unconfirmed, and pays nothing again', async () => {
