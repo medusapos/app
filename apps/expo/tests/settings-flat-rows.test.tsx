@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { setWindowWidth } from './window-width';

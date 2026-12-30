@@ -5,7 +5,7 @@ import { saleLogger } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppFrame } from '../components/app-frame';
 import { HealthRailBadge } from '../components/health-rail-badge';
-import HealthScreen from '../app/health';
+import HealthScreen from '../components/health-screen';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import * as collections from '../lib/health-collections';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';

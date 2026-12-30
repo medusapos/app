@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { MangoQuerySelector, RxCollection } from 'rxdb';
 import { map, of, startWith, switchMap } from 'rxjs';
-import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '../lib/first-screen';
 import { discardedRecord } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, requestDeviceClearApproval } from '../lib/approval';
 import {

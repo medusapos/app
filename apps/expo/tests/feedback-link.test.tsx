@@ -6,8 +6,8 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
 import LoginScreen from '../app/login';
-import OrdersScreen from '../app/orders';
-import SettingsScreen from '../app/settings';
+import OrdersScreen from '../components/orders-screen';
+import SettingsScreen from '../components/settings-screen';
 import { version as appVersion } from '../package.json';
 
 // The phone opens one section per page, named by the route's `section` param.
