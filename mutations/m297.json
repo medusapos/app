@@ -1,0 +1,107 @@
+{
+ "kind": "app",
+ "sha": "d93569efc36f6db9e59bdaf9874080e48a314317",
+ "tests": [
+  "apps/expo/lib/register-strip.test.ts",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sw-voided-by-ignored",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "row.type === type && !row.voided_by && !movements",
+   "replace": "row.type === type && !movements"
+  },
+  {
+   "name": "sw-void-row-ignored",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": " && !movements.some((entry) => entry.voids === row.id));",
+   "replace": ");"
+  },
+  {
+   "name": "sw-three-unfolded",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "payIns.length <= 2 && payIns.length === terms.paidIn.count",
+   "replace": "payIns.length === terms.paidIn.count"
+  },
+  {
+   "name": "sw-two-folded",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "payIns.length <= 2 &&",
+   "replace": "payIns.length <= 1 &&"
+  },
+  {
+   "name": "sw-in-sum-unchecked",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "\n    && payIns.reduce((sum, row) => sum + row.amountMinor, 0) === terms.paidIn.amountMinor;",
+   "replace": ";"
+  },
+  {
+   "name": "sw-in-count-unchecked",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "payIns.length <= 2 && payIns.length === terms.paidIn.count",
+   "replace": "payIns.length <= 2 && payIns.length > 0"
+  },
+  {
+   "name": "sw-first-amount-twice",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "label: withReason('Paid in', row), amountMinor: row.amountMinor",
+   "replace": "label: withReason('Paid in', row), amountMinor: payIns[0]!.amountMinor"
+  },
+  {
+   "name": "sw-late-left-out",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "if (terms.lateCashRefunds.count > 0)",
+   "replace": "if (terms.lateCashRefunds.count > 9)"
+  },
+  {
+   "name": "sw-late-plus",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "amountMinor: terms.lateCashRefunds.amountMinor, op: '−'",
+   "replace": "amountMinor: terms.lateCashRefunds.amountMinor, op: '+'"
+  },
+  {
+   "name": "sw-two-outs-named",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "terms.paidOut.count === 1 && payOuts.length === 1",
+   "replace": "payOuts.length === 1"
+  },
+  {
+   "name": "sw-out-amount-unchecked",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "standing('paid_out').filter((row) => row.amountMinor === terms.paidOut.amountMinor)",
+   "replace": "standing('paid_out')"
+  },
+  {
+   "name": "sw-reason-untrimmed",
+   "file": "apps/expo/lib/register-strip.ts",
+   "find": "reason.trim()",
+   "replace": "reason"
+  },
+  {
+   "name": "sw-not-passed",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "registerStripEquation(terms, register.movements)",
+   "replace": "registerStripEquation(terms)"
+  },
+  {
+   "name": "sw-label-wraps",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "<Text numberOfLines={typed(key) ? 1 : undefined} className=\"min-w-0 flex-1",
+   "replace": "<Text className=\"min-w-0 flex-1"
+  },
+  {
+   "name": "sw-chip-label-wraps",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "<Text numberOfLines={typed(key) ? 1 : undefined} className=\"text-xs",
+   "replace": "<Text className=\"text-xs"
+  },
+  {
+   "name": "sw-chip-unbounded",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "typed(key) ? 'max-w-[240px]' : ''",
+   "replace": "''"
+  }
+ ]
+}

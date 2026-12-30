@@ -1,0 +1,47 @@
+{
+ "kind": "plugin",
+ "sha": "5f98988ac51edff52c91e5e50d76691fb4b3663a",
+ "suite": "http",
+ "tests": [
+  "price-coupons"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ended-old-words",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "storeCode: 'not_active', message: messages.expired })",
+   "replace": "storeCode: 'not_active', message: messages.not_active })"
+  },
+  {
+   "name": "ended-other-code",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "storeCode: 'not_active', message: messages.expired })",
+   "replace": "storeCode: 'not_applicable', message: messages.expired })"
+  },
+  {
+   "name": "ended-accepted",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "} else if (campaign?.ends_at && new Date(campaign.ends_at).getTime() < now) {",
+   "replace": "} else if (campaign?.ends_at && new Date(campaign.ends_at).getTime() < 0) {"
+  },
+  {
+   "name": "draft-ended-new-words",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })\n    } else if (campaign?.ends_at",
+   "replace": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: campaign?.ends_at && new Date(campaign.ends_at).getTime() < now ? messages.expired : messages.not_active })\n    } else if (campaign?.ends_at"
+  },
+  {
+   "name": "upcoming-new-words",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })\n    } else if (campaign?.ends_at",
+   "replace": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: campaign ? messages.expired : messages.not_active })\n    } else if (campaign?.ends_at"
+  },
+  {
+   "name": "draft-new-words",
+   "file": "packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts",
+   "find": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })\n    } else if (campaign?.ends_at",
+   "replace": "      resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.expired })\n    } else if (campaign?.ends_at"
+  }
+ ]
+}

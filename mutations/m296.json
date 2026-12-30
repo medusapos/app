@@ -1,0 +1,76 @@
+{
+ "kind": "app",
+ "sha": "38587bcfdb1a3ffb34a3405405bd722009691709",
+ "tests": [
+  "apps/expo/tests/saved-filter-buttons.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "so-ticked-at-first",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "const [sortTicked, setSortTicked] = useState(false);",
+   "replace": "const [sortTicked, setSortTicked] = useState(true);"
+  },
+  {
+   "name": "so-opens-ticked",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "setSearchTicked(false); setSortTicked(false); setOpen(true);",
+   "replace": "setSearchTicked(false); setSortTicked(true); setOpen(true);"
+  },
+  {
+   "name": "so-tick-kept-after-cancel",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "setSearchTicked(false); setSortTicked(false); setOpen(true);",
+   "replace": "setSearchTicked(false); setOpen(true);"
+  },
+  {
+   "name": "so-row-for-usual",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "const order = sameSort(sort, DEFAULT_CATALOGUE_SORT) ? undefined : orderOf({ sort });",
+   "replace": "const order = orderOf({ sort });"
+  },
+  {
+   "name": "so-row-for-unnamed",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "const orderText = order && `Ordered by ${order.label}",
+   "replace": "const orderText = sort && !sameSort(sort, DEFAULT_CATALOGUE_SORT) && `Ordered by ${order?.label}"
+  },
+  {
+   "name": "so-saved-unticked",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "const keptSort = sortTicked && order?.sort",
+   "replace": "const keptSort = order?.sort"
+  },
+  {
+   "name": "so-dropped-when-ticked",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "if (keptSort) onAdd(name.trim(), kept, searchTicked ? term : undefined, keptSort);\n            else if",
+   "replace": "if"
+  },
+  {
+   "name": "so-drops-search",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "onAdd(name.trim(), kept, searchTicked ? term : undefined, keptSort)",
+   "replace": "onAdd(name.trim(), kept, undefined, keptSort)"
+  },
+  {
+   "name": "so-search-unticked",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "onAdd(name.trim(), kept, searchTicked ? term : undefined, keptSort)",
+   "replace": "onAdd(name.trim(), kept, term || undefined, keptSort)"
+  },
+  {
+   "name": "so-add-needs-filter",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "(!anyFilter(kept) && !searchTicked && !keptSort)",
+   "replace": "(!anyFilter(kept) && !searchTicked)"
+  },
+  {
+   "name": "so-preview-plain",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "search={searchTicked ? term : undefined} sort={keptSort} />",
+   "replace": "search={searchTicked ? term : undefined} />"
+  }
+ ]
+}
