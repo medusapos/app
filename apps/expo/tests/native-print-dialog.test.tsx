@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { PrintersGroup } from '../components/printers-group';
 import { RegisterClosedSheet, RegisterGate, RegisterPanelSheet } from '../components/register';
 import { LastClosureSheet } from '../components/register-close';
@@ -324,12 +324,16 @@ describe('Settings › Printing on a native till', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(native.print.mock.calls[0][0]).toContain('<title>Receipt</title>');
-    expect((await screen.findByTestId('settings-receipt-template-thermal-58mm-print-status')).textContent).toBe('Sent to Print dialog');
+    const status = await screen.findByTestId('settings-receipt-template-thermal-58mm-print-status');
+    expect(status.textContent).toBe('Sent to Print dialog');
+    expect(status.getAttribute('role')).toBeNull();
   });
   it('a refused template Test print says so', async () => {
     native.print.mockRejectedValue(new Error('cancelled'));
     render(wrap(<ReceiptTemplatesGroup session={session()} />));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
-    expect((await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status')).textContent).toBe("Couldn't print. Try again.");
+    const status = await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status');
+    expect(status.textContent).toBe("Couldn't print. Try again.");
+    expect(status.getAttribute('role')).toBe('alert');
   });
 });

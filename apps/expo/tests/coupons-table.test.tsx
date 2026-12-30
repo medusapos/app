@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CouponsTable, couponStatus, couponUsage } from '../components/coupons-table';
 import { DEFAULT_COUPON_COLUMNS, type CouponColumn } from '../lib/coupon-columns';
+import { COUPON_STATUS_OPTIONS } from '../lib/coupon-status';
 import { formatDayYear, formatShortDay } from '../lib/format-date';
 import type { CouponListing } from '../lib/store-coupons';
 import { setWindowWidth } from './window-width';
@@ -26,7 +27,7 @@ const future = '2999-01-01T00:00:00Z';
 const inactive: CouponListing = { ...coupons[0], code: 'OFF', id: 'promo_1', usable: false, status: 'inactive', usage: { used: 1, limit: 100 } };
 const listings: CouponListing[] = [
   { ...coupons[0], status: 'inactive' }, { ...inactive, code: 'DRAFT', status: 'draft', startsAt: future }, inactive,
-  { ...inactive, code: 'LATER', status: 'active', startsAt: future }, { ...inactive, code: 'ENDED', status: 'active' },
+  { ...inactive, code: 'LATER', status: 'active', startsAt: future }, { ...inactive, code: 'ENDED', status: 'active', endsAt: '1969-12-31T00:00:00Z' },
 ];
 
 it('couponStatus names Active, Draft, Inactive, Scheduled and Expired in that order of precedence', () => {
@@ -34,6 +35,27 @@ it('couponStatus names Active, Draft, Inactive, Scheduled and Expired in that or
     { label: 'Active', variant: 'ok' }, { label: 'Draft', variant: 'muted' }, { label: 'Inactive', variant: 'muted' },
     { label: 'Scheduled', variant: 'info' }, { label: 'Expired', variant: 'muted' },
   ]);
+});
+
+it.each<[string, Partial<CouponListing>, string]>([
+  ['C5: ended', { endsAt: '2026-05-31T00:00:00Z' }, 'Expired'],
+  ['C5: ends this very moment', { endsAt: '2026-06-01T00:00:00Z' }, 'Expired'],
+  ['C5 before C6: ended and used up', { endsAt: '2026-05-31T00:00:00Z', usage: { used: 5, limit: 5 } }, 'Expired'],
+  ['C6: limit reached, end date to come', { usage: { used: 5, limit: 5 } }, 'Used up'],
+  ['C6: limit reached, no end date', { endsAt: null, usage: { used: 5, limit: 5 } }, 'Used up'],
+  ['C6: used above the limit', { usage: { used: 6, limit: 5 } }, 'Used up'],
+  ['C7: below the limit', { usage: { used: 4, limit: 5 } }, 'Unavailable'],
+  ['C7: a limit of 0', { usage: { used: 0, limit: 0 } }, 'Unavailable'],
+  ['C7: no limit', { usage: { used: 9, limit: null } }, 'Unavailable'],
+  ['C7: no usage and no end date', { endsAt: null, usage: null }, 'Unavailable'],
+  ['C4 before C6: not started and used up', { startsAt: future, usage: { used: 5, limit: 5 } }, 'Scheduled'],
+])('couponStatus %s', (_name, patch, label) => {
+  const status = couponStatus({ ...inactive, status: 'active', ...patch }, Date.parse('2026-06-01T00:00:00Z'));
+  expect(status).toEqual({ label, variant: label === 'Scheduled' ? 'info' : 'muted' });
+});
+
+it('the Status filter offers every status in order', () => {
+  expect(COUPON_STATUS_OPTIONS).toEqual(['Active', 'Scheduled', 'Expired', 'Used up', 'Unavailable', 'Inactive', 'Draft']);
 });
 
 it('couponUsage reads empty, the count alone for no limit or limit 0, and used / limit', () => {
@@ -118,9 +140,9 @@ describe('CouponsTable', () => {
     const rows = listings.slice(1);
     render(<CouponsTable coupons={rows} columns={{ ...DEFAULT_COUPON_COLUMNS, type }} onOpen={vi.fn()} />);
     const table = classes(screen.getByTestId('coupons-table'));
-    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[640px]' : 'min-w-[840px]']);
+    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[656px]' : 'min-w-[856px]']);
     const columns = [
-      ['Active', 'w-[92px] flex-none px-2', 'w-28 flex-none px-4'],
+      ['Active', 'w-[108px] flex-none px-2', 'w-32 flex-none px-4'],
       ['Code', 'flex-[3] px-2', 'flex-1 px-4'],
       ['Amount', 'w-[76px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
       ['Type', 'w-[120px] flex-none px-2', 'flex-1 px-4'],
@@ -181,7 +203,8 @@ describe('CouponsTable', () => {
     const onFilterType = vi.fn();
     render(<CouponsTable coupons={coupons} onFilterType={onFilterType} />);
     const chip = screen.getByTestId('coupon-cell-FLAT5-type-chip');
-    expect(screen.getByLabelText('Filter coupons by Fixed amount')).toBe(chip);
+    expect(screen.getByRole('button', { name: 'Filter coupons by Fixed amount' })).toBe(chip);
+    expect(chip.getAttribute('tabindex')).toBe('0');
     fireEvent.click(chip);
     expect(onFilterType).toHaveBeenCalledTimes(1);
     expect(onFilterType).toHaveBeenCalledWith('fixed');

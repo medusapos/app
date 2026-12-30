@@ -200,7 +200,7 @@ An open session counts payments from any counted order when the payment names th
 
 The approval gate and the stored `expected` still take every order of the session. A late sale that reaches the store before its closure is therefore counted there, although `orderIds` leaves it out: a known limit, older than this amendment and removed on 2026-12-26 (next amendment).
 
-In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply. Once a closure has claimed a held payment, another closure can count it from neither source.
+In figures computed after the close, only orders in `orderIds` contribute payments. A payment on a listed order counts if it names this session or an alias, or if it has no session. This preserves the figures for older tills even when the listed order belongs to another session. The closure also counts its stored `heldPayments`. If both sources name a payment, the closure’s method and amount apply (since 2026-12-28 only when they cover what the store recorded: see the last amendment). Once a closure has claimed a held payment, another closure can count it from neither source.
 
 ## Amendment to closure figures (2026-12-26)
 
@@ -237,3 +237,25 @@ An order in `leftOut.orderIds` leaves only the sales count. It stays in the clos
 **What arrives later.** `latePayments` lists card payments of earlier sessions that were decided since. The store keeps the list and returns it. It changes no figure, neither in this closure nor in the session a line names: a store that also changed that session would count the payment twice.
 
 **What stays.** A closure below version 8 counts an unconfirmed or failed card payment as before. No stored closure is computed again. A payment that counted at the close and failed afterwards stays in that session's figures; the late list of a later closure takes it off.
+
+### What a closure doesn't count (2026-12-27, medusapos/app#1986)
+
+`GET /tally/v1/closures/{id}` answers with `unlisted`: the session's sales, refunds and cash movements that its closure doesn't count (plugin contract 40). Before, the only sign was a warning in the store's log.
+
+The list is worked out when it is read, with the same rules that choose what a closure counts. Nothing is stored, and no figure, close or refusal changes. So a sale that arrives after the close appears in it, and one that the closure would count now leaves it: a sale that was unfinished at the close and is finished later, when the closure names it or it was received before a reopening, and a named sale that arrives late. The stored figures keep the amount they had. When they are the store's own, they lack that sale while the list no longer shows it. The till's own figures have a sale the closure names already.
+
+A sale or refund that another closure names, or received before a reopening, is shown with that closure's number (when several do, the one stored first has it), but not added to the totals: its money belongs to that closure, so no sale is totalled in two lists. A payment that names a session stays with that session. A closure that stored the till's own figures has the unfinished sales and refunds it names in them, so those aren't listed. (An unfinished sale or refund that an earlier closure names too is still totalled in that closure's list.) For a reopened session such figures start from the cash counted at the reopening, while the list takes everything received before it as counted; there it is only a hint. Lists that contradict each other aren't sorted out here either (see above): a payment that another closure both holds and leaves out appears in no list. The read is bounded: at most the newest 1,000 of each kind are totalled and 50 are shown. A failure while reading the list never hides the closure.
+
+## Amendment to closure figures: a held payment the store has recorded (2026-12-28)
+
+This replaces “the closure’s method and amount apply” (2026-12-25). A closure states a held payment as the till saw it. When the store has recorded that payment, a wrong or changed statement would change the expected cash: 0.01 stated for a cash payment of 10.00 took 9.99 off it and hid the shortage.
+
+At the close the store looks up each held payment on the orders it has:
+
+- Nothing is recorded: the stated method and amount stand.
+- The recorded payment has the same method and isn't larger: the stated amount stands. The drawer held that money before the sale was finished for less, and the change was given later.
+- Otherwise the recorded payment counts, with its own method and amount. When two orders carry the same payment id, each one counts.
+
+An order the store refused, that is a draft or that the store has not finished creating, records nothing: the till's amount then stands. This is a known limit, accepted for the plugin version after 0.9.0: a client that states too small an amount for such an order hides a shortage, while a till that states what it took can't get a wrong figure this way. Showing the difference once the sale is finished is a later piece of work (#2058). The result is stored with the closure in place of what the till stated. The figures at the close, a later reading and a reopened register use it. When the till's own figures decide the close, the stored `expected` is the till's, and only the stored list follows the store. A recount compares with the stored `expected`, so it then differs from a later reading. `leftOut` is applied to the result, so cash is never left out.
+
+The lookup happens once, at the close. A sale that reaches the store afterwards isn't compared, and it never changes the closure. A closure stored earlier keeps what it stated. A stated amount above the recorded one can make the expected cash too high, which asks for a manager too early but hides nothing. Lists of two closures that contradict each other are still not compared.

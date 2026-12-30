@@ -14,9 +14,9 @@ export function CatalogueRead({ session, connector, syncContext, onUnauthorized,
   const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
     publishCatalogue({ owner, baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
-      currency: pricing.currency, taxClasses, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, refreshStock, syncing,
+      currency: pricing.currency, pricing, taxClasses, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, refreshStock, syncing,
       lastSyncedAt, pullState: state, syncContext, productEdit: connector.productEdit });
-  }, [owner, session.baseUrl, catalogue, connector, pricing.currency, taxClasses, status, error, retry, syncNow, clearAndRefresh, refreshStock, syncing, lastSyncedAt, state, syncContext, connector.productEdit]);
+  }, [owner, session.baseUrl, catalogue, connector, pricing, taxClasses, status, error, retry, syncNow, clearAndRefresh, refreshStock, syncing, lastSyncedAt, state, syncContext, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue(owner), [owner]);
   return null;
 }

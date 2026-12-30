@@ -6,7 +6,7 @@ import { PortalHost } from '@tallyui/primitives';
 import type { PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { OpenOrdersStrip } from '../components/open-orders';
 import { PaidFooter } from '../components/paid-footer';
 import { StripHeightContext } from '../components/store-refused';

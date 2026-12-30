@@ -193,17 +193,17 @@ says so in the discount form instead of adding it.
 ## The receipt
 
 In the web app the lines stand in three columns: Item, Qty and Total. A
-line's Total is before any discount; the price of one piece isn't printed. Its
-own discount, if it has one, is a row underneath. On an iPhone, iPad or
-Android device the printed Standard receipt still shows quantity × unit
-price. Below the lines, an order
-discount (if any) gets its own row. Then Subtotal, Discount, VAT (or
+line's Total is before any discount. When the quantity isn't 1, quantity ×
+unit price stands under the name. The line's own discount, if it has one, is
+a row underneath. On an iPhone, iPad or Android device the printed Standard
+receipt has no columns; it shows quantity × unit price. Below the lines, an
+order discount (if any) gets its own row. Then Subtotal, Discount, VAT (or
 "incl. VAT" if your store's prices include tax) and Total.
 
 For example, selling 2 of a €2.00 product with 10% off the line and €0.50
 off the whole order:
 
-- Item, Qty 2, Total €4.00
+- Item, with 2 × €2.00 under it, Qty 2, Total €4.00
 - 10% off: −€0.40
 - Order discount: −€0.50
 - Subtotal: €4.00

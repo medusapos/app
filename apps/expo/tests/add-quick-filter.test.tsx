@@ -20,6 +20,17 @@ const mount = (options = () => lists) => render(<>
   <AddQuickFilter options={options} onAdd={onAdd} matchNames={matchNames} /><PortalHost />
 </>);
 
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+function classes(node: Element): string[] {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 beforeEach(() => { matchNames.mockImplementation((filters) => filters.collection === 'any' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -108,6 +119,19 @@ it('waits for a category even with On sale set and saves the named conditions on
   expect(onAdd).toHaveBeenCalledTimes(1);
   expect(onAdd).toHaveBeenCalledWith('Sale drinks', { categoryId: 'drinks', onSale: true, tag: null, collection: null }, undefined, undefined);
   expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
+});
+
+it('keeps the preview of a long name inside the dialog, on one line', () => {
+  mount(); open(); click('quick-filter-start-scratch');
+  const long = 'n'.repeat(80);
+  typeName(long);
+  const preview = get('add-quick-filter-preview');
+  const text = preview.firstElementChild!;
+  const { whiteSpace, textOverflow, overflowX } = getComputedStyle(text);
+  expect(preview.textContent).toBe(long);
+  expect([whiteSpace, textOverflow, overflowX]).toEqual(['nowrap', 'ellipsis', 'hidden']);
+  expect(classes(preview)).toContain('max-w-full');
+  expect(classes(text)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
 });
 
 it('adds Low stock with only a stock sort and disables it in the usual order', () => {
@@ -233,8 +257,26 @@ it.each([['any', 'Drinks'], ['blank', '']])('picks the category with id %s and n
   expect(savedCategory()).toBe(id);
 });
 
-it('keeps Tagged a plain list', () => {
-  mount(); open(); click('quick-filter-start-scratch'); click('add-quick-filter-tag');
-  expect(names()).toEqual(['Any', 'Local']);
-  expect(screen.queryByTestId('add-quick-filter-tag-search')).toBeNull();
+it.each([
+  ['tag', 'Search Tags', 'No tags match.', 'Local', 'local'],
+  ['collection', 'Search Collections', 'No collections match.', 'Summer', 'any'],
+] as const)('searches %s and saves the match picked with Enter', (field, label, none, name, id) => {
+  mount(); open(); click('quick-filter-start-scratch');
+  typeName('Mine');
+  const picker = `add-quick-filter-${field}`;
+  click(picker);
+  const input = get(`${picker}-search`) as HTMLInputElement;
+  expect([input.placeholder, input.getAttribute('aria-label')]).toEqual([label, label]);
+  expect(names()).toEqual(['Any', name]);
+  fireEvent.change(input, { target: { value: 'zzz' } });
+  expect(get(`${picker}-none`).textContent).toBe(none);
+  fireEvent.change(input, { target: { value: name.slice(1).toLowerCase() } });
+  expect(names()).toEqual([name]);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(get(picker).textContent).toBe(name);
+  click(picker);
+  expect((get(`${picker}-search`) as HTMLInputElement).value).toBe('');
+  fireEvent.keyDown(get(`${picker}-search`), { key: 'Escape' });
+  click('add-quick-filter-add');
+  expect(onAdd).toHaveBeenCalledWith('Mine', { ...NO_SAVED_FILTERS, [field]: id }, undefined, undefined);
 });

@@ -3,13 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, type CustomerAddress } from '@tallyui/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import CustomersScreen from '../app/customers';
+import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
 import { CustomerEditor } from './customer-editor';
 
 const { createCustomer, updateCustomer } = vi.hoisted(() => ({ createCustomer: vi.fn(), updateCustomer: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
+  useLocalSearchParams: () => ({}), usePathname: () => '/customers', router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers: vi.fn(), createCustomer, updateCustomer }) }));
@@ -41,6 +41,27 @@ const matchNames = (query: string) => { change('Country search', query);
   return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=option]'), (row) => row.textContent); };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+it('reports when typing changes the unsaved state and clears it on unmount', () => {
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  const { unmount } = render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  changeForm('First name', 'A');
+  changeForm('First name', 'Ada');
+  changeForm('First name', '');
+  change('City', 'Leeds');
+  unmount();
+  expect(report.mock.calls.map(([rows]) => rows.length > 0)).toEqual([false, true, false, true, false]);
+});
+
+it('reports an unchanged form as unsaved while its save is pending', async () => {
+  const saved = Promise.withResolvers<void>();
+  const report = vi.fn<(rows: readonly string[]) => void>();
+  render(<CustomerEditor customer={ada} save={() => saved.promise} onUnauthorized={vi.fn()} onUnsavedChange={report} />);
+  await submit();
+  expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+  await act(async () => { saved.resolve(); });
+  expect(report).toHaveBeenLastCalledWith([]);
+});
+
 it('disables Save and shows Saving… until the save finishes', async () => {
   let finish!: () => void;
   const save = () => new Promise<void>((resolve) => { finish = resolve; });
@@ -55,6 +76,54 @@ it('disables Save and shows Saving… until the save finishes', async () => {
 });
 
 describe('CustomerEditor billing', () => {
+  it.each([{ mode: 'Add', customer: null, email: '\u00a0' }, { mode: 'Edit', customer: ada, email: '' }])(
+    'shows the email error for a blank address on $mode', async ({ customer, email }) => {
+      const save = vi.fn();
+      render(<CustomerEditor customer={customer} save={save} onUnauthorized={vi.fn()} />);
+      changeForm('email@example.com', email);
+      await submit();
+      expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Enter an email address');
+      expect(save).not.toHaveBeenCalled();
+      changeForm('email@example.com', 'fixed@example.com');
+      expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+    });
+
+  it.each([false, true])('retries the addresses and keeps the typed name (optionalDetails: %s)', async (optionalDetails) => {
+    const { load, settle } = deferredLoad({ billing: stored });
+    load.mockRejectedValueOnce(new Error('offline'));
+    const save = vi.fn();
+    render(<CustomerEditor customer={ada} optionalDetails={optionalDetails} loadAddresses={load} save={save} onUnauthorized={vi.fn()} />);
+    await screen.findByText(BILLING_LOAD_FAILED);
+    changeForm('First name', 'Augusta');
+    fireEvent.click(screen.getByTestId('customer-addresses-retry'));
+    expect(screen.queryByTestId('customer-addresses-retry')).toBeNull();
+    expect(screen.queryByText(BILLING_LOAD_FAILED)).toBeNull();
+    if (optionalDetails) expect(screen.getByTestId('customer-add-billing').getAttribute('aria-disabled')).toBe('true');
+    else expect(input('City').readOnly).toBe(true);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(input('City').value).toBe('London');
+    expect(screen.getByDisplayValue('Augusta')).toBeTruthy();
+    change('City', 'Leeds');
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ firstName: 'Augusta' }), { ...stored, city: 'Leeds' }, undefined);
+  });
+
+  it.each([false, true])('reports a retry 401 only while the editor is open (closed: %s)', async (closed) => {
+    let reject!: (error: Error) => void;
+    const load = vi.fn(() => new Promise<{}>((_, fail) => { reject = fail; })).mockRejectedValueOnce(new Error('offline'));
+    const onUnauthorized = vi.fn();
+    const view = render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={onUnauthorized} />);
+    fireEvent.click(await screen.findByTestId('customer-addresses-retry'));
+    if (closed) view.unmount();
+    await act(async () => { reject(new ConnectorUnauthorizedError('expired', 401)); });
+    expect(onUnauthorized).toHaveBeenCalledTimes(closed ? 0 : 1);
+    if (!closed) {
+      expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect(screen.getByTestId('customer-addresses-retry')).toBeTruthy();
+    }
+  });
+
   it('sends the new billing address with trimmed names and an uppercase country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const loadAddresses = vi.fn();
@@ -126,7 +195,7 @@ describe('CustomerEditor billing', () => {
       const save = vi.fn().mockResolvedValue(undefined);
       const onUnauthorized = vi.fn();
       render(<CustomerEditor customer={ada} save={save} onUnauthorized={onUnauthorized} loadAddresses={async () => { throw error; }} />);
-      expect(await screen.findByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect((await screen.findByText(BILLING_LOAD_FAILED)).getAttribute('role')).toBe('alert');
       expect(input('Address line 1').readOnly).toBe(true);
       changeForm('Phone number', '123');
       await submit();
@@ -296,6 +365,17 @@ describe('CustomerEditor shipping', () => {
     change('Shipping city', 'Beverley');
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, { ...shipping, city: 'Beverley' });
+  });
+  it('reports a changed shipping address as unsaved until it is as it was', async () => {
+    const report = vi.fn<(rows: readonly string[]) => void>();
+    render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} onUnsavedChange={report}
+      loadAddresses={loaded({ billing: stored, shipping })} />);
+    await waitFor(() => expect(input('Shipping city').value).toBe('Hull'));
+    expect(report).toHaveBeenLastCalledWith([]);
+    change('Shipping city', 'Beverley');
+    expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
+    change('Shipping city', 'Hull');
+    expect(report).toHaveBeenLastCalledWith([]);
   });
   it('keeps a shipping address equal to billing in step with a billing change', async () => {
     const save = vi.fn().mockResolvedValue(undefined);

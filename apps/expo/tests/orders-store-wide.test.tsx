@@ -28,7 +28,7 @@ import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
-  from '../app/orders';
+  from '../components/orders-screen';
 import { setWindowWidth } from './window-width';
 
 const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({
@@ -850,6 +850,7 @@ describe('Orders lists the whole store (row 10)', () => {
     let scroll: HTMLElement;
     beforeEach(async () => {
       listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true, total: 3 }));
+      connector.getOrders = vi.fn().mockResolvedValue([storeOrder(3, { status: 'pending' })]);
       await mount();
       scroll = screen.getByTestId('orders-scroll');
       Object.defineProperties(scroll, {
@@ -914,6 +915,28 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(listOrders).toHaveBeenCalledTimes(2);
     });
 
+    it('waits for Try again after a scroll fails, even after syncing a listed order', async () => {
+      listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      const scrollTo = async (scrollTop: number) => {
+        vi.advanceTimersByTime(16);
+        fireEvent.scroll(scroll, { target: { scrollTop } });
+        await settle();
+      };
+      await scrollTo(560);
+      expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+      await scrollTo(570);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Open order #1003' }));
+      await settle();
+      fireEvent.click(screen.getByTestId('order-detail-sync'));
+      await settle();
+      fireEvent.click(screen.getByTestId('store-order-dismiss'));
+      await settle();
+      expect(cell('order_3', 'status')).toBe('Pending');
+      await scrollTo(580);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+
     it('S5: a failed refresh leaves the fallback list with no scroll paging', async () => {
       listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
       fireEvent.click(screen.getByTestId('orders-refresh'));
@@ -971,8 +994,64 @@ describe('Orders lists the whole store (row 10)', () => {
     await mount();
     fireEvent.click(screen.getByTestId('orders-load-more'));
     await settle();
-    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.getByRole('alert')).toBe(screen.getByTestId('orders-load-more-error'));
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't load more orders.");
+    expect(screen.queryByText(ORDERS_OFFLINE_TEXT)).toBeNull();
+    expect(screen.queryByText(ORDERS_FAILED_TEXT)).toBeNull();
+    expect(screen.queryByTestId('orders-load-more')).toBeNull();
     expect(screen.queryByTestId('orders-loading-more')).toBeNull();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 1 of 2');
+    expect(openButtons()).toEqual(['Open order #1002']);
+  });
+
+  it('retries the failed page until it loads, then advances once', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('still offline'));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    fireEvent.click(screen.getByTestId('orders-load-more-retry'));
+    await settle();
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    expect(openButtons()).toEqual(['Open order #1003']);
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByTestId('orders-load-more-retry'));
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+    expect(screen.getByTestId('orders-loading-more')).toBeTruthy();
+    await act(async () => finish(page([storeOrder(2)], { hasMore: true })));
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(listOrders.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2, 2, 3]);
+  });
+
+  it.each(['refresh', 'search'])('clears the failed page when %s starts reading page one', async action => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    if (action === 'refresh') fireEvent.click(screen.getByTestId('orders-refresh'));
+    else fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'Ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenCalledTimes(3);
+    expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), {
+      page: 1, perPage: 25, ...(action === 'search' && { search: 'Ada' }),
+    });
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+  });
+
+  it('reports a refused later page without a retry notice', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true }))
+      .mockRejectedValueOnce(new ConnectorUnauthorizedError('unauthorized', 401));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
   });
 
   it('Load more counts and shows an order only once when pages overlap', async () => {
@@ -1403,6 +1482,81 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });
 
+  describe('opening unlisted refund checks', () => {
+    const read = vi.fn();
+    beforeEach(() => {
+      sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+      connector.getOrders = read.mockReset();
+      const checks = [1, 2].map(n => ({
+        orderId: storeOrder(n).id, reference: storeOrder(n).reference, paymentId: `pay_${n}`, kind: 'stripe_more',
+        stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: storeOrder(n).placedAt,
+      }));
+      billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks }) : billingAnswer([]));
+    });
+
+    it('keeps only the newest row busy and drops the previous failure', async () => {
+      let fail!: (error: Error) => void;
+      let finish!: (orders: StoreOrder[]) => void;
+      read.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue([storeOrder(2)]);
+      await mount();
+      const [first, second] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      expect(first.getAttribute('aria-busy')).toBe('true');
+      expect(first.getAttribute('aria-disabled')).toBe('true');
+      expect(within(first).getByTestId('refund-check-loader')).toBeTruthy();
+      expect(second.getAttribute('aria-disabled')).not.toBe('true');
+      expect(second.getAttribute('aria-busy')).not.toBe('true');
+      fireEvent.click(first);
+      expect(read).toHaveBeenCalledTimes(1);
+      fireEvent.click(second);
+      expect(first.getAttribute('aria-busy')).not.toBe('true');
+      expect(second.getAttribute('aria-busy')).toBe('true');
+      await act(async () => fail(new Error('offline')));
+      expect(screen.queryByTestId('refund-check-error')).toBeNull();
+      expect(second.getAttribute('aria-busy')).toBe('true');
+      await act(async () => finish([storeOrder(2)]));
+      expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1002');
+      expect(second.getAttribute('aria-busy')).not.toBe('true');
+      expect(screen.queryByTestId('refund-check-loader')).toBeNull();
+    });
+
+    it('shows a failed read in its row until the next press', async () => {
+      read.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+      await mount();
+      const [first, second] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      await settle();
+      expect(within(first).getByRole('alert')).toBe(screen.getByTestId('refund-check-error'));
+      expect(within(first).getByRole('alert').textContent).toBe("Couldn't open this order. Try again.");
+      expect(within(second).queryByRole('alert')).toBeNull();
+      expect(first.getAttribute('aria-busy')).not.toBe('true');
+      expect(first.getAttribute('aria-disabled')).not.toBe('true');
+      fireEvent.click(second);
+      expect(screen.queryByTestId('refund-check-error')).toBeNull();
+    });
+
+    it('closes a missing check without changing the address or stepping back', async () => {
+      read.mockResolvedValue([]);
+      const back = vi.spyOn(window.history, 'back');
+      await mount();
+      const [first] = screen.getAllByTestId('refund-check-row');
+      fireEvent.click(first);
+      await settle();
+      expect(screen.getByTestId('orders-not-found')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('store-order-dismiss'));
+      await settle();
+      expect(screen.queryByTestId('orders-not-found')).toBeNull();
+      expect(router.setParams).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+      back.mockRestore();
+      fireEvent.click(first);
+      await settle();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('orders-not-found')).toBeTruthy();
+    });
+  });
+
   it('keeps the order opened while an unlisted refund check was being read', async () => {
     sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
     const order = storeOrder(3);
@@ -1417,8 +1571,12 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(screen.getByTestId('refund-check-row'));
     fireEvent.click(screen.getByRole('button', { name: 'Open order #1004' }));
     await settle();
+    expect(screen.queryByTestId('refund-check-loader')).toBeNull();
     await act(async () => finish([order]));
     expect(screen.getByTestId('store-order-detail-sheet').textContent).toContain('Order #1004');
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    await settle();
+    expect(screen.getByTestId('refund-check-row').getAttribute('aria-busy')).not.toBe('true');
   });
 
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
@@ -1692,6 +1850,195 @@ describe('The store copy of an open till sale', () => {
     vi.mocked(connector.getOrders!).mockImplementation(async () => [{ ...plain }]);
     await sync();
     expect(screen.getByTestId('order-refund-admin').textContent).toBe('Refund it in Medusa Admin.');
+  });
+
+  describe('when it could not be read', () => {
+    const next: PosOrder = { ...sale('Blue hat', 'applied'), serverRefs: { orderId: 'order_8', totalMinor: 1200 } };
+    const unread = () => screen.queryByTestId('order-store-unread') !== null;
+    const press = async (id: string) => { fireEvent.click(screen.getByTestId(id)); await settle(); };
+    const tryAgain = () => press('order-store-unread-retry');
+    const reads = () => vi.mocked(connector.getOrders!).mock.calls.length;
+    const failing = () => { connector.getOrders = vi.fn().mockRejectedValue(new Error('Read failed')); };
+    // Holds each read until the test answers it, in the order they were sent.
+    const holdReads = () => {
+      const held: { answer: (orders: StoreOrder[]) => Promise<void>; fail: () => Promise<void> }[] = [];
+      const read = () => new Promise<StoreOrder[]>((resolve, reject) => {
+        held.push({ answer: orders => act(async () => resolve(orders)), fail: () => act(async () => reject(new Error('Read failed'))) });
+      });
+      if (connector.getOrders) vi.mocked(connector.getOrders).mockImplementation(read);
+      return held;
+    };
+    const browseTo = async (id: string) => {
+      window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${id}`);
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+    };
+    const network = async (view: Awaited<ReturnType<typeof mount>>, online: boolean) => {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    };
+    beforeEach(() => { window.history.pushState({ id: 'orders' }, '', `/orders?saleId=${mine.id}`); });
+    afterEach(() => { window.history.pushState(null, '', '/'); });
+
+    it('says so among the other notices, with Try again', async () => {
+      withSales({ ...mine, countedInClosureOf: 'reg_1' });
+      failing();
+      await mount();
+      const notices = within(screen.getByTestId('order-detail-notices'));
+      const notice = notices.getByTestId('order-store-unread');
+      expect(notice.getAttribute('role')).toBe('alert');
+      expect(within(notice).getByTestId('order-store-unread-title').textContent)
+        .toBe("Couldn't read this order from the store. Its refunds and some actions are missing here.");
+      expect(within(notice).getAllByRole('button').map(button => button.textContent)).toEqual(['Try again']);
+      expect(notices.getByText(/^Recorded after the register closed/)).toBeTruthy();
+    });
+
+    it('Try again reads once per press, and the notice stays while the read runs and when it fails', async () => {
+      failing();
+      await mount();
+      const held = holdReads();
+      await tryAgain();
+      await tryAgain();
+      expect([reads(), unread()]).toEqual([2, true]);
+      await held[0].fail();
+      expect(unread()).toBe(true);
+      await tryAgain();
+      expect(reads()).toBe(3);
+      await held[1].answer([order]);
+      expect([unread(), refunded()]).toEqual([false, minus(300)]);
+    });
+
+    it('a Try again that worked brings Edit, Refund and Re-open', async () => {
+      sessionState.session!.capabilities = { orderCreate: 1, orderRefund: 1, pluginContract: 31 } as ServerCapabilities;
+      const pos_refunds = { find: () => ({ $: new BehaviorSubject([]) }), count: () => ({ $: new BehaviorSubject(0) }) };
+      vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: { database: { collections: { pos_refunds } } } as never });
+      billingFetch.mockImplementation(async url => url.endsWith('/permissions')
+        ? Response.json({ permissions: { editProducts: true, editOrders: true } }) : billingAnswer([address('order_9', 'Old St 1')]));
+      connector.orderEdit = { fields: ['billingAddress'], read: vi.fn(), update: vi.fn() };
+      const line = { ...order.lines[0], clientLineId: mine.lines[0].id, totalMinor: 1200, subtotalMinor: 1200,
+        soldTotalMinor: 1200, soldTaxMinor: 0, returnedQuantity: 0 };
+      failing();
+      await mount();
+      const offered = () => [!!screen.queryByTestId('order-detail-tab-edit'),
+        ...['Refund', 'Re-open'].map(name => !!screen.queryByRole('button', { name }))];
+      expect(offered()).toEqual([false, false, false]);
+      vi.mocked(connector.getOrders!).mockResolvedValue([{ ...order, refunds: [], lines: [line],
+        payments: [{ id: 'pay_9', method: 'Cash', amountMinor: 1200 }] }]);
+      await tryAgain();
+      await settle();
+      expect([unread(), ...offered()]).toEqual([false, true, true, true]);
+    });
+
+    it('goes when Sync read the copy; a failed Sync leaves it', async () => {
+      failing();
+      await mount();
+      await sync();
+      expect([!!screen.queryByTestId('order-sync-failed'), unread()]).toEqual([true, true]);
+      vi.mocked(connector.getOrders!).mockResolvedValue([order]);
+      await sync();
+      expect([unread(), refunded()]).toEqual([false, minus(300)]);
+      // With a copy, a failed Sync shows its toast only.
+      vi.mocked(connector.getOrders!).mockRejectedValue(new Error('Read failed'));
+      await sync();
+      expect([!!screen.queryByTestId('order-sync-failed'), unread(), refunded()]).toEqual([true, false, minus(300)]);
+    });
+
+    it('a list refresh, a search or a filter reads nothing again, and the notice goes once the list holds the sale', async () => {
+      connector.orderFilters = ['status'];
+      failing();
+      listOrders.mockResolvedValue(page([storeOrder(1, { status: 'pending' })], { total: 30 }));
+      await mount();
+      await press('orders-refresh');
+      await press('orders-row-order_1-status-chip');
+      fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'hat' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect([listOrders.mock.calls.length, reads(), unread()]).toEqual([4, 1, true]);
+      listOrders.mockResolvedValue(page([order]));
+      await press('orders-refresh');
+      expect([reads(), unread(), refunded()]).toEqual([1, false, minus(300)]);
+    });
+
+    it('goes offline, and comes back only when the read on returning fails', async () => {
+      failing();
+      const view = await mount();
+      await network(view, false);
+      await sync();
+      expect([!!screen.queryByTestId('order-sync-failed'), unread()]).toEqual([true, false]);
+      const held = holdReads();
+      await network(view, true);
+      expect([held.length, unread()]).toEqual([1, false]);
+      await held[0].fail();
+      expect(unread()).toBe(true);
+    });
+
+    it('a failed Sync before the list has answered brings it, until the first read starts', async () => {
+      let finish!: (answer: StoreOrderPage) => void;
+      listOrders.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+      failing();
+      await mount();
+      await sync();
+      expect(unread()).toBe(true);
+      const held = holdReads();
+      await act(async () => finish(page([storeOrder(1)])));
+      await settle();
+      expect([held.length, unread()]).toEqual([1, false]);
+      // A Sync that fails while the first read runs leaves the answer to that read.
+      await sync();
+      await held[1].fail();
+      expect(unread()).toBe(false);
+      await held[0].fail();
+      expect(unread()).toBe(true);
+    });
+
+    it('says nothing when the store has no such order, also when Try again or Sync finds that out', async () => {
+      connector.getOrders = vi.fn().mockResolvedValue([]);
+      await mount();
+      expect([reads(), unread()]).toEqual([1, false]);
+      for (const again of [tryAgain, sync]) {
+        cleanup();
+        vi.mocked(useLocalSearchParams).mockReturnValueOnce({ saleId: mine.id });
+        connector.getOrders = vi.fn().mockRejectedValueOnce(new Error('Read failed')).mockResolvedValue([]);
+        await mount();
+        expect(unread()).toBe(true);
+        await again();
+        expect([reads(), unread()]).toEqual([2, false]);
+      }
+    });
+
+    it('says nothing without getOrders', async () => {
+      connector.getOrders = null;
+      await mount();
+      expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
+      expect(unread()).toBe(false);
+    });
+
+    it.each([['Try again', tryAgain], ['Sync', sync]])('a late failure of %s changes nothing on the sale opened since', async (_name, again) => {
+      withSales(mine, next);
+      failing();
+      await mount();
+      const held = holdReads();
+      await again();
+      await browseTo(next.id);
+      expect([held.length, unread()]).toEqual([2, false]);
+      await held[1].answer([]);
+      await held[0].fail();
+      expect(screen.getByTestId('order-detail-sheet').textContent).toContain(orderReference(next));
+      expect(unread()).toBe(false);
+    });
+
+    it.each([['Try again', tryAgain], ['Sync', sync]])('a late answer of %s changes nothing once its sale was closed and opened again', async (_name, again) => {
+      failing();
+      await mount();
+      const held = holdReads();
+      await again();
+      await press('order-detail-dismiss');
+      await browseTo(mine.id);
+      expect([held.length, unread()]).toEqual([2, false]);
+      await held[1].fail();
+      await held[0].answer([order]);
+      expect([unread(), screen.queryByTestId('order-refunds')]).toEqual([true, null]);
+    });
   });
 });
 
@@ -2079,9 +2426,13 @@ describe('Reopen a store order (row 10.3)', () => {
 
     it.each([['conflict', { code: 'note_changed', note: 'Side door' }, 409], ['refusal', { code: 'forbidden' }, 403]])(
       'is not there after a %s', async (_name, body, status) => {
-        const { store, save, shown } = await openEdit();
+        const { store, tab, save, shown } = await openEdit();
         store.noteRoute = async () => Response.json(body, { status });
         await save('Knock');
+        // The refused note is still unsaved, so leaving the tab asks first.
+        await tab('view');
+        fireEvent.click(screen.getByTestId('order-edit-discard-confirm'));
+        await settle();
         expect(await shown()).toEqual(['Ring', 'Ring']);
       });
 
@@ -2278,6 +2629,7 @@ describe('Orders states', () => {
     withSales(synced);
     listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
     await mount();
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
     expect(screen.getByTestId(`orders-row-${synced.id}`)).toBeTruthy();
     expect(screen.queryByTestId('orders-empty')).toBeNull();
@@ -2320,6 +2672,106 @@ describe('Orders states', () => {
     await mount();
     expect(screen.getByText('redirect:/login')).toBeTruthy();
     expect(listOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe('Orders when the connection returns (AUDIT 18)', () => {
+  const offline = () => new CustomerServiceError('network', 'offline');
+  const refused = () => new ConnectorUnauthorizedError('unauthorized', 401);
+  async function network(view: Awaited<ReturnType<typeof mount>>, ...states: boolean[]) {
+    for (const online of states) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      view.rerender(<><OrdersScreen /><PortalHost /></>);
+      await settle();
+    }
+  }
+  const loadMore = async () => { fireEvent.click(screen.getByTestId('orders-load-more')); await settle(); };
+
+  it.each([['opened offline', false], ['opened online', true]])('%s, a failed first page is read again once', async (_, online) => {
+    vi.mocked(useNetworkOnline).mockReturnValue(online);
+    listOrders.mockRejectedValueOnce(offline()).mockResolvedValue(page([storeOrder(1)]));
+    const view = await mount();
+    await network(view, false);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    await network(view, true, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(listOrders.mock.calls[1]).toEqual(listOrders.mock.calls[0]);
+    expect(openButtons()).toEqual(['Open order #1001']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the search text and the filters', async () => {
+    connector.orderFilters = ['status'];
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-completed'));
+    await settle();
+    const before = listOrders.mock.calls.length;
+    expect(listOrders.mock.lastCall![1]).toMatchObject({ page: 1, search: 'ada', status: 'completed' });
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(before + 1);
+    expect(listOrders.mock.calls[before]).toEqual(listOrders.mock.calls[before - 1]);
+  });
+
+  it('a failed next page is asked for once and added to the rows', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValueOnce(offline())
+      .mockResolvedValue(page([storeOrder(2)]));
+    const view = await mount();
+    await loadMore();
+    await network(view, false);
+    expect(screen.getByTestId('orders-load-more-error')).toBeTruthy();
+    await network(view, true);
+    expect(listOrders.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2]);
+    expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    expect(screen.queryByTestId('orders-load-more-error')).toBeNull();
+  });
+
+  it('a loaded list is left alone', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)], { hasMore: true }));
+    await network(await mount(), false, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed first page is left alone while the connection stays', async () => {
+    listOrders.mockRejectedValue(offline());
+    await network(await mount(), true, true);
+    expect(listOrders).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+  });
+
+  it('a refused first page is left alone, also when an earlier read had failed', async () => {
+    listOrders.mockRejectedValueOnce(offline()).mockRejectedValue(refused());
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-retry'));
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledOnce();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused next page is left alone', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true })).mockRejectedValue(refused());
+    const view = await mount();
+    await loadMore();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so again when the new read fails, and the next return tries again', async () => {
+    listOrders.mockRejectedValue(offline());
+    const view = await mount();
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await network(view, false, true);
+    expect(listOrders).toHaveBeenCalledTimes(3);
+    expect(openButtons()).toEqual(['Open order #1001']);
   });
 });
 

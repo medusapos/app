@@ -5,10 +5,15 @@ import { PortalHost } from '@tallyui/primitives';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthPage, useHealthOverview } from '../components/health-section';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import * as collections from '../lib/health-collections';
+import { logTime } from '../lib/health-logs';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
+import * as logging from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
-import { resetPluginSummary } from '../lib/plugin-summary';
+import { refreshPluginSummary, resetPluginSummary } from '../lib/plugin-summary';
+import { createPosConnector } from '../lib/pos-connector';
+import type { Session } from '../lib/session';
 import * as storageUsage from '../lib/storage-usage';
 import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
@@ -60,6 +65,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  withdrawCatalogue('sale');
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.restoreAllMocks();
@@ -68,7 +74,7 @@ afterEach(() => {
   delete (document.documentElement as { clientHeight?: number }).clientHeight;
 });
 
-function StoreHealthPages() {
+function StoreHealthPages({ session }: { session: Session }) {
   const overview = useHealthOverview(session);
   return <>
     <HealthPage id="database" session={session} overview={overview} />
@@ -78,8 +84,8 @@ function StoreHealthPages() {
   </>;
 }
 
-async function mount() {
-  await act(async () => { render(<StoreHealthPages />); });
+async function mount(store = session) {
+  await act(async () => { render(<StoreHealthPages session={store as Session} />); });
 }
 const text = (testID: string) => screen.getByTestId(testID).textContent;
 
@@ -319,6 +325,41 @@ describe('Store health pages', () => {
     expect(repeated.getByTestId('settings-health-log-count').textContent).toBe('×3');
   });
 
+  it.each([768, 390])('shows when a repeated event last happened beside its count at width %i', async width => {
+    setWindowWidth(width);
+    const now = new Date(2026, 11, 29, 14, 6).getTime();
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const first = new Date(2026, 11, 27, 9, 0).getTime();
+    const today = new Date(2026, 11, 29, 14, 5).getTime();
+    const earlier = new Date(2026, 11, 28, 16, 30).getTime();
+    const entry = { level: 'warn', scope: 'sale', message: 'Sync delayed', timestamp: first } as const;
+    // Oldest first; the list shows them newest first.
+    vi.spyOn(logging, 'recentLogs').mockReturnValue([
+      { ...entry, count: 1, lastSeen: today }, { ...entry, count: 4 },
+      { ...entry, count: 2, lastSeen: earlier }, { ...entry, count: 3, lastSeen: today },
+    ]);
+    await mount();
+    expect(!!screen.queryByTestId('settings-health-logs-header')).toBe(width === 768);
+    const lines = screen.getAllByTestId('settings-health-log-line');
+    const last = lines.map(line => within(line).queryByTestId('settings-health-log-last'));
+    expect(last.map(node => node?.textContent)).toEqual(
+      [`last ${logTime(today, now)}`, `last ${logTime(earlier, now)}`, undefined, undefined]);
+    expect(last[0]!.textContent).not.toContain('29');
+    expect(last[1]!.textContent).toContain('28');
+    const badge = within(lines[0]!).getByTestId('settings-health-log-count').parentElement!;
+    expect(badge.nextElementSibling).toBe(last[0]);
+    expect(classes(badge.parentElement!)).toContain('flex-wrap');
+    for (const line of lines) expect(within(line).getByTestId('settings-health-log-time').textContent).toBe(logTime(first, now));
+  });
+
+  it('groups both numbers in the log footer', async () => {
+    saleLogger.info('Register opened');
+    const entries = Array.from({ length: 1234 }, () => logging.recentLogs()[0]!);
+    vi.spyOn(logging, 'recentLogs').mockReturnValue(entries);
+    await mount();
+    expect(text('settings-health-logs-showing')).toBe(`Showing ${(1234).toLocaleString()} of ${(1234).toLocaleString()}`);
+  });
+
   it('logs: counts, pills and search', async () => {
     outboxes.sales = { pending: 2, sending: false };
     outboxes.till = { pending: 1, sending: false };
@@ -456,5 +497,104 @@ describe('Store health pages', () => {
     expect(toast.dataset.class?.split(' ')).toContain('border-destructive');
     expect(toast.querySelector('[data-class~="bg-destructive/15"]')).toBeTruthy();
     expect(toast.querySelector('[data-class~="text-destructive"]')).toBeTruthy();
+  });
+});
+
+describe('what the till last knew about the store', () => {
+  const other = { ...session, baseUrl: 'https://other.test' };
+  const answer = (body: object, status = 200) => vi.stubGlobal('fetch', info(body, status));
+  const reread = (store = session) => act(async () => { await refreshPluginSummary(store); });
+  const rows = () => [text('settings-health-plugin-contract'), text('settings-health-plugin-version')];
+  const copied = async () => {
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
+    return writeText.mock.lastCall![0].split('\n');
+  };
+  const copiedVersions = async () => (await copied()).slice(3, 6);
+  const publish = (over: Partial<CatalogueSnapshot>) => act(() => publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl,
+    products: [], traits: createPosConnector().traits.product, currency: 'EUR', status: 'ready', ...over }));
+  const full = { contracts: {}, pluginContract: 5, pluginVersion: '0.3.0', medusaVersion: '2.1' };
+  const noAnswer = 'The store did not answer. Sales are kept on this device and send when it does.';
+
+  it('keeps the versions last read, marked, while the store fails, and drops the mark when it answers', async () => {
+    answer(full);
+    await mount();
+    expect(rows()).toEqual(['5', '0.3.0']);
+    expect(await copiedVersions()).toEqual(['Medusa: 2.1', 'Plugin: 0.3.0', 'Plugin contract: 5']);
+    answer({}, 503);
+    for (let failures = 0; failures < 2; failures++) {
+      await reread();
+      expect(rows()).toEqual(['5 (last known)', '0.3.0 (last known)']);
+      expect(text('settings-health-ready-reason')).toBe(noAnswer);
+      expect(await copiedVersions()).toEqual(['Medusa: 2.1 (last known)', 'Plugin: 0.3.0 (last known)', 'Plugin contract: 5 (last known)']);
+    }
+    answer({ ...full, pluginContract: 6, pluginVersion: '0.4.0', medusaVersion: null });
+    await reread();
+    expect(rows()).toEqual(['6', '0.4.0']);
+    expect(await copiedVersions()).toEqual(['Medusa: unknown', 'Plugin: 0.4.0', 'Plugin contract: 6']);
+  });
+
+  it('a version the last answer did not name stays unknown without the mark', async () => {
+    answer({ contracts: {} });
+    await mount();
+    answer({}, 503);
+    await reread();
+    expect(rows()).toEqual(['0 (last known)', 'Unknown']);
+    expect(await copiedVersions()).toEqual(['Medusa: unknown', 'Plugin: unknown', 'Plugin contract: 0 (last known)']);
+  });
+
+  it("never shows another store's answer, nor one from before a reset", async () => {
+    answer(full);
+    await mount();
+    cleanup();
+    answer({}, 503);
+    await mount(other);
+    expect(rows()).toEqual(['Unknown', 'Unknown']);
+    expect(await copiedVersions()).toEqual(['Medusa: unknown', 'Plugin: unknown', 'Plugin contract: unknown']);
+    answer(full);
+    await reread(other);
+    expect(rows()).toEqual(['5', '0.3.0']);
+    act(() => resetPluginSummary());
+    answer({}, 503);
+    await reread(other);
+    expect(rows()).toEqual(['Unknown', 'Unknown']);
+  });
+
+  it('an answer overtaken by a newer failed read is not kept', async () => {
+    let late!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((url: string) => String(url).endsWith('/tally/v1/info')
+      ? new Promise<Response>((resolve) => { late = resolve; }) : info({}, 503)()));
+    await mount();
+    answer({}, 503);
+    await reread();
+    await act(async () => { late(await info(full)()); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(rows()).toEqual(['Unknown', 'Unknown']);
+    expect(text('settings-health-ready-reason')).toBe(noAnswer);
+    await reread();
+    expect(rows()).toEqual(['Unknown', 'Unknown']);
+  });
+
+  it('the copy names a store that stopped answering after the page opened, and when it was last reached', async () => {
+    const lastSyncedAt = new Date('2026-04-05T11:58:30.000Z');
+    await mount();
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online', 'Last store check: none yet']);
+    publish({ pullState: 'synced', lastSyncedAt });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online', 'Last store check: 2026-04-05T11:58:30.000Z']);
+    publish({ pullState: 'error', lastSyncedAt });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: 2026-04-05T11:58:30.000Z']);
+    publish({ pullState: 'offline', lastSyncedAt });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: 2026-04-05T11:58:30.000Z']);
+    publish({ pullState: 'error', lastSyncedAt: null });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online, store not answering', 'Last store check: none yet']);
+    publish({ baseUrl: other.baseUrl, pullState: 'error', lastSyncedAt });
+    expect((await copied()).slice(6, 8)).toEqual(['Connectivity: online', 'Last store check: none yet']);
+  });
+
+  it('an offline device reads offline even when the store also failed', async () => {
+    network.online = false;
+    publish({ pullState: 'error' });
+    await mount();
+    expect((await copied())[6]).toBe('Connectivity: offline');
+    publish({ pullState: 'offline' });
+    expect((await copied())[6]).toBe('Connectivity: offline');
   });
 });

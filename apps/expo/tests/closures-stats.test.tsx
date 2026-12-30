@@ -6,7 +6,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { useFrameMenu } from '../components/app-frame';
 import { ClosuresStats } from '../components/closures-stats';
 import { closureContext } from '../components/register-close';
@@ -16,6 +16,7 @@ import { openOrderStore, closeOrderStores, registerCollections } from '../lib/or
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { downloadCsv, localDay } from '../lib/reports';
+import { rememberApprover } from '../lib/approval';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -133,6 +134,13 @@ describe('Closures stat cards', () => {
     expect(value('discrepancy').textContent).toBe('—');
     expect(detail('discrepancy')).toBe('1 short · 1 over');
     expect(value('activity').textContent).toBe(`+${formatMoney('0.00')}`);
+  });
+
+  it('counts a single session in the singular', () => {
+    const stats = { ...balanced, sessions: 1, closed: 1, floatsKnown: 0, activityKnown: 0 };
+    render(<ClosuresStats stats={stats} ctx={ctx} online />);
+    expect(detail('cash-open')).toBe('floats · 0 of 1 session');
+    expect(detail('activity')).toBe('sales − refunds ± movements · 0 of 1 session');
   });
 
   it('omits absent kinds between short and exact', () => {
@@ -286,6 +294,196 @@ describe('Closures stat cards', () => {
     fireEvent.click(await screen.findByTestId('closures-period-today'));
     await screen.findByTestId('closures-empty');
     expect(screen.queryByTestId('closures-export')).toBeNull();
+  });
+
+  describe('Export CSV over any period and register', () => {
+    const today = localDay(new Date()), yesterday = dayBefore(today);
+    const stored = (number: number, fields: Record<string, unknown> = {}) => ({ closureId: `h${number}`, number, businessDay: yesterday,
+      registerId: 'register-1', closedBy: 'user-1', openedAt: `${yesterday}T09:00:00Z`, closedAt: `${yesterday}T18:00:00Z`,
+      periodSalesTotalMinor: 900, counted: { cash: 900 }, tillExpected: { cash: 1000 }, ...fields });
+    /** The store's closures: those of the asked register, days and cashier, newest first. */
+    const serve = (rows: ReturnType<typeof stored>[], more = false) => {
+      rememberApprover(localStorage, baseUrl, 'user-1', 'Ana');
+      rememberApprover(localStorage, baseUrl, 'user-2', 'Ben');
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input)), ask = url.searchParams;
+        return new Response(JSON.stringify({ more: more && ask.get('to') === yesterday, closures: rows.filter((row) =>
+          url.pathname.includes(`/registers/${row.registerId}/`) && row.businessDay >= (ask.get('from') ?? '') && row.businessDay <= ask.get('to')!
+          && (!ask.get('cashier') || row.closedBy === ask.get('cashier'))) }));
+      }));
+    };
+    const choosePeriod = async (preset: 'today' | 'yesterday') => {
+      fireEvent.click(screen.getByTestId('closures-period'));
+      fireEvent.click(await screen.findByTestId(`closures-period-${preset}`));
+    };
+    const chooseBothDays = () => {
+      fireEvent.click(screen.getByTestId('closures-period'));
+      const day = (d: string) => screen.queryByTestId(`closures-period-calendar-day-${d}`);
+      if (!day(yesterday)) fireEvent.click(screen.getByTestId('closures-period-calendar-prev'));
+      fireEvent.click(day(yesterday)!);
+      if (!day(today)) fireEvent.click(screen.getByTestId('closures-period-calendar-next'));
+      fireEvent.click(day(today)!);
+      fireEvent.click(screen.getByTestId('closures-period-apply'));
+    };
+    /** Presses Export and reads the file: its name and one record per data row, by column header. */
+    const exported = () => {
+      fireEvent.click(screen.getByTestId('closures-export'));
+      const [name, csv] = vi.mocked(downloadCsv).mock.lastCall!;
+      const [head, ...rows] = csv.split('\r\n').map((line) => line.slice(1, -1).split('","'));
+      return { name, rows: rows.map((cells) => Object.fromEntries(cells.map((cell, index) => [head[index], cell]))) };
+    };
+    const numbers = (file: ReturnType<typeof exported>) => file.rows.map((row) => row.Closure);
+    const note = () => screen.queryByTestId('closures-export-note')?.textContent;
+
+    it('Yesterday writes the store\'s closures under yesterday\'s name', async () => {
+      serve([stored(8, { closedBy: 'user-2', counted: { cash: 1100, card: 500 }, tillExpected: { cash: 1000, card: 500 }, countNote: 'Extra tenner', unsyncedCount: 1 }),
+        stored(7, { correctionsCount: 1 })]);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closure-h8');
+      const file = exported();
+      expect(file.name).toBe(`closures-${yesterday}-${yesterday}.csv`);
+      expect(file.rows).toHaveLength(2);
+      expect(file.rows[0]).toMatchObject({ 'Business day': yesterday, Closure: '8', Register: 'Register 1', Closer: 'Ben', 'Expected (cash)': '10.00',
+        'Counted (cash)': '11.00', 'Variance (cash)': '1.00 over', 'Expected (card)': '5.00', 'Counted (card)': '5.00', 'Variance (card)': '0.00 Exact',
+        Status: 'Unsynced', Note: 'Extra tenner' });
+      expect(file.rows[1]).toMatchObject({ Closure: '7', Closer: 'Ana', 'Counted (cash)': '9.00', 'Variance (cash)': '1.00 short', Status: 'Corrected', Note: '' });
+      expect(note()).toBeUndefined();
+    });
+
+    it('today and yesterday write today\'s own row first and each closure once, in the order listed', async () => {
+      const closures = registerCollections(store.orders).closures;
+      await closures.insert(closure({ number: 10, server_closure_id: 'h10' }));
+      await closures.insert(closure({ id: 'c9', session_id: 'session-9', number: 9, server_closure_id: 'h9', business_day: yesterday, breakdowns: { closed_by_name: 'Cleo' } }));
+      serve([stored(10, { businessDay: today }), stored(9), stored(8, { businessDay: today, closedBy: 'user-2' }), stored(7)]);
+      await mountClosures();
+      await screen.findByTestId('closure-row-c1');
+      chooseBothDays();
+      await screen.findByTestId('earlier-closure-h7');
+      const file = exported();
+      expect(file.name).toBe(`closures-${yesterday}-${today}.csv`);
+      const listed = screen.getAllByTestId(/^(closure-row|earlier-closure)-[^-]+-title$/).map((title) => /Closure (\d+)/.exec(title.textContent!)![1]);
+      expect(listed).toEqual(['10', '9', '7', '8']);
+      expect(numbers(file)).toEqual(listed);
+      expect(file.rows.map((row) => row.Closer)).toEqual(['Cashier', 'Cleo', 'Ana', 'Ben']);
+    });
+
+    it('another register writes its closures under its name', async () => {
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registers: [{ id: 'register-1', name: 'Register 1' }, { id: 'register-2', name: 'Bar' }] });
+      await registerCollections(store.orders).closures.insert(closure());
+      serve([stored(4, { registerId: 'register-2', businessDay: today })]);
+      await mountClosures();
+      await screen.findByTestId('closure-row-c1');
+      fireEvent.click(screen.getByTestId('closures-register'));
+      fireEvent.click(await screen.findByTestId('closures-register-option-register-2'));
+      await screen.findByTestId('earlier-closure-h4');
+      expect(exported().rows).toMatchObject([{ Closure: '4', Register: 'Bar' }]);
+    });
+
+    it('a chosen cashier keeps only that cashier\'s rows of both kinds', async () => {
+      const closures = registerCollections(store.orders).closures;
+      await closures.insert(closure({ number: 11, closed_by: 'user-2', breakdowns: { closed_by_name: 'Ben' } }));
+      await closures.insert(closure({ id: 'c2', session_id: 'session-2', number: 10, closed_by: 'user-1', breakdowns: { closed_by_name: 'Ana' } }));
+      serve([stored(8, { closedBy: 'user-2' }), stored(7)]);
+      await mountClosures();
+      await screen.findByTestId('closure-row-c2');
+      chooseBothDays();
+      await screen.findByTestId('earlier-closure-h7');
+      fireEvent.click(screen.getByTestId('closures-cashier'));
+      fireEvent.click(await screen.findByTestId('closures-cashier-option-user-2'));
+      await waitFor(() => expect(screen.queryByTestId('earlier-closure-h7')).toBeNull());
+      await screen.findByTestId('earlier-closure-h8');
+      expect(numbers(exported())).toEqual(['11', '8']);
+    });
+
+    it('leaves out rows without counted figures and says how many', async () => {
+      const rows = [stored(8), stored(7, { counted: undefined })];
+      serve(rows);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closure-h7');
+      expect(numbers(exported())).toEqual(['8']);
+      expect(note()).toBe('1 closure without counted figures is not in the file.');
+      expect(screen.getByTestId('closures-export-note').getAttribute('aria-live')).toBe('polite');
+      rows.push(stored(6, { tillExpected: undefined }));
+      await choosePeriod('today');
+      await waitFor(() => expect(screen.queryByTestId('earlier-closure-h7')).toBeNull());
+      expect(note()).toBeUndefined();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closure-h6');
+      expect(note()).toBeUndefined();
+      expect(numbers(exported())).toEqual(['8']);
+      expect(note()).toBe('2 closures without counted figures are not in the file.');
+      const line = screen.getByTestId('closures-export-note');
+      exported();
+      expect(line.isConnected).toBe(false);
+      expect(note()).toBe('2 closures without counted figures are not in the file.');
+    });
+
+    it('has no button for a list of only such rows', async () => {
+      serve([stored(7, { counted: undefined })]);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closure-h7');
+      expect(screen.queryByTestId('closures-export')).toBeNull();
+    });
+
+    it('says when more closures can be loaded, until the tab, cashier or period changes', async () => {
+      serve([stored(8), stored(7, { counted: undefined })], true);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closures-more');
+      const both = 'Only the closures listed are in the file. Load more to add the rest. 1 closure without counted figures is not in the file.';
+      exported();
+      expect(note()).toBe(both);
+      fireEvent.click(screen.getByTestId('closures-tab-closed'));
+      expect(note()).toBeUndefined();
+      await screen.findByTestId('earlier-closure-h8');
+      exported();
+      expect(note()).toBe(both);
+      fireEvent.click(screen.getByTestId('closures-cashier'));
+      fireEvent.click(await screen.findByTestId('closures-cashier-option-user-1'));
+      expect(note()).toBeUndefined();
+      await screen.findByTestId('earlier-closure-h8');
+      exported();
+      expect(note()).toBe(both);
+      await choosePeriod('today');
+      expect(note()).toBeUndefined();
+    });
+
+    it('a failed download shows the error and drops the note', async () => {
+      serve([stored(8)], true);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closures-more');
+      exported();
+      expect(note()).toBe('Only the closures listed are in the file. Load more to add the rest.');
+      vi.mocked(downloadCsv).mockImplementationOnce(() => { throw new Error('Download failed'); });
+      fireEvent.click(screen.getByTestId('closures-export'));
+      expect(screen.getByTestId('closures-export-error').textContent).toBe('Export failed. Try again.');
+      expect(note()).toBeUndefined();
+    });
+
+    it('an own row the table marks Corrected is Corrected in the file', async () => {
+      await registerCollections(store.orders).closures.insert(closure({ server_closure_id: 'h1' }));
+      serve([stored(1, { businessDay: today, correctionsCount: 1 })]);
+      await mountClosures();
+      await screen.findByTestId('closure-row-c1-corrected');
+      expect(exported().rows).toMatchObject([{ Closure: '1', Status: 'Corrected' }]);
+    });
+
+    it('offline writes what is still listed and asks the store nothing', async () => {
+      serve([stored(8)]);
+      await mountClosures();
+      await choosePeriod('yesterday');
+      await screen.findByTestId('earlier-closure-h8');
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      fireEvent.click(screen.getByTestId('closures-tab-closed'));
+      await screen.findByTestId('earlier-closures-offline');
+      const asked = vi.mocked(fetch).mock.calls.length;
+      expect(numbers(exported())).toEqual(['8']);
+      expect(fetch).toHaveBeenCalledTimes(asked);
+    });
   });
 
   it('follow the Closed and Open tabs', async () => {

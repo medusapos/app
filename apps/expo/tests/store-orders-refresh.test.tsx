@@ -3,7 +3,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { useStoreOrders } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
 
@@ -153,6 +153,25 @@ it.each([3, 5])('rereads %i listed pages up to the first 100 orders', async page
   await advance(60_000);
   expect(listOrders).toHaveBeenCalledTimes(pages + 1);
   expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: Math.min(100, 25 * pages) });
+});
+
+it.each([1, 2])('refreshes the %i loaded pages after the next page fails', async loadedPages => {
+  listOrders.mockResolvedValueOnce({ ...page(order('1')), hasMore: true });
+  const { result } = mount();
+  await advance(0);
+  if (loadedPages === 2) {
+    listOrders.mockResolvedValueOnce({ ...page(order('2')), hasMore: true });
+    await act(async () => result.current.loadMore());
+  }
+  listOrders.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => result.current.loadMore());
+  expect(result.current).toMatchObject({ moreFailed: true, failure: null, loaded: true, hasMore: true });
+  const changed = result.current.orders.map(o => ({ ...o, status: 'completed' }));
+  listOrders.mockResolvedValueOnce(page(...changed));
+  await advance(60_000);
+  expect(listOrders).toHaveBeenLastCalledWith(expect.anything(), { page: 1, perPage: loadedPages * 25 });
+  expect(result.current.orders).toEqual(changed);
+  expect(result.current.moreFailed).toBe(true);
 });
 
 it('shows a saved note of an order whose details were never read, and nothing else of it', async () => {

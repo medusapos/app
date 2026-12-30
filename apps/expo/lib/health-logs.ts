@@ -52,8 +52,10 @@ export type DebugInfoInput = {
   platform: string;
   medusaVersion: string | null;
   pluginVersion: string | null;
-  pluginContract: number | null;
+  pluginContract: number | string | null;
   online: boolean;
+  storeAnswering: boolean;
+  lastStoreCheck: Date | null;
   eventsToday: number; errorsToday: number; stuckRecords: number; waiting: number;
   lines: readonly string[];
 };
@@ -73,7 +75,8 @@ export function debugInfo(input: DebugInfoInput): string {
     `Medusa: ${input.medusaVersion ?? 'unknown'}`,
     `Plugin: ${input.pluginVersion ?? 'unknown'}`,
     `Plugin contract: ${input.pluginContract ?? 'unknown'}`,
-    `Connectivity: ${input.online ? 'online' : 'offline'}`,
+    `Connectivity: ${!input.online ? 'offline' : input.storeAnswering ? 'online' : 'online, store not answering'}`,
+    `Last store check: ${input.lastStoreCheck?.toISOString() ?? 'none yet'}`,
     `Events today: ${input.eventsToday}`,
     `Errors today: ${input.errorsToday}`,
     `Stuck records: ${input.stuckRecords}`,

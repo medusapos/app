@@ -37,9 +37,9 @@ import { loadProductSettings } from '../lib/product-settings';
 import { DEFAULT_FILTER_BAR_ORDER } from '../lib/filter-bar-order';
 import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { runShortcut, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { AppFrame } from '../components/app-frame';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { useOutstandingSales } from '../lib/outstanding-sales';
 import { OutboxStrip, StoreRefused } from '../components/store-refused';
@@ -639,7 +639,7 @@ describe('ProductsScreen catalogue', () => {
       state: 'offline', error: 'Failed to fetch',
     }));
     await mount();
-    expect(screen.getByText('Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
+    expect(screen.getByText('Offline · cached catalogue · 2 products')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
       .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Apple', 'Zebra', 'Sync products', 'Customer: Guest', 'Add to cart', 'Cart settings']);
@@ -2773,6 +2773,56 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
   });
 });
 
+// A cashier can't act on "Failed to fetch": the status line says what it means, and the console keeps the error.
+describe('ProductsScreen status line after a failed update', () => {
+  const statusLine = () => screen.getByTestId('catalogue-status-row').textContent;
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { warn.mockRestore(); });
+
+  it.each([
+    ['connecting', 'Connecting'],
+    ['syncing', 'Syncing'],
+    ['synced', "Couldn't update"],
+    ['error', "Couldn't update"],
+    ['offline', 'Offline · cached catalogue'],
+  ] as const)('%s with an error reads "%s", then the counts, on a desktop and a phone', async (state, words) => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, error: 'HTTP 500', unlisted: { count: 2, stale: true } }));
+    const view = await mount();
+    expect(statusLine()).toBe(`${words} · 0 products · 2 not sold in this channel (last check failed)`);
+    expect(statusLine()).not.toContain('HTTP 500');
+    view.unmount();
+    setWindowWidth(390, 844);
+    await mount();
+    expect(statusLine()).toBe(`${words} · 0 products`);
+    expect(statusLine()).not.toContain('HTTP 500');
+  });
+
+  it('still says "Sync error" when the update failed without an error text', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'error' }));
+    await mount();
+    expect(statusLine()).toBe('Sync error · 0 products');
+  });
+
+  it('writes each new error to the console once, and the same one again only after a good update', async () => {
+    const written = () => warn.mock.calls.filter((call: unknown[]) => call[0] === "The catalogue couldn't be updated:").map((call: unknown[]) => call[1]);
+    const view = await mount();
+    const show = async (over: Partial<Replicated>) => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated(over));
+      await act(async () => { view.rerender(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>); });
+    };
+    expect(written()).toEqual([]);
+    await show({ state: 'offline', error: 'Failed to fetch' });
+    await show({ state: 'syncing', error: 'Failed to fetch' });
+    expect(written()).toEqual(['Failed to fetch']);
+    await show({ state: 'error', error: 'HTTP 500' });
+    expect(written()).toEqual(['Failed to fetch', 'HTTP 500']);
+    await show({});
+    await show({ state: 'error', error: 'HTTP 500' });
+    expect(written()).toEqual(['Failed to fetch', 'HTTP 500', 'HTTP 500']);
+  });
+});
+
 // v2's header "● Offline": the browser's offline event shows it at once, before any pull fails.
 describe('ProductsScreen network offline header', () => {
   const setOnLine = (value: boolean) => Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => value });
@@ -3303,7 +3353,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       await continuePastHungSave();
       vi.mocked(useStoreSettings).mockReturnValue({ state: 'unsupported' });
       await act(async () => { hungView.rerender(hungTree()); });
-      expect(screen.getByText('This backend can\'t supply store settings')).toBeTruthy();
+      expect(screen.getByText('This store can\'t supply its settings to the till')).toBeTruthy();
       expect(screen.queryByTestId('user-menu')).toBeNull();
       // (g) #86 review, item 1: the earlier-sale note shows above the settings screen too, not only the sale screen.
       expect(screen.getByText(EARLIER_SALE_SAVING)).toBeTruthy();
@@ -3433,6 +3483,21 @@ describe('ProductsScreen search code miss', () => {
     fireEvent.click(screen.getByTestId('scan-toast-view-status'));
     expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/health', params: { section: 'database' } });
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it.each([
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('Enter on an unknown code while %s says so and keeps the search', async (state, text) => {
+    const { products } = vi.mocked(useReplicatedProducts).mock.results.at(-1)!.value as Replicated;
+    cleanup();
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products }));
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NOPE1' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+    expect(search.value).toBe('NOPE1');
   });
 
   it('Enter on a product name shows no toast and keeps the search', () => {
@@ -4143,6 +4208,23 @@ describe('ProductsScreen sold-out scans', () => {
 
 // v2 scans anywhere in the POS: on a non-phone window the wedge listener takes a scan wherever focus is, except an
 // editable field (the search box handles its own), and stays off with an area over the Sale or in the tender stage.
+function enterSearchCode(code: string, gapMs = 5) {
+  const box = screen.getByRole('searchbox') as HTMLInputElement;
+  act(() => box.focus());
+  for (const key of code) {
+    fireEvent.keyDown(box, { key });
+    fireEvent.change(box, { target: { value: box.value + key } });
+    act(() => { vi.advanceTimersByTime(gapMs); });
+  }
+  fireEvent.keyDown(box, { key: 'Enter' });
+}
+
+const currentSale = (): ReturnType<typeof useSale> => vi.mocked(useSale).mock.results.at(-1)!.value;
+function takePartPayment() {
+  act(() => { expect(currentSale().addTender({ method: 'cash', amountMinor: 100 })).toBeTruthy(); });
+}
+const heldPaymentReason = 'A payment was taken on this sale. Cancel the payment before changing the sale.';
+
 describe('ProductsScreen wedge scan anywhere (wide)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -4159,6 +4241,110 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
   }
   const blurSearch = () => act(() => { screen.getByRole('searchbox').blur(); });
   const noShirtLine = () => expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+
+  it('plays one success for a search scan and stays silent for the following tap', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'success');
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'success');
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('plays failure for a search scan with no match', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('NOPE1');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode not found');
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('adds a slowly typed code silently', async () => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode('AB123', 50);
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['Sh', 'Sh '])('keeps the short search scan "%s" and a subsequent tile tap silent', async (code) => {
+    await mount();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      enterSearchCode(code);
+      noShirtLine();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['search', 'listener'])('reports a payment refusal from the %s in the visible Cart', async (source) => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      if (source === 'search') enterSearchCode('AB123');
+      else { blurSearch(); wedgeScan('AB123'); }
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('shows no toast for a refused tap beside the visible Cart', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    act(() => { vi.advanceTimersByTime(ADDED_TO_CART_TOAST_MS); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+  });
+
+  it('offers Void from the shortcut, Order details and the menu after the payment was voided', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    act(() => { expect(currentSale().voidTender(currentSale().order.payments[0].id)).toBe(true); });
+    expect(currentSale().order.payments.map(leg => leg.status)).toEqual(['voided']);
+    await act(async () => { expect(runShortcut('sale.void')).toBe(true); });
+    fireEvent.click(screen.getByTestId('cart-void-keep'));
+    const more = within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' });
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Order details' }));
+    fireEvent.click(screen.getByTestId('cart-note-void'));
+    fireEvent.click(screen.getByTestId('cart-void-keep'));
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Void' }));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
+    expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  });
+
+  it.each([false, true])('hides Void for a taken payment alongside a voided payment=%s', async (withVoided) => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    if (withVoided) {
+      takePartPayment();
+      act(() => { expect(currentSale().voidTender(currentSale().order.payments[0].id)).toBe(true); });
+    }
+    takePartPayment();
+    fireEvent.click(within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' }));
+    expect(within(screen.getByTestId('cart-foot-menu')).queryByRole('menuitem', { name: 'Void' })).toBeNull();
+  });
 
   it('adds the barcode twin with the search box blurred', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
@@ -4302,6 +4488,36 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     });
 
     it('still adds a known wedge code to the cart', () => {
+      wedgeScan('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    });
+  });
+
+  describe.each([
+    ['connecting', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['syncing', 'Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment'],
+    ['error', 'Scanning unavailableNOPE1 — Not on this device, and the last product update failedView status'],
+  ] as const)('while the product pull is %s', (state, text) => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, products: [{ id: 'shirt', title: 'Shirt',
+        status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      blurSearch();
+    });
+
+    it('says what it knows about an unknown code, keeps it in search and leaves the cart empty', () => {
+      const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+      try {
+        wedgeScan('NOPE1');
+        expect(feedback.mock.calls.map(([, outcome]) => outcome)).toEqual(['failure']);
+      } finally { feedback.mockRestore(); }
+      expect(screen.getByTestId('scan-toast').textContent).toBe(text);
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('NOPE1');
+      noShirtLine();
+    });
+
+    it('still adds a known code to the cart', () => {
       wedgeScan('AB123');
       expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
       expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
@@ -4492,6 +4708,63 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     expect(productsTab().getAttribute('aria-selected')).toBe('true');
   }
 
+  it.each(['Products listener', 'Products search', 'Cart listener'])('reports a payment refusal on the phone via %s', async (source) => {
+    await mountPhone();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    takePartPayment();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      if (source === 'Products search') enterSearchCode('AB123');
+      else {
+        blurSearch();
+        if (source === 'Cart listener') fireEvent.click(screen.getByTestId('phone-tab-cart'));
+        wedgeScan('AB123');
+      }
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      if (source === 'Cart listener') {
+        expect(screen.queryByTestId('scan-toast')).toBeNull();
+        expect(screen.getByRole('alert').textContent).toBe(heldPaymentReason);
+      } else {
+        const toast = screen.getByTestId('scan-toast');
+        expect(toast.getAttribute('role')).toBe('alert');
+        expect(within(toast).getByText("Couldn't add to cart")).toBeTruthy();
+        expect(within(toast).getByText(`Shirt — ${heldPaymentReason}`)).toBeTruthy();
+      }
+    } finally { feedback.mockRestore(); }
+  });
+
+  it.each(['tile', 'typed code'])('says why the sale refused a %s on the phone Products tab, without a sound', async (source) => {
+    await mountPhone();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      expect(screen.getByTestId('scan-toast').textContent).toBe('Shirt added to cart');
+      takePartPayment();
+      if (source === 'tile') fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      else enterSearchCode('AB123', 50);
+      expect(screen.getByTestId('scan-toast').textContent).toBe(`Couldn't add to cartShirt — ${heldPaymentReason}`);
+      expect(currentSale().order.lineItems.map(line => line.quantity)).toEqual([1]);
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('names the unlisted product and the refusal on the phone Products tab', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'cap', title: 'Cap', status: 'draft',
+      variants: [{ id: 'red', sku: 'CAP12', prices: [{ amount: 9, currency_code: 'eur' }] }] }] }));
+    await mountPhone();
+    blurSearch();
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      wedgeScan('CAP12');
+      expect(feedback).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'failure');
+      const toast = screen.getByTestId('scan-toast');
+      expect(toast.getAttribute('role')).toBe('alert');
+      expect(within(toast).getByText("Couldn't add to cart")).toBeTruthy();
+      expect(within(toast).getByText('Cap — Not for sale at this till')).toBeTruthy();
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('CAP12');
+    } finally { feedback.mockRestore(); }
+  });
+
   it('adds the scanned product with nothing focused, stays on Products and shows the Added to cart toast', async () => {
     saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundTheme: 'soft', soundVolume: 0.25 });
     await mountPhone();
@@ -4557,18 +4830,19 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
-  it('keeps the offline label and error before the phone search count', async () => {
+  it('keeps the offline label before the phone search count', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline', error: 'Failed to fetch',
       products: [{ id: 'apple', title: 'Apple', status: 'published',
         variants: [{ id: 'apple-one', title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }] }] }));
     await mountPhone();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Zebra' } });
-    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Offline · cached catalogue · Failed to fetch · 0 products');
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Offline · cached catalogue · 0 products');
   });
 
   it.each([
     [{ state: 'offline' as const }, 'Offline · cached catalogue · 0 products'],
-    [{ state: 'synced' as const, error: 'Failed to fetch' }, 'Up to date · Failed to fetch · 0 products'],
+    [{ state: 'synced' as const }, '0 products'],
+    [{ state: 'synced' as const, error: 'Failed to fetch' }, "Couldn't update · 0 products"],
   ])('keeps the status beside the phone search count for %o', async (state, text) => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ ...state, products: [] }));
     await mountPhone();

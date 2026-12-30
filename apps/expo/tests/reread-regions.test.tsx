@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import type { PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -153,3 +153,26 @@ it('no rounding when the store does not round cash, re-read or not', async () =>
   take();
   expect((await complete()).cashRoundings).toBeUndefined();
 }, 15000);
+
+it('T17 a parked and a cancelled sale read no tax rates; a completed one reads them once', async () => {
+  await addShirt();
+  await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
+  await screen.findByTestId('cart-empty');
+  // The sale put aside has a tab of its own; an empty new sale has none yet.
+  expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(1);
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  await waitFor(() => expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(2));
+  const footer = within(screen.getByTestId('cart-footer'));
+  fireEvent.click(footer.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(within(footer.getByTestId('cart-foot-menu')).getByRole('menuitem', { name: 'Void' }));
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
+  await waitFor(() => expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(1));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  expect(storeSettings).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  await checkout();
+  await act(async () => { take(); });
+  await complete();
+  expect(storeSettings).toHaveBeenCalledTimes(2);
+}, 20000);

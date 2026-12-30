@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { subscribeThemeChoice } from '../lib/theme-choice';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 
 // The phone opens one section per page, named by the route's `section` param.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
@@ -47,7 +47,7 @@ async function mount(children: ReactNode = <SettingsScreen />) {
 }
 
 describe('SettingsScreen Theme section', () => {
-  it('shows Saved for 1200 ms from the latest theme write and clears it on a failed write', async () => {
+  it('shows Saved for 1200 ms from the latest theme write and Not saved as long after a refused one', async () => {
     vi.useFakeTimers();
     await mount();
     expect(screen.queryByTestId('saved-theme')).toBeNull();
@@ -60,10 +60,45 @@ describe('SettingsScreen Theme section', () => {
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.queryByTestId('saved-theme')).toBeNull();
     fireEvent.click(screen.getByTestId('theme-tile-light'));
+    const { setItem } = localStorage;
     localStorage.setItem = () => { throw new Error('denied'); };
     fireEvent.click(screen.getByTestId('theme-tile-dark'));
     expect(screen.queryByTestId('saved-theme')).toBeNull();
+    expect(screen.getByTestId('failed-theme').textContent).toBe('Not saved');
+    expect(screen.getByTestId('failed-theme').getAttribute('role')).toBe('alert');
     expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current theme: Dark');
+    act(() => { vi.advanceTimersByTime(1199); });
+    expect(screen.getByTestId('failed-theme')).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('failed-theme')).toBeNull();
+
+    // A choice stored within the hold replaces the failed mark, for its own full time.
+    fireEvent.click(screen.getByTestId('theme-tile-ocean'));
+    act(() => { vi.advanceTimersByTime(1000); });
+    localStorage.setItem = setItem;
+    fireEvent.click(screen.getByTestId('theme-tile-light'));
+    expect(screen.queryByTestId('failed-theme')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1199); });
+    expect(screen.getByTestId('saved-theme')).toBeTruthy();
+  });
+
+  it.each([['saved', false], ['failed', true]])('a refused theme then a %s scale leaves only the scale mark', async (outcome, refused) => {
+    await mount();
+    const { setItem } = localStorage;
+    localStorage.setItem = () => { throw new Error('denied'); };
+    fireEvent.click(screen.getByTestId('theme-tile-dark'));
+    if (!refused) localStorage.setItem = setItem;
+    fireEvent.click(screen.getByTestId('scale-choice-compact'));
+    expect(screen.queryAllByTestId(/^(saved|failed)-/).map((mark) => mark.dataset.testid)).toEqual([`${outcome}-scale`]);
+  });
+
+  it('shows no mark without storage', async () => {
+    await mount();
+    vi.stubGlobal('localStorage', undefined);
+    fireEvent.click(screen.getByTestId('theme-tile-dark'));
+    fireEvent.click(screen.getByTestId('scale-choice-compact'));
+    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current theme: Dark');
+    expect(screen.queryAllByTestId(/^(saved|failed)-/)).toEqual([]);
   });
 
   it('shows a Theme section after Scanner with System, Light and Dark, Light pressed by default', async () => {

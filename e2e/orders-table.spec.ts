@@ -270,10 +270,12 @@ test('the Cashier cell names the signed-in cashier, not their email', async ({ p
     expect(updated.ok, await updated.text()).toBeTruthy();
     await signIn(page);
     await sellBySku(page, ['E2E-3'], 'exact');
+    await expect.poll(() => commands[0]?.status, { timeout: 30_000 }).toBe('applied');
     await openArea(page, 'Orders');
-    const cashier = page.getByTestId(/^orders-row-.*-cashier$/).first();
-    await expect(cashier).toHaveText('Erin Example');
-    await page.getByTestId('orders-table').getByRole('button', { name: /^Open order / }).first().click();
+    // This sale's own row: the web order of the test above can move to the top while the list settles (#2051).
+    const row = page.getByTestId(`orders-row-${commands[0]!.payload.clientOrderId}`);
+    await expect(row.getByTestId(/-cashier$/)).toHaveText('Erin Example');
+    await row.getByRole('button', { name: /^Open order / }).click();
     await expect(page.getByTestId('order-detail-meta')).toContainText('Erin Example');
   } finally {
     const restored = await fetch(url, { method: 'POST', headers,

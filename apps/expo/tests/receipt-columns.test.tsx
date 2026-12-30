@@ -105,12 +105,11 @@ const figure = (pane: Pane, index: number) => pane.getByTestId(`receipt-item-${i
 
 function expectColumns(pane: Pane) {
   expect(cells(pane.getByTestId('receipt-items-head'))).toEqual(['Item', 'Qty', 'Total']);
-  expect(line(pane, 0)).toEqual(['Shirt', '2', '€26.10']);
+  expect(line(pane, 0)).toEqual(['Shirt', '2 × €13.05', '2', '€26.10']);
   expect(line(pane, 1)).toEqual(['Mug', '1', '€4.00']);
   expect(pane.queryByTestId('receipt-item-2')).toBeNull();
-  expect(pane.queryByText(/[0-9] ×/)).toBeNull();
-  // The unit price is no longer printed; it is still in the figures' label.
-  expect(pane.queryByText(/13\.05/)).toBeNull();
+  // The price of one piece is printed only when more than one was sold.
+  expect(pane.getAllByText(/[0-9] ×/)).toHaveLength(1);
   expect(figure(pane, 0)).toBe('2 × €13.05: €26.10');
   expect(figure(pane, 1)).toBe('1 × €4.00: €4.00');
 }

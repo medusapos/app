@@ -5,25 +5,29 @@ import { useContext } from 'react';
 import { createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
+import { ConnectorUnauthorizedError, formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
-import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { addPrinterProfileCollection, catalogueEntries, countsTowardPaid, createOrderBuilder, PrintError, SYSTEM_PRINTER_ID, TaxProvider, taxProviderProps, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { Cart, orderReference, Receipt, Tender } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { OutboxStrip, StripHeightContext } from '../components/store-refused';
 import { COLLAPSED_STRIP_HEIGHT } from '../components/sign-in-again';
 import { formatDate } from '../lib/format-date';
 import { useOutboxContext } from '../lib/outbox-context';
+import { useOutstandingSales } from '../lib/outstanding-sales';
+import { NetworkPrintError } from '../lib/print-failure';
 import { printerProfilesOf } from '../lib/printers';
 import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import * as receiptTemplates from '../lib/receipt-templates';
 import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 import { savePrintingSettings } from '../lib/printing-settings';
+import * as thermalPrinting from '../lib/thermal-printing';
 import { fetchStoreSettings, loadCachedSettings, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { useSession } from '../lib/session-context';
+import * as couponReads from '../lib/store-coupons';
 import { sessionFixture } from './session-fixture';
 import { capabilities } from './pos-connector-mock';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { useRegister } from '../lib/register-context';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
@@ -38,6 +42,9 @@ vi.mock('../lib/outbox-context', () => ({
   useOutboxContext: vi.fn(),
 }));
 // The register (ADR 0017): bound and open (register-fixture.ts); register-screen.test.tsx covers the gate itself.
+vi.mock('../lib/outstanding-sales', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outstanding-sales')>(), useOutstandingSales: vi.fn(),
+}));
 vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
 }));
@@ -94,6 +101,7 @@ function addSaleLines() { act(() => { sale.add(entries[0], traits); sale.add(ent
 
 beforeEach(() => {
   setWindowWidth(1280, 0);
+  vi.mocked(useOutstandingSales).mockReturnValue([]);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: null, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false) });
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -398,6 +406,27 @@ describe('sale', () => {
   });
 });
 
+it.each([360, 1280])('pins Take and then Complete sale at %i px', async (width) => {
+  setWindowWidth(width);
+  saveCartSettings(localStorage, session.baseUrl, { ...DEFAULT_CART_SETTINGS, completeOnPaid: false }, session.email);
+  saveCachedSettings(localStorage, session.baseUrl, settings);
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: {} as RxCollection<PosOrder> });
+  shelf.products = [{ ...product, variants: [product.variants[0]] }];
+  try {
+    await act(async () => { render(<ProductsScreen />); });
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    if (width === 360) fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    const takeButton = screen.getByTestId('tender-take');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-take')).toBe(takeButton);
+    await act(async () => { fireEvent.click(takeButton); });
+    const complete = screen.getByTestId('tender-complete');
+    expect(within(screen.getByTestId('tender-pinned')).getByTestId('tender-complete')).toBe(complete);
+  } finally {
+    shelf.products = [];
+  }
+});
+
 describe('store settings on the POS screen', () => {
   it('renders cached settings immediately and keeps the POS, with no Offline line, when the fetch is unreachable', async () => {
     setWindowWidth(1280, 800);
@@ -433,7 +462,7 @@ describe('store settings on the POS screen', () => {
 });
 
 // The #597 review: a cash sale whose save threw, then confirmed stored, finishes by Continue, which starts a new sale
-// and never shows the receipt; the outbox's yes opens the drawer instead, through app/index.tsx's own wiring.
+// and never shows the receipt; the outbox's yes opens the drawer instead, through components/sale-screen.tsx's own wiring.
 describe('the cash drawer on Continue', () => {
   const EPOS_URL = 'http://10.0.0.5:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
   it('a cash sale whose save threw opens the drawer once when the outbox confirms it stored, and Continue opens no more', async () => {
@@ -485,13 +514,91 @@ describe('the paid screen network receipt', () => {
   });
   afterEach(async () => { shelf.products = []; await db.close(); });
 
-  async function completeSale(method: 'external' | 'cash') {
+  it.each([401, 500, 'forbidden rejection'])('C10/C11 Add Discount handles a coupon read failure (%s)', async failure => {
+    const signedIn = sessionFixture({ ...session, capabilities: { orderCreate: 6, coupons: true, pluginContract: 8 } });
+    vi.mocked(useSession).mockReturnValue(signedIn);
+    const read = vi.spyOn(couponReads, 'readStoreCoupons');
+    if (failure === 'forbidden rejection') read.mockRejectedValueOnce(new ConnectorUnauthorizedError('Forbidden', 403));
+    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
+      status: new URL(url).pathname === '/tally/v1/promotions' ? Number(failure) : 404,
+    }));
     await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    await screen.findByTestId('product-tile-Shirt');
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(signedIn.reportUnauthorized).toHaveBeenCalledTimes(failure === 401 ? 1 : 0);
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'SAVE' } });
+    expect(sheet.getByTestId('add-coupon-combobox').textContent).toContain('SAVE');
+  });
+
+  async function completeSale(method: 'external' | 'cash') {
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<><ProductsScreen /><PortalHost /></>); });
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod(method);
     await act(async () => { take(); });
+    return view;
   }
+
+  /** The store answers the finished sale with another total. */
+  async function answerDiffers(view: ReturnType<typeof render>, serverMinor = 1375) {
+    const order = vi.mocked(useOutboxContext().record).mock.calls[0]![0];
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [{ ...order, syncStatus: 'applied',
+      serverRefs: { orderId: 'order_7', displayId: '7', totalMinor: serverMinor },
+      warnings: [{ code: 'total_mismatch', expectedMinor: order.totalMinor, serverMinor }] }] });
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    return order;
+  }
+
+  it('a different store total shows over the receipt and the next cart, not over a payment, and opens the order', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+    const order = await answerDiffers(view);
+    const toast = () => screen.queryByTestId('total-differs-toast');
+    expect(toast()!.textContent).toContain("Order #7: the customer paid €15.63, the store's total is €13.75.");
+    // The receipt's toast host stays off the paper.
+    expect(toast()!.closest('[data-print="hide"]')).toBeTruthy();
+    await act(async () => { click('New sale'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    expect(toast()).toBeNull();
+    await act(async () => { click('Back'); });
+    expect(toast()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('total-differs-open'));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/orders', params: { saleId: order.id } });
+    expect(toast()).toBeNull();
+  });
+
+  it('a sale sent hours later, no longer among the recent ones, still shows a different store total', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    const order = vi.mocked(useOutboxContext().record).mock.calls[0]![0];
+    vi.mocked(useOutstandingSales).mockReturnValue([{ ...order, syncStatus: 'applied',
+      serverRefs: { orderId: 'order_7', displayId: '7', totalMinor: 1375 },
+      warnings: [{ code: 'total_mismatch', expectedMinor: order.totalMinor, serverMinor: 1375 }] }]);
+    await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+    expect(useOutboxContext().recent).toEqual([]);
+    expect(screen.getByTestId('total-differs-toast').textContent)
+      .toContain("Order #7: the customer paid €15.63, the store's total is €13.75.");
+  });
+
+  it('T16 a sale the store answered before the Sale screen opened shows no message', async () => {
+    const view = await completeSale('external');
+    await screen.findByTestId('paid-pane');
+    view.unmount();
+    const reopened = render(<></>);
+    await answerDiffers(reopened);
+    await screen.findByTestId('product-tile-Shirt');
+    expect(screen.queryByTestId('total-differs-toast')).toBeNull();
+  });
 
   it("the cart follows the store's name for the rate; the paid receipt and the paid bill keep the sale's", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'standard');
@@ -719,6 +826,19 @@ describe('the paid screen network receipt', () => {
       else reprintOpens(0);
       expect(screen.queryByTestId('cart-empty')).toBeNull();
       expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it('says what to check when the printer did not answer, and keeps Reprint', async () => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+      vi.spyOn(thermalPrinting, 'printReceiptToNetwork').mockRejectedValue(new NetworkPrintError(
+        new PrintError('failed', 'Epson ePOS printer at http://10.0.0.5:8008 did not answer within 15000 ms')));
+      await completeSale('external');
+      const toast = await screen.findByTestId('print-failed-toast');
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(toast.textContent).toContain("Receipt didn't print");
+      expect(toast.textContent).toContain('The printer did not answer. Check it is on and connected, then try again.');
+      expect(within(toast).getByTestId('print-failed-reprint').textContent).toBe('Reprint');
+      reprintOpens(0);
     });
 
     it('shows no notice when printing succeeds', async () => {

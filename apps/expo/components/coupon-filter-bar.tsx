@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { Button, Calendar, InfoCircleIcon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, Text as TableText, XIcon } from '@tallyui/components';
 import { TextClassContext } from '@tallyui/primitives';
 import { DATE_PRESETS, presetRange, type DayRange } from '@tallyui/pos';
@@ -9,6 +9,9 @@ import { CalendarIcon, PercentageIcon } from './filter-chip-icons';
 
 // Copy of TU's Chip/SelectPill/DatePill, including PillIcon, from order-filter-bar.tsx and filter-pills.tsx; swap when TU exports them.
 const chipClass = (on: boolean) => `min-h-11 flex-row items-center gap-1.5 rounded-full border px-3 ${on ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`;
+// Copies of WIDE_MIN_WIDTH and POPOVER_HEIGHT_CAP from TU's date-range-menu.tsx.
+const WIDE_MIN_WIDTH = 768;
+const POPOVER_HEIGHT_CAP = 0.92;
 const TRIGGER_RESET = 'h-auto min-h-11 w-auto justify-start rounded-none border-0 bg-transparent px-0 py-0';
 
 function Chip({ id, on, label, icon, onClear, trigger }: {
@@ -47,26 +50,41 @@ function DatePill({ value, onPick, onClear }: { value?: DayRange; onPick: (range
   const id = 'coupons-filter-expires';
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DayRange | null>(value ?? null);
+  const [calendarKey, setCalendarKey] = useState(0);
+  const { width, height } = useWindowDimensions();
+  const wide = width >= WIDE_MIN_WIDTH;
   const now = new Date();
+  const choose = (range: DayRange) => {
+    setDraft(range);
+    setCalendarKey(key => key + 1); // Show the preset's starting month and forget any first tap.
+  };
+  const presets = DATE_PRESETS.map(preset => {
+    const range = presetRange(preset, now, 'device');
+    const on = draft?.from === range.from && draft.to === range.to;
+    return <Pressable key={preset} testID={`${id}-preset-${preset}`} accessibilityRole="button" aria-selected={on}
+      className={chipClass(on)} onPress={() => choose(range)}>
+      <Text className={`text-sm ${on ? 'text-primary' : 'text-foreground'}`}>{COUPON_DATE_PRESET_LABELS[preset]}</Text>
+    </Pressable>;
+  });
   return <Popover open={open} onOpenChange={next => { if (next) setDraft(value ?? null); setOpen(next); }}>
     <Chip id={id} on={!!value} label={value ? expiresPillLabel(value) : 'Expires'} onClear={onClear}
       icon={<CalendarIcon size={16} />}
       trigger={text => <PopoverTrigger testID={id} role="button" className="min-h-11 flex-row items-center">{text}</PopoverTrigger>} />
-    <PopoverContent testID={`${id}-popover`} align="start" className="w-auto p-2">
-      <View className="flex-row items-start gap-2">
-        <View className="gap-1">{DATE_PRESETS.map(preset => {
-          const range = presetRange(preset, now, 'device');
-          const on = draft?.from === range.from && draft.to === range.to;
-          return <Pressable key={preset} testID={`${id}-preset-${preset}`} accessibilityRole="button" aria-selected={on}
-            className={chipClass(on)} onPress={() => setDraft(range)}>
-            <Text className={`text-sm ${on ? 'text-primary' : 'text-foreground'}`}>{COUPON_DATE_PRESET_LABELS[preset]}</Text>
-          </Pressable>;
-        })}</View>
-        <Calendar testID={`${id}-calendar`} mode="range" value={draft} onChange={setDraft} today={couponEndDay(now.toISOString())} />
-      </View>
+    <PopoverContent testID={`${id}-popover`} align="start" className="w-auto p-2" sheetScroll={false}
+      style={{ maxHeight: Math.floor(height * POPOVER_HEIGHT_CAP) }}>
+      <ScrollView testID={`${id}-body`} style={{ flexGrow: 0, flexShrink: 1 }}>
+        <View className={wide ? 'flex-row items-start gap-2' : ''}>
+          {wide ? <View className="gap-1">{presets}</View>
+            : <ScrollView testID={`${id}-presets`} horizontal showsHorizontalScrollIndicator={false}
+              className="pb-1" contentContainerClassName="flex-row items-center gap-2 px-2 py-1">{presets}</ScrollView>}
+          <View className={wide ? '' : 'w-full max-w-[360px] self-center'}>
+            <Calendar key={calendarKey} testID={`${id}-calendar`} mode="range" value={draft} onChange={setDraft} today={couponEndDay(now.toISOString())} />
+          </View>
+        </View>
+      </ScrollView>
       <View className="flex-row justify-end pt-2">
         <Pressable testID={`${id}-done`} accessibilityRole="button" onPress={() => { setOpen(false); if (draft) onPick(draft); }}
-          className="h-10 justify-center rounded-md bg-primary px-4 active:opacity-90"><Text className="text-sm font-medium text-primary-foreground">Done</Text></Pressable>
+          className="h-11 justify-center rounded-md bg-primary px-4 active:opacity-90"><Text className="text-sm font-medium text-primary-foreground">Done</Text></Pressable>
       </View>
     </PopoverContent>
   </Popover>;

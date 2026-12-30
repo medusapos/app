@@ -9,7 +9,7 @@ import { dayBefore } from '../lib/closure-history';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import type { RegisterContextValue } from '../lib/register-context';
-import { localDay } from '../lib/reports';
+import { downloadCsv, localDay } from '../lib/reports';
 import { SessionProvider } from '../lib/session-context';
 import { useNetworkOnline } from '../lib/use-network-online';
 
@@ -17,6 +17,9 @@ vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, usePathname: () => '/reports' }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
+vi.mock('../lib/reports', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/reports')>(), downloadCsv: vi.fn(),
+}));
 vi.mock('../components/register-close', async () => ({
   ...await vi.importActual<typeof import('../components/register-close')>('../components/register-close'),
   printClosure: vi.fn().mockResolvedValue(undefined),
@@ -231,6 +234,17 @@ it('V8: closing the store panel removes it', async () => {
   await screen.findByTestId('closure-panel');
   fireEvent.click(screen.getByTestId('closure-panel-close'));
   expect(screen.queryByTestId('closure-panel')).toBeNull();
+});
+
+it('the file marks an earlier row Corrected when only its panel has read the correction', async () => {
+  await mount(16);
+  expect(screen.queryByTestId('earlier-closure-earlier-corrected')).toBeNull();
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-open'));
+  await screen.findByTestId('earlier-closure-earlier-corrected');
+  fireEvent.click(screen.getByTestId('closures-export'));
+  const [head, ...rows] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+  const row = rows.find((cells) => cells[head.indexOf('Closure')] === '1');
+  expect(row?.[head.indexOf('Status')]).toBe('Corrected');
 });
 
 it('V9: an earlier row that renders last still opens the store panel when pressed at once', async () => {

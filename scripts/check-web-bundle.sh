@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Fails closed: a forbidden match, an unreadable file (any grep exit but 0 or 1) or a failed find fails the check.
 set -euo pipefail
+export LC_ALL=C
 
+# The bytes of every script index.html loads, so what a till downloads before its first screen; chunks loaded later do
+# not count. Measured 2026-12-29: about 4,286,015 B (CI's plain web export). A PR that raises this says why; first try
+# to load the new code after the first screen.
+MAX_UPFRONT_JS_BYTES=4380000
 dist_dir=$1
 app_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../apps/expo" && pwd)"
 js_count=0
@@ -18,7 +23,7 @@ source_pattern="__medusapos|window$prop|\\(window as .*\\)$prop|Object\\.(assign
 # scan PATTERN FILE: prints matches (masking secrets) and sets failed; a grep error fails naming the file.
 scan() {
   local rc=0 matches match
-  matches=$(LC_ALL=C grep -aEo "$1" "$2") || rc=$?
+  matches=$(grep -aEo "$1" "$2") || rc=$?
   if (( rc == 1 )); then return 0; fi
   failed=1
   if (( rc != 0 )); then printf '%s: unreadable (grep exit %s), cannot prove it clean\n' "$2" "$rc" >&2; return 0; fi
@@ -45,6 +50,47 @@ find "$app_dir/app" "$app_dir/components" "$app_dir/lib" -type f -name '*.[jt]s*
 while IFS= read -r -d '' file; do
   scan "$source_pattern" "$file"
 done < "$files"
+
+# upfront_scripts HTML: prints the src of each script element once, without ?query or #hash. Tags and attributes are
+# matched with their quoted values, so a ">" or "src=" inside a value is not misread, nor is data-src. No match is fine.
+upfront_scripts() {
+  local value="\"[^\"]*\"|'[^']*'"
+  tr '\r\n\t' '   ' < "$1" |
+    { grep -aoiE "<script[ /]([^>\"']|$value)*>" || (( $? == 1 )); } |
+    { grep -aoiE "[^ \"'=/>]+ *= *($value|[^ \"'>]+)" || (( $? == 1 )); } |
+    { grep -aiE '^src *=' || (( $? == 1 )); } |
+    sed -E "s/^[^=]*= *//; s/^[\"']//; s/[\"']\$//; s/[?#].*//" | sort -u
+}
+upfront_bytes=0
+measured=1
+if [[ ! -f $dist_dir/index.html ]]; then
+  measured=0
+  printf 'web bundle check failed: no index.html in %s, cannot measure the up-front JavaScript\n' "$dist_dir" >&2
+else
+  upfront_scripts "$dist_dir/index.html" > "$files"
+  if [[ ! -s $files ]]; then
+    measured=0
+    printf 'web bundle check failed: index.html loads no script, cannot measure the up-front JavaScript\n' >&2
+  fi
+  while IFS= read -r src; do
+    if [[ $src == //* || $src == *://* || $src == *../* || ! -f $dist_dir/$src ]]; then
+      measured=0
+      printf 'web bundle check failed: index.html loads %s, which is not in the export\n' "$src" >&2
+      continue
+    fi
+    bytes=$(wc -c < "$dist_dir/$src")
+    upfront_bytes=$((upfront_bytes + bytes))
+  done < "$files"
+fi
+if (( upfront_bytes > MAX_UPFRONT_JS_BYTES )); then
+  failed=1
+  printf 'web bundle check failed: index.html loads %s B of JavaScript up front, over the limit of %s B (MAX_UPFRONT_JS_BYTES)\n' \
+    "$upfront_bytes" "$MAX_UPFRONT_JS_BYTES" >&2
+elif (( measured )); then
+  printf 'up-front JavaScript: %s B of %s B\n' "$upfront_bytes" "$MAX_UPFRONT_JS_BYTES"
+else
+  failed=1
+fi
 
 if (( js_count == 0 )); then
   printf 'web bundle check failed: no .js files found in %s\n' "$dist_dir" >&2

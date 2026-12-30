@@ -264,7 +264,7 @@ medusaIntegrationTestRunner({
         coupons: true,
         cashRounding: true,
         chargeTaxMode: true,
-        pluginContract: 39,
+        pluginContract: 40,
         pluginVersion: require('../../package.json').version,
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
@@ -1588,14 +1588,14 @@ medusaIntegrationTestRunner({
         ]))
       })
 
-      it('T9: the named method and amount replace the matching payment on the listed order', async () => {
+      it('T9: the recorded method and amount replace a smaller named one on the listed order', async () => {
         const session = await openDrawer()
         const { variantB } = await seed(container)
         const paid = payment(1000)
         const order = splitSale(variantB, session.sessionId, [{ ...paid, sessionId: session.sessionId }])
         await applied([order])
         const heldPayments = [{ ...paid, method: 'external', amountMinor: 600 }]
-        const expected = { cash: 1100, external: 600 }
+        const expected = { cash: 2100 }
         expect((await settle(session, expected, { heldPayments, orderIds: [order.payload.clientOrderId] })).expected).toEqual(expected)
       })
 

@@ -1,6 +1,7 @@
 import { View, useWindowDimensions } from 'react-native';
 import { AlertTriangleIcon, ChevronDownIcon, Popover, PopoverContent, PopoverTrigger, Text } from '@tallyui/components';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
+import { getLocales } from 'expo-localization';
 import { formatTaxRate, type StoreSettings } from '../lib/store-settings';
 import { PercentageIcon } from './filter-chip-icons';
 
@@ -12,6 +13,7 @@ export function ProductsTaxChip({ settings, pricing }: {
   const { width } = useWindowDimensions();
   if (!settings?.taxRates) return null;
   const { location, taxRates } = settings;
+  const locale = getLocales()[0]?.languageTag ?? 'en';
   const color = taxRates.length ? 'text-muted-foreground' : 'text-destructive';
   const Icon = taxRates.length ? PercentageIcon : AlertTriangleIcon;
 
@@ -30,7 +32,7 @@ export function ProductsTaxChip({ settings, pricing }: {
       </View>
       {taxRates.length ? taxRates.map((rate, index) => <View key={index} className="flex-row justify-between gap-2">
         <Text numberOfLines={1} className="shrink text-sm">{rate.name}</Text>
-        <Text className="shrink-0 text-sm tabular-nums">{formatTaxRate(rate)}</Text>
+        <Text className="shrink-0 text-sm tabular-nums">{formatTaxRate(rate, locale)}</Text>
       </View>) : <Text className="text-sm">No tax rates for this address.</Text>}
       {pricing ? <Text className="text-sm text-muted-foreground">
         {pricing.pricesIncludeTax ? 'Prices include tax' : 'Prices exclude tax'}

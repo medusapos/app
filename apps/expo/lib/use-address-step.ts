@@ -11,11 +11,19 @@ type StepOptions = {
 
 // The hooks mounted now; each returns true when the step was its own.
 const mounted = new Set<(event: PopStateEvent) => boolean>();
-// What is open over a record hears a step before the record under it.
-const overlays = new Set<(event: PopStateEvent) => boolean>();
 type OverlayStep = { id: string; href: string };
-const isAt = (step: OverlayStep) => window.history.state?.id === step.id && window.location.href === step.href;
-const addStep = () => window.history.pushState(window.history.state, '', window.location.href);
+// What is open over a record hears a step before the record under it.
+const overlays = new Map<OverlayStep, (event: PopStateEvent) => boolean>();
+// The overlays whose step is in the history now, on top of the record's own.
+const stacked = new Set<OverlayStep>();
+// An order and its receipt differ only in `view`, which the router may write before or after the step is added.
+const withoutView = (href: string) => { const url = new URL(href); url.searchParams.delete('view'); return url.href; };
+const isAt = (step: OverlayStep) => window.history.state?.id === step.id && withoutView(window.location.href) === withoutView(step.href);
+const addStep = (step: OverlayStep) => {
+  window.history.pushState(window.history.state, '', window.location.href);
+  stacked.add(step);
+};
+const goBack = (steps: number) => { if (steps === 1) window.history.back(); else window.history.go(-steps); };
 // The step of a closed overlay while it is taken back. The popstate comes after the unmount, so the module swallows it.
 let takingBack: OverlayStep | null = null;
 function takeBack(step: OverlayStep) {
@@ -23,8 +31,8 @@ function takeBack(step: OverlayStep) {
   // The router writes a new address after the unmount; only then is it known whether the screen has moved on.
   setTimeout(() => {
     if (takingBack !== step) return;
-    // An overlay that opened again in the meantime keeps the step.
-    if (overlays.size || !isAt(step)) takingBack = null;
+    stacked.delete(step);
+    if (!isAt(step)) takingBack = null;
     else window.history.back();
     // A navigation can cancel the way back; a later Back must not be swallowed for it.
     setTimeout(() => { if (takingBack === step) takingBack = null; }, 1000);
@@ -35,13 +43,25 @@ function takenBack(event: PopStateEvent) {
   takingBack = null;
   if (!step || !isAt(step)) return false;
   event.stopImmediatePropagation();
-  if (overlays.size) addStep();
+  // The step below has the receipt's address when the router wrote it before the overlay's step was added.
+  if (new URLSearchParams(window.location.search).has('view')) window.history.replaceState(window.history.state, '', withoutView(window.location.href));
+  for (const open of overlays.keys()) if (!stacked.has(open)) addStep(open);
   return true;
+}
+// The overlay steps on top of a record that is closing: the record takes them back with its own, so no overlay does.
+function releaseOverlays() {
+  const steps = stacked.size;
+  if (takingBack && stacked.has(takingBack)) takingBack = null;
+  stacked.clear();
+  return steps;
 }
 // The browser runs popstate listeners in the order they were added, capture or not. The router adds its own in an effect
 // at app start, so this one is added when the module loads, which app/_layout.tsx makes happen before that.
 if (Platform.OS === 'web' && typeof window !== 'undefined') {
-  window.addEventListener('popstate', event => { [takenBack, ...overlays, ...mounted].some(handle => handle(event)); });
+  window.addEventListener('popstate', event => {
+    // A step nobody here knows is another screen's: no overlay's step is on top there.
+    if (![takenBack, ...overlays.values(), ...mounted].some(handle => handle(event))) stacked.clear();
+  });
 }
 
 // On the web, gives a record named in its screen's own address a step in the browser's history, so Back closes it.
@@ -62,9 +82,11 @@ export function useAddressStep(options: StepOptions) {
       const { path, active, keys, onStep } = latest.current;
       if (!active || !ownId.current || window.history.state?.id !== ownId.current || window.location.pathname !== path) return false;
       event.stopImmediatePropagation();
+      // The browser may have jumped over an overlay's step.
+      releaseOverlays();
       const params = Object.fromEntries(new URLSearchParams(window.location.search));
       const named = keys.some(key => params[key]);
-      added.current = named;
+      added.current = named && !leaving.current;
       if (leaving.current) {
         leaving.current();
         leaving.current = null;
@@ -83,43 +105,52 @@ export function useAddressStep(options: StepOptions) {
       added.current = true;
     },
     close: () => {
-      if (!added.current) return;
+      const own = added.current, steps = releaseOverlays() + (own ? 1 : 0);
+      if (!steps) return;
       added.current = false;
       // The router writes the cleared address after this press; a write while the browser is going back could cancel it.
-      setTimeout(() => window.history.back(), 0);
+      setTimeout(() => {
+        // A record a link opened has no step of its own: below the overlay's is its address, which must not open it again.
+        if (!own) leaving.current = () => window.history.replaceState(window.history.state, '', latest.current.path);
+        goBack(steps);
+      }, 0);
     },
-    // Runs `go`, which leaves the screen, once the added step is taken back.
+    // Runs `go`, which leaves the screen, once the added step and any overlay's on top of it are taken back.
     leave: (go: () => void) => {
-      if (!added.current) return go();
+      const steps = releaseOverlays() + (added.current ? 1 : 0);
+      if (!steps) return go();
       added.current = false;
       leaving.current = go;
-      window.history.back();
+      goBack(steps);
     },
   };
 }
 
 // On the web, gives something open over a record a step of its own, so Back closes it and shows the record. The step has
-// the record's id and address, so the router does not see it. `onBack` returns false to stay open.
+// the record's id and address, so the router does not see it. `onBack` returns false to stay open. A record that closes
+// under it takes this step back too.
 export function useOverlayStep(onBack: () => boolean) {
   const latest = useRef(onBack);
   latest.current = onBack;
   useEffect(() => {
     if (Platform.OS !== 'web' || !window.history.state?.id) return;
     const step: OverlayStep = { id: window.history.state.id, href: window.location.href };
-    let added = true;
-    // While an earlier step is still being taken back, `takenBack` adds this one.
-    if (!takingBack) addStep();
+    if (takingBack && stacked.delete(takingBack)) {
+      // The step of an overlay that closed just now was not taken back yet: this one keeps it.
+      takingBack = null;
+      stacked.add(step);
+    } else if (!takingBack) addStep(step); // While an earlier step is on its way back, `takenBack` adds this one.
     const onPopState = (event: PopStateEvent) => {
-      if (!isAt(step)) return false;
+      if (!stacked.has(step) || !isAt(step)) return false; // Not stacked: the record is taking its step back.
       event.stopImmediatePropagation();
-      added = !latest.current();
-      if (added) addStep();
+      stacked.delete(step);
+      if (!latest.current()) addStep(step);
       return true;
     };
-    overlays.add(onPopState);
+    overlays.set(step, onPopState);
     return () => {
-      overlays.delete(onPopState);
-      if (added) takeBack(step);
+      overlays.delete(step);
+      if (stacked.has(step)) takeBack(step);
     };
   }, []);
 }

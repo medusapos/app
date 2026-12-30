@@ -13,15 +13,20 @@ export const COUPON_DATE_PRESET_LABELS: Record<DatePreset, string> = {
   lastWeek: 'Last Week', thisMonth: 'This Month', lastMonth: 'Last Month',
 };
 
-export function expiresPillLabel({ from, to }: DayRange, now: Date = new Date()): string {
-  const format = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export function expiresPillLabel({ from, to }: DayRange, now: Date = new Date(), locale?: string): string {
+  const format = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const start = new Date(`${from}T00:00:00Z`);
   if (from === to) {
     if (from === presetRange('today', now, 'device').from) return COUPON_DATE_PRESET_LABELS.today;
     if (from === presetRange('yesterday', now, 'device').from) return COUPON_DATE_PRESET_LABELS.yesterday;
-    return format(from);
+    return format.format(start);
   }
-  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${format(to)}`;
-  return `${format(from)} – ${format(to)}`;
+  const end = format.format(new Date(`${to}T00:00:00Z`));
+  if (from.slice(0, 7) === to.slice(0, 7)) {
+    const [first, ...suffix] = format.formatToParts(start);
+    if (first.type === 'day' && end.endsWith(suffix.map(part => part.value).join(''))) return `${first.value}–${end}`;
+  }
+  return `${format.format(start)} – ${end}`;
 }
 
 export function couponEndDay(endsAt: string): StoreDay {

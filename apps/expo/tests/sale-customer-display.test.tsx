@@ -4,7 +4,7 @@ import type { useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCustomerDisplay } from '../lib/customer-display-context';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';

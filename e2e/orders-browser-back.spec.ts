@@ -77,3 +77,65 @@ test("the browser's Back closes an unsent refund and shows the same order", asyn
     if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
   }
 });
+
+// Unsaved text and a receipt over its order each have a step of their own while they show. Only a note is typed, and it is
+// never saved; the sale's stock is put back.
+test("the browser's Back asks before a typed note is lost, and leaves a receipt for its order", async ({ page }) => {
+  const token = await adminToken();
+  const start = await inventoryLevel(token, 'E2E-2');
+  try {
+    await signIn(page);
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    const row = page.getByRole('button', { name: /^Open order / }).first();
+    const sheet = page.getByTestId('order-detail-sheet'), question = page.getByTestId('order-edit-discard');
+    const note = sheet.getByTestId('order-detail-edit-form-note-input'), receipt = sheet.getByTestId('order-detail-receipt-view');
+    const settle = () => page.waitForTimeout(500); // Lets the app take its steps back, as above.
+    const onList = async () => {
+      await expect(sheet).toHaveCount(0);
+      await expect(page).toHaveURL(/\/orders$/);
+    };
+    const leavesList = async () => {
+      await page.goBack();
+      await expect(page.getByPlaceholder(productSearchPlaceholder)).toBeVisible();
+    };
+    const asks = async () => {
+      await page.goBack();
+      await settle();
+      await expect(question).toContainText('Discard changes?');
+      await expect(note).toHaveValue('Ring the side bell');
+      await expect(page).toHaveURL(/\/orders\?saleId=[^&]+$/);
+    };
+    await row.click();
+    await sheet.getByTestId('order-detail-tab-edit').click();
+    await note.fill('Ring the side bell');
+    await asks();
+    await asks();
+    await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await asks();
+    await question.getByRole('button', { name: 'Discard', exact: true }).click();
+    await settle();
+    await onList();
+    await leavesList();
+    await openArea(page, 'Orders');
+    await row.click();
+    for (const leave of [() => page.goBack(), () => sheet.getByTestId('order-detail-dismiss').click(), () => page.goBack()]) {
+      await sheet.getByTestId('order-detail-receipt').click();
+      await expect(receipt).toBeVisible();
+      await expect(page).toHaveURL(/&view=receipt$/);
+      await leave();
+      await settle();
+      await expect(receipt).toHaveCount(0);
+      await expect(sheet.getByTestId('order-detail-receipt')).toBeVisible();
+      await expect(page).toHaveURL(/\/orders\?saleId=[^&]+$/);
+    }
+    await page.goBack();
+    await onList();
+    await leavesList();
+  } finally {
+    const now = await inventoryLevel(token, 'E2E-2');
+    if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+  }
+});

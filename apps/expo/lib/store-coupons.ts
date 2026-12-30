@@ -1,3 +1,4 @@
+import { ConnectorUnauthorizedError } from '@tallyui/core';
 import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_PAGE_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
@@ -71,9 +72,13 @@ async function readCouponEnvelope(session: Pick<Session, 'baseUrl' | 'token'>, q
     const controller = new AbortController();
     const body = await Promise.race([
       fetchImpl(`${session.baseUrl}/tally/v1/promotions${query()}`, { method: 'GET', headers: authHeaders(session.token), signal: controller.signal })
-        .then(response => response.ok ? response.json() : null),
+        .then(response => {
+          if (response.status === 401) return new ConnectorUnauthorizedError("Couldn't load the store's coupons.", 401);
+          return response.ok ? response.json() : null;
+        }),
       new Promise<null>(resolve => { timer = setTimeout(() => { controller.abort(); resolve(null); }, timeoutMs); }),
     ]);
+    if (body instanceof ConnectorUnauthorizedError) return Promise.reject(body);
     if (!body || typeof body !== 'object' || typeof body.limit !== 'number' || typeof body.truncated !== 'boolean' ||
       !Array.isArray(body.coupons)) return null;
     return body;

@@ -50,6 +50,11 @@ export const test = base.extend<{ cspGate: void; freshScale: boolean }>({ cspGat
   await use();
   const violations = (await Promise.all([...cspConsole.keys()].map(cspViolations))).flat();
   cspConsole.clear();
+  // A route handler still in route.fetch() as the page closes fails the test (#2064). Offline first: without its route a
+  // call the test had blocked would reach the store.
+  await page.context().setOffline(true);
+  // Only the pages still open: some tests close theirs and go on in another tab.
+  for (const open of page.context().pages()) await open.unrouteAll({ behavior: 'ignoreErrors' });
   expect(violations, 'Content-Security-Policy violations').toEqual([]);
 }, { auto: true }], freshScale: [false, { option: true }] });
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CommandWarning, Customer } from '@tallyui/core';
+import { ConnectorUnauthorizedError, type CommandWarning, type Customer } from '@tallyui/core';
 import type { CustomerSummary } from '@tallyui/pos';
 import type { Session, SessionStorage } from './session';
+import { useNetworkOnline } from './use-network-online';
 
 // v2's "Default customer is cashier" is a store setting; Medusa has none, so it is kept per till per store.
 const SWITCH_PREFIX = 'medusapos.default-customer-is-cashier.';
@@ -68,23 +69,36 @@ export function useCashierCustomer(
     return () => { listeners.delete(reload); };
   }, [storage, baseUrl, email]);
   const canSearch = search !== undefined;
+  // Set only while the last look-up failed for a reason that a new connection can solve.
+  const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!on) return;
-    const held = () => loadCashierCustomer(storage, baseUrl, email) ? 'offline' : 'none';
-    if (!canSearch || !latest.current.search) { setResult(held()); return; }
+    if (!canSearch) { setResult(loadCashierCustomer(storage, baseUrl, email) ? 'offline' : 'none'); return; }
     let active = true;
-    setResult('resolving');
-    findCashierCustomer(latest.current.search, email).then((found) => {
+    const lookUp = () => findCashierCustomer(latest.current.search!, email).then((found) => {
       if (!active) return;
-      saveCashierCustomer(storage, baseUrl, email, found); notify();
       setResult(found ? 'found' : 'none');
+      // A refused write leaves storage out of date: this hook holds the answer itself, and nobody is told to read storage again.
+      try { saveCashierCustomer(storage, baseUrl, email, found); } catch { setCached(found); return; }
+      notify();
     }, (error: unknown) => {
       if (!active) return;
-      setResult(held());
+      setResult('offline');
+      if (!(error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized')) retry.current = lookUp;
       latest.current.onError?.(error);
     });
-    return () => { active = false; };
+    setResult('resolving');
+    void lookUp();
+    return () => { active = false; retry.current = null; };
   }, [storage, baseUrl, email, on, canSearch]);
+  // The second look-up leaves the status at `offline`: a sale about to start waits for `resolving`.
+  const online = useNetworkOnline();
+  useEffect(() => {
+    const again = online ? retry.current : null;
+    if (!again) return;
+    retry.current = null;
+    again();
+  }, [online]);
   const setOn = useCallback((next: boolean) => { saveDefaultCustomerIsCashier(storage, baseUrl, next); notify(); }, [storage, baseUrl]);
   return { on, setOn, customer: on ? cached : null, status: on ? result : 'off' };
 }

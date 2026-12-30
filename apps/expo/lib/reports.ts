@@ -250,13 +250,20 @@ export type ClosureTableRow = {
   salesMinor: number; expectedMinor: number | null; countedMinor: number | null; varianceMinor: number | null;
 };
 
-export function closureTableRow(row: Closure, registerNames: Record<string, string>): ClosureTableRow {
-  const { register_name, closed_by_name } = row.breakdowns;
+/** Who closed a till's own closure: the stored name, or the known name where only the cashier's id (an email) was stored. */
+export function closedByName(row: Pick<Closure, 'closed_by' | 'breakdowns'>, nameOf: (id: string) => string | undefined): string | null {
+  const stored = row.breakdowns.closed_by_name;
+  if (typeof stored !== 'string' || !stored) return null;
+  return (stored === row.closed_by && nameOf(stored)) || stored;
+}
+
+export function closureTableRow(row: Closure, registerNames: Record<string, string>, cashierNames: Record<string, string> = {}): ClosureTableRow {
+  const { register_name } = row.breakdowns;
   return {
     ...(typeof row.corrections_count === 'number' ? { correctionsCount: row.corrections_count } : {}),
     id: row.id, number: row.number, day: row.business_day || localDay(new Date(row.closed_at)), openedAt: row.opened_at, closedAt: row.closed_at,
     registerName: typeof register_name === 'string' && register_name ? register_name : registerNames[row.register_id] || row.register_id.slice(0, 8),
-    cashierName: typeof closed_by_name === 'string' && closed_by_name ? closed_by_name : '—',
+    cashierName: closedByName(row, (id) => cashierNames[id]) ?? '—',
     salesMinor: row.period_sales_total_minor, countedMinor: Object.values(row.counted).reduce((total, amount) => total + amount, 0),
     expectedMinor: Object.keys(row.counted).reduce((total, key) => total + (row.expected[key] ?? 0), 0),
     varianceMinor: closureVarianceMinor(row),
@@ -341,6 +348,21 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
     period_sales_total_minor: entry.periodSalesTotalMinor, period_refunds_total_minor: 0, perpetual_sales_total_minor: 0,
     perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0, software_version: '', breakdowns: {},
     order_ids: [], movement_ids: [], print_count: 0,
+  } };
+}
+
+/**
+ * The closure Export CSV writes for a store history row: the device's own copy when it holds one, else the store's
+ * figures with the register and closer as the table names them. None without figures (`historyClosure`).
+ */
+export function historyCsvClosure(entry: ClosureHistoryEntry, local: Closure[], registerName: string,
+  cashierNames: Record<string, string>): Closure | null {
+  const found = historyClosure(entry, local);
+  if (!found || found.frozen) return found?.closure ?? null;
+  const shown = historyTableRow(entry, registerName, cashierNames);
+  return { ...found.closure, unsynced_count: entry.unsyncedCount ?? found.closure.unsynced_count, breakdowns: {
+    register_name: shown.registerName, ...(entry.closedBy ? { closed_by_name: shown.cashierName } : {}),
+    ...(entry.countNote ? { variance_note: entry.countNote } : {}),
   } };
 }
 

@@ -115,6 +115,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   // A refused list read stays distinct from a list failure until a later read succeeds.
   const [refused, setRefused] = useState(false);
   const [failure, setFailure] = useState<StoreOrdersFailure | null>(null);
+  const [moreFailed, setMoreFailed] = useState(false);
   const request = useRef(0);
   const listed = useRef<StoreOrder[]>([]);
   useEffect(() => { listed.current = result?.orders ?? []; }, [result]);
@@ -211,6 +212,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useEffect(() => {
     const current = ++request.current;
     const listOrders = connector.listOrders;
+    setMoreFailed(false);
     setLoading(true);
     if (!listOrders) {
       setFailure('other');
@@ -238,7 +240,24 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setLoading(false);
       readBilling(answer.orders.map((order) => order.id));
 
-      // Only a successful list read enables passes. Read the listed pages in one request.
+      resumePass(page);
+    }, (error: unknown) => {
+      if (current !== request.current) return;
+      setLoading(false);
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setRefused(true);
+        unauthorized.current();
+        return;
+      }
+      if (page > 1) {
+        setMoreFailed(true);
+        resumePass(page - 1);
+        return;
+      }
+      setFailure(error instanceof CustomerServiceError && error.code === 'network' ? 'network' : 'other');
+    });
+
+    function resumePass(loadedPages: number) {
       const refusePass = () => {
         if (current !== request.current || !pass.current) return;
         pass.current = null;
@@ -248,7 +267,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         if (!listed.current.length || refreshing.current) return;
         refreshing.current = true;
         try {
-          const fresh = await readPage(1, Math.min(100, page * STORE_ORDERS_PER_PAGE));
+          const fresh = await readPage(1, Math.min(100, loadedPages * STORE_ORDERS_PER_PAGE));
           if (current !== request.current || !pass.current) return;
           const byId = new Map(fresh.orders.map(order => [order.id, order]));
           const ids = listed.current.filter(order => byId.has(order.id)).map(order => order.id);
@@ -261,16 +280,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
           refreshing.current = false;
         }
       };
-    }, (error: unknown) => {
-      if (current !== request.current) return;
-      setLoading(false);
-      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
-        setRefused(true);
-        unauthorized.current();
-        return;
-      }
-      setFailure(error instanceof CustomerServiceError && error.code === 'network' ? 'network' : 'other');
-    });
+    }
     // A late answer after a newer request, or after the screen closes, is dropped.
     return () => { ++request.current; pass.current = null; };
   }, [connector, context, registerContext, debounced, filters, page, appliedCount, attempt, readBilling]);
@@ -300,6 +310,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   }, [active]);
 
   const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
+  const retryMore = useCallback(() => setPaging({ query, page, attempt: attempt + 1 }), [query, page, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
   // The list and its filters can change while Sync waits for the order.
   const currentList = useRef({ result, status: filters.status, retry });
@@ -339,7 +350,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     loadingMore: loading && page > 1 && (result?.orders.length ?? 0) > 0,
     searchPending: search.trim() !== '' && result !== null && page === 1 && result.orders.length === 0 &&
       (search.trim() !== debounced || loading),
-    unreadable: result?.unreadable ?? 0, loading, failure, loadMore, retry, filterFields,
+    unreadable: result?.unreadable ?? 0, loading, failure, moreFailed, loadMore, retryMore, retry, filterFields,
     billing: billing.context === context ? billing.byId : NO_BILLING,
     addresses: billing.context === context ? billing.addresses : NO_ADDRESSES,
     editable: billing.context === context ? billing.editable : NO_EDITABLE,

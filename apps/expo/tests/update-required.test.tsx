@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { setWindowWidth } from './window-width';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities, storeSettings } from './pos-connector-mock';
@@ -106,7 +106,7 @@ describe('update required (AUDIT row 35)', () => {
     render(<ProductsScreen />);
     await latchedScreen();
     await act(async () => { fireEvent.click(screen.getByTestId('update-required-check-again')); });
-    expect(await screen.findByText('Could not reach the store. Try again in a moment.')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not reach the store. Try again in a moment.');
     expect(screen.getByTestId('update-required-screen')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });

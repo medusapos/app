@@ -7,13 +7,14 @@ import { router } from 'expo-router';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductEdit, ProductEditSnapshot, ProductEditTarget } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import { RECORD_JSON_COPY_TOAST_MS } from '../components/record-json-view';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { useProductPermissions } from '../lib/product-edit-permission';
 import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
   useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));

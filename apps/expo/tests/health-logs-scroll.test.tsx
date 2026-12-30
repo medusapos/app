@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import HealthScreen from '../app/health';
+import HealthScreen from '../components/health-screen';
 import { clearRecentLogs, recentLogSink } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
@@ -9,7 +9,7 @@ import { setWindowWidth } from './window-width';
 
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ section: 'logs' }),
-  router: {},
+  router: { setParams: vi.fn() },
   Stack: { Screen: () => null },
 }));
 vi.mock('../lib/session-context', () => {

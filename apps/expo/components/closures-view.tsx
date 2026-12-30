@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
@@ -16,8 +16,10 @@ import { canPrintHtml, printClosure } from './register-close';
 import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
+import { loadCashierNames } from '../lib/cashiers';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
 import { closureStats } from '../lib/closure-stats';
@@ -25,7 +27,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closureCashierOptions, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -65,10 +67,13 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const closures = localRows ?? [];
   const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
   const [exportError, setExportError] = useState(false);
+  // `press` keys the line, so pressing Export again replaces it even when it reads the same.
+  const [exportNote, setExportNote] = useState<{ text: string; press: number } | null>(null);
   const [opened, setOpened] = useState<{ closure: Closure; frozen: boolean } | null>(null);
   const [closureFilters, setClosureFilters] = useAreaState<ClosureFilters>(session, 'closures.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), registerId: null, cashierId: null,
   }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
+  usePeriodFollowsDay(today, closureFilters, setClosureFilters);
   const [historyCashiers, setHistoryCashiers] = useState<string[]>([]);
   const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
@@ -122,9 +127,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const chosenRegister = closureFilters.registerId ?? boundRegisterId ?? registers[0]?.id ?? null;
   const ownRegister = !!boundRegisterId && chosenRegister === boundRegisterId;
   const showsToday = showsTodayClosures(range, today, ownRegister);
-  const cashierNames = loadApprovers(defaultStorage(), session.baseUrl);
-  const names = { ...cashierNames, ...Object.fromEntries(rows.flatMap((row) => row.closed_by
-    && typeof row.breakdowns.closed_by_name === 'string' ? [[row.closed_by, row.breakdowns.closed_by_name]] : [])) };
+  // Approvers are known by their Medusa user id, the till's own cashiers by the email they signed in with.
+  const cashierNames = { ...loadCashierNames(defaultStorage(), session.baseUrl), ...loadApprovers(defaultStorage(), session.baseUrl) };
+  const names = { ...cashierNames, ...Object.fromEntries(rows.flatMap((row) => {
+    const name = closedByName(row, (id) => cashierNames[id]);
+    return row.closed_by && name ? [[row.closed_by, name]] : [];
+  })) };
   const cashierOptions = closureCashierOptions([...rows.flatMap((row) => row.closed_by ? [row.closed_by] : []), ...historyCashiers], names);
   const shownRows = byCashier(rows, cashierId, (row) => row.closed_by);
   // v2's open session heads Today: the register strip's own session, kept to the chosen cashier like the closures.
@@ -136,10 +144,31 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     print={canPrintHtml() && openSession.status === 'open' ? () => printXReport({ session: register.session!,
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
+  const listedOwn = tab === 'open' || !showsToday ? [] : shownRows;
+  const listedEarlier = showsEarlier ? earlierRows : [];
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
-    closures: tab === 'open' || !showsToday ? [] : shownRows, earlier: showsEarlier ? earlierRows : [], local: closures });
-  const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && shownRows.length > 0;
+    closures: listedOwn, earlier: listedEarlier, local: closures });
+  function ownTableRow(row: Closure) {
+    const tableRow = closureTableRow(row, registerNames, cashierNames);
+    const storeId = storeIdOf(row);
+    if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
+    else tableRow.unsynced = true;
+    return tableRow;
+  }
+  const earlierRegisterName = chosenRegister ? registerNames[chosenRegister] ?? '' : '';
+  // Export CSV writes the listed closures in the order the tables draw them, which group the store's rows by day.
+  const exportRows: Closure[] = [
+    ...listedOwn.map((row) => ({ ...row, corrections_count: ownTableRow(row).correctionsCount })),
+    ...closureDays(listedEarlier.map((entry) => historyTableRow(entry, earlierRegisterName, cashierNames)))
+      .flatMap((day) => day.rows).flatMap(({ id, correctionsCount }) => {
+        const row = historyCsvClosure(listedEarlier.find((entry) => entry.closureId === id)!, closures, earlierRegisterName, cashierNames);
+        return row ? [{ ...row, corrections_count: Math.max(correctionsCount ?? 0, correctionCounts[id] ?? 0) }] : [];
+      }),
+  ];
+  const leftOut = listedOwn.length + listedEarlier.length - exportRows.length;
+  const exports = Platform.OS === 'web' && exportRows.length > 0;
+  useLayoutEffect(() => { setExportNote(null); }, [range.from, range.to, chosenRegister, cashierId, tab]);
 
   const header = <>
     <View testID="closures-header" className="flex-row items-center gap-2">
@@ -157,16 +186,22 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           className={`min-h-11 items-center justify-center rounded-md px-4 border border-border${openMenu ? '' : ' flex-row gap-2'}`}
           onPress={() => {
             try {
-              downloadCsv(closuresCsvFilename(scope), exportCsv(shownRows, ctx.exponent, csvLabel,
+              downloadCsv(closuresCsvFilename(range), exportCsv(exportRows, ctx.exponent, csvLabel,
                 registerNames, storeName));
               setExportError(false);
-            } catch { setExportError(true); }
+              const text = [more ? 'Only the closures listed are in the file. Load more to add the rest.' : '',
+                leftOut === 0 ? '' : leftOut === 1 ? '1 closure without counted figures is not in the file.'
+                  : `${leftOut} closures without counted figures are not in the file.`].filter(Boolean).join(' ');
+              setExportNote((last) => text ? { text, press: (last?.press ?? 0) + 1 } : null);
+            } catch { setExportError(true); setExportNote(null); }
           }}>
           {!openMenu ? <View className="text-foreground"><DownloadIcon size={16} /></View> : null}
           <Text className="text-foreground">Export CSV</Text>
         </Pressable> : undefined} />
     {exports && exportError ?
       <Text testID="closures-export-error" accessibilityRole="alert">Export failed. Try again.</Text> : null}
+    {exportNote ? <Text key={exportNote.press} testID="closures-export-note" accessibilityLiveRegion="polite"
+      className="text-muted-foreground">{exportNote.text}</Text> : null}
   </>;
   const list = <>
     <ClosuresTabs value={tab} onChange={setTab} count={!online && showsEarlier ? null : stats.sessions} />
@@ -181,19 +216,13 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           const storeId = storeIdOf(row);
           if (storeId !== null) openStorePanel(row, storeId);
         } : undefined}
-        rows={shownRows.map((row) => {
-          const tableRow = closureTableRow(row, registerNames);
-          const storeId = storeIdOf(row);
-          if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
-          else tableRow.unsynced = true;
-          return tableRow;
-        })} onOpen={(id) => {
+        rows={shownRows.map(ownTableRow)} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
           if (closure) openClosure(closure);
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
       online={online}
-      registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
+      registerName={earlierRegisterName} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
         scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}

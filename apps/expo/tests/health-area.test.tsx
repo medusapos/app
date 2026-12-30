@@ -5,7 +5,7 @@ import { saleLogger } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppFrame } from '../components/app-frame';
 import { HealthRailBadge } from '../components/health-rail-badge';
-import HealthScreen from '../app/health';
+import HealthScreen from '../components/health-screen';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import * as collections from '../lib/health-collections';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
@@ -23,7 +23,7 @@ const { outboxes, sessionState, route } = vi.hoisted(() => ({
 vi.mock('expo-router', () => ({
   usePathname: () => route.pathname,
   useLocalSearchParams: () => route.params,
-  router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(), back: vi.fn() },
+  router: { push: vi.fn(), replace: vi.fn(), setParams: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(), back: vi.fn() },
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string; headerLeft?: () => React.ReactNode } }) =>
     <div data-testid="stack-screen" data-title={options.title} data-header-title={options.headerTitle}
@@ -172,9 +172,28 @@ describe('the /health area', () => {
     expect(screen.queryByTestId('settings-health-ready')).toBeNull();
     expect(screen.queryByTestId('settings-health-logs-empty')).toBeNull();
     fireEvent.click(screen.getByTestId('health-nav-logs'));
+    expect(router.setParams).toHaveBeenLastCalledWith({ section: 'logs' });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
     expect(screen.getByTestId('health-section-title').textContent).toBe('Logs');
     expect(screen.getByTestId('settings-health-logs-empty')).toBeTruthy();
     expect(screen.queryByTestId('health-collection-products')).toBeNull();
+  });
+
+  it('opens the Logs address on a wide window', async () => {
+    route.params = { section: 'logs' };
+    await act(async () => { render(<HealthScreen />); });
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Logs');
+  });
+
+  it('follows a known section while open and keeps it for an unknown or missing section', async () => {
+    const view = render(<HealthScreen />);
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Database');
+    for (const section of ['performance', 'unknown', undefined]) {
+      route.params = { section };
+      await act(async () => { view.rerender(<HealthScreen />); });
+      expect(screen.getByTestId('health-section-title').textContent).toBe('Performance');
+    }
   });
 
   it('reads /info only once across a trip to Logs and back to Database', async () => {
@@ -194,6 +213,7 @@ describe('the /health area', () => {
     expect(screen.queryByTestId('health-section-card')).toBeNull();
     fireEvent.click(logs);
     expect(router.push).toHaveBeenCalledWith({ pathname: '/health', params: { section: 'logs' } });
+    expect(router.setParams).not.toHaveBeenCalled();
   });
 
   it('opens the Logs card on a phone and returns to Health with or without history', async () => {

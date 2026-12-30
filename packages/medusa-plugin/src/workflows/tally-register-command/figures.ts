@@ -7,8 +7,9 @@ import type { HeldPayment, RegisterClosureSubmitV8Payload } from '../../modules/
 
 type Payment = { method: string; amountMinor: number; sessionId?: string; clientPaymentId?: string }
 export type FigureOrder = { id?: string; client?: string | null; listed?: boolean; claimedSale?: boolean; held?: boolean; session?: string | null; payments: Payment[] }
-type ClosureLists = Pick<RegisterClosureSubmitV8Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds' | 'leftOut'>
-type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists | null }
+export type ClosureLists = Pick<RegisterClosureSubmitV8Payload, 'orderIds' | 'movementIds' | 'heldPayments' | 'refundIds' | 'leftOut'>
+/** `storeFigures`: the closure's stored expected figures are the store's, not the till's own. It never changes a figure. */
+export type FiguresInput = { sessionIds: string[]; lastResume: string | null; closure?: ClosureLists & { storeFigures?: boolean } | null }
 type PaymentSelection = { sessionIds: string[]; closed: boolean; claimed: Set<string>; held?: HeldPayment[]
   /** The closure's leftOut: sales not counted (only listed ones), and the payments recorded from the store's own reader, each with its order's id. */
   leftOut?: { orders: Set<string>; payments: Map<string, string | null> } }
@@ -39,14 +40,14 @@ export function selectSessionPayments(orders: FigureOrder[], selection: PaymentS
 const ORDER_STATUSES_COUNTED = ['completed', 'archived', 'canceled']
 
 // An order row the server's figures count. A rejected sale was never placed. `p` is a table alias prefix such as 'counted.'.
-function countedRow(query: Knex.QueryBuilder, p = '') {
+export function countedRow(query: Knex.QueryBuilder, p = '') {
   return query.whereNull(`${p}deleted_at`).where(`${p}is_draft_order`, false).whereIn(`${p}status`, ORDER_STATUSES_COUNTED)
     .whereRaw(`${p}metadata->>'tally_rejected' is distinct from 'true'`)
 }
 
 // An order row the server refused: received, never placed.
-function refusedRow(query: Knex.QueryBuilder, p = '') {
-  return query.whereNull(`${p}deleted_at`).where(`${p}is_draft_order`, false).whereRaw(`${p}metadata->>'tally_rejected' = 'true'`)
+export function refusedRow(query: Knex.QueryBuilder, p = '') {
+  return query.whereNull(`${p}deleted_at`).where(`${p}is_draft_order`, false).whereRaw(`${p}metadata->>'tally_rejected' is not distinct from 'true'`)
 }
 
 export function deriveSessionFigures(input: {
@@ -93,25 +94,25 @@ export function deriveVariance(counted: Record<string, number>, expected: Record
 }
 
 const listedOrder = "(metadata->>'tally_client_id' = any(?)) is true"
-const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is true)`
+export const includedAtClose = `(${listedOrder} or (created_at < ?::timestamptz) is true)`
 
 // The last reopening of the session a sale or refund carries, once that session's closure is stored before the bound one (every stored
 // closure is before one that isn't). What was received before it belongs to that closure, listed or not.
 // No look at when a refund was finished: resume, apply and adopt-stripe refuse once its session has a closure, and move gives it to an
 // open session unless Medusa's refund is already recorded (#1494). A closure's created_at is taken before it waits for the session lock,
 // so comparing the two could count a refund twice.
-const heldUntil = (session: string) => `(select max(a.created_at) from tally_register_closure c join tally_register_session_alias a on a.session_id = c.session_id
+export const heldUntil = (session: string) => `(select max(a.created_at) from tally_register_closure c join tally_register_session_alias a on a.session_id = c.session_id
   where c.session_id = coalesce((select session_id from tally_register_session_alias where id = ${session}), ${session})
     and c.created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity'))`
 
-function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput) {
+export function sessionOrders(query: Knex.QueryBuilder, input: FiguresInput, onlyIncluded = true) {
   const listed = query.client.raw(listedOrder, [input.closure?.orderIds ?? []])
   if (input.closure) query.select(query.client.raw(`metadata->>'tally_client_id' as client,
     (created_at < ${heldUntil("metadata->>'tally_session_id'")}) is true as held`, [input.sessionIds[0]]))
   query.select('id', query.client.raw("metadata->'tally_payments' as payments, metadata->>'tally_session_id' as session"), { listed })
     .whereRaw("metadata->'tally_payments' is not null")
   // The reopened till only lists the rows it still knows about.
-  if (input.closure) query.whereRaw(includedAtClose, [input.closure.orderIds, input.lastResume])
+  if (input.closure && onlyIncluded) query.whereRaw(includedAtClose, [input.closure.orderIds, input.lastResume])
   return query.where(group => group.where(listed).orWhereRaw("metadata->>'tally_session_id' = any(?)", [input.sessionIds])
     .orWhereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [input.sessionIds.map(sessionId => JSON.stringify([{ sessionId }]))]))
 }
@@ -120,15 +121,17 @@ function includesMovement(closure: ClosureLists, row: { id: string; beforeResume
   return row.beforeResume || closure.movementIds.includes(row.id)
 }
 
-async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[],
+// The sales in the closures stored before this session's, or in every closure when it has none yet.
+export const earlierSales = (knex: Knex, sessionId: string) => knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements_text(order_ids) sale_id'))
+  .whereRaw("created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')", [sessionId])
+
+export async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureOrder[],
   { heldPayments: held, leftOut }: Pick<ClosureLists, 'heldPayments' | 'leftOut'> = {}): Promise<PaymentSelection> {
   const candidates = input.closure ? orders.filter((order): order is FigureOrder & { client: string } => order.client != null && Array.isArray(order.payments)
     && order.payments.some(p => p && typeof p === 'object' && !Array.isArray(p) && (typeof p.sessionId !== 'string' || !p.sessionId))) : []
   if (candidates.length) {
-    const claimedSales = new Set(await knex('tally_register_closure').crossJoin(knex.raw('jsonb_array_elements_text(order_ids) sale_id'))
-      .whereRaw('sale_id = any(?)', [candidates.map(order => order.client)])
-      .whereRaw("created_at < coalesce((select created_at from tally_register_closure where session_id = ?), 'infinity')", [input.sessionIds[0]])
-      .pluck('sale_id'))
+    const claimedSales = new Set(await earlierSales(knex, input.sessionIds[0])
+      .whereRaw('sale_id = any(?)', [candidates.map(order => order.client)]).pluck('sale_id'))
     for (const order of candidates) order.claimedSale = order.held || claimedSales.has(order.client)
   }
   const ids = new Set(held?.map(payment => payment.clientPaymentId))
@@ -144,6 +147,49 @@ async function paymentSelection(knex: Knex, input: FiguresInput, orders: FigureO
     ...(leftOut ? { leftOut: { orders: new Set(leftOut.orderIds), payments: new Map(onReader.map(row => [row.client_payment_id, row.order_id])) } } : {}) }
 }
 
+export const sessionRefunds = (knex: Knex, input: FiguresInput) => knex('tally_refund as r').where(group => group
+  .whereRaw('r.session_id = any(?)', [input.sessionIds]).orWhereRaw('r.client_refund_id = any(?)', [input.closure?.refundIds ?? []]))
+
+// Whether an applied refund belongs to this session's expected.
+export function refundInExpected(knex: Knex, { closure, sessionIds, lastResume }: FiguresInput) {
+  const ids = closure?.refundIds
+  return knex.raw(`(? or r.client_refund_id = any(?) or (r.session_id = any(?) and r.created_at < ?::timestamptz) is true)
+      and (? or not exists (select from tally_register_closure c where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id)
+        and (r.session_id = any(?) and r.created_at < ?::timestamptz and c.created_at > (select created_at from tally_register_closure where session_id = ?)) is not true))
+      and (r.created_at < ${heldUntil('r.session_id')}) is not true`,
+  [ids === undefined, ids ?? [], sessionIds, lastResume, !closure, sessionIds[0], sessionIds, lastResume, sessionIds[0], sessionIds[0]])
+}
+
+type Movement = Parameters<typeof deriveSessionFigures>[0]['movements'][number] & { beforeResume: boolean }
+// The pay-ins and pay-outs a closure doesn't count. A voided one moved no money.
+export function unlistedMovements(movements: Movement[], closure: ClosureLists) {
+  const voided = new Set(movements.filter(row => row.type === 'void').map(row => row.voids))
+  return movements.filter(row => (row.type === 'paid_in' || row.type === 'paid_out') && !includesMovement(closure, row) && !voided.has(row.id))
+}
+
+// A payment that names one of these sessions and isn't one of these held payments.
+export const namesUnheld = (payments: string) => `exists (select from jsonb_array_elements(case
+    when jsonb_typeof(${payments}) = 'array' then ${payments} else '[]'::jsonb end) p
+    where p->>'sessionId' = any(?) and (p->>'clientPaymentId' = any(?)) is not true)`
+
+/** What a closure uses for its held payments: the counted orders' own record, unless the stated amount covers it. A larger stated amount
+ * stands, because the drawer held that money before the sale was finished for less. */
+export async function recordedHeldPayments(container: MedusaContainer, held: HeldPayment[]): Promise<HeldPayment[]> {
+  if (!held.length) return held
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const orders: { payments: Payment[] }[] = await countedRow(knex('order')).select(knex.raw("metadata->'tally_payments' as payments"))
+    .whereRaw("metadata->'tally_payments' @> any(?::jsonb[])", [held.map(({ clientPaymentId }) => JSON.stringify([{ clientPaymentId }]))])
+    .orderBy(['created_at', 'id'])
+  const payments = orders.flatMap(order => order.payments).filter(payment =>
+    typeof payment?.method === 'string' && payment.method.length && Number.isSafeInteger(payment.amountMinor))
+  return held.flatMap(stated => {
+    const recorded = payments.filter(payment => payment.clientPaymentId === stated.clientPaymentId)
+    const covered = recorded.every(payment => payment.method === stated.method)
+      && recorded.reduce((sum, payment) => sum + payment.amountMinor, 0) <= stated.amountMinor
+    return covered ? [stated] : recorded.map(({ method, amountMinor }) => ({ clientPaymentId: stated.clientPaymentId, method, amountMinor }))
+  })
+}
+
 export async function loadSessionFigures(container: MedusaContainer, sessionId: string, submitted?: ClosureLists) {
   const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
   const input = await service.figuresInput(sessionId)
@@ -155,22 +201,17 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
   const movements = closure
     ? input.movements.filter(row => row.type === 'void' || includesMovement(closure, row))
     : input.movements
-  const ids = closure?.refundIds
   // Only applied till methods count. Period totals always follow the refund's own session.
-  const refunds = await knex('tally_refund as r').select('by_method as byMethod',
-    knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]),
-    knex.raw(`(? or r.client_refund_id = any(?) or (r.session_id = any(?) and r.created_at < ?::timestamptz) is true)
-      and (? or not exists (select from tally_register_closure c where c.session_id <> ? and c.refund_ids @> jsonb_build_array(r.client_refund_id)
-        and (r.session_id = any(?) and r.created_at < ?::timestamptz and c.created_at > (select created_at from tally_register_closure where session_id = ?)) is not true))
-      and (r.created_at < ${heldUntil('r.session_id')}) is not true as "inExpected"`,
-    [ids === undefined, ids ?? [], input.sessionIds, input.lastResume, !closure, input.sessionIds[0],
-      input.sessionIds, input.lastResume, input.sessionIds[0], input.sessionIds[0]]))
-    .where('status', 'applied').where(group => group.whereRaw('r.session_id = any(?)', [input.sessionIds])
-      .orWhereRaw('r.client_refund_id = any(?)', [ids ?? []])).orderBy('created_at', 'asc')
-  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements,
-    selection: await paymentSelection(knex, selection, orders, closure ?? undefined),
+  const refunds = await sessionRefunds(knex, selection).where('status', 'applied').select('by_method as byMethod',
+    knex.raw('r.session_id = any(?) as "inPeriod"', [input.sessionIds]), { inExpected: refundInExpected(knex, selection) }).orderBy('created_at', 'asc')
+  const payments = await paymentSelection(knex, selection, orders, closure ?? undefined)
+  if (!input.closure && payments.held) {
+    payments.held = await recordedHeldPayments(container, payments.held.filter(payment => !payments.claimed.has(payment.clientPaymentId)))
+  }
+  const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders, movements, selection: payments,
     ...(refunds.length ? { refunds } : {}) })
-  return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}) }
+  return { ...figures, ...(input.closure ? { variance: deriveVariance(input.closure.counted, figures.expected) } : {}),
+    ...(!input.closure && payments.held ? { heldPayments: payments.held } : {}) }
 }
 
 export async function warnUnlisted(container: MedusaContainer, sessionId: string) {
@@ -186,13 +227,9 @@ export async function warnUnlisted(container: MedusaContainer, sessionId: string
   const own = knex.raw("(metadata->>'tally_session_id' = any(?)) is true", [sessionIds])
   const rows = await omitted.clone().where(own)
   if (rows.length) logger.warn(`${prefix} ${rows[0].total} session order(s): ${rows.map(row => row.id).join(', ')}`)
-  const voided = new Set(input.movements.filter(row => row.type === 'void').map(row => row.voids))
-  const ids = input.movements.filter(row => (row.type === 'paid_in' || row.type === 'paid_out')
-    && !includesMovement(closure, row) && !voided.has(row.id)).map(row => row.id).sort()
+  const ids = unlistedMovements(input.movements, closure).map(row => row.id).sort()
   if (ids.length) logger.warn(`${prefix} ${ids.length} cash movement(s): ${ids.slice(0, 20).join(', ')}`)
-  const other = await omitted.whereNot(own).whereRaw(`exists (select from jsonb_array_elements(case
-    when jsonb_typeof(metadata->'tally_payments') = 'array' then metadata->'tally_payments' else '[]'::jsonb end) p
-    where p->>'sessionId' = any(?) and (p->>'clientPaymentId' = any(?)) is not true)`,
+  const other = await omitted.whereNot(own).whereRaw(namesUnheld("metadata->'tally_payments'"),
   [sessionIds, (closure.heldPayments ?? []).map(payment => payment.clientPaymentId)])
   if (other.length) logger.warn(`${prefix} payments on ${other[0].total} other order(s): ${other.map(row => row.id).join(', ')}`)
 }

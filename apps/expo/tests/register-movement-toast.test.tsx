@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { RegisterSessionClosedError, RegisterSessionRequiredError } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MOVEMENT_TOAST_MS } from '../components/movement-toast';
@@ -98,6 +99,21 @@ it('announces a refused Undo without offering Undo again', async () => {
   expect(warn).toHaveBeenCalledWith(error);
   fireEvent.click(screen.getByTestId('movement-toast-close'));
   expect(screen.queryByTestId('movement-toast')).toBeNull();
+});
+
+it.each([
+  ['no session open for sales', new RegisterSessionRequiredError(), "The movement could not be undone: the register isn't open for sales now."],
+  ['a closed session', new RegisterSessionClosedError(), 'The movement could not be undone: its register session is closed.'],
+  ['any other code', new Error('invalid_void_target'), 'The movement could not be undone.'],
+  ['a sentence', new Error('Storage is full'), 'The movement could not be undone: Storage is full'],
+])('says in plain words why Undo failed: %s', async (_name, error, text) => {
+  const warn = vi.spyOn(console, 'warn');
+  voidMovement.mockRejectedValueOnce(error);
+  await mount();
+  await record();
+  await act(async () => { pressUndo(); });
+  expect(within(toast()).getByText(text, { exact: true })).toBeTruthy();
+  expect(warn).toHaveBeenCalledWith(error);
 });
 
 it('gives each new toast the full four seconds', async () => {

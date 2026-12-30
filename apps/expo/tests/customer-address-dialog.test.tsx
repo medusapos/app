@@ -48,6 +48,44 @@ describe('CustomerAddressDialog', () => {
     expect(screen.queryByTestId('customer-form-tax-ids-save')).toBeNull();
   });
 
+  it('closes immediately after editing only a sale Tax ID', async () => {
+    const onChange = vi.fn(() => true);
+    const { onClose, update } = setup(undefined, { taxIds: {
+      value: [{ type: 'eu_vat', value: 'FR40303265045' }], types: MEDUSA_TAX_ID_TYPES, onChange,
+    } });
+    await settle();
+    const field = screen.getByTestId('customer-form-tax-ids-0-value');
+    fireEvent.change(field, { target: { value: 'DE123456789' } });
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ type: 'eu_vat', value: 'DE123456789' }]);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('treats the loaded billing address as the starting address', async () => {
+    const { onClose } = setup();
+    await settle();
+    expect(input('City').value).toBe('London');
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+  });
+
+  it('asks after switching off Same as billing and drops the question when the customer leaves the cart', async () => {
+    const { rerender, onClose } = setup();
+    await settle();
+    fireEvent.click(screen.getByTestId('customer-shipping-different'));
+    fireEvent.click(screen.getByTestId('customer-address-close'));
+    expect(screen.getByTestId('customer-discard')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(null);
+    expect(screen.queryByTestId('customer-discard')).toBeNull();
+    expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('commits a picked EU VAT ID on blur (accepted: %s)', async (accepted) => {
     const onChange = vi.fn(() => accepted);
     setup(undefined, { taxIds: { value: [], types: MEDUSA_TAX_ID_TYPES, onChange } });
@@ -101,6 +139,7 @@ describe('CustomerAddressDialog', () => {
     setup(async () => null);
     await settle();
     expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
     expect(screen.queryByTestId('customer-save')).toBeNull();
   });
 
@@ -110,6 +149,40 @@ describe('CustomerAddressDialog', () => {
     expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
     expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByTestId('customer-save')).toBeNull();
+  });
+
+  it.each([ada, null])('retries a failed read through a 401 and loads the store answer %j', async (answer) => {
+    let resolve!: (customer: Customer | null) => void;
+    const { getCustomer, onUnauthorized } = setup(async () => { throw new Error('offline'); });
+    await settle();
+    getCustomer.mockRejectedValueOnce(new ConnectorUnauthorizedError('expired', 401))
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-address-retry')); });
+    expect(screen.getByText(CUSTOMER_LOAD_FAILED)).toBeTruthy();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId('customer-address-retry'));
+    expect(screen.getByText(CUSTOMER_LOADING)).toBeTruthy();
+    expect(screen.getByTestId('customer-address-close')).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
+    expect(getCustomer.mock.calls).toEqual([['ada'], ['ada'], ['ada']]);
+    await act(async () => { resolve(answer); });
+    if (answer) expect(input('City').value).toBe('London');
+    else expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-address-retry')).toBeNull();
+  });
+
+  it.each([null, 'nia'])('ignores a late retry 401 after moving to %s', async (id) => {
+    let reject!: (error: Error) => void;
+    const { getCustomer, onUnauthorized, rerender } = setup(async () => { throw new Error('offline'); });
+    await settle();
+    getCustomer.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }))
+      .mockResolvedValue({ id: 'nia', name: 'Nia', email: 'nia@example.com' });
+    fireEvent.click(screen.getByTestId('customer-address-retry'));
+    rerender(id);
+    await act(async () => { reject(new ConnectorUnauthorizedError('expired', 401)); });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    if (id) expect(screen.getByDisplayValue('nia@example.com')).toBeTruthy();
+    else expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
   });
 
   it('stays open with the network message when the update fails', async () => {
@@ -134,6 +207,46 @@ describe('CustomerAddressDialog', () => {
     expect(update).toHaveBeenCalledTimes(1);
     rerender(null);
     await act(async () => { resolveUpdate({ ...ada, billing: { ...stored, city: 'Leeds' } }); });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  const refusal = 'Address with id: a1 was not found';
+  async function saveRefused(status = 404) {
+    const view = setup();
+    view.update.mockRejectedValue(new CustomerServiceError('invalid', refusal, { status }));
+    await settle();
+    fireEvent.change(input('City'), { target: { value: 'Leeds' } });
+    view.getCustomer.mockClear();
+    return view;
+  }
+
+  it.each<[string, number, () => Promise<Customer | null>, string | undefined, number]>([
+    ['gone', 404, async () => null, CUSTOMER_GONE, 0], ['still there', 404, async () => ada, refusal, 0],
+    ['not readable', 404, async () => { throw new Error('offline'); }, refusal, 0],
+    ['behind a 401', 404, async () => { throw new ConnectorUnauthorizedError('expired', 401); }, undefined, 1],
+    ['not asked for after a 400', 400, async () => null, refusal, 0],
+  ])('a refused save while the customer is %s', async (_case, status, read, text, signedOut) => {
+    const { getCustomer, onSaved, onClose, onUnauthorized } = await saveRefused(status);
+    getCustomer.mockImplementation(read);
+    await saveCustomer();
+    expect(getCustomer.mock.calls).toEqual(status === 404 ? [['ada']] : []);
+    expect(within(screen.getByTestId('customer-address-dialog')).queryByRole('alert')?.textContent).toBe(text);
+    expect(input('City').value).toBe('Leeds');
+    expect(onUnauthorized).toHaveBeenCalledTimes(signedOut);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'nia'])('says nothing when it moved to %s before the store said the customer is gone', async (id) => {
+    const { getCustomer, onSaved, onClose, rerender } = await saveRefused();
+    const read = Promise.withResolvers<null>();
+    getCustomer.mockReturnValueOnce(read.promise).mockResolvedValue({ id: 'nia', name: 'Nia', email: 'nia@example.com' });
+    await saveCustomer();
+    rerender(id);
+    await act(async () => { read.resolve(null); });
+    if (id) expect(screen.getByDisplayValue('nia@example.com')).toBeTruthy();
+    expect(screen.queryByText(CUSTOMER_GONE)).toBeNull();
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -166,6 +279,7 @@ describe('CustomerAddressDialog', () => {
       await settle();
       fireEvent.change(input('City'), { target: { value: 'Leeds' } });
       await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
+      fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(update).not.toHaveBeenCalled();
       expect(onSaved).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ICON_SETS, ICON_SETTINGS, resolveIconSet, type IconSet } from '@tallyui/components';
+import { ICON_SETS, ICON_SETTINGS, resolveIconSet } from './first-screen';
+import type { IconSet } from '@tallyui/components';
 import type { SessionStorage } from './session';
 
 export type IconChoice = (typeof ICON_SETTINGS)[number];
@@ -21,9 +22,11 @@ export function loadIconChoice(storage: SessionStorage | null): IconChoice {
   } catch { return DEFAULT_ICON_CHOICE; }
 }
 
-export function saveIconChoice(storage: SessionStorage | null, choice: IconChoice): void {
-  try { storage?.setItem(KEY, choice); }
-  catch { /* The choice still applies for this run. */ }
+/** Whether this device stored the choice; a refused one still applies for this run. */
+export function saveIconChoice(storage: SessionStorage | null, choice: IconChoice): boolean {
+  if (!storage) return false;
+  try { storage.setItem(KEY, choice); return true; }
+  catch { return false; }
 }
 
 const listeners = new Set<(choice: IconChoice) => void>();
@@ -33,13 +36,14 @@ export function subscribeIconChoice(listener: (choice: IconChoice) => void): () 
   return () => { listeners.delete(listener); };
 }
 
-export function chooseIcons(storage: SessionStorage | null, choice: IconChoice): void {
-  saveIconChoice(storage, choice);
+export function chooseIcons(storage: SessionStorage | null, choice: IconChoice): boolean {
+  const saved = saveIconChoice(storage, choice);
   listeners.forEach((listener) => listener(choice));
+  return saved;
 }
 
 /** The applied choice, live, even when storage could not save it. */
-export function useIconChoice(storage: SessionStorage | null): { choice: IconChoice; save: (choice: IconChoice) => void } {
+export function useIconChoice(storage: SessionStorage | null): { choice: IconChoice; save: (choice: IconChoice) => boolean } {
   const [choice, setChoice] = useState(() => loadIconChoice(storage));
   useEffect(() => subscribeIconChoice((next) => setChoice(next)), [storage]);
   const save = useCallback((next: IconChoice) => chooseIcons(storage, next), [storage]);

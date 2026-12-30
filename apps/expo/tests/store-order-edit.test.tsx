@@ -197,15 +197,53 @@ it('keeps Close outside the scrolling Edit form and closes the sheet once', asyn
 
 it('keeps Close visible while reading the order and after a failed read', async () => {
   const edit = options();
+  const onClose = vi.fn();
   let fail!: (error: Error) => void;
   edit.connector.orderEdit.read.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
-  render(sheet(order, edit));
+  render(sheet(order, edit, { onClose }));
   fireEvent.click(await screen.findByTestId(tab));
   await screen.findByText('Reading the order…');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByTestId('store-order-edit-retry')).toBeNull();
   expect(screen.getByTestId('store-order-edit-close').textContent).toBe('Close');
   fail(new Error('offline'));
   await screen.findByText("The store didn't answer. Try again.");
-  expect(screen.getByTestId('store-order-edit-close').textContent).toBe('Close');
+  expect(screen.getByTestId('store-order-edit-retry')).toBeTruthy();
+  const close = screen.getByTestId('store-order-edit-close');
+  expect(close.textContent).toBe('Close');
+  fireEvent.click(close);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('a failed read is an alert, and Try again reads the order again', async () => {
+  const edit = options();
+  let answer!: (value: typeof snapshot) => void;
+  edit.connector.orderEdit.read.mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  render(sheet(order, edit));
+  fireEvent.click(await screen.findByTestId(tab));
+  const retry = await screen.findByTestId('store-order-edit-retry');
+  expect(retry.textContent).toBe('Try again');
+  expect(screen.getByRole('alert').textContent).toBe("The store didn't answer. Try again.");
+  expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  await screen.findByText('Reading the order…');
+  expect(screen.queryByTestId('store-order-edit-retry')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  answer(snapshot);
+  await screen.findByTestId(form);
+  expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(2);
+});
+
+it('an order the store no longer has offers no Try again', async () => {
+  const edit = options();
+  edit.connector.orderEdit.read.mockResolvedValue(null);
+  render(sheet(order, edit));
+  fireEvent.click(await screen.findByTestId(tab));
+  await screen.findByText('The store no longer has this order.');
+  expect(screen.queryByTestId('store-order-edit-retry')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByTestId('store-order-edit-close')).toBeTruthy();
 });
 
 it('names the cashier who rang the sale above the Edit form', async () => {

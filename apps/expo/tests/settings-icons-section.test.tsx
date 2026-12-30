@@ -7,7 +7,7 @@ import { AppIconSetProvider } from '../components/icon-choice';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { chooseIcons, ICON_CHOICES, iconSetFor, subscribeIconChoice } from '../lib/icon-choice';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 
 // The phone opens one section per page, named by the route's `section` param.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
@@ -42,7 +42,7 @@ beforeEach(() => {
   params.section = 'theme';
 });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); delete params.section; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); delete params.section; });
 
 async function mount(children: ReactNode = <SettingsScreen />) {
   let view!: ReturnType<typeof render>;
@@ -79,6 +79,49 @@ describe('SettingsScreen Icons section', () => {
       fireEvent.click(screen.getByText('Phosphor'));
       expect(listener).not.toHaveBeenCalled();
     } finally { unsubscribe(); }
+  });
+
+  it.each(['radio', 'words'])('marks a choice by its %s Saved or Not saved, each for 1200 ms from the latest', async (by) => {
+    vi.useFakeTimers();
+    const { unmount } = await mount();
+    const press = (id: 'hugeicons' | 'phosphor' | 'tabler', label: string) =>
+      fireEvent.click(by === 'radio' ? screen.getByTestId(`icon-choice-${id}`) : screen.getByText(label));
+    const marks = () => screen.queryAllByTestId(/^(saved|failed)-/).map((mark) => [mark.dataset.testid, mark.getAttribute('role'), mark.textContent]);
+    const saved = [['saved-icons', 'status', 'Saved']], failed = [['failed-icons', 'alert', 'Not saved']];
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    press('hugeicons', 'Hugeicons');
+    expect(marks()).toEqual(saved);
+    wait(1000);
+    const { setItem } = localStorage;
+    const refuse = vi.fn(() => { throw new Error('denied'); });
+    localStorage.setItem = refuse;
+    press('phosphor', 'Phosphor');
+    expect(marks()).toEqual(failed);
+    expect(screen.getByText('Current icons: Phosphor').parentElement).toBe(screen.getByTestId('failed-icons').parentElement);
+    expect(localStorage.getItem('medusapos.icons')).toBe('hugeicons');
+    wait(1199);
+    expect(marks()).toEqual(failed);
+    wait(1);
+    expect(marks()).toEqual([]);
+    press('phosphor', 'Phosphor');
+    expect(marks()).toEqual([]);
+    expect(refuse).toHaveBeenCalledOnce();
+    localStorage.setItem = setItem;
+    const start = vi.spyOn(globalThis, 'setTimeout'), stop = vi.spyOn(globalThis, 'clearTimeout');
+    press('tabler', 'Tabler 1.5');
+    expect(marks()).toEqual(saved);
+    const hold = start.mock.results[start.mock.calls.findIndex(([, ms]) => ms === 1200)].value;
+    stop.mockClear();
+    unmount();
+    expect(stop.mock.calls.map(([timer]) => timer)).toContain(hold);
+  });
+
+  it('shows no mark without storage', async () => {
+    await mount();
+    vi.stubGlobal('localStorage', undefined);
+    fireEvent.click(screen.getByTestId('icon-choice-phosphor'));
+    expect(screen.getByText('Current icons: Phosphor')).toBeTruthy();
+    expect(screen.queryAllByTestId(/^(saved|failed)-/)).toEqual([]);
   });
 
   it('draws each row preview from its own family', async () => {

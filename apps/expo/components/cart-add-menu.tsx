@@ -9,6 +9,7 @@ import {
   PlusIcon, ReceiptIcon,
 } from '@tallyui/components';
 import { couponsEnabled } from './coupon-field';
+import { formatDayYear } from '../lib/format-date';
 import { useFrameRail } from '../lib/frame-rail';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
@@ -127,7 +128,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
               detail: [label ?? (type === 'percentage' ? 'Percentage discount' : null),
-                endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,
+                endsAt === null ? null : `Ends ${formatDayYear(endsAt)}`].filter(part => part !== null).join(' · ') || undefined,
             })),
             // Coupons are made in Medusa Admin (desk ruling 2026-12-03); the till never creates one.
             ...(storeBaseUrl !== undefined && { onNewCoupon: () => openMedusaAdmin(medusaAdminUrl(storeBaseUrl, 'promotionsCreate')) }) })}

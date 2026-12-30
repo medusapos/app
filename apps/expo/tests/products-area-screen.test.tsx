@@ -25,7 +25,7 @@ import { useProductSettings } from '../lib/product-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import { SCAN_TOAST_MS } from '../components/scan-toast';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
@@ -36,6 +36,7 @@ const { sessionState } = vi.hoisted(() => ({ sessionState: {
   session: null as Session | null, signOut: () => {}, reportUnauthorized: () => {}, reportNoPosAccess: () => {},
   mergeCapabilities: () => {},
 } }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/products',
@@ -165,6 +166,63 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  describe('price tax tooltips', () => {
+    const columnsKey = 'medusapos.products-area-columns.https://store.test';
+    const priceCell = (id: string, price: string) =>
+      within(screen.getByTestId(`product-row-${id}`)).getByText(price).closest('[role="cell"]')!;
+    const trigger = (id: string, price: string) => priceCell(id, price).querySelector<HTMLElement>('[tabindex="0"]');
+
+    beforeEach(() => {
+      sessionState.session = session;
+      localStorage.setItem(columnsKey, JSON.stringify({ regularPrice: false, salePrice: false }));
+    });
+
+    it('shows tax on focus and keeps the single-variant price visible', () => {
+      publishCatalogue(sale({ pricing }));
+      mount();
+      const price = trigger('v1', '€10.00')!;
+      act(() => price.focus());
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €2.50 tax');
+      expect(price.textContent).toBe('€10.00');
+      fireEvent.click(price);
+      expect(screen.queryByTestId('product-edit-sheet')).toBeNull();
+    });
+
+    it('puts a trigger on each expanded variant and leaves the product range alone', () => {
+      publishCatalogue(sale({ pricing }));
+      mount();
+      press('product-variations-p4');
+      expect(trigger('p4', '€20.00 – €25.00')).toBeNull();
+      expect(trigger('v4a', '€20.00')).toBeTruthy();
+      expect(trigger('v4b', '€25.00')).toBeTruthy();
+    });
+
+    it('has no price triggers without snapshot pricing, even with cached pricing', () => {
+      saveCachedPricing(localStorage, session.baseUrl, pricing);
+      publishCatalogue(sale());
+      mount();
+      press('product-variations-p4');
+      expect(trigger('v1', '€10.00')).toBeNull();
+      expect(trigger('p4', '€20.00 – €25.00')).toBeNull();
+      expect(trigger('v4a', '€20.00')).toBeNull();
+      expect(trigger('v4b', '€25.00')).toBeNull();
+    });
+
+    it('updates the focused price when the read-only owner publishes new pricing', async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: medusaProducts, state: 'synced' }));
+      const view = await mountRead();
+      const { result } = renderHook(useCatalogueSnapshot);
+      expect(result.current).toMatchObject({ owner: 'products', pricing });
+      act(() => trigger('v1', '€10.00')!.focus());
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €2.50 tax');
+      const changed = { ...pricing, taxRatesPpm: { default: 100000 } };
+      vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: changed, refresh: () => {} });
+      view.rerender(<><ProductsAreaScreen /><PortalHost /></>);
+      expect(result.current?.pricing).toEqual(changed);
+      expect(screen.getByRole('tooltip').textContent).toBe('excl. €1.00 tax');
+    });
+  });
+
   describe('date columns', () => {
     const newer = '2021-06-02T12:05:00Z';
     const older = '2021-06-02T13:04:00+01:00';
@@ -356,6 +414,11 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“hat”']))).toBeTruthy();
   });
 
+  it.each([[1, "The only product doesn't match “hat”, In Stock"], [2, 'None of the 2 products match “hat”, In Stock'],
+    [12345, 'None of the 12,345 products match “hat”, In Stock']])('words an empty list of %i products', (total, sentence) => {
+    expect(PRODUCTS_NONE_MATCH(total, ['“hat”', 'In Stock'])).toBe(sentence);
+  });
+
   it('Clear filters empties the search and turns In stock and On sale off', () => {
     sessionState.session = session;
     publishCatalogue(sale());
@@ -492,6 +555,7 @@ describe('ProductsAreaScreen', () => {
     });
     await mountRead();
     expect(screen.getByTestId('products-error').textContent).toBe('Medusa API error: 500');
+    expect(screen.getByTestId('products-error').getAttribute('role')).toBe('alert');
     expect(reads.size).toBe(1);
     await act(async () => { fireEvent.click(screen.getByTestId('products-retry')); });
     expect(reads.size).toBe(2);
@@ -2067,6 +2131,8 @@ describe('a barcode scan', () => {
     act(() => { vi.advanceTimersByTime(150); });
   };
 
+  const tones = () => vi.mocked(playScanTone).mock.calls.map(([, outcome]) => outcome);
+
   beforeEach(() => { vi.useFakeTimers(); vi.mocked(playScanTone).mockClear(); });
   afterEach(() => vi.useRealTimers());
 
@@ -2177,6 +2243,36 @@ describe('a barcode scan', () => {
     const alert = within(screen.getByRole('alert'));
     expect(alert.getByText('Barcode scanned: NOPE1')).toBeTruthy();
     expect(alert.getByText('No products match')).toBeTruthy();
+    expect(tones()).toEqual(['failure']);
+  });
+
+  it.each([
+    ['there is no catalogue yet', null],
+    ['the catalogue is loading', { status: 'loading', products: [] }],
+    ['the catalogue is ready but syncing', { syncing: true }],
+  ] as const)('says products are still loading for a code without a match while %s', async (_when, over) => {
+    mountWith(scanner);
+    act(() => { if (over) publishCatalogue(sale(over)); else withdrawCatalogue('sale'); });
+    scanOnBody('#NOPE1!');
+    expect(screen.getByRole('alert').textContent)
+      .toBe('Products are still loadingNOPE1 — not on this device yet. Scan it again in a moment');
+    expect(box().value).toBe('NOPE1');
+    expect(tones()).toEqual(['failure']);
+  });
+
+  it('shows the match count while the catalogue is syncing', () => {
+    mountWith(scanner);
+    act(() => publishCatalogue(sale({ syncing: true })));
+    scanOnBody('#E2E-4B!');
+    expect(screen.getByTestId('scan-toast').textContent).toBe('Barcode scanned: E2E-4B1 product matches');
+    expect(tones()).toEqual(['success']);
+  });
+
+  it('keeps No products match after a failed product update', () => {
+    mountWith(scanner);
+    act(() => publishCatalogue(sale({ pullState: 'error', syncing: false })));
+    scanOnBody('#NOPE1!');
+    expect(screen.getByRole('alert').textContent).toBe('Barcode scanned: NOPE1No products match');
   });
 
   it('filters without a beep while Play a sound on scan is off', () => {
@@ -2222,6 +2318,15 @@ describe('Products table row presses', () => {
     press(`product-row-${id}`);
     expect(within(screen.getByTestId(sheet)).getByText(title)).toBeTruthy();
     if (id === 'v4b') expect(screen.getByTestId(`${sheet}-readonly-sku`).textContent).toContain('E2E-4B');
+  });
+
+  it('pressing the price opens the variation sheet when Actions is hidden', () => {
+    publishCatalogue({ ...catalogue, pricing });
+    mount();
+    press('product-variations-p4');
+    const price = within(screen.getByTestId('product-row-v4b')).getAllByText('€25.00')[0];
+    fireEvent.click(price);
+    expect(within(screen.getByTestId(sheet)).getByText('Edit E2E product 4 · B')).toBeTruthy();
   });
 
   it('in place a press on a row opens its sheet, and a swipe from the left edge goes back with the search, filter and sort', async () => {
@@ -3907,6 +4012,7 @@ describe('the Regular price edit', () => {
     const input = await openInput(productEdit);
     await typeAndBlur(input, '12.50');
     const notice = await screen.findByTestId('product-edit-notice-v1');
+    expect(notice.getAttribute('role')).toBe('alert');
     expect(notice.textContent).toContain('This store does not let you edit products.');
     expect(input.value).toBe('10.00');
     expect(sync).not.toHaveBeenCalled();
@@ -3932,6 +4038,7 @@ describe('the Regular price edit', () => {
     await mountRead();
     await typeAndBlur(await openInput(productEdit), 'abc');
     expect(screen.getByTestId('product-edit-error-v1').textContent).toBe('Enter a number.');
+    expect(screen.getByTestId('product-edit-error-v1').getAttribute('role')).toBe('alert');
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 
@@ -4008,6 +4115,24 @@ describe('the Stock count edit', () => {
     fireEvent.change(input, { target: { value: text } });
     await act(async () => { fireEvent.blur(input); });
   };
+
+  it('names editable prices and stock counts with the product and its variant attributes', async () => {
+    const { catalogue } = setUp();
+    const shirt = { ...products[1], title: 'Shirt', options: [{ id: 'size', title: 'Size', values: [{ value: 'M' }, { value: 'L' }] }],
+      variants: products[1].variants.map((variant, index) => {
+        const size = index === 0 ? 'M' : 'L';
+        return { ...variant, title: size, stock: { status: 'in_stock', quantity: 2 }, options: [{ option_id: 'size', value: size }] };
+      }) };
+    publishCatalogue({ ...catalogue, products: [shirt] });
+    await mountRead();
+    fireEvent.click(screen.getByTestId('product-variations-p4'));
+    for (const [id, size] of [['v4a', 'M'], ['v4b', 'L']]) {
+      expect(screen.getByRole('textbox', { name: `Regular price of Shirt · ${size} (Size: ${size})` }))
+        .toBe(screen.getByTestId(`product-edit-basePrice-${id}`));
+      expect(screen.getByRole('textbox', { name: `Stock of Shirt · ${size} (Size: ${size})` }))
+        .toBe(screen.getByTestId(`product-edit-stockOnHand-${id}`));
+    }
+  });
 
   it('S1: a tracked variant row has a stock input, an untracked one and a product row none', async () => {
     setUp();
@@ -4113,6 +4238,7 @@ describe('the Stock count edit', () => {
     store.quantity = 7;
     await typeAndBlur(input, '9');
     const notice = await screen.findByTestId('product-edit-stock-notice-v1');
+    expect(notice.getAttribute('role')).toBe('alert');
     expect(notice.textContent).toContain('The store has changed this to 7. Nothing was saved.');
     expect(input.value).toBe('7');
     expect(sync).not.toHaveBeenCalled();
@@ -4149,6 +4275,7 @@ describe('the Stock count edit', () => {
     for (const invalid of ['-1', '1.5', '9007199254740992']) {
       await typeAndBlur(input, invalid);
       expect(screen.getByTestId('product-edit-stock-error-v1').textContent).toBe('Enter a whole number of 0 or more.');
+      expect(screen.getByTestId('product-edit-stock-error-v1').getAttribute('role')).toBe('alert');
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();

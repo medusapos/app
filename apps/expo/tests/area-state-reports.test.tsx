@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { PortalHost } from '@tallyui/primitives';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { HealthLogs } from '../components/health-logs';
 import { clearRecentLogs, recentLogSink } from '../lib/logging';
 import { localDayStartIso } from '../lib/reports';
@@ -65,6 +65,11 @@ const get = (id: string) => screen.getByTestId(id);
 const press = (id: string) => fireEvent.click(get(id));
 const selected = (id: string) => expect(get(id).getAttribute('aria-pressed')).toBe('true');
 const openClosures = () => press('reports-open-closures');
+const expectChart = (mode: 'period' | 'running') => {
+  for (const option of ['period', 'running']) {
+    expect(get(`hero-chart-toggle-${option}`).getAttribute('aria-checked')).toBe(String(option === mode));
+  }
+};
 
 function chooseSales() {
   press('sales-filter-status');
@@ -75,7 +80,7 @@ function chooseSales() {
 
 async function chooseClosures() {
   press('closures-register');
-  press('closures-register-option-two');
+  fireEvent.click(await screen.findByTestId('closures-register-option-two'));
   press('closures-period');
   press('closures-period-yesterday');
   press('closures-cashier');
@@ -99,6 +104,32 @@ it('keeps the sales status and the full seven days of Last Week', () => {
   reports();
   expect(get('sales-filter-status').textContent).toContain('Not sent');
   expect(get('sales-filter-period').textContent).toContain('Last Week · 8–14 Jun');
+});
+
+it('keeps Running total through Closures, a new period and status, and a return to Reports', () => {
+  const first = reports();
+  expectChart('period');
+  press('hero-chart-toggle-running');
+  expectChart('running');
+  openClosures();
+  press('closures-back');
+  expectChart('running');
+  chooseSales();
+  expectChart('running');
+  first.unmount();
+  reports();
+  expectChart('running');
+  press('hero-chart-toggle-period');
+  expectChart('period');
+});
+
+it('starts another cashier on By period', () => {
+  const first = reports();
+  press('hero-chart-toggle-running');
+  first.unmount();
+  session.email = 'other@store.test';
+  reports();
+  expectChart('period');
 });
 
 it('returns to Closures and Back brings back the figures', () => {
@@ -155,6 +186,69 @@ it.each([
   press('closures-back');
   expect(get('sales-filter-period-preset').textContent).toBe(preset);
   expect(get('sales-filter-period-range').textContent).toContain(dates);
+});
+
+// The clock keeps running, so awaited queries work, and jumps over midnight with the screen open.
+function clockAt(day: number) {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(2026, 5, day, 23, 55));
+}
+async function passMidnight() {
+  watchOrders.mockClear();
+  history.mockClear();
+  await act(async () => { vi.advanceTimersByTime(6 * 60_000); });
+}
+const watchedFrom = (day: string) => [{ selector: { createdAt: { $gte: localDayStartIso(day) } } }];
+
+it('moves Today on at midnight while Reports stays open, and keeps the status and a page made for printing', async () => {
+  clockAt(20);
+  reports();
+  press('sales-filter-status');
+  press('sales-filter-status-option-pending');
+  press('reports-print-summary');
+  expect(get('reports-summary-sheet-scope').textContent).toMatch(/^Today · .*20 Jun/);
+  await passMidnight();
+  expect(get('sales-filter-period-preset').textContent).toBe('Today');
+  expect(get('sales-filter-period-range').textContent).toContain('21 Jun');
+  expect(get('sales-filter-status').textContent).toContain('Not sent');
+  expect(watchOrders.mock.calls).toEqual([watchedFrom('2026-06-20')]);
+  expect(get('reports-summary-sheet-scope').textContent).toMatch(/^Today · .*20 Jun/);
+  press('reports-print-summary');
+  expect(get('reports-summary-sheet-scope').textContent).toMatch(/^Today · .*21 Jun/);
+});
+
+it.each([
+  { name: 'keeps Last Week inside the same week', day: 20, dates: '8–14 Jun', watched: [] },
+  { name: 'moves Last Week on when a new week starts', day: 21, dates: '15–21 Jun', watched: [watchedFrom('2026-06-08')] },
+  { name: 'keeps a custom range', day: 20, custom: true, dates: '10–12 Jun', watched: [] },
+])('$name at midnight', async ({ day, custom, dates, watched }) => {
+  clockAt(day);
+  reports();
+  if (custom) customPeriod('sales-filter-period'); else chooseSales();
+  expect(get('sales-filter-period-range').textContent).toContain(custom ? dates : '8–14 Jun');
+  await passMidnight();
+  expect(get('sales-filter-period-range').textContent).toContain(dates);
+  expect(watchOrders.mock.calls).toEqual(watched);
+});
+
+it.each([
+  { preset: 'Today', from: '2026-06-21', to: '2026-06-21' },
+  { preset: 'Custom range', from: '2026-06-10', to: '2026-06-12' },
+])('Closures left open past midnight reads $preset once, from $from to $to, with the same choices', async ({ preset, from, to }) => {
+  clockAt(20);
+  reports();
+  openClosures();
+  await chooseClosures();
+  if (preset === 'Custom range') customPeriod('closures-period');
+  else { press('closures-period'); press('closures-period-today'); }
+  await passMidnight();
+  expect(get('closures-period-preset').textContent).toBe(preset);
+  expect(get('closures-register').textContent).toContain('Second');
+  expect(get('closures-cashier').textContent).toBe('Ana');
+  selected('closures-tab-closed');
+  // No read of the old day under the new day's name.
+  const reads = history.mock.calls.map(([url]) => new URL(url).searchParams).filter((query) => query.get('cashier'));
+  expect(reads.map((query) => [query.get('from'), query.get('to')])).toEqual([[from, to]]);
 });
 
 it('opens a closure link even when the cashier left Reports on sales', () => {

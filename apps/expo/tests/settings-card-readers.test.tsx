@@ -4,10 +4,10 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { useStoreTerminal } from '../lib/card-reader';
-import { loadSession, saveSession } from '../lib/session';
+import { loadSession, login, saveSession } from '../lib/session';
 import { saveCachedPricing } from '../lib/store-settings';
-import { SessionProvider } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import { SessionProvider, useSession } from '../lib/session-context';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
@@ -27,6 +27,7 @@ vi.mock('expo-router', () => ({
     {options.headerRight?.()}
   </> },
 }));
+vi.mock('../lib/session', async (importOriginal) => ({ ...await importOriginal<typeof import('../lib/session')>(), login: vi.fn() }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -38,6 +39,7 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, 
 const providersResponse = (providers: unknown[], pluginContract = 6) => vi.fn(async (url: string) =>
   url.includes('/tally/v1/info') ? ok({ contracts: {}, pluginContract })
     : url.includes('/tally/v1/payment-providers') ? ok({ providers }) : new Response(null, { status: 404 }));
+const HOW_TO = 'At checkout, pick Card terminal, take the payment on the card terminal, then type its receipt number in Terminal reference.';
 const manual = { id: 'pp_system_default', name: 'Manual payment', tillCanTake: true, terminal: false };
 const stripe = { id: 'pp_stripe_stripe', name: 'Stripe', tillCanTake: false, terminal: true };
 
@@ -152,6 +154,7 @@ describe('Settings › Card readers', () => {
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-card-readers'));
     await screen.findByTestId('settings-card-readers-update');
+    expect(screen.queryByTestId(/^settings-card-readers-(loading|read-failed|read-retry)$/)).toBeNull();
     expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
     expect(screen.getByTestId('settings-card-readers-how').textContent).toContain('No card readers');
   });
@@ -167,7 +170,8 @@ describe('Settings › Card readers', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(`^${baseUrl}/tally/v1/info`), expect.anything()));
     expect(screen.queryByTestId('settings-card-readers-update')).toBeNull();
     expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
-    expect(screen.getByTestId('settings-card-readers-how').textContent).toContain('No card readers');
+    expect(screen.getByTestId('settings-card-readers-read-failed')).toBeTruthy();
+    expect(screen.getByTestId('settings-card-readers-how').textContent).toBe(HOW_TO);
   });
 
   it('with no terminal providers says there are no card readers and how to take a card at checkout', async () => {
@@ -178,9 +182,124 @@ describe('Settings › Card readers', () => {
     await screen.findByTestId('settings-payment-provider-pp_system_default');
     expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-update')).toBeNull();
+    expect(screen.queryByTestId(/^settings-card-readers-(loading|read-failed|read-retry)$/)).toBeNull();
     const how = screen.getByTestId('settings-card-readers-how').textContent;
     expect(how).toContain('No card readers');
     expect(how).toContain('Terminal reference');
+  });
+});
+
+describe('Settings › Card readers, while the store has not answered or could not be read (AUDIT 23)', () => {
+  // A null contract or null providers is a failed read.
+  type Answers = { contract: number | null; providers: unknown[] | null; terminal?: unknown };
+  const answer = (url: string, { contract, providers, terminal }: Answers) => {
+    if (url.includes('/tally/v1/terminal/readers')) return ok({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false });
+    const body = url.includes('/tally/v1/info') ? contract && { contracts: {}, pluginContract: contract, terminal }
+      : url.includes('/tally/v1/payment-providers') ? providers && { providers } : null;
+    return body ? ok(body) : new Response(null, { status: 500 });
+  };
+  const stubStore = (answers: Answers) => vi.stubGlobal('fetch', vi.fn(async (url: string) => answer(url, answers)));
+  // Holds every answer until the returned function is called.
+  function stubHeldStore(answers: Answers) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { await held; return answer(url, answers); }));
+    return () => act(async () => { release(); });
+  }
+  const reads = (path: string) => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(path)).length;
+  const text = (testID: string) => screen.queryByTestId(testID)?.textContent;
+  const FAILED = "Couldn't read this store's card readers. Check the connection and try again.";
+  const retryButton = () => screen.getByTestId<HTMLButtonElement>('settings-card-readers-read-retry');
+
+  it('says it is loading until the store answers', async () => {
+    const release = stubHeldStore({ contract: 6, providers: [manual] });
+    await openCardReaders();
+    expect(text('settings-card-readers-loading')).toBe('Loading card readers…');
+    expect(text('settings-card-readers-how')).toBe(HOW_TO);
+    expect(screen.queryByTestId(/^settings-card-readers-(read-failed|read-retry|update)$/)).toBeNull();
+    await release();
+    await waitFor(() => expect(text('settings-card-readers-how')).toBe(`No card readers are set up for this store. ${HOW_TO}`));
+    expect(screen.queryByTestId('settings-card-readers-loading')).toBeNull();
+  });
+
+  it.each<[string, Answers]>([
+    ['contract', { contract: null, providers: [manual, stripe] }],
+    ['contract and the providers', { contract: null, providers: null }],
+    ['providers', { contract: 6, providers: null }],
+  ])('a failed read of the %s says so with Retry, never that there are no readers', async (_read, answers) => {
+    stubStore(answers);
+    await openCardReaders();
+    const failed = await screen.findByTestId('settings-card-readers-read-failed');
+    expect(failed.textContent).toBe(FAILED);
+    expect(failed.getAttribute('role')).toBe('alert');
+    expect(retryButton().textContent).toBe('Retry');
+    expect(text('settings-card-readers-how')).toBe(HOW_TO);
+    expect(screen.queryByTestId(/^settings-card-readers-(loading|update)$/)).toBeNull();
+    expect(screen.queryByTestId(/^settings-card-reader-pp_/)).toBeNull();
+    expect(screen.queryByTestId('settings-payment-provider-pp_system_default') !== null).toBe(answers.providers !== null);
+  });
+
+  it.each<[string, Answers, Answers, () => void]>([
+    ['the terminal providers', { contract: 6, providers: null }, { contract: 6, providers: [manual, stripe] },
+      () => expect(text('settings-card-reader-pp_stripe_stripe-state')).toBe('Not paired')],
+    ['a store without readers', { contract: null, providers: [manual] }, { contract: 6, providers: [manual] },
+      () => expect(text('settings-card-readers-how')).toBe(`No card readers are set up for this store. ${HOW_TO}`)],
+    ["the store's own readers, turned on since", { contract: 22, providers: null },
+      { contract: 22, providers: [manual, stripe], terminal: { provider: 'stripe', currency: ['eur'] } },
+      () => expect(text('settings-card-reader-tmr_front-state')).toBe('Selected')],
+  ])('Retry finds %s; until it answers the message stays and the button is disabled', async (_found, before, after, expectFound) => {
+    stubStore(before);
+    await openCardReaders();
+    await screen.findByTestId('settings-card-readers-read-failed');
+    const release = stubHeldStore(after);
+    fireEvent.click(retryButton());
+    await act(async () => {});
+    expect(text('settings-card-readers-read-failed')).toBe(FAILED);
+    expect(retryButton().disabled).toBe(true);
+    expect(reads('/tally/v1/payment-providers')).toBe(1);
+    // One for the plugin contract, one for the terminal.
+    expect(reads('/tally/v1/info')).toBe(2);
+    await release();
+    await waitFor(expectFound);
+    expect(screen.queryByTestId(/^settings-card-readers-(loading|read-failed|read-retry)$/)).toBeNull();
+  });
+
+  it('a Retry that fails again keeps the message and can be pressed again', async () => {
+    stubStore({ contract: null, providers: null });
+    await openCardReaders();
+    await screen.findByTestId('settings-card-readers-read-failed');
+    fireEvent.click(retryButton());
+    expect(retryButton().disabled).toBe(true);
+    await waitFor(() => expect(retryButton().disabled).toBe(false));
+    expect(text('settings-card-readers-read-failed')).toBe(FAILED);
+    expect(reads('/tally/v1/payment-providers')).toBe(2);
+  });
+
+  it.each(['first read', 'Retry'])('an answer to the %s of an earlier session changes nothing', async (read) => {
+    let auth!: ReturnType<typeof useSession>;
+    function Auth() { auth = useSession(); return null; }
+    if (read === 'Retry') stubStore({ contract: null, providers: null });
+    const release = read === 'first read' ? stubHeldStore({ contract: 6, providers: [manual, stripe] }) : undefined;
+    setWindowWidth(1280, 800);
+    await mount(<><Auth /><SettingsScreen /></>);
+    fireEvent.click(screen.getByTestId('settings-nav-card-readers'));
+    let releaseRetry = release;
+    if (read === 'Retry') {
+      await screen.findByTestId('settings-card-readers-read-failed');
+      releaseRetry = stubHeldStore({ contract: 6, providers: [manual, stripe] });
+      fireEvent.click(retryButton());
+    }
+    vi.mocked(login).mockResolvedValue({ ...loadSession(localStorage)!, token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 90000 }))}.signature` });
+    const releaseNext = stubHeldStore({ contract: null, providers: null });
+    await act(async () => { await auth.signIn(baseUrl, 'admin@store.test', 'secret'); });
+    expect(text('settings-card-readers-loading')).toBe('Loading card readers…');
+    expect(screen.queryByTestId('settings-card-readers-read-failed')).toBeNull();
+    await releaseRetry!();
+    expect(text('settings-card-readers-loading')).toBe('Loading card readers…');
+    expect(screen.queryByTestId(/^settings-(card-reader|payment-provider)-pp_/)).toBeNull();
+    await releaseNext();
+    await screen.findByTestId('settings-card-readers-read-failed');
+    expect(retryButton().disabled).toBe(false);
   });
 });
 
@@ -323,6 +442,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     vi.stubGlobal('fetch', terminalStore(null));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.getByTestId('settings-card-readers-failed').getAttribute('role')).toBe('alert');
     expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
     expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
@@ -339,7 +459,8 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(readersReads()).toBe(2);
     expect(screen.getByTestId('settings-card-readers-failed')).toBeTruthy();
     vi.stubGlobal('fetch', terminalStore({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false }));
-    fireEvent.click(retry);
+    // React Native Web hands a button its new `disabled` in an effect after the paint: a press before that is dropped.
+    await waitFor(() => { fireEvent.click(retry); expect(retry.disabled).toBe(true); });
     expect(await screen.findByTestId('settings-card-reader-tmr_front')).toBeTruthy();
     expect(screen.queryByTestId(/^settings-card-readers-(failed|retry)$/)).toBeNull();
   });

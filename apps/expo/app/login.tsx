@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type TextInput, View } from 'react-native';
-import { IconButton, Input, InputField, XIcon } from '@tallyui/components';
+import { IconButton, Input, InputField, XIcon } from '../lib/first-screen';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack } from 'expo-router';
@@ -8,7 +8,7 @@ import { version as appVersion } from '../package.json';
 import { storeConfig } from '../lib/config';
 import { feedbackUrl, openFeedbackUrl } from '../lib/feedback-url';
 import { loginErrorMessage } from '../lib/login-errors';
-import type { LoginStage } from '../lib/session';
+import { LoginError, type LoginStage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 export default function LoginScreen() {
@@ -35,6 +35,8 @@ export default function LoginScreen() {
       router.replace('/');
     } catch (err) {
       setError(loginErrorMessage(err));
+      // The cashier types the password again at once, unless they are already correcting the email.
+      if (err instanceof LoginError && err.code === 'invalid_credentials' && !emailRef.current?.isFocused()) passwordRef.current?.focus();
     } finally {
       setStage(null);
       setSigningIn(false);
@@ -77,7 +79,7 @@ export default function LoginScreen() {
           ref={passwordRef} returnKeyType="go" onSubmitEditing={submit}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
-        {error ?? signOutNotice ? <Text className="text-sm text-destructive">{error ?? signOutNotice}</Text> : null}
+        {error ?? signOutNotice ? <Text role="alert" className="text-sm text-destructive">{error ?? signOutNotice}</Text> : null}
         <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
           accessibilityState={{ disabled, busy: signingIn }} aria-busy={signingIn}
           className={`rounded-md bg-primary px-4 py-3 ${disabled ? 'opacity-50' : ''}`}>

@@ -195,6 +195,19 @@ describe('clearAllLocalData', () => {
       'Unfinished sales are sales in progress, kept only on this device.'], atRisk: true });
   });
 
+  it('names unsent receipt emails after the first line, and they never put the device at risk', () => {
+    const one = "1 receipt email hasn't been sent and will be lost.";
+    const two = "2 receipt emails haven't been sent and will be lost.";
+    expect(clearWarnings({ ...base, receiptEmails: 1 })).toEqual({ lines: ['Your server already has your sales.', one], atRisk: false });
+    expect(clearWarnings({ ...base, receiptEmails: 2 })).toEqual({ lines: ['Your server already has your sales.', two], atRisk: false });
+    expect(clearWarnings({ ...base, receiptEmails: 0 })).toEqual(clearWarnings(base));
+    expect(clearWarnings({ ...base, sales: 1, receiptEmails: 2 })).toEqual({ lines: [
+      '1 sale on this device has never reached your server and will be permanently lost.', two,
+      'Unsent sales may be completed sales that exist only on this device.'], atRisk: true });
+    expect(clearWarnings({ ...base, sales: null, receiptEmails: 1 })).toEqual({ lines: [
+      "Can't tell yet what is unsent on this device, so treat it as lost.", one], atRisk: true });
+  });
+
   it('treats a count not read yet as lost', () => {
     for (const key of ['sales', 'parked', 'unfinished', 'tillEntries', 'localClosures'] as const) {
       const { lines, atRisk } = clearWarnings({ ...base, [key]: null });
@@ -222,6 +235,7 @@ describe('clearGate', () => {
   it('nothing unsynced keeps the typed word alone, online or offline, till open or not', () => {
     for (const online of [true, false]) for (const tillOpen of [true, false]) {
       expect(clearGate({ ...none, tillOpen }, { ...current, online })).toBe('confirm');
+      expect(clearGate({ ...none, tillOpen, receiptEmails: 2 }, { ...current, online })).toBe('confirm');
     }
   });
 

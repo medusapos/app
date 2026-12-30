@@ -50,20 +50,28 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
 
   async function load(before?: number) {
     const id = ++request.current;
+    // Reading the first page of the loaded selection again (back online, or Retry) keeps its rows on screen meanwhile.
+    const kept = before === undefined ? fetchedRows : emptyRows;
     setLoading(true);
     setError(null);
-    if (before === undefined) { setLoadedFor(selection); setRows(emptyRows); setMore(false); }
+    if (before === undefined && !kept.length) { setLoadedFor(selection); setRows(emptyRows); setMore(false); }
     try {
       const page = await fetchClosureHistory(session, registerId, { ...(from === undefined ? {} : { from }), to,
         ...(before === undefined ? {} : { before }), ...(cashierId === null ? {} : { cashier: cashierId }) });
       if (id !== request.current) return;
       if (cashierId === null && before === undefined) listedFor.current = inputs;
-      setRows((current) => before === undefined ? page.closures
+      // The kept rows below the last one the new page also has follow on from it. Without a shared row there may be
+      // closures in between that were never read, so none stays.
+      const shared = kept.findLastIndex((row) => page.closures.some((entry) => entry.closureId === row.closureId));
+      const older = shared < 0 ? emptyRows : kept.slice(shared + 1);
+      setRows((current) => before === undefined ? [...page.closures, ...older]
         : [...current, ...page.closures.filter((row) => !current.some((entry) => entry.closureId === row.closureId))]);
-      setMore(page.more);
+      if (!older.length) setMore(page.more);
     } catch (cause) {
       if (id !== request.current) return;
-      setError(cause instanceof ClosureHistoryError ? cause : new ClosureHistoryError('failed', 'Could not load closures'));
+      const failure = cause instanceof ClosureHistoryError ? cause : new ClosureHistoryError('failed', 'Could not load closures');
+      setError(failure);
+      if (before === undefined && failure.code === 'forbidden') { setRows(emptyRows); setMore(false); }
       setFailedBefore(before);
     } finally {
       if (id === request.current) setLoading(false);

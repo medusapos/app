@@ -309,12 +309,14 @@ medusaIntegrationTestRunner({
       const posted = await recount(closureId, { correctionId: 'rc-t12' })
       const response = await getClosure(closureId)
       expect(response.status).toBe(200)
-      expect(response.data).toEqual(posted.data)
+      const { unlisted, ...closure } = response.data.closure
+      expect({ closure }).toEqual(posted.data)
+      expect(unlisted).toMatchObject({ sales: { count: 0 }, refunds: { count: 0 }, movements: { count: 0 } })
       expect(response.data.closure).toMatchObject({ closureId, number: 1, counted: CLOSE_COUNTED, tillExpected: TILL_EXPECTED,
         correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
-      expect(info.data.pluginContract).toBe(39)
+      expect(info.data.pluginContract).toBe(40)
     })
 
     it("T13: the register closures list counts each closure's corrections: 0, 1 and 2", async () => {

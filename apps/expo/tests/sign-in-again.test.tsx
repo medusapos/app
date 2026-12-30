@@ -187,7 +187,52 @@ describe('Sign in again with the real session and outbox', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     fetchStub.mockResolvedValueOnce(new Response(null, { status: 500 }));
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('The backend could not sign you in. Please try again.');
+    expect((await screen.findByRole('alert')).textContent).toBe('The store could not sign you in. Please try again.');
+  }, 10000);
+
+  it.each([
+    ['a server error', async () => new Response(null, { status: 500 }), 'The store could not sign you in. Please try again.'],
+    ['a failed connection', async () => { throw new TypeError('Failed to fetch'); }, 'Could not reach the store. Check its address and your connection.'],
+  ])('keeps the password after %s, and a second press sends it again', async (_name, answer, message) => {
+    await pause();
+    const logins = () => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/auth/user/emailpass'));
+    const field = () => screen.getByLabelText('Password') as HTMLInputElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(field(), { target: { value: 'correct' } });
+    fetchStub.mockImplementationOnce(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect([field().value, field().type]).toEqual(['correct', 'password']);
+    // The new token is refused too, so the strip opens again after the sign-in succeeded.
+    const accept = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (url, init) => String(url).endsWith(COMMANDS_PATH) ? new Response(null, { status: 401 }) : accept(url, init));
+    // React Native Web hands a button its new `disabled` in an effect after the paint: a press before that is dropped.
+    const again = screen.getByRole('button', { name: 'Sign in' });
+    await waitFor(() => { fireEvent.click(again); expect(again.getAttribute('aria-busy')).toBe('true'); });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('medusapos.session')!).token).toBe(newToken), { timeout: 5000 });
+    expect(logins().map(([, init]) => JSON.parse(init!.body as string).password)).toEqual(['correct', 'correct']);
+    await waitFor(() => { expect(sends().length).toBeGreaterThan(3); expect(field().value).toBe(''); }, { timeout: 5000 });
+  }, 15000);
+
+  it.each([
+    ['moves the cursor back into Password after a wrong password', async () => new Response(null, { status: 401 }), 'Incorrect email or password.', true],
+    ['leaves the cursor alone after a failed connection', async () => { throw new TypeError('Failed to fetch'); },
+      'Could not reach the store. Check its address and your connection.', false],
+  ])('%s', async (_name, answer, message, moves) => {
+    await pause();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const password = screen.getByLabelText<HTMLInputElement>('Password');
+    fireEvent.change(password, { target: { value: 'wrong' } });
+    fetchStub.mockImplementationOnce(answer);
+    const submit = screen.getByRole('button', { name: 'Sign in' });
+    act(() => submit.focus());
+    expect(document.activeElement).toBe(submit);
+    fireEvent.click(submit);
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(document.activeElement === password).toBe(moves);
+    if (!moves) return;
+    fireEvent.change(document.activeElement!, { target: { value: 'correct' } });
+    expect(password.value).toBe('correct');
   }, 10000);
 
   it('submits with Enter, but not with an empty password or while signing in', async () => {

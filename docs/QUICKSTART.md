@@ -13,7 +13,7 @@ The POS does not charge cards itself.
 - An HTTPS backend URL. For local testing, `http://localhost:9100` or
   `http://127.0.0.1:9100` also works; use your store's port. Chrome then asks
   to let the POS access devices on your local network: choose **Allow**, or
-  sign-in reports that it could not reach the backend. An HTTPS POS cannot
+  sign-in reports that it could not reach the store. An HTTPS POS cannot
   connect to a plain-HTTP backend on another machine.
 - The hosted app, `https://app.medusapos.com`, in a current Chrome, Edge,
   Safari or Firefox, over HTTPS or on `localhost`. MedusaPOS keeps sales and
@@ -165,7 +165,7 @@ while a rejected order needs investigation.
 - **CORS errors:** check that both `ADMIN_CORS` and `AUTH_CORS` include the
   exact origin you opened, including HTTPS and any port. Restart the backend
   after changing them.
-- **Sign-in says "Could not reach the backend":** check the backend URL and
+- **Sign-in says "Could not reach the store":** check the backend URL and
   that the backend is running. With a `localhost` backend, Chrome also needs
   the POS's permission to access your local network: allow it from the
   prompt, or from the site settings (the icon left of the address bar).

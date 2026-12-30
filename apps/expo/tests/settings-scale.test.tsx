@@ -8,7 +8,7 @@ import { AppScale } from '../components/app-scale';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { subscribeScaleChoice } from '../lib/scale-choice';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { setWindowWidth } from './window-width';
 
 const toggleGroups = vi.hoisted(() => [] as ToggleGroupProps[]);
@@ -88,7 +88,14 @@ describe('SettingsScreen Scale choice', () => {
     vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('denied'); });
     fireEvent.click(screen.getByTestId('scale-choice-spacious'));
     expect(screen.queryByTestId('saved-scale')).toBeNull();
+    expect(screen.getByTestId('failed-scale').textContent).toBe('Not saved');
+    expect(screen.getByTestId('failed-scale').getAttribute('role')).toBe('alert');
     expect(screen.getByTestId('settings-scale-current').textContent).toBe('Current scale: Spacious');
+    expect(document.documentElement.style.getPropertyValue('--text-base')).toBe('16px');
+    act(() => { vi.advanceTimersByTime(1199); });
+    expect(screen.getByTestId('failed-scale')).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('failed-scale')).toBeNull();
   });
 
   it('renders Scale as an attached toggle group', async () => {

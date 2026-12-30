@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
-import { InputField } from '@tallyui/components';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Pressable, type TextInput, View } from 'react-native';
+import { InputField } from '../lib/first-screen';
 import { STANDALONE_FIELD } from './standalone-field';
 import { AppText as Text } from './app-text';
 import { loginErrorMessage } from '../lib/login-errors';
 import { useOutboxContext } from '../lib/outbox-context';
+import { LoginError } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 // Keep the floating collapsed strips and receipt pad the same height without a layout pass.
@@ -14,6 +15,7 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
   const { session, signIn } = useSession();
   const { state, flush } = useOutboxContext();
   const [password, setPassword] = useState('');
+  const passwordRef = useRef<TextInput>(null);
   const [expanded, setExpanded] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [shouldFlush, setShouldFlush] = useState(false);
@@ -43,11 +45,16 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
     if (!session || disabled) return;
     setSigningIn(true);
     setError(null);
-    setPassword('');
     try {
       await signIn(session.baseUrl, session.email, password);
+      setPassword('');
       setShouldFlush(true);
     } catch (err) {
+      // Only a refused password is typed again; after a lost connection or a server error it is still the right one.
+      if (err instanceof LoginError && err.code === 'invalid_credentials') {
+        setPassword('');
+        passwordRef.current?.focus();
+      }
       setError(loginErrorMessage(err));
     } finally {
       setSigningIn(false);
@@ -60,7 +67,7 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
     <Text accessibilityRole="header" className="font-semibold text-foreground">Sign in again</Text>
     <Text className="text-foreground">Your sign-in has expired, so {state.pending === 1 ? '1 sale is' : `${state.pending} sales are`} waiting to be sent. Enter the password for {session.email} to send them.</Text>
     <Text className="text-foreground">Password</Text>
-    <InputField accessibilityLabel="Password" value={password} autoFocus
+    <InputField ref={passwordRef} accessibilityLabel="Password" value={password} autoFocus
       onChangeText={(value) => { setPassword(value); setError(null); }}
       secureTextEntry autoCapitalize="none" autoCorrect={false} onSubmitEditing={submit}
       className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />

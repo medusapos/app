@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { MangoQuerySelector, RxCollection } from 'rxdb';
 import { map, of, startWith, switchMap } from 'rxjs';
-import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
+import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '../lib/first-screen';
 import { discardedRecord } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, requestDeviceClearApproval } from '../lib/approval';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../lib/clear-local-data';
 import { useOutboxContext } from '../lib/outbox-context';
 import { readPluginContractVersion } from '../lib/plugin-contract';
+import { useReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -130,12 +131,14 @@ function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
   const closures = useLiveCount(registerContract === 0 ? collections?.closures : undefined, EVERY);
   const pending = useLiveCount(orders ?? undefined, PENDING);
   const rejected = useLiveCount(orders ?? undefined, REJECTED);
+  // Waiting and failed for good: Store health lists both, and the wipe deletes both.
+  const receiptEmails = useReceiptEmailQueue(defaultStorage(), session?.baseUrl ?? '').length;
   const risk: ClearRisk = {
     unfinished,
     sales: pending === null || rejected === null ? null : pending + rejected + savesInFlight,
     parked, tillEntries, localClosures: registerContract === 0 ? closures : 0,
     tillOpen: status === 'open' || status === 'counting',
-    registerContract,
+    registerContract, receiptEmails,
   };
   const { lines, atRisk } = clearWarnings(risk);
   const gate = clearGate(risk, { online, pluginContract, routeMissing });
@@ -168,9 +171,10 @@ function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
         }
       }} onResult={(result) => { setApproving(false); if (result) setApproval({ approvedByName: result.approvedByName }); }} />;
   }
-  return <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-    <DialogContent testID="clear-local-data-dialog">
-      <DialogTitle>Clear all local data?</DialogTitle>
+  return <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}><DialogContent testID="clear-local-data-dialog">
+    <DialogTitle>Clear all local data?</DialogTitle>
+    {/* Only this part scrolls: in a low window the buttons under it stay on screen. */}
+    <DialogBody testID="clear-local-data-body" keyboardShouldPersistTaps="handled">
       {lines.map((line, i) => <Text key={i} testID={i === 0 ? 'clear-local-data-warning' : `clear-local-data-warning-${i}`}>{line}</Text>)}
       <Text>{CLEAR_BODY}</Text>
       {gate === 'offline' || gate === 'update' ? <Text testID="clear-local-data-refused" accessibilityRole="alert">
@@ -185,13 +189,13 @@ function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
         <Input><Input.Field testID="clear-local-data-word" value={word} onChangeText={setWord} autoCapitalize="characters" autoComplete="off"
           accessibilityLabel={prompt} accessibilityLabelledBy="clear-local-data-word-label" /></Input>
       </> : null}
-      <Button variant="destructive" testID="clear-local-data-confirm" className="min-h-11" disabled={!canClear}
-        onPress={() => { if (canClear) requestClearLocalData(localStorage); }}>
-        <Text>Clear all local data</Text>
-      </Button>
-      <Button variant="outline" testID="clear-local-data-cancel" className="min-h-11" onPress={onClose}>
-        <Text>Cancel</Text>
-      </Button>
-    </DialogContent>
-  </Dialog>;
+    </DialogBody>
+    <Button variant="destructive" testID="clear-local-data-confirm" className="min-h-11" disabled={!canClear}
+      onPress={() => { if (canClear) requestClearLocalData(localStorage); }}>
+      <Text>Clear all local data</Text>
+    </Button>
+    <Button variant="outline" testID="clear-local-data-cancel" className="min-h-11" onPress={onClose}>
+      <Text>Cancel</Text>
+    </Button>
+  </DialogContent></Dialog>;
 }

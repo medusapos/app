@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
-import type { StoreOrder, StoreOrderPage } from '@tallyui/core';
+import { ConnectorUnauthorizedError, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { REGISTER_ID_KEY } from '../lib/session';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { setWindowWidth } from './window-width';
 
 const { route, setParams, outbox, session, listOrders, getOrders, connector } = vi.hoisted(() => {
@@ -248,6 +248,7 @@ it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Lo
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   expect(screen.getByTestId('orders-not-found').textContent).toContain('No order found');
+  expect(screen.queryByTestId('orders-open-failed')).toBeNull();
   // A scan leaves the search behind the sheet alone.
   const search = screen.getByTestId('orders-search') as HTMLInputElement;
   const scan = async () => {
@@ -282,7 +283,30 @@ it('gives up an unlisted order when the individual read fails', async () => {
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   expect(screen.queryByTestId('orders-not-found')).toBeNull();
+  const toast = screen.getByTestId('orders-open-failed');
+  expect(toast.textContent).toContain("Couldn't open the order.");
+  expect(toast.textContent).toContain('Try again in a moment.');
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
+});
+
+it.each(['refresh', 'search', 'filter', 'open'])('clears the failed-open toast on %s', async action => {
+  listOrders.mockResolvedValue({ orders: [other], hasMore: false });
+  getOrders.mockRejectedValue(new Error('Read failed'));
+  await mount({ orderId: order.id });
+  expect(screen.getByTestId('orders-open-failed')).toBeTruthy();
+  if (action === 'refresh') fireEvent.click(screen.getByTestId('orders-refresh'));
+  if (action === 'search') fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'blue' } });
+  if (action === 'filter') fireEvent.click(screen.getByTestId('orders-row-order_2-status-chip'));
+  if (action === 'open') fireEvent.click(screen.getByRole('button', { name: 'Open order #1002' }));
+  await settle();
+  expect(screen.queryByTestId('orders-open-failed')).toBeNull();
+});
+
+it('gives up an address without a toast when the individual read is refused', async () => {
+  getOrders.mockRejectedValue(new ConnectorUnauthorizedError('unauthorized', 401));
+  await mount({ orderId: order.id });
+  expect(setParams.mock.calls).toStrictEqual([[cleared]]);
+  expect(screen.queryByTestId('orders-open-failed')).toBeNull();
 });
 
 it('keeps a listed order when the individual read fails', async () => {
@@ -308,6 +332,7 @@ it('gives up an unlisted order quietly when getOrders is unavailable', async () 
   await mount({ orderId: order.id });
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
   expect(screen.queryByTestId('orders-not-found')).toBeNull();
+  expect(screen.queryByTestId('orders-open-failed')).toBeNull();
   expect(setParams.mock.calls).toStrictEqual([[cleared]]);
 });
 

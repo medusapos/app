@@ -327,6 +327,19 @@ describe('PaidFooter', () => {
       .toBe("Couldn't confirm the print. Check the printer before printing again.");
   });
 
+  it.each([
+    ['Epson print failed (code: EPTR_REC_EMPTY)', 'Print not confirmed',
+      'Check the paper and close the cover. See whether the receipt came out before printing again.'],
+    ['Epson ePOS printer at http://10.0.0.5:8008 did not answer within 15000 ms', "Receipt didn't print",
+      'The printer did not answer. Check it is on and connected, then try again.'],
+  ])('says what to check on the printer: %s', async (message, title, text) => {
+    mount({ print: () => Promise.reject(new NetworkPrintError(new PrintError('failed', message))) });
+    await act(async () => { fireEvent.click(printButton()); });
+    const failure = screen.getByTestId('paid-print-failed');
+    expect(within(failure).getByText(title)).toBeTruthy();
+    expect(within(failure).getByTestId('paid-print-status').textContent).toBe(text);
+  });
+
   it('keeps a closed auto-print warning hidden after remounting with the same job', async () => {
     const footer = <PaidFooter autoPrint={Promise.reject(new Error('offline'))} print={vi.fn()} newSale={vi.fn()} />;
     const view = render(footer);
@@ -583,6 +596,7 @@ describe('PaidFooter', () => {
     await act(async () => { fail(new Error('canvas')); });
     expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(screen.getByTestId('paid-pdf-status').getAttribute('role')).toBe('alert');
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');

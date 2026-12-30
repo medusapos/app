@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@tallyui/components';
 import type { Customer, CustomerInput, CustomerPatch } from '@tallyui/core';
 import { CustomerAddLayout } from './customer-add-layout';
+import { useDiscardQuestion } from './discard-question';
 import { CustomerEditor } from './customer-editor';
 import { saveNewCustomer } from '../lib/save-new-customer';
 
@@ -22,11 +23,13 @@ export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved,
   const session = useRef<{ current: Customer | null } | null>(null);
   if (!open) session.current = null;
   else if (!session.current) session.current = { current: null };
-  return <Dialog open={open} onOpenChange={onOpenChange}>
+  const { ask, question, onUnsavedChange } = useDiscardQuestion(open ? 'new' : undefined, 'customer-discard', () => onOpenChange(false), false);
+  const cancel = () => ask('close');
+  return <><Dialog open={open} onOpenChange={(next) => { if (next) onOpenChange(true); else cancel(); }}>
     <DialogContent testID="new-customer-dialog" className="max-h-[90%]">
       <DialogTitle>Add Customer</DialogTitle>
-      {open && <CustomerEditor customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
-        layout={(parts) => <CustomerAddLayout {...parts} onCancel={() => onOpenChange(false)} />}
+      {open && <CustomerEditor onUnsavedChange={onUnsavedChange} customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
+        layout={(parts) => <CustomerAddLayout {...parts} onCancel={cancel} />}
         saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
           const created = session.current!;
           const added = await saveNewCustomer({ create, update }, values, billing, shipping, created, (c) => { if (session.current === created) onSaved(c); });
@@ -35,5 +38,5 @@ export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved,
           onOpenChange(false);
         }} />}
     </DialogContent>
-  </Dialog>;
+  </Dialog>{question}</>;
 }

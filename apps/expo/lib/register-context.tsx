@@ -8,6 +8,7 @@ import {
 } from '@tallyui/pos';
 import { version as appVersion } from '../package.json';
 import { loadApprovers, VARIANCE_THRESHOLD_MINOR } from './approval';
+import { loadCashierNames } from './cashiers';
 import { useCloseReminder } from './close-reminder';
 import { storeConfig } from './config';
 import { demoRegisterFor, isDemoAccount } from './demo';
@@ -15,6 +16,7 @@ import { draftsCollection, refundsCollection, registerCollections, type Register
 import { refusedForPosAccess } from './pos-access';
 import { authHeaders } from './pos-connector';
 import { refusedRegisterUpdates, type RefusedRegisterRow } from './refused-register-updates';
+import { closeErrorText } from './register-error-text';
 import { defaultStorage } from './session';
 import { useSession } from './session-context';
 import { loadCachedPricing } from './store-settings';
@@ -150,6 +152,8 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     liveSale.current = view;
     return () => { if (liveSale.current === view) liveSale.current = null; };
   }, []);
+  // The name this store's cashier signed in with on this till, else the id (their email).
+  const cashierName = (id: string) => loadCashierNames(defaultStorage(), storeKey)[id]?.trim() || id;
   const register = useRegisterSession({
     // At render, the till's cached pricing currency stands in for the session currency; without cached pricing, nothing is filtered.
     currency: session?.baseUrl ? loadCachedPricing(defaultStorage(), session.baseUrl)?.currency : undefined,
@@ -163,13 +167,15 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     refunds: refundsCollection(orders) ?? null,
     register: collections?.sessions ?? null,
     storeKey, registerId: current?.id ?? null, enabled: !!collections,
-    actor: { id: session?.email ?? '', name: session?.email ?? '' },
+    // The name goes onto the stored closure and into this till's logs; commands to the store carry ids only.
+    actor: { id: session?.email ?? '', name: session?.name?.trim() || cashierName(session?.email ?? '') },
     timezone: 'device', softwareVersion: appVersion, tenderInProgress,
     // Part B (ADR 0018): a close over the threshold needs an approver; blind counting stays off.
     varianceThreshold: VARIANCE_THRESHOLD_MINOR,
-    // Cashier ids are their emails; an approver's id (a Medusa user id) resolves through the names kept at approval,
-    // which a close resumed after a restart needs. Read at call time, so an approval just made is found.
-    labels: { registerName: current?.name ?? undefined, resolveCashierName: (id) => loadApprovers(defaultStorage(), storeKey)[id] ?? id },
+    // Cashier ids are their emails, resolved through the names kept at sign-in; an approver's id (a Medusa user id)
+    // resolves through the names kept at approval, which a close resumed after a restart needs. Read at call time, so
+    // an approval just made is found.
+    labels: { registerName: current?.name ?? undefined, resolveCashierName: (id) => loadApprovers(defaultStorage(), storeKey)[id] ?? cashierName(id) },
   });
   // Cleared when the store changes (on native nothing remounts this provider on a change of store or a sign-out), and
   // tagged with the store they were made in, as `bound` is, so the new store's first render, before the clear, shows
@@ -197,7 +203,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
       } catch (error) {
         // The card shows its own run's error itself; only the count's would otherwise go unseen.
         if (fromCount && storeTurn.current === turn) {
-          setCloseError({ storeKey, message: error instanceof Error ? error.message : String(error) });
+          setCloseError({ storeKey, message: closeErrorText(error) });
         }
         throw error;
       }

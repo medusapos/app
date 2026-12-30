@@ -14,12 +14,12 @@ import { useTableColumnWidths } from './table-column-widths';
 const WIDE_TABLE_MIN_WIDTH = 1024;
 // A column in `shares` takes that share of the free width and can be resized; the others are fixed by their class.
 const WIDE = {
-  table: 'min-w-[840px] w-full', active: 'w-28 flex-none', code: undefined, amount: 'items-end', type: undefined,
+  table: 'min-w-[856px] w-full', active: 'w-32 flex-none', code: undefined, amount: 'items-end', type: undefined,
   description: undefined, usage: 'items-end', expires: undefined, open: 'w-11 flex-none',
   shares: { code: 1, amount: 1, type: 1, description: 2, usage: 1, expires: 1 },
 };
 const COMPACT = {
-  table: 'min-w-[640px] w-full', active: 'w-[92px] flex-none px-2', code: 'px-2',
+  table: 'min-w-[656px] w-full', active: 'w-[108px] flex-none px-2', code: 'px-2',
   amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'px-2',
   usage: 'w-[60px] flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
   shares: { code: 3, description: 4 },
@@ -103,8 +103,8 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order 
             </TableCell>;
             case 'type': return <TableCell key={id} testID={`${cell}-type`} className={sizes.type}>
               {onFilterType ? <Pressable testID={`${cell}-type-chip`}
-                accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
+                accessibilityRole="button" focusable accessibilityLabel={`Filter coupons by ${typeLabel}`}
+                className="max-w-full self-start rounded-full border border-border px-2 web:focus-visible:outline-2 web:focus-visible:outline-primary web:focus-visible:-outline-offset-2"
                 onPress={(event) => { event.stopPropagation?.(); onFilterType(coupon.type); }}>
                 <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
               </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}

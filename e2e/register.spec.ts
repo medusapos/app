@@ -339,6 +339,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       // At contract 3 the approval goes to the store's route (ADR 0023).
       await page.route('**/tally/v1/register-approvals', (route) => route.abort('internetdisconnected'));
       await dialog.getByTestId('approval-email').fill(credentials.email);
+      await dialog.getByTestId('approval-email').press('Enter');
+      await expect(dialog.getByTestId('approval-password')).toBeFocused();
       await dialog.getByTestId('approval-password').fill(credentials.password);
       await dialog.getByTestId('approval-approve').click();
       await expect(dialog.getByTestId('approval-offline')).toHaveText('Connect to approve, or count again.');
@@ -352,6 +354,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       // Self-approval: the e2e admin approves with their own login (ADR 0018).
       await count.getByTestId('count-close').click();
       await dialog.getByTestId('approval-email').fill(credentials.email);
+      // One wrong password first (the store counts failures): the cursor is back in the emptied field.
+      await dialog.getByTestId('approval-password').fill(`${credentials.password}-wrong`);
+      await dialog.getByTestId('approval-password').press('Enter');
+      await expect(dialog.getByTestId('approval-error')).toBeVisible();
+      await expect(dialog.getByTestId('approval-password')).toBeFocused();
+      await expect(dialog.getByTestId('approval-password')).toHaveValue('');
       await dialog.getByTestId('approval-password').fill(credentials.password);
       await dialog.getByTestId('approval-approve').click();
       const sheet = page.getByTestId('closure-sheet');
