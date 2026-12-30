@@ -182,6 +182,22 @@ it('leaves out the shipping Admin charged for the return, only once a unit came 
     subtotalMinor: 1676, taxTotalMinor: 318, shippingTotalMinor: 995, totalMinor: 1994 })
 })
 
+it('leaves that shipping out of a sale without shipping too, whatever its metadata', () => {
+  const sale: Sale = { taxInclusive: true, lines: [coffee] }
+  const before = receipt(graphOrder(sale))
+  expect(before).toMatchObject({ subtotalMinor: 839, taxTotalMinor: 160, shippingTotalMinor: 0, totalMinor: 999 })
+  const returnedOrder = graphOrder(back({ ...sale, adminShipping: '4' }, { received: 1 }, '3.33'))
+  returnedOrder.shipping_methods![0]!.metadata = { note: 'return label' }
+  expect(receipt(returnedOrder)).toEqual({ ...before, refundedMinor: 333, items: [{ ...before.items[0], returnedQuantity: 1 }] })
+})
+
+it('keeps every shipping charge of the till', () => {
+  const returnedOrder = graphOrder(back({ taxInclusive: true, lines: [coffee], shipping: '5.95' }, { received: 1 }, '3.33'))
+  const [method] = returnedOrder.shipping_methods!
+  returnedOrder.shipping_methods!.push({ ...method!, id: 'ordsm_second', raw_amount: { value: '2' }, metadata: { tally_shipping_uuid: 'uuid-second' } })
+  expect(receipt(returnedOrder)).toMatchObject({ subtotalMinor: 1508, taxTotalMinor: 286, shippingTotalMinor: 795, totalMinor: 1794 })
+})
+
 // Totals no calculation gives, so a figure that was worked out again shows.
 const marked = (sale: Sale): ReceiptOrder => {
   const value = graphOrder(sale)
