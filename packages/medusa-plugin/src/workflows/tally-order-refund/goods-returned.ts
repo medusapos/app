@@ -20,7 +20,7 @@ export const settleInAdmin = (row: RefundRow, commandId: string, check = '', res
 export const CHECK_PAID = 'check that the customer was not already paid, '
 export const moneyStarted = (row: RefundRow) => row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId)
 /** `restIncludes` follows the advice to settle "the rest", `REQUESTED_ONLY` one that looks for a return holding the goods: once per message. */
-export const restIncludes = (row: RefundRow) => moneyStarted(row) ? '' : " The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off what the customer was already paid for this refund, and any goods given instead or fee added to the order that they have not paid for."
+export const restIncludes = (row: RefundRow) => moneyStarted(row) ? '' : " The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money already given back for it. If other goods were given instead of those units, or a fee was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing."
 export const REQUESTED_ONLY = 'A return that is only requested puts its units into stock when it is received.'
 export const ownReturns = (ids: string[]) => ids.length ? ` (${ids.join(' and ')})` : ''
 
