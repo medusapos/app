@@ -14,10 +14,11 @@ export type FilterBarOptions = {
   // The Sale's Hide from bar also puts the filter back to how the panel starts.
   hideFilter?: (id: FilterBarId) => void;
   filterBarOrder?: FilterBarId[]; saveFilterBarOrder?: (next: FilterBarId[]) => void;
-  addQuickFilter?: ReactNode;
+  // The cashier's own quick filters, listed between the built-in filters and Add quick filter.
+  quickFilters?: ReactNode; addQuickFilter?: ReactNode;
 };
 
-export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter, filterBarOrder, saveFilterBarOrder, addQuickFilter }:
+export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter, filterBarOrder, saveFilterBarOrder, quickFilters, addQuickFilter }:
   FilterBarOptions & Pick<ReturnType<typeof useProductSettings>, 'settings' | 'save'> & {
     open: boolean; onOpenChange: (open: boolean) => void;
   }) {
@@ -62,6 +63,7 @@ export function FilterBarSheet({ open, onOpenChange, settings, save, hideFilter,
             <SwitchLabel testID={testID} checked={checked} onCheckedChange={onCheckedChange}>{FILTER_BAR_LABELS[id]}</SwitchLabel>
           </ListRow>;
         })}
+        {quickFilters}
         {addQuickFilter}
       </ScrollView>
       <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">

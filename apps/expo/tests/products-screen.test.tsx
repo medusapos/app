@@ -5571,6 +5571,29 @@ describe('ProductsScreen sale filter pills', () => {
       expect(screen.queryByTestId('filter-bar-sheet')).toBeNull();
     });
 
+    it('lists the quick filters, and Remove from bar in one\'s Edit sheet takes it off the bar and the sheet', async () => {
+      const storageKey = 'medusapos.saved-filter-buttons.https://store.test';
+      localStorage.setItem(storageKey, JSON.stringify([{ id: 'one', name: 'Organic deals', filters: { onSale: true, tag: 'ptag_organic' } },
+        { id: 'two', name: 'Apples', filters: {}, search: 'apple' }]));
+      await mount();
+      const press = async (id: string, shows: string) => {
+        fireEvent.click(screen.getByTestId(id));
+        await waitFor(() => expect(screen.getByTestId(shows)).toBeTruthy());
+      };
+      await press('product-settings-button', 'product-settings-customise-filter-bar');
+      await press('product-settings-customise-filter-bar', 'filter-bar-quick-1');
+      expect(screen.getByTestId('filter-bar-quick-0').getAttribute('aria-label')).toBe('Organic deals, On Sale · Organic');
+      await press('filter-bar-quick-0', 'edit-quick-filter-remove');
+      await press('edit-quick-filter-remove', 'delete-quick-filter-confirm');
+      fireEvent.click(screen.getByTestId('delete-quick-filter-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('filter-bar-quick-1')).toBeNull());
+      expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
+      expect(screen.getByTestId('filter-bar-quick-0').getAttribute('aria-label')).toBe('Apples, “apple”');
+      expect(screen.getByTestId('saved-filter-0').textContent).toBe('Apples');
+      expect(screen.queryByTestId('saved-filter-1')).toBeNull();
+      expect(JSON.parse(localStorage.getItem(storageKey)!).map(({ id }: { id: string }) => id)).toEqual(['two']);
+    });
+
     it('draws the bar and the sheet rows in the stored order', async () => {
       localStorage.setItem(orderKey, JSON.stringify(['collection', 'onSale', 'tag', 'inStock']));
       stubCollections();
