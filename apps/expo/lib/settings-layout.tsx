@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { SettingsGroup as BoxedGroup, SettingsRow as BoxedRow, type SettingsGroupProps, type SettingsRowProps } from '@tallyui/components';
+import { SettingsGroup as BoxedGroup, SettingsRow as BoxedRow } from './first-screen';
+import type { SettingsGroupProps, SettingsRowProps } from '@tallyui/components';
 import { cn } from '@tallyui/theme';
 import { AppText as Text } from '../components/app-text';
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
-import { Button, Card, Text, ToneDisc, type ToneDiscTone } from '@tallyui/components';
+import { Button, Card, Text, ToneDisc } from '../lib/first-screen';
+import type { ToneDiscTone } from '@tallyui/components';
 import { AppText } from './app-text';
 
 // Below this width the card uses phone padding to leave room for its content.

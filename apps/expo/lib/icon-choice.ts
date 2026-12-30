@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ICON_SETS, ICON_SETTINGS, resolveIconSet, type IconSet } from '@tallyui/components';
+import { ICON_SETS, ICON_SETTINGS, resolveIconSet } from './first-screen';
+import type { IconSet } from '@tallyui/components';
 import type { SessionStorage } from './session';
 
 export type IconChoice = (typeof ICON_SETTINGS)[number];

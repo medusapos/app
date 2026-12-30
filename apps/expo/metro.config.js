@@ -26,6 +26,10 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     const filePath = path.join(packageDir, 'src/index.ts');
     return { type: 'sourceFile', filePath };
   }
+  // A file inside such a package (lib/first-screen.web.ts): the same real path as through src/index.ts, so no module
+  // (and no React context) exists twice. It resolves below, where the web stub rule applies too.
+  const [, srcPackage, srcFile] = /^(@tallyui\/[^/]+)\/(src\/.+)$/.exec(moduleName) ?? [];
+  if (srcPackage) moduleName = path.join(fs.realpathSync(path.join(projectRoot, 'node_modules', srcPackage)), srcFile);
   // A subpath import (e.g. `@tallyui/storage-sqlite/web`) resolves through
   // that package's own `exports["./<subpath>"].source`, the same way Metro
   // can't resolve the bare-name `exports["."].source` on its own above.

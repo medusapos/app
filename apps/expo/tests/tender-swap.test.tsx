@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { saveDefaultCustomer } from '../lib/default-customer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';

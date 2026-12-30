@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { useOutboxContext } from '../lib/outbox-context';
 import { isRegisterPending, RegisterProvider, useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';

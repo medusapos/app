@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { useOutboxState } from '../lib/outbox-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder } from '@tallyui/pos';
-import ReportsScreen from '../app/reports';
+import ReportsScreen from '../components/reports-screen';
 import { PrintersGroup } from '../components/printers-group';
 import { RegisterClosedSheet, RegisterGate, RegisterPanelSheet } from '../components/register';
 import { LastClosureSheet } from '../components/register-close';

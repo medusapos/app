@@ -3,7 +3,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
-import OrdersScreen from '../app/orders';
+import OrdersScreen from '../components/orders-screen';
 import { useStoreOrders } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
 
