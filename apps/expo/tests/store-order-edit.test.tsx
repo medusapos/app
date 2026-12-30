@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrderEdit, PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -294,4 +294,62 @@ it('S9 resets Edit to View for a new order and hides Edit during receipt reprint
   fireEvent.click(receipt);
   await screen.findByTestId('store-order-receipt-view');
   expect(screen.queryByTestId(tab)).toBeNull();
+});
+
+describe('when the connection returns', () => {
+  const network = async (...events: ('offline' | 'online')[]) => {
+    for (const event of events) {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(event === 'online'); // A tab opened offline starts from this.
+      await act(async () => { window.dispatchEvent(new Event(event)); });
+    }
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+  async function failedEdit() {
+    const edit = options();
+    edit.connector.orderEdit.read.mockRejectedValue(new Error('offline'));
+    render(sheet(order, edit));
+    await screen.findByTestId(tab);
+    await network('offline');
+    fireEvent.click(screen.getByTestId(tab));
+    await screen.findByTestId('store-order-edit-retry');
+    expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(1);
+    return edit;
+  }
+
+  it('a failed Edit tab reads the order once and shows the form', async () => {
+    const edit = await failedEdit();
+    edit.connector.orderEdit.read.mockResolvedValue(snapshot);
+    await network('online');
+    await screen.findByTestId(form);
+    await network('online');
+    expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed Edit tab that fails again keeps its text and Try again', async () => {
+    const edit = await failedEdit();
+    await network('online');
+    await screen.findByTestId('store-order-edit-retry');
+    expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert').textContent).toBe("The store didn't answer. Try again.");
+  });
+
+  it('an open form is not read again and keeps what was typed', async () => {
+    const edit = options();
+    await openEdit(edit);
+    const city = () => screen.getByTestId(`${form}-billing-fields-city`) as HTMLInputElement;
+    fireEvent.change(city(), { target: { value: 'Nice' } });
+    await network('offline', 'online');
+    expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(1);
+    expect(city().value).toBe('Nice');
+  });
+
+  it('an Edit tab still reading is not read twice', async () => {
+    const edit = options();
+    edit.connector.orderEdit.read.mockReturnValue(new Promise(() => {}));
+    render(sheet(order, edit));
+    fireEvent.click(await screen.findByTestId(tab));
+    await screen.findByText('Reading the order…');
+    await network('offline', 'online');
+    expect(edit.connector.orderEdit.read).toHaveBeenCalledTimes(1);
+  });
 });

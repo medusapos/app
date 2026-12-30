@@ -235,7 +235,7 @@ describe('withSoldFigures', () => {
     return storeOrder('order_1', { lines, taxLines: [{ label: 'VAT', ...rate, amountMinor: taxMinor }], taxMinor, totalMinor: net + taxMinor,
       payments: [{ method: 'pp_system_default', amountMinor: paidMinor }], ...extra });
   };
-  const figures = (order: StoreOrder, reread?: StoreOrder | null) => storeOrderDetailFigures(withSoldFigures(order, reread));
+  const figures = (order: StoreOrder, reread?: StoreOrder | null, fromThisCopy?: boolean) => storeOrderDetailFigures(withSoldFigures(order, reread, fromThisCopy));
   const listed = around([live('hat', 3, 200, 1)], 750);
   const reread = around([sold('hat', 3, 200, 1)], 750);
   // With the tax added, a line shows its net and the Tax row stands beside it, as on every store order.
@@ -291,12 +291,65 @@ describe('withSoldFigures', () => {
     expect(figures(order, read)).toMatchObject({ lineItems: [{ total: '€4.00' }, { total: '€4.00' }], total: '€10.00' });
   });
 
+  it('3 hats became 5 since the reread: the total of the 5, before and after the new reread', () => {
+    const order = around([live('hat', 5, 200, 1)], 750);
+    expect(withSoldFigures(order, reread)).toBe(order);
+    expect(figures(order, reread).total).toBe('€10.00');
+    // €7.50 paid is not the €12.50 sold, so the store's figures stay.
+    expect(figures(order, around([sold('hat', 5, 200, 1)], 750)).total).toBe('€10.00');
+  });
+
+  it('returned once more since the reread: the list copy itself, then as sold with the new reread', () => {
+    const order = around([live('hat', 3, 200, 2)], 750);
+    expect(withSoldFigures(order, reread)).toBe(order);
+    expect(figures(order, around([sold('hat', 3, 200, 2)], 750))).toMatchObject(asSold);
+  });
+
+  const mug = live('mug', 1, 400);
+  const hat = live('hat', 3, 200, 1);
+  it.each([
+    ['another price', [live('hat', 3, 300, 1)], [sold('hat', 3, 200, 1)]],
+    ['a line added', [hat, mug], [sold('hat', 3, 200, 1)]],
+    ['a line removed', [hat], [sold('hat', 3, 200, 1), sold('mug', 1, 400)]],
+    ['a line replaced by another', [hat, mug], [sold('hat', 3, 200, 1), sold('pin', 1, 400)]],
+    ['another quantity at the same total', [{ ...hat, quantity: 4 }], [sold('hat', 3, 200, 1)]],
+    ['another tax at the same total', [{ ...hat, taxMinor: 60 }], [sold('hat', 3, 200, 1)]],
+  ])('%s since the reread: the list copy itself', (_, lines, readLines) => {
+    const order = around(lines, 750);
+    expect(withSoldFigures(order, around(readLines, 750))).toBe(order);
+  });
+
+  const hats = (returned: number, quantity = 3, unitNet = 200) => around([live('hat', quantity, unitNet, returned)], 750);
+  const reads = (returned: number, quantity = 3, unitNet = 200) => around([sold('hat', quantity, unitNet, returned)], 750);
+  it.each([
+    ['1: both 1 returned, read from this copy', hats(1), reads(1), true, '€7.50'],
+    ['2: 1 returned, the read from this copy has 2', hats(1), reads(2), true, '€7.50'],
+    ['4: both 2 returned, read from an earlier copy', hats(2), reads(2), false, '€7.50'],
+    ['5: 0 returned, the read from this copy has 1', hats(0), reads(1), true, '€7.50'],
+  ])('age row %s: as sold', (_, order, read, fromThisCopy, total) => {
+    expect(withSoldFigures(order, read, fromThisCopy).lines[0]).toEqual({ ...order.lines[0], soldTotalMinor: 600, soldTaxMinor: 150,
+      returnedQuantity: read.lines[0].returnedQuantity, taxLines: read.lines[0].taxLines });
+    expect(figures(order, read, fromThisCopy)).toMatchObject({ ...asSold, total });
+  });
+
+  it.each([
+    ['3: 2 returned, the read from an earlier copy has 1', hats(2), reads(1), false, '€2.50'],
+    ['6: 5 hats after an edit, the read from an earlier copy has 3', hats(0, 5), reads(0), false, '€12.50'],
+    ['7: 3 hats, the read from this copy has 5 after an edit', hats(0), reads(0, 5), true, '€7.50'],
+    ['8: another price after an edit, read from an earlier copy', hats(0, 3, 300), reads(0), false, '€11.25'],
+    ['9: a line added after this copy was listed', hats(1), around([sold('hat', 3, 200, 1), sold('mug', 1, 400)], 750), true, '€5.00'],
+    ['10: a line taken off after this copy was listed', around([live('hat', 3, 200, 1), live('mug', 1, 400)], 750), reads(1), true, '€10.00'],
+  ])('age row %s: the list copy itself', (_, order, read, fromThisCopy, total) => {
+    expect(withSoldFigures(order, read, fromThisCopy)).toBe(order);
+    expect(figures(order, read, fromThisCopy).total).toBe(total);
+  });
+
   it('takes only the sold figures and tax rows, writes no undefined, and changes neither order', () => {
-    const order = around([live('hat', 3, 200, 1), live('mug', 1, 400), live('pin', 1, 400)], 1750);
+    const order = around([live('hat', 3, 200, 1), live('mug', 1, 400)], 1250);
     const { taxLines: _, ...bare } = live('mug', 1, 400);
     const read = around([{ ...sold('hat', 3, 200, 1), name: 'Renamed' }, bare], 9, { status: 'canceled', totalMinor: 1, refunds: [{ id: 'ref_1', amountMinor: 250 }] });
     const before = structuredClone([order, read]);
-    expect(withSoldFigures(order, read)).toStrictEqual({ ...order, lines: [sold('hat', 3, 200, 1), order.lines[1], order.lines[2]] });
+    expect(withSoldFigures(order, read)).toStrictEqual({ ...order, lines: [sold('hat', 3, 200, 1), order.lines[1]] });
     expect([order, read]).toStrictEqual(before);
   });
 });

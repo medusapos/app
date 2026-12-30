@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Text } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SavedFilterArea, SavedFilterBar, type MatchNames } from '../components/saved-filter-buttons';
+import { QuickFilterRows, SavedFilterArea, SavedFilterBar, type MatchNames } from '../components/saved-filter-buttons';
+import { FilterBarSheet } from '../components/filter-bar-sheet';
+import { DEFAULT_PRODUCT_SETTINGS } from '../lib/product-settings';
 import { NO_SAVED_FILTERS, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
 import type { ProductSort } from '@tallyui/pos';
 
@@ -385,6 +389,96 @@ it('Edit quick filter scrolls its fields and keeps the title row and the foot ou
   await openEditor();
   for (const id of ['edit-quick-filter-name', 'edit-quick-filter-matches']) expect(inBody('edit-quick-filter-body', id), id).toBe(true);
   for (const id of ['edit-quick-filter-close', 'edit-quick-filter-done']) expect(inBody('edit-quick-filter-body', id), id).toBe(false);
+});
+
+// The Filter bar sheet over the bar, as the Sale draws them, on quick filters that really change.
+const red = { ...NO_SAVED_FILTERS, tag: 'red', collection: 'summer' };
+const wines: SavedFilterButton = { id: 'two', name: 'Wines', filters: NO_SAVED_FILTERS, search: 'wine', sort: { field: 'price', dir: 'desc' } };
+function Sheet({ initial }: { initial: SavedFilterButton[] }) {
+  const [buttons, setButtons] = useState(initial);
+  const editing = { buttons, matchNames,
+    labelsOf: (filters: SavedFilters) => ({ category: filters.categoryId && 'Drinks', tag: filters.tag && 'Red', collection: null }),
+    onRemove: (id: string) => { onRemove(id); setButtons((prev) => prev.filter((entry) => entry.id !== id)); },
+    onUpdate: (id: string, patch: { name?: string; filters?: SavedFilters }) =>
+      setButtons((prev) => prev.map((entry) => entry.id === id ? { ...entry, ...patch } : entry)) };
+  return <>
+    <SavedFilterBar {...editing} current={NO_SAVED_FILTERS} labels={{ category: null, tag: null, collection: null }} onAdd={onAdd} onApply={onApply} />
+    <FilterBarSheet open onOpenChange={vi.fn()} settings={DEFAULT_PRODUCT_SETTINGS} save={vi.fn()}
+      quickFilters={<QuickFilterRows {...editing} />} addQuickFilter={<Text testID="add-row">Add quick filter</Text>} />
+    <PortalHost />
+  </>;
+}
+const quickRow = (index: number) => get(`filter-bar-quick-${index}`);
+const rowTexts = (index: number) => within(quickRow(index)).getAllByText(/./).map((text) => text.textContent);
+const press = async (id: string, shows: string) => { click(id); await waitFor(() => expect(get(shows)).toBeTruthy()); };
+const gone = (id: string) => waitFor(() => expect(screen.queryByTestId(id)).toBeNull());
+
+it('the Filter bar sheet lists each quick filter in bar order, with what it does, between the built-in filters and Add', () => {
+  render(<Sheet initial={[button, wines, { id: 'three', name: 'Red', filters: red }]} />);
+  expect(rowTexts(0)).toEqual(['Sale drinks', 'Drinks · On Sale']);
+  expect(rowTexts(1)).toEqual(['Wines', '“wine” · Order by Price, high to low']);
+  // No product carries the collection any more: its id, as in the Edit sheet.
+  expect(rowTexts(2)).toEqual(['Red', 'Red · summer']);
+  expect(screen.getByRole('button', { name: 'Sale drinks, Drinks · On Sale' })).toBe(quickRow(0));
+  const order = [screen.getByText(/^Drag to reorder/), get('product-settings-filter-bar-inStock'), get('product-settings-filter-bar-collection'),
+    screen.getByRole('heading', { name: 'Quick filters' }), quickRow(0), quickRow(1), quickRow(2), get('add-row')];
+  order.slice(1).forEach((node, index) => expect(order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING, String(index)).toBeTruthy());
+  for (const text of within(quickRow(1)).getAllByText(/./)) {
+    const { whiteSpace, textOverflow } = getComputedStyle(text);
+    expect([whiteSpace, textOverflow]).toEqual(['nowrap', 'ellipsis']);
+  }
+  expect(quickRow(0).querySelectorAll('svg')).toHaveLength(1);
+});
+
+it('says every condition in the Edit sheet\'s order', () => {
+  render(<Sheet initial={[{ ...wines, filters: { ...red, categoryId: 'drinks', onSale: true } }]} />);
+  expect(rowTexts(0)[1]).toBe('Drinks · On Sale · Red · summer · “wine” · Order by Price, high to low');
+});
+
+it('the Filter bar sheet has no Quick filters heading with none saved', () => {
+  render(<Sheet initial={[]} />);
+  expect(get('filter-bar-sheet').textContent).toContain('Add quick filter');
+  expect(screen.queryByText('Quick filters')).toBeNull();
+  expect(screen.queryByTestId('filter-bar-quick-0')).toBeNull();
+});
+
+it('a press on a row edits that quick filter over the Filter bar sheet, which then shows the changes', async () => {
+  render(<Sheet initial={[wines, button]} />);
+  await press('filter-bar-quick-1', 'edit-quick-filter-sheet');
+  expect(get('filter-bar-sheet')).toBeTruthy();
+  fireEvent.change(get('edit-quick-filter-name'), { target: { value: 'Offers' } });
+  click('edit-quick-filter-row-category');
+  click('edit-quick-filter-done');
+  await gone('edit-quick-filter-sheet');
+  expect(get('filter-bar-sheet')).toBeTruthy();
+  expect(rowTexts(1)).toEqual(['Offers', 'On Sale']);
+  expect(rowTexts(0)[0]).toBe('Wines');
+});
+
+it.each([
+  ['its row', () => press('filter-bar-quick-1', 'edit-quick-filter-sheet')],
+  ["its button's menu", async () => { await longPress(get('saved-filter-1')); await press('saved-filter-edit', 'edit-quick-filter-sheet'); }],
+])('Remove from bar ends the Edit sheet opened from %s: cancel keeps the quick filter, confirm removes it', async (_, openEdit) => {
+  render(<Sheet initial={[wines, button]} />);
+  await openEdit();
+  expect(get('edit-quick-filter-remove').textContent).toBe('Remove from bar');
+  expect(get('edit-quick-filter-body').contains(get('edit-quick-filter-remove'))).toBe(true);
+  expect(get('edit-quick-filter-order').compareDocumentPosition(get('edit-quick-filter-remove')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(classes(within(get('edit-quick-filter-remove')).getByText('Remove from bar'))).toContain('text-destructive');
+  await press('edit-quick-filter-remove', 'delete-quick-filter');
+  expect(get('delete-quick-filter').textContent).toBe('Delete quick filter?This removes the quick filter from the filter bar.CancelDelete');
+  click('delete-quick-filter-cancel');
+  await gone('delete-quick-filter');
+  expect(onRemove).not.toHaveBeenCalled();
+  expect(get('edit-quick-filter-sheet')).toBeTruthy();
+  await press('edit-quick-filter-remove', 'delete-quick-filter');
+  click('delete-quick-filter-confirm');
+  await gone('edit-quick-filter-sheet');
+  expect(screen.queryByTestId('delete-quick-filter')).toBeNull();
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith('one');
+  expect(rowTexts(0)[0]).toBe('Wines');
+  expect(screen.queryByTestId('filter-bar-quick-1')).toBeNull();
+  expect(get('filter-bar-sheet')).toBeTruthy();
 });
 
 // react-native-web's numberOfLines={1}: one line that ends in an ellipsis.

@@ -9,6 +9,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
+import { countErrorText } from '../lib/register-error-text';
 import { countedSales, localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { useLocalDay } from '../lib/use-local-day';
@@ -167,7 +168,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         {showAdmin && <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>}
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
-        {countError !== null && <Text role="alert" testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
+        {countError !== null && <Text role="alert" testID="user-sheet-count-error" className="text-sm text-destructive">{countError}</Text>}
         {switchFailed && <Text role="alert" testID="user-sheet-switch-error" className="text-sm text-destructive">Couldn't switch the register. Try again.</Text>}
       </> : undefined}
       showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
@@ -196,7 +197,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
           await register.actions.startCounting();
         } catch (error) {
           console.warn('The count could not start:', error);
-          setCountError(error instanceof Error ? error.message : String(error));
+          setCountError(countErrorText(error));
           return;
         }
         onOpenChange(false);

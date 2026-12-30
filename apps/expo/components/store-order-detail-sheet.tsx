@@ -31,7 +31,7 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -59,6 +59,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   receiptEmail?: SheetReceiptEmail;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
+  refundOrderFromThisCopy?: boolean; // That read was started from `order` as it is now, so it is no older (withSoldFigures).
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
@@ -76,7 +77,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   // The sheet's figures and its reprint show the sale as sold once the reread is in.
-  const drawn = order ? withSoldFigures(order, refundOrder) : null;
+  const drawn = order ? withSoldFigures(order, refundOrder, refundOrderFromThisCopy) : null;
   const builtReceipt = reprint && drawn ? buildReceiptDataFromStoreOrder(withTaxPercents(drawn), { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
   const receiptNote = note?.trim();
@@ -91,7 +92,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   } : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
-    tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
+    tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment,
+    details: refundDetails, onRetryDetails: onRetryRefundDetails });
   const paidMinor = order ? order.payments.reduce((total, payment) => total + payment.amountMinor, 0) : 0;
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? REFUND_ADMIN_TEXT.lines_unknown

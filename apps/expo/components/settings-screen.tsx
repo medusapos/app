@@ -30,7 +30,7 @@ import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '../lib/scanner-settings';
-import { formatTaxRate, loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
+import { formatTaxRate, loadCachedSettings, loadCachedPricing, useStoredSettings } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
 import { DEFAULT_CLOSE_REMINDER, saveCloseReminder, useCloseReminder } from '../lib/close-reminder';
@@ -250,7 +250,7 @@ function StoreSection({ session }: { session: Session }) {
   </>;
 }
 function TaxSection({ session }: { session: Session }) {
-  const [held] = useState(() => ({ settings: loadCachedSettings(defaultStorage(), session.baseUrl), pricing: loadCachedPricing(defaultStorage(), session.baseUrl) }));
+  const held = useStoredSettings(session.baseUrl);
   const taxRates = held.settings?.taxRates;
   const locale = getLocales()[0]?.languageTag ?? 'en';
   return <View testID="settings-tax" className="gap-6">
