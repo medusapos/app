@@ -337,12 +337,12 @@ medusaIntegrationTestRunner({
         fields: ['items.id', 'items.variant_sku', 'payment_collections.payments.id'], filters: { id: orderId } })
       const ids = order.payment_collections!.flatMap(c => c!.payments!.map(p => p!.id))
       return { ...session, orderId, ids, system: ids[0], cards: [], lineId: order.items!.find(i => i!.variant_sku === 'A')!.id,
-        secondLine: order.items!.find(i => i!.variant_sku === 'C')?.id }
+        secondLine: order.items!.find(i => i!.variant_sku !== 'A')?.id }
     }
 
-    async function twoLines() {
+    async function twoLines(second = 'C') {
       const session = await open(), createdAt = '2026-01-01T08:00:00.000Z'
-      const lines = await Promise.all(['A', 'C'].map(async sku => ({ clientLineId: randomUUID(),
+      const lines = await Promise.all(['A', second].map(async sku => ({ clientLineId: randomUUID(),
         variantId: (await db()('product_variant').where({ sku }).first()).id, quantity: sku === 'A' ? 3 : 1, unitPriceMinor: 1000 })))
       const sale = await result(command('order.create', { clientOrderId: randomUUID(), createdAt, currency: 'EUR', pricesIncludeTax: true,
         sessionId: session.sessionId, lines, subtotalMinor: 3361, taxMinor: 639, totalMinor: 4000,
@@ -1920,33 +1920,31 @@ medusaIntegrationTestRunner({
       expect(await parked(sale, item, () => resolve(item.id, 'move', next.sessionId))).toBe(message)
     })
 
-    /** A sale with one unit of `sku` on the outbound line of an exchange, not fulfilled yet. */
-    async function exchanged(sku: string) {
-      const sale = await cashSale(), variant = await db()('product_variant').where({ sku }).first('id')
+    it("L8: an exchange's cancelled outbound fulfillment counts for a refund of its line", async () => {
+      const sale = await cashSale(), variant = await db()('product_variant').where({ sku: 'C' }).first('id')
       const { exchange } = await post('/admin/exchanges', { order_id: sale.orderId }), base = `/admin/exchanges/${exchange.id}`
       await post(`${base}/inbound/items`, { ...items(sale.lineId, 1), location_id: location })
       await post(`${base}/outbound/items`, { items: [{ variant_id: variant.id, quantity: 1, unit_price: 10 }] })
       await post(`${base}/request`)
       const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
         fields: ['items.id', 'items.variant_id'], filters: { id: sale.orderId } })
-      return { sale, lineId: order.items!.find(line => line!.variant_id === variant.id)!.id }
-    }
-
-    it("L8: an exchange's cancelled outbound fulfillment counts for a refund of its line", async () => {
-      const { sale, lineId } = await exchanged('C')
+      const lineId = order.items!.find(line => line!.variant_id === variant.id)!.id
+      // Medusa reserves the outbound stock itself only when the exchange has a shipping method.
+      const { id: inventoryItem } = await db()('inventory_item').where({ sku: 'C' }).first('id')
+      await post('/admin/reservations', { line_item_id: lineId, inventory_item_id: inventoryItem, location_id: location, quantity: 1 })
       const id = await fulfill(sale, 1, lineId), item = await stop(sale, refund({ ...sale, lineId }, 1, 1190))
       await cancelFulfillment(sale, id)
       cancelledDirections(await parked(sale, item), item, [id])
     })
 
     it('L9: a cancelled fulfillment of a line Medusa keeps no stock of does not stop the refund', async () => {
-      const { sale, lineId } = await exchanged('B'), start = await stock()
-      const id = await fulfill(sale, 1, lineId, 0), item = await stop(sale, refund({ ...sale, lineId }, 1, 1190))
+      const sale = await twoLines('B'), lineId = sale.secondLine!, start = await stock()
+      const item = await stop(sale, refund({ ...sale, lineId }, 1, 1000)), [id] = await fulfillments(sale)
       await cancelFulfillment(sale, id)
+      expect(await stock()).toBe(start + 3) // The other line's units: not part of this refund.
       await fulfill(sale, 1, lineId, 0) // Medusa takes back only fulfilled units.
-      expect(await stock()).toBe(start)
       await applied(sale, item, 0)
-      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([11.9])
+      expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([10])
     })
   },
 })
