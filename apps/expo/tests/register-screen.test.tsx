@@ -6,12 +6,12 @@ import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  useCameraScan, voidMovement, type Closure, type LogEntry, type PosOrder,
+  unbindRegister, useCameraScan, voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { COUNTING_DRAWER, PRICE_CHECK_ONLY } from '../components/price-check-banner';
 import { OPEN_TO_PAY } from '../components/register';
 import { APPROVE_OFFLINE, closureContext } from '../components/register-close';
@@ -264,6 +264,61 @@ describe('the register on the sale screen', () => {
     expect(button('Open register panel')).toBeTruthy();
     const [row] = (await sessions().find().exec()).map((doc) => doc.toJSON());
     expect(row).toMatchObject({ register_id: 'register-1', status: 'open', counted_float_minor: 10000, opened_by: 'admin@store.test' });
+  });
+
+  /** The next read of the register document, which a choice starts with, waits until it is refused. */
+  function holdNextPick() {
+    let refuse!: () => void;
+    vi.spyOn(sessions(), 'getLocal').mockReturnValueOnce(new Promise((_, reject) => { refuse = () => reject(new Error('storage unavailable')); }));
+    return () => act(async () => refuse());
+  }
+  const tapRegister = () => fireEvent.click(screen.getByTestId('register-picker-row-register-1'));
+  async function letGo() {
+    await act(async () => { await unbindRegister(sessions(), baseUrl); });
+    expect(await screen.findByTestId('register-picker')).toBeTruthy();
+    expect(screen.queryByTestId('register-pick-error')).toBeNull();
+  }
+
+  it('says when a register could not be chosen, until the next tap', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await mount();
+      const picker = await screen.findByTestId('register-picker');
+      await act(async () => { const refuse = holdNextPick(); tapRegister(); await refuse(); });
+      const line = screen.getByTestId('register-pick-error');
+      expect(line.textContent).toBe("Couldn't choose the register. Try again.");
+      expect(line.getAttribute('role')).toBe('alert');
+      expect(line.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(warn).toHaveBeenCalledWith('Could not bind the register:', expect.any(Error));
+      // The next tap takes the line away before its own outcome is known; refused too, the line is back.
+      const refuse = holdNextPick();
+      act(tapRegister);
+      expect(screen.queryByTestId('register-pick-error')).toBeNull();
+      expect(screen.getByTestId('register-picker')).toBeTruthy();
+      await refuse();
+      expect(screen.getByTestId('register-pick-error')).toBeTruthy();
+      await act(async () => { tapRegister(); });
+      expect(await screen.findByTestId('open-register-card')).toBeTruthy();
+      expect(screen.queryByTestId('register-pick-error')).toBeNull();
+      await letGo();
+    } finally { warn.mockRestore(); }
+  });
+
+  it.each(['first', 'last'])('keeps quiet about a refused tap (the %s of two) once the other one chose the register', async (refused) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await mount();
+      await screen.findByTestId('register-picker');
+      if (refused === 'last') act(tapRegister);
+      const refuse = holdNextPick();
+      act(tapRegister);
+      if (refused === 'first') act(tapRegister);
+      expect(await screen.findByTestId('open-register-card')).toBeTruthy();
+      await refuse();
+      expect(warn).toHaveBeenCalledWith('Could not bind the register:', expect.any(Error));
+      expect(screen.queryByTestId('register-pick-error')).toBeNull();
+      await letGo();
+    } finally { warn.mockRestore(); }
   });
 
   it('says under the picker that the register can be changed later only when there is another to change to', async () => {

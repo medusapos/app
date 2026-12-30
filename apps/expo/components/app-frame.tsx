@@ -6,7 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform, Pressable, View } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Line } from 'react-native-svg';
-import { ActivityHeartbeatIcon, CashRegisterIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
+import { ActivityHeartbeatIcon, CashRegisterIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, Text, UsersIcon } from '../lib/first-screen';
+import type { ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import { FrameRailContext } from '../lib/frame-rail';
 import type { Session } from '../lib/session';

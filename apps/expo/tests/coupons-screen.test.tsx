@@ -7,7 +7,7 @@ import type { Session } from '../lib/session';
 import { expiresPillLabel } from '../lib/coupon-filters';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
-import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
+import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../components/coupons-screen';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() } }));
 vi.mock('expo-router', () => ({
@@ -1248,6 +1248,69 @@ describe('CouponsScreen', () => {
     await settle();
     expect(calls()).toEqual(['/tally/v1/info', '/tally/v1/info', '/tally/v1/promotions']);
     expect(rows()).toEqual(['coupon-row-SAVE10']);
+  });
+
+  describe('when the network returns', () => {
+    const mountOffline = (...answers: Array<() => Response | Promise<Response>>) => mountWith(false, answers);
+    async function mountWith(startsOnline: boolean, answers: Array<() => Response | Promise<Response>>) {
+      vi.mocked(useNetworkOnline).mockReturnValue(startsOnline);
+      promotions.push(...answers);
+      const view = render(<CouponsScreen />);
+      await settle();
+      return async (online: boolean) => {
+        vi.mocked(useNetworkOnline).mockReturnValue(online);
+        view.rerender(<CouponsScreen />);
+        await settle();
+      };
+    }
+
+    it('reads a failed list again once per return and keeps the search text', async () => {
+      const network = await mountOffline(() => json({}, 503), () => json({}, 503), () => json(listBody([save10, flat5])));
+      search('SAVE');
+      await network(true);
+      expect(promotionCalls()).toHaveLength(2);
+      expect(screen.getByTestId('coupons-retry')).toBeTruthy();
+      await network(false);
+      expect(promotionCalls()).toHaveLength(2);
+      await network(true);
+      expect(promotionCalls()).toHaveLength(3);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+
+    it('reads a failed list again when the network drops after the screen opened', async () => {
+      const network = await mountWith(true, [() => json({}, 503), () => json(listBody([save10]))]);
+      await network(false);
+      expect(promotionCalls()).toHaveLength(1);
+      await network(true);
+      expect(promotionCalls()).toHaveLength(2);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+
+    it('reads a plugin version that could not be read, then the list', async () => {
+      sessionState.session!.capabilities = undefined;
+      info = () => json({}, 503);
+      const network = await mountOffline(() => json(listBody([save10])));
+      info = () => json({ contracts: {}, pluginContract: 8 });
+      await network(true);
+      expect(calls()).toEqual(['/tally/v1/info', '/tally/v1/info', '/tally/v1/promotions']);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+
+    it('leaves a list alone after a refused sign-in', async () => {
+      const network = await mountOffline(() => json({}, 401));
+      await network(true);
+      expect(promotionCalls()).toHaveLength(1);
+      expect(screen.getByTestId('coupons-retry')).toBeTruthy();
+    });
+
+    it.each([false, true])('leaves a loaded list alone (last refresh failed: %s)', async (refreshFailed) => {
+      const network = await mountOffline(() => json(listBody([save10])), () => json({}, 503));
+      if (refreshFailed) fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await network(false);
+      await network(true);
+      expect(promotionCalls()).toHaveLength(refreshFailed ? 2 : 1);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
   });
 
   it('redirects to the sign-in when signed out', () => {

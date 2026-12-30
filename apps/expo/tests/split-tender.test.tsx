@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { toOrderCreateEnvelope, type PosOrder } from '@tallyui/pos';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';

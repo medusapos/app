@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Circle, Path } from 'react-native-svg';
-import { createSvgIcon, Toast, ToastTitle } from '@tallyui/components';
+import { createSvgIcon, Toast, ToastTitle } from '../lib/first-screen';
 
 // How long the message stays; a new save replaces it and restarts the wait (as the app's other passing toasts).
 export const CUSTOMER_SAVED_TOAST_MS = 3_000;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, type TextInput, View } from 'react-native';
-import { InputField } from '@tallyui/components';
+import { InputField } from '../lib/first-screen';
 import { STANDALONE_FIELD } from './standalone-field';
 import { AppText as Text } from './app-text';
 import { loginErrorMessage } from '../lib/login-errors';

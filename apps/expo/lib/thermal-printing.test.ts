@@ -379,10 +379,65 @@ describe('isStoredOpensDrawer', () => {
   it('answers yes at once when the printer never answers', async () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
     const orders = await ordersWith({ ...epson, id: 'silent', name: 'Silent' });
-    const answered = isStoredOpensDrawer(async () => true, orders)(posOrder([cash(1000)]));
+    const failed = vi.fn();
+    const answered = isStoredOpensDrawer(async () => true, orders, () => failed)(posOrder([cash(1000)]));
     const late = new Promise((resolve) => { setTimeout(() => resolve('waited on the printer'), 500); });
     await expect(Promise.race([answered, late])).resolves.toBe(true);
     await settle();
     expect(fetchMock).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
+  });
+});
+
+// AUDIT 13, 22: what the screen shows as "Check the cash drawer".
+describe('a failed kick of a sale', () => {
+  const COVER = '<response success="false" code="EPTR_COVER_OPEN" status="0" battery="0"/>';
+  const SENTENCE = 'Check the paper and close the cover, then try again.';
+  const reports = () => {
+    const failed = vi.fn<(reason: string) => void>();
+    return { failed, onKick: vi.fn(() => failed) };
+  };
+  const paths: [string, (sale: SaleStage, orders: RxCollection<PosOrder> | null, onKick: () => (reason: string) => void) => Promise<unknown>][] = [
+    ['the receipt', async (sale, orders, onKick) => { renderHook(() => useCashDrawerOnSale(sale, orders, onKick)); }],
+    ["the outbox's yes", (sale, orders, onKick) => isStoredOpensDrawer(async () => true, orders, onKick)((sale as { posOrder: PosOrder }).posOrder)],
+  ];
+
+  it.each(paths)('reports its sentence once per sale on %s, with one warning', async (_, finish) => {
+    answer(COVER);
+    const orders = await ordersWith(epson);
+    const { failed, onKick } = reports();
+    const sale = receipt([cash(1000)]);
+    await finish(sale, orders, onKick);
+    await settle();
+    // Neither path reports the same sale again.
+    for (const [, again] of paths) await again(sale, orders, onKick);
+    await settle();
+    expect(onKick).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(SENTENCE);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it.each(paths)('reports none for a kick that works, an external sale or a till without a drawer printer on %s', async (_, finish) => {
+    const { failed, onKick } = reports();
+    await finish(receipt([cash(1000)]), await ordersWith(epson), onKick);
+    await settle();
+    expect(onKick).toHaveBeenCalledOnce();
+    answer(COVER);
+    await finish(receipt([cash(1000, { method: 'external' as const })]), await ordersWith(epson), onKick);
+    await finish(receipt([cash(1000)]), await ordersWith({ ...epson, autoOpenDrawer: false }), onKick);
+    await finish(receipt([cash(1000)]), null, onKick);
+    await settle();
+    // No kick even starts, so an earlier sale's message stays.
+    expect(onKick).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('reports a till whose printers cannot be read, and rejects nothing', async () => {
+    const find = () => { throw new Error('storage closed'); };
+    const orders = { database: { collections: { printer_profiles: { find } } } } as unknown as RxCollection<PosOrder>;
+    const { failed, onKick } = reports();
+    await expect(openCashDrawer(orders, onKick)).resolves.toBeUndefined();
+    expect(failed).toHaveBeenCalledExactlyOnceWith("Check the printer's address and that it is on.");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

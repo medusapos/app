@@ -13,7 +13,7 @@ import {
   addPrinterProfileCollection, createOrderBuilder, useStoreSettings, type PosOrder, type PrinterProfile, type ReceiptData,
 } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { CartNoteSheet } from '../components/cart-note';
 import { paidReceiptData, receiptPrintersFor } from '../components/receipt-pickers';
 import { ReceiptReprintView } from '../components/receipt-reprint-view';

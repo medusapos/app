@@ -5,7 +5,7 @@ import { ChevronRightIcon, IconButton } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import type { RegisterContextValue } from '../lib/register-context';
 import { registerStripEquation } from '../lib/register-strip';
-import { closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/reports';
+import { closedByName, closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/reports';
 import { RegisterPanelSheet } from './register';
 
 
@@ -34,10 +34,10 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
   const closedAt = lastClosure ? formatClosureDate(lastClosure.closed_at, ctx) : null;
   const today = formatClosureDate(new Date().toISOString(), ctx).date_ymd;
   const openedAt = active && session ? formatClosureDate(session.opened_at_gmt, ctx) : null;
-  const closedBy = lastClosure?.breakdowns.closed_by_name;
+  const closedBy = lastClosure ? closedByName(lastClosure, (id) => cashierName?.(id)) : null;
   const statusDetail = openedAt && session
     ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${cashierName?.(session.opened_by) ?? session.opened_by}` : ''}`
-    : closedAt ? `Closed ${closedAt.time} · ${typeof closedBy === 'string' && closedBy ? closedBy : 'Cashier'}` : null;
+    : closedAt ? `Closed ${closedAt.time} · ${closedBy ?? 'Cashier'}` : null;
   const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
   const status = <View className="flex-row flex-wrap items-center gap-2">
