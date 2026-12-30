@@ -8,7 +8,7 @@ import { expectNoAmountToPay, moneyNotSentHarness } from './money-not-sent-harne
 jest.setTimeout(240000)
 FeatureFlag.setFlag('rbac', true)
 
-const REST = "The rest includes this refund's whole amount, unless the customer was already paid."
+const REST = "The rest includes this refund's amount for the units that came back and any shipping or adjustment in it, less what the customer was already paid."
 const REQUESTED = 'A return that is only requested puts its units into stock when it is received.'
 
 medusaIntegrationTestRunner({
@@ -874,7 +874,9 @@ medusaIntegrationTestRunner({
       if (other) await mark(sale, item, other, 'other')
       await receive(id, sale.lineId, 1)
       const message = `Return ${id} of this refund is partly received in Medusa. This run moved no money and no stock. 1 of its 2 units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${item.id} resume. If not, leave this refund parked and settle the rest in Medusa Admin. ${REST}`
-      expect(await parked(sale, item)).toBe(message)
+      const shown = await parked(sale, item)
+      expect(shown).toBe(message)
+      expect(shown).not.toContain('whole amount')
       await receive(id, kind === 'two lines' ? sale.secondLine! : sale.lineId, 1)
       expect(await stock()).toBe(start + 2)
       await applied(sale, item, 0, 0, kind === 'two lines' ? 'received' : 'partially_received')
