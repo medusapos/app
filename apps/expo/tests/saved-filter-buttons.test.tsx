@@ -456,10 +456,10 @@ it('a press on a row edits that quick filter over the Filter bar sheet, which th
 });
 
 it.each([
-  ['its row', () => press('filter-bar-quick-0', 'edit-quick-filter-sheet')],
-  ["its button's menu", async () => { await longPress(get('saved-filter-0')); await press('saved-filter-edit', 'edit-quick-filter-sheet'); }],
+  ['its row', () => press('filter-bar-quick-1', 'edit-quick-filter-sheet')],
+  ["its button's menu", async () => { await longPress(get('saved-filter-1')); await press('saved-filter-edit', 'edit-quick-filter-sheet'); }],
 ])('Remove from bar ends the Edit sheet opened from %s: cancel keeps the quick filter, confirm removes it', async (_, openEdit) => {
-  render(<Sheet initial={[button, wines]} />);
+  render(<Sheet initial={[wines, button]} />);
   await openEdit();
   expect(get('edit-quick-filter-remove').textContent).toBe('Remove from bar');
   expect(get('edit-quick-filter-body').contains(get('edit-quick-filter-remove'))).toBe(true);
