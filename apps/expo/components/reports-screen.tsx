@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
@@ -103,6 +103,13 @@ export default function ReportsScreen() {
   const networkOnline = useNetworkOnline();
   const inFront = usePathname() === '/reports';
   const refundsRead = useReportStoreRefunds(session, refundsWindow, sales, { period: filters.range, active: inFront, online: networkOnline });
+  const wasOnline = useRef(networkOnline);
+  // When the network comes back, press Try again for refunds and web orders that couldn't be read.
+  useEffect(() => {
+    const returned = networkOnline && !wasOnline.current;
+    wasOnline.current = networkOnline;
+    if (returned && refundsRead.state === 'failed') refundsRead.retry();
+  }, [networkOnline]);
 
   // The settings the gate read, for a device that can't store them; only ever used for the store they came from.
   const [handedOver, setHandedOver] = useState<{ baseUrl: string; settings: StoreSettings } | null>(null);

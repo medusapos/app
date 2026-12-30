@@ -1824,6 +1824,101 @@ describe('the Refunds card', () => {
     expect(listOrders).toHaveBeenCalledTimes(2);
   });
 
+  describe('when the connection returns', () => {
+    const page = (...orders: StoreOrder[]): StoreOrderPage => ({ orders, hasMore: false });
+    const failure = () => new TypeError('Failed to fetch');
+    // Renders the page with the new network state, then gives a read it would start the time to reach the store.
+    async function setOnline(view: ReturnType<typeof render>, online: boolean) {
+      vi.mocked(useNetworkOnline).mockReturnValue(online);
+      await settlePresses(view, <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+      expect(!!screen.queryByTestId('reports-offline')).toBe(!online);
+      await act(async () => { await new Promise((done) => setTimeout(done, 30)); });
+    }
+
+    it.each([['opened offline', false], ['that lost its connection while open', true]])('a page %s reads failed refunds and web orders again', async (_name, openedOnline) => {
+      vi.mocked(useNetworkOnline).mockReturnValue(openedOnline);
+      listOrders.mockRejectedValueOnce(failure());
+      const view = await mountRefundable();
+      await screen.findByTestId('reports-refunds-retry');
+      if (openedOnline) await setOnline(view, false);
+      expect(listOrders).toHaveBeenCalledOnce();
+      let answer!: (orders: StoreOrderPage) => void;
+      listOrders.mockReturnValue(new Promise<StoreOrderPage>((resolve) => { answer = resolve; }));
+      await setOnline(view, true);
+      expect(screen.getByTestId('reports-refunds-reading')).toBeTruthy();
+      expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+      await act(async () => { answer(page(refunded(), storeOrder({ id: 'web-1', totalMinor: 800 }))); });
+      await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+      expect(screen.getByTestId('card-where-sold').textContent).toContain('Online');
+      expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+      expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+      expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      expect(listOrders.mock.calls[1][1]).toEqual(listOrders.mock.calls[0][1]);
+    });
+
+    it('reads nothing after a failed read while the connection stays, or once it goes away', async () => {
+      listOrders.mockRejectedValue(failure());
+      const view = await mountRefundable();
+      await screen.findByTestId('reports-refunds-retry');
+      await setOnline(view, true);
+      expect(listOrders).toHaveBeenCalledOnce();
+      await setOnline(view, false);
+      await setOnline(view, false);
+      expect(listOrders).toHaveBeenCalledOnce();
+      expect(screen.getByTestId('reports-refunds-retry')).toBeTruthy();
+      await setOnline(view, true);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+
+    it('says so when the new read fails too, and reads once more on the next return', async () => {
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      listOrders.mockRejectedValue(failure());
+      const view = await mountRefundable();
+      await screen.findByTestId('reports-refunds-retry');
+      await setOnline(view, true);
+      expect(await screen.findByTestId('reports-refunds-retry')).toBeTruthy();
+      expect(screen.getByTestId('reports-refunds-unread')).toBeTruthy();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      await setOnline(view, false);
+      listOrders.mockResolvedValue(page(refunded()));
+      await setOnline(view, true);
+      await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+      expect(listOrders).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts no second read while the first is still running', async () => {
+      listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
+      const view = await mountRefundable();
+      await waitFor(() => expect(listOrders).toHaveBeenCalledOnce());
+      await setOnline(view, false);
+      await setOnline(view, true);
+      expect(screen.getByTestId('reports-refunds-reading')).toBeTruthy();
+      expect(listOrders).toHaveBeenCalledOnce();
+    });
+
+    it('reads nothing for a complete read of a period that ended before today', async () => {
+      listOrders.mockResolvedValue(page(refunded()));
+      const view = await mountRefundable();
+      fireEvent.click(screen.getByTestId('sales-filter-period'));
+      fireEvent.click(await screen.findByTestId('sales-filter-period-yesterday'));
+      await waitFor(() => expect(listOrders).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByTestId('reports-refunds-reading')).toBeNull());
+      expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+      await setOnline(view, false);
+      await setOnline(view, true);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads nothing when the store\'s refunds can\'t be read', async () => {
+      const view = await mountRefundable({ orderCreate: 1, orderRefund: 1, pluginContract: 4 });
+      await setOnline(view, false);
+      await setOnline(view, true);
+      expect(screen.queryByTestId('card-refunds')).toBeNull();
+      expect(listOrders).not.toHaveBeenCalled();
+    });
+  });
+
   it('the Refunds sheet says the refunds are still being read while the store read is pending', async () => {
     listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
     await mountRefundable();
@@ -1944,6 +2039,16 @@ describe('the Refunds card', () => {
     expect(screen.getByTestId('card-refunds-none')).toBeTruthy();
   });
 
+  it('the Refunds sheet has no Try again when the refunds were read', async () => {
+    wideWindow();
+    listOrders.mockResolvedValue({ orders: [refunded()], hasMore: false });
+    await mountRefundable();
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    expect((await screen.findByTestId('report-sheet-row')).textContent).toBe(`Refunds1${ctx.formatMoney('5.00')}`);
+    expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
+  });
+
   it('Try again in the Refunds sheet reads again, and the open sheet shows the refunds', async () => {
     wideWindow();
     let answer!: (page: StoreOrderPage) => void;
@@ -1954,11 +2059,14 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-orders-open'));
     expect(within(await screen.findByTestId('report-sheet')).queryByTestId('report-sheet-refunds-retry')).toBeNull();
     fireEvent.click(screen.getByTestId('card-refunds-open'));
-    const pressUntil = (reads: number) => waitFor(() => {
-      const button = screen.queryByTestId('report-sheet-refunds-retry');
-      if (button && listOrders.mock.calls.length < reads) fireEvent.click(button);
-      expect(listOrders).toHaveBeenCalledTimes(reads);
-    });
+    // A press can come before the button has its handler, so it is repeated, five times at most.
+    const pressUntil = async (reads: number) => {
+      for (let press = 0; press < 5 && listOrders.mock.calls.length < reads; press += 1) {
+        const button = screen.queryByTestId('report-sheet-refunds-retry');
+        await act(async () => { if (button) fireEvent.click(button); });
+      }
+      await waitFor(() => expect(listOrders).toHaveBeenCalledTimes(reads));
+    };
     await screen.findByTestId('report-sheet-refunds-retry');
     expect(screen.queryByTestId('report-sheet-refunds-unread')).toBeNull();
     await pressUntil(2);
