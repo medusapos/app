@@ -124,8 +124,8 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
             <View className="items-start">
               <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">On the bar</Text>
               <View className="self-stretch rounded-md bg-muted p-3 items-start">
-                <View testID="add-quick-filter-preview" className={`${chip} border-dashed border-muted-foreground/40 bg-card`}>
-                  <Text className={`text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || 'e.g. Sale wines'}</Text>
+                <View testID="add-quick-filter-preview" className={`${chip} max-w-full border-dashed border-muted-foreground/40 bg-card`}>
+                  <Text numberOfLines={1} className={`min-w-0 shrink text-sm ${name.trim() ? 'text-foreground' : 'text-muted-foreground'}`}>{name.trim() || 'e.g. Sale wines'}</Text>
                 </View>
               </View>
             </View>
