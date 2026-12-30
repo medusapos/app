@@ -43,7 +43,7 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
     case 'unknown': return outcome.reason === 'status_409'
       // The store answered `in_progress`: it still holds this refund.
       ? "The store is still working on this refund. Wait two minutes, then retry here. If this message stays, ask a manager to sign in on this till and retry it here. Don't refund the customer another way meanwhile."
-      : "The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. Don't refund the customer another way meanwhile.";
+      : "The store did not answer. The refund may have gone through. Retry here to check the same refund. If there is still no answer, ask a manager to check the order in the store admin. If they find no refund there, retry here again. Don't refund the customer another way until this till shows how the refund ended.";
     case 'refused': return `The store refused the refund (${outcome.reason}). Try again.`;
     case 'unauthorized': return 'Sign in again, then try again.';
     case 'refunded_since': return outcome.message;
