@@ -203,7 +203,7 @@ export default function ReportsScreen() {
               setZBusy(true);
               setZError(null);
               try {
-                await printClosure(lastClosure!, currency!, { name: storeName, address: settings?.location.addressLine });
+                await printClosure(lastClosure!, currency!, { name: storeName, address: settings?.location.addressLine }, register.blind);
               } catch (error) {
                 setZError(error instanceof Error ? error.message : PRINT_FAILED);
               } finally { setZBusy(false); }
