@@ -133,10 +133,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     const name = closedByName(row, (id) => cashierNames[id]);
     return row.closed_by && name ? [[row.closed_by, name]] : [];
   })) };
-  const cashierOptions = closureCashierOptions([...rows.flatMap((row) => row.closed_by ? [row.closed_by] : []), ...historyCashiers], names);
+  const liveSession = showsToday ? openSessionOf(register) : null;
+  // The opener may have closed nothing yet, and the chosen cashier may have left the list: both stay on offer.
+  const cashierOptions = closureCashierOptions([...rows.map((row) => row.closed_by), ...historyCashiers,
+    liveSession?.openedBy, cashierId].flatMap((id) => id ? [id] : []), names);
   const shownRows = byCashier(rows, cashierId, (row) => row.closed_by);
   // v2's open session heads Today: the register strip's own session, kept to the chosen cashier like the closures.
-  const liveSession = showsToday ? openSessionOf(register) : null;
   const openSession = liveSession && (cashierId === null || liveSession.openedBy === cashierId) ? liveSession : null;
   const openRegisterName = chosenRegister ? registerNames[chosenRegister] ?? '' : '';
   const openRow = openSession ? <OpenSessionRow summary={openSession} registerName={openRegisterName} ctx={ctx}
