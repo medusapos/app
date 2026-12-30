@@ -333,9 +333,37 @@ medusaIntegrationTestRunner({
       const captured = await split()
       expect(await row(captured.leg.clientPaymentId)).toMatchObject({ order_id: captured.orderId, capture_state: 'captured' })
       expect(await emailedPayments(captured.orderId)).toEqual([cashEntry, cardEntry])
+      // The store stopped before the record reached the order.
+      for (const state of ['authorized', 'cancelled', 'declined']) {
+        await setRow(refused.leg, { order_id: null, capture_state: 'none', state })
+        expect(await emailedPayments(refused.orderId)).toEqual([cashEntry])
+      }
+      // Another sale's record without an order is not even read.
+      const lookup = jest.spyOn(container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE), 'listTallyTerminalPayments')
+      expect(await emailedPayments(captured.orderId)).toEqual([cashEntry, cardEntry])
+      expect(lookup).toHaveBeenCalledTimes(1)
+      expect(await lookup.mock.results[0].value).toEqual([])
+      await setRow(captured.leg, { order_id: null })
+      expect(await emailedPayments(captured.orderId)).toEqual([cashEntry, cardEntry])
       // Only the order's own reader records count.
       await setRow(refused.leg, { order_id: captured.orderId })
       expect(await emailedPayments(refused.orderId)).toEqual([cashEntry, cardEntry])
+
+      const [linked, unlinked] = [await tapped(250), await tapped(350)]
+      const two = await send(command({ payments: [cashLeg(400), card(linked, 250), card(unlinked, 350)] }))
+      expect(two.status).toBe('applied')
+      await setRow(linked, { capture_state: 'failed' })
+      await setRow(unlinked, { order_id: null, capture_state: 'none', state: 'authorized' })
+      expect(await emailedPayments(two.serverRefs.orderId)).toEqual([cashEntry])
+
+      // Without a payment id on the order nothing is read.
+      lookup.mockClear()
+      for (const tally_payments of [undefined, {}, [null, 'x', { clientPaymentId: 5 }]]) {
+        await pg()('order').where({ id: captured.orderId }).update({ metadata: { tally_client_id: 'client-1', tally_payments } })
+        expect(await emailedPayments(captured.orderId)).toEqual([])
+      }
+      expect(lookup).not.toHaveBeenCalled()
+      lookup.mockRestore()
     })
 
     it('cancel also fails: holdReleased false', async () => {

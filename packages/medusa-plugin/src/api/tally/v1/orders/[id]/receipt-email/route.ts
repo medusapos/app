@@ -34,10 +34,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
   }
 
-  // The till's record keeps a reader payment whose capture failed or is unconfirmed. An app without the module has none.
-  const uncaptured = req.scope.hasRegistration(TALLY_TERMINAL_MODULE)
-    ? await req.scope.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE)
-      .listTallyTerminalPayments({ order_id: order.id, capture_state: { $ne: 'captured' } }) : []
+  // The till's record keeps a reader payment the store has not captured. It is on no order yet when order.create stopped
+  // early, so it is found by the order's own payment ids. An app without the module has none.
+  const stored = order.metadata?.tally_payments
+  const paymentIds = (Array.isArray(stored) ? stored : []).map(entry => entry?.clientPaymentId).filter(id => typeof id === 'string')
+  const uncaptured = paymentIds.length && req.scope.hasRegistration(TALLY_TERMINAL_MODULE)
+    ? await req.scope.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE).listTallyTerminalPayments({
+      client_payment_id: paymentIds, capture_state: { $ne: 'captured' }, $or: [{ order_id: order.id }, { order_id: null }] }) : []
 
   let notification
   try {
