@@ -10,6 +10,9 @@ import { cancelUnreceivedReturn, receiptsSql, requestedReturnUnits, unitsBack } 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
 
+/** An order edit or a cancelled fulfilment (medusapos/app#1987): it holds no countable units, so it always asks a manager. */
+const uncounted = (r: { status: string }) => r.status === 'edit' || r.status === 'fulfillment'
+
 /** What to do about units that never came back, or the `rest`. `end` takes only a plain refund that Medusa Admin already paid. */
 export const settleInAdmin = (row: RefundRow, commandId: string, check = '', rest = false) => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
   ? `${check}settle ${rest ? 'the rest' : 'this refund'} in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
@@ -42,6 +45,7 @@ function receiptsLeft(receipts: Receipt[], refunds: { units: number; created_at:
 
 // A target is resolved even after an "other" note, so the manager can repeat or correct it.
 async function refundGoods(db: Knex, row: RefundRow, target: string | null = null, withOther = false) {
+  const lineIds = row.lines.map(l => l.orderLineId)
   const { rows: candidates } = await db.raw(`with candidates as (
     select r.id, r.status::text, r.exchange_id, r.claim_id, r.metadata->>'tally_refund_id' as tag, r.deleted_at is not null as deleted, f.since, touch.touched
     from "return" r join (select *, created_at - ? * interval '1 minute' as since from tally_refund) f on f.id = ?
@@ -59,12 +63,19 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
       and (c.confirmed_at is null or c.confirmed_at >= f.created_at - ? * interval '1 minute')
       and exists (select 1 from order_change_action a where a.order_change_id = c.id and a.deleted_at is null
         and a.action = 'ITEM_UPDATE' and a.details->>'reference_id' = any(?::text[])
-        and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0))
+        and coalesce(a.details#>>'{quantity_diff,value}', a.details->>'quantity_diff')::numeric < 0)
+    union all
+    select u.id, 'fulfillment', null, null, null, false, null, false from tally_refund f
+    join order_fulfillment l on l.order_id = f.order_id and l.deleted_at is null join fulfillment u on u.id = l.fulfillment_id
+    where f.id = ? and u.canceled_at >= f.created_at - ? * interval '1 minute'
+      -- Without an inventory item Medusa keeps no stock of the line, so the cancellation put nothing back.
+      and exists (select 1 from fulfillment_item i where i.fulfillment_id = u.id and i.deleted_at is null
+        and i.inventory_item_id is not null and i.line_item_id = any(?::text[])))
     select c.*, o.metadata->'tally_refund_returns' as notes, (select jsonb_object_agg(u.item_id, jsonb_build_object('requested', u.requested, 'receipts', u.receipts))
       from (select i.item_id, sum(i.quantity) requested, ${receiptsSql} receipts from return_item i
         where i.return_id = c.id and (c.deleted or i.deleted_at is null) group by i.return_id, i.item_id) u) as units
     from candidates c join "order" o on o.id = ? where (?::text is null or c.id = ?) order by c.id`,
-  [CLOCK_SKEW_MINUTES, row.id, target, row.id, CLOCK_SKEW_MINUTES, row.lines.map(l => l.orderLineId), row.order_id, target, target])
+  [CLOCK_SKEW_MINUTES, row.id, target, row.id, CLOCK_SKEW_MINUTES, lineIds, row.id, CLOCK_SKEW_MINUTES, lineIds, row.order_id, target, target])
   const others = await db('tally_refund as f').join('tally_refund as own', join => join.onVal('own.id', '=', row.id)).whereNot('f.id', row.id)
     .where(q => q.whereIn('f.id', candidates.map(r => r.tag)).orWhereIn('f.return_id', candidates.map(r => r.id)))
     .orderByRaw('f.received_at nulls last, f.id')
@@ -86,7 +97,7 @@ async function refundGoods(db: Knex, row: RefundRow, target: string | null = nul
       const old = oldUnits(receipts), gone = taken + Math.min(old, oldUnits(receiptsLeft(receipts, takers)))
       return { orderLineId, quantity, held: Math.max(0, all - old), free: all - gone, received: Math.max(0, total - gone) }
     })
-    if ((!target || r.deleted) && r.status !== 'edit' && !units.some(u => u.held > 0)) return []
+    if ((!target || r.deleted) && !uncounted(r) && !units.some(u => u.held > 0)) return []
     if (!target && ((!withOther && noted(row.id, 'other')) || tagged?.earlier)) return []
     const tillMade = tagged ?? recorded.find(f => !noted(f.id, 'same'))
     const owner = tillMade ?? (!units.some(u => u.free > 0) ? recorded.find(f =>
@@ -133,7 +144,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     let next = `Run ${resume}, or tally-ledger-resolve ${commandId} receive if the customer was already paid: it records the goods and pays nothing.`
     let warning: string
     if (goods === 'same') {
-      if (r.status === 'edit') throw new Error(`Order edit ${returnId} cannot be recorded as this refund's goods; nothing written`)
+      if (uncounted(r)) throw new Error(`${r.status === 'edit' ? 'Order edit' : 'Fulfillment'} ${returnId} cannot be recorded as this refund's goods; nothing written`)
       const own = await trx('return').where({ order_id: orderId }).whereNot('id', returnId).where(prior => prior.whereNull('deleted_at').orWhere({ id: row.return_id })).whereNull('canceled_at')
         .whereIn('status', ['open', 'requested', 'received', 'partially_received']).where(builder => builder.where({ id: row.return_id }).orWhereRaw("metadata->>'tally_refund_id' = ?", [row.id]))
       for (const prior of own) {
@@ -170,16 +181,17 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
         await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
-      warning = count === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
-        : `Resume will return ${count} more units and pay for them. Use other only when the customer brought back ${count} other units.`
-      if (r.status !== 'edit' && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}`
+      const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
+        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
+      warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
+      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}`
     }
 
     const note = { refundId: row.id, returnId, goods }
     await trx('order').where({ id: orderId }).whereRaw("not (coalesce(metadata->'tally_refund_returns', '[]'::jsonb) @> ?::jsonb)", [JSON.stringify([note])])
       .update({ metadata: trx.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb), '{tally_refund_returns}',
         coalesce(metadata->'tally_refund_returns', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify([{ ...note, at: new Date().toISOString() }])]) })
-    const decision = goods === 'same' ? `Goods recorded from return ${returnId}` : `${r.status === 'edit' ? 'Order edit' : 'Return'} ${returnId} recorded as other goods`
+    const decision = goods === 'same' ? `Goods recorded from return ${returnId}` : `${r.status === 'edit' ? 'Order edit' : r.status === 'fulfillment' ? 'Fulfillment' : 'Return'} ${returnId} recorded as other goods`
     const report = `${decision} for refund ${row.id}. This command moved no money and no stock. ${next}`
     const reason = command.needs_admin_reason
     if (reason?.reason === 'goods_returned') await trx('tally_command').where({ id: commandId }).update({

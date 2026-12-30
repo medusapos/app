@@ -1,11 +1,25 @@
-import type { Closure, DrawerTerms } from '@tallyui/pos';
+import type { CashMovement, Closure, DrawerTerms } from '@tallyui/pos';
 
 export type StripChip = {
-  key: 'float' | 'cash-sales' | 'cash-refunds' | 'paid-in' | 'paid-out';
+  key: 'float' | 'cash-sales' | 'cash-refunds' | 'late-refunds' | 'paid-in' | 'paid-in-0' | 'paid-in-1' | 'paid-out';
   label: string; amountMinor: number; op: '+' | '−' | null;
 };
 
-export function registerStripEquation(terms: DrawerTerms): { chips: StripChip[]; expectedMinor: number } {
+type StripMovement = Pick<CashMovement, 'id' | 'type' | 'amountMinor' | 'reason' | 'voids' | 'voided_by'>;
+
+const withReason = (name: string, { reason }: StripMovement) => [name, reason.trim()].filter(Boolean).join(' · ');
+
+/** As v2's till-strip.tsx, one or two pay-ins and a single pay-out show their reason; more fold into a count.
+ *  The figures are the terms': movements that don't agree with them name nothing. */
+export function registerStripEquation(terms: DrawerTerms, movements: readonly StripMovement[] = []): {
+  chips: StripChip[]; expectedMinor: number;
+} {
+  const standing = (type: 'paid_in' | 'paid_out') => movements.filter((row) =>
+    row.type === type && !row.voided_by && !movements.some((entry) => entry.voids === row.id));
+  const payIns = standing('paid_in');
+  const namesPayIns = payIns.length <= 2 && payIns.length === terms.paidIn.count
+    && payIns.reduce((sum, row) => sum + row.amountMinor, 0) === terms.paidIn.amountMinor;
+  const payOuts = standing('paid_out').filter((row) => row.amountMinor === terms.paidOut.amountMinor);
   const chips: StripChip[] = [
     { key: 'float', label: 'Opening float', amountMinor: terms.floatMinor, op: null },
     { key: 'cash-sales', label: `Cash sales · ${terms.cashSales.count}`, amountMinor: terms.cashSales.amountMinor, op: '+' },
@@ -13,11 +27,21 @@ export function registerStripEquation(terms: DrawerTerms): { chips: StripChip[];
   if (terms.cashRefunds.count > 0) chips.push({
     key: 'cash-refunds', label: `Cash refunds · ${terms.cashRefunds.count}`, amountMinor: terms.cashRefunds.amountMinor, op: '−',
   });
-  if (terms.paidIn.count > 0) chips.push({
+  // Cash handed back for an earlier session's refund: expected.cash is less by it, so the chips must show it.
+  if (terms.lateCashRefunds.count > 0) chips.push({
+    key: 'late-refunds', label: `Late refunds · ${terms.lateCashRefunds.count}`,
+    amountMinor: terms.lateCashRefunds.amountMinor, op: '−',
+  });
+  if (namesPayIns) payIns.forEach((row, index) => chips.push({
+    key: payIns.length === 1 ? 'paid-in' : index === 0 ? 'paid-in-0' : 'paid-in-1',
+    label: withReason('Paid in', row), amountMinor: row.amountMinor, op: '+',
+  }));
+  else if (terms.paidIn.count > 0) chips.push({
     key: 'paid-in', label: `Paid in · ${terms.paidIn.count}`, amountMinor: terms.paidIn.amountMinor, op: '+',
   });
   if (terms.paidOut.count > 0) chips.push({
-    key: 'paid-out', label: `Paid out · ${terms.paidOut.count}`, amountMinor: terms.paidOut.amountMinor, op: '−',
+    key: 'paid-out', label: terms.paidOut.count === 1 && payOuts.length === 1
+      ? withReason('Paid out', payOuts[0]!) : `Paid out · ${terms.paidOut.count}`, amountMinor: terms.paidOut.amountMinor, op: '−',
   });
   return { chips, expectedMinor: terms.expected.cash ?? 0 };
 }
