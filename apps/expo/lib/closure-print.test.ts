@@ -387,6 +387,7 @@ describe('closureReportHtml', () => {
       const plain = html();
       // The exact join of the page before this section existed.
       expect(plain).toContain('</section>\n  <section class="perpetual">');
+      expect(plain).not.toContain('outside-session');
       expect(html({ taken_outside_session: [] })).toBe(plain);
       expect(html({ taken_outside_session: [cash, card] }).replace(/\n {2}<section class="outside-session"[\s\S]*?<\/section>/, '')).toBe(plain);
     });
