@@ -481,7 +481,7 @@ describe('Orders Customer pill search', () => {
     });
 
     // The orders read again can name a customer and then none.
-    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(connector, context, true, true, noSignOut, none),
+    const hook = (noCustomers: boolean) => renderHook(({ none }) => useOrderCustomerSearch(connector as never, context, true, true, noSignOut, none),
       { initialProps: { none: noCustomers } });
     const noSignOut = () => {};
 
@@ -510,6 +510,17 @@ describe('Orders Customer pill search', () => {
       await again(view);
       expect(asked()).toEqual([['', 1]]);
       expect(rows()).toEqual(['cus_grace']);
+    });
+
+    it('reads nothing by itself for a picked customer without orders', async () => {
+      searchCustomersPage.mockResolvedValue({ customers: [grace] });
+      const view = await openPill();
+      fireEvent.click(screen.getByTestId('order-filter-customer-cus_grace'));
+      await settle();
+      expect(listOrders.mock.lastCall![1]).toMatchObject({ customerId: 'cus_grace' });
+      await again(view, false);
+      await again(view);
+      expect(asked()).toEqual([['', 1]]);
     });
 
     it("lists Guest first and reads one first page with TallyUI's own fill, also after a search is cleared", async () => {
