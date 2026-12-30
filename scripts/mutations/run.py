@@ -15,7 +15,8 @@ import plan
 MIN_LIMIT, MAX_LIMIT = 240, 900  # seconds for one mutation run
 SUMMARY = re.compile(r"^[ \t]*Tests:?[ \t]+(\d+ (?:failed|passed|skipped|todo)\b.*)$", re.M)
 FAILED_VITEST = re.compile(r"^ *FAIL +(\S+ > .+)$", re.M)
-FAILED_JEST = re.compile(r"^  ● (?!Console$|Test suite failed to run$)(\S.*)$", re.M)
+# jest starts the name with " › " when the describe around the test has an empty name, as in the plugin's http suites.
+FAILED_JEST = re.compile(r"^  ● (?: › )*(?!Console$|Test suite failed to run$)(\S.*)$", re.M)
 
 # One line per test file that ran. jest prints none for a file whose tests were all skipped, vitest counts them.
 FILE_VITEST = re.compile(r"^ ✓ (\S+) \((\d+) tests?(?: \| (\d+) skipped)?\)", re.M)
@@ -157,9 +158,11 @@ def run(spec, mutations, root, summary, title):
     good = True
     for mutation in mutations:
         result, output = mutate(spec, mutation, root, min(MAX_LIMIT, max(MIN_LIMIT, 5 * seconds)))
-        ran = counts(output)[1]
+        failed, ran = counts(output)
         fewer = f" ({ran} of {passed} tests ran)" if result == "SURVIVED" and same and ran < passed else ""
-        report(summary, f"MUT {mutation['name']}", result + fewer, failed_names(output) if result == "KILLED" else ())
+        caught = f" ({failed} of {failed + ran} tests failed)" if result == "KILLED" else ""
+        report(summary, f"MUT {mutation['name']}", result + fewer + caught,
+               failed_names(output) if result == "KILLED" else ())
         if result == "ERROR":
             tail(output)
         good = good and result in ("KILLED", "SURVIVED", "TIMEOUT")
