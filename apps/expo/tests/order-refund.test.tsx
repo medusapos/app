@@ -1519,6 +1519,24 @@ describe('A refund this till could not save', () => {
     expect(send.mock.calls.map(([batch]) => batch[0].id)).toEqual([sent().id, sent().id, sent().id]);
     expect((await refunds.find().exec()).map((doc) => doc.toJSON())).toMatchObject([{ commandId: sent().id, status: 'applied' }]);
   });
+
+  it('the unanswered refund: a refund still out under another command says so, and nothing is sent', async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    render(sheet());
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const confirm = await screen.findByTestId('order-refund-confirm');
+    const held = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    const findOne = vi.spyOn(refunds, 'findOne')
+      .mockReturnValueOnce({ exec: async () => ({ status: held.status, toJSON: () => ({ ...held, commandId: 'cmd-other' }) }) } as never);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getByTestId('order-refund-error').textContent).toBe(REFUND_IN_PROGRESS));
+    findOne.mockRestore();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('Net Payment and refunds on the exact basis (#855)', () => {
