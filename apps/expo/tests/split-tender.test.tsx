@@ -22,7 +22,7 @@ import { confirmOfflineTake, keyIn, pickMethod, take, takeLeg, tenderBalance, te
 import { rememberNoReader } from './store-terminal-answer';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { setParams: vi.fn() }, Stack: { Screen: () => null } }));
 let uses24hourClock: boolean | null;
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock }] }));
 vi.mock('react-native', async (original) => {

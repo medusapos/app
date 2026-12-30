@@ -25,7 +25,7 @@ vi.mock('@tallyui/components', async (original) => {
   return { ...actual, Tender: (props: ComponentProps<typeof Tender>) => { till.backRequest = props.backRequest; return <actual.Tender {...props} />; } };
 });
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
-vi.mock('expo-router', () => ({ usePathname: () => till.path, Redirect: () => null,
+vi.mock('expo-router', () => ({ usePathname: () => till.path, Redirect: () => null, router: { setParams: vi.fn() },
   Stack: { Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => options.headerRight?.() ?? null } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
