@@ -26,7 +26,10 @@ medusaIntegrationTestRunner({
       location = (await db()('stock_location').where({ name: 'Berlin' }).first('id')).id
     })
     async function post(url: string, body: Record<string, unknown> = {}) {
-      const response = await api.post(url, body, { headers })
+      // The client's own error holds its request in a circle, and jest cannot report that from a worker: the whole file then fails without a test name.
+      const response = await api.post(url, body, { headers }).catch((error: { message: string, response?: { data: unknown } }) => {
+        throw new Error(`POST ${url}: ${error.message} ${JSON.stringify(error.response?.data)}`)
+      })
       expect(response.status).toBe(200)
       return response.data
     }
