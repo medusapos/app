@@ -5,7 +5,7 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type CustomerAddress 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
-import { CustomerEditor } from './customer-editor';
+import { CUSTOMER_SAVE_FAILED, CustomerEditor } from './customer-editor';
 
 const { createCustomer, updateCustomer } = vi.hoisted(() => ({ createCustomer: vi.fn(), updateCustomer: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
@@ -622,6 +622,64 @@ describe('CustomerEditor optional details', () => {
     expect(await screen.findByText(BILLING_LOAD_FAILED)).toBeTruthy();
     expect(disabled('customer-add-billing')).toBe(true);
     expect(disabled('customer-add-shipping')).toBe(true);
+  });
+  /** The label of the address field with the focus, if any. */
+  const focusedAddress = () => {
+    const label = document.activeElement?.getAttribute('aria-label') ?? '';
+    return /address|city|state|postal|country/i.test(label) ? label : null;
+  };
+  const press = (testID: string) => {
+    screen.getByTestId(testID).focus();
+    fireEvent.click(screen.getByTestId(testID));
+  };
+  const addCustomer = () => render(<CustomerEditor customer={null} save={vi.fn().mockRejectedValue(new Error('failed'))}
+    onUnauthorized={vi.fn()} optionalDetails />);
+  it('puts the cursor in Address line 1 of the block just added, once', async () => {
+    addCustomer();
+    press('customer-add-billing');
+    expect(focusedAddress()).toBe('Address line 1');
+    input('City').focus();
+    change('City', 'Hull');
+    changeForm('email@example.com', 'nia@example.com');
+    await submit();
+    expect(screen.getByText(CUSTOMER_SAVE_FAILED)).toBeTruthy();
+    expect(focusedAddress()).toBe('City');
+  });
+  it('leaves the cursor out of both blocks when shipping is added as Same as billing', () => {
+    addCustomer();
+    press('customer-add-billing');
+    press('customer-add-shipping');
+    expect(screen.getByText('Same as billing')).toBeTruthy();
+    expect(focusedAddress()).toBeNull();
+    press('customer-shipping-different');
+    expect(input('Shipping address line 1')).toBeTruthy();
+    expect(focusedAddress()).toBeNull();
+  });
+  it('puts the cursor in shipping when it is added alone, and not again after Same as billing and back', () => {
+    addCustomer();
+    press('customer-add-shipping');
+    expect(focusedAddress()).toBe('Shipping address line 1');
+    press('customer-shipping-same');
+    press('customer-shipping-different');
+    expect(input('Shipping address line 1')).toBeTruthy();
+    expect(focusedAddress()).toBeNull();
+    press('customer-add-billing');
+    expect(focusedAddress()).toBe('Address line 1');
+  });
+  it.each([true, false])('does not move the cursor for stored addresses (optionalDetails: %s)', async (optionalDetails) => {
+    const addresses = { billing: stored, shipping: { address1: '2 Dock Rd', city: 'Hull' } };
+    const props = { save: vi.fn(), onUnauthorized: vi.fn(), optionalDetails };
+    const { unmount } = render(<CustomerEditor {...props} customer={{ ...ada, ...addresses }} />);
+    expect(input('Shipping address line 1').value).toBe('2 Dock Rd');
+    expect(focusedAddress()).toBeNull();
+    unmount();
+    const { load, settle } = deferredLoad(addresses);
+    load.mockRejectedValueOnce(new Error('offline'));
+    render(<CustomerEditor {...props} customer={ada} loadAddresses={load} />);
+    press((await screen.findByTestId('customer-addresses-retry')).dataset.testid!);
+    await settle();
+    expect(input('Shipping address line 1').value).toBe('2 Dock Rd');
+    expect(focusedAddress()).toBeNull();
   });
   it('opens both blocks at once without optionalDetails (the cart dialogs)', () => {
     render(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} />);
