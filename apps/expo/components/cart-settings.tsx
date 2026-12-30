@@ -8,7 +8,10 @@ import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, QUICK_DISCOUNT_SLOTS, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
 import { useFrameRail } from '../lib/frame-rail';
+import { useOutboxOrders } from '../lib/outbox-context';
+import { usePrinterProfilesRead } from '../lib/printers';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
+import { drawerPrinter } from '../lib/thermal-printing';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { LabelledSwitch } from './labelled-switch';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -27,6 +30,25 @@ const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={12} x2={21} y2={12} /><Circle cx={16} cy={12} r={2} />
   <Line x1={3} y1={18} x2={21} y2={18} /><Circle cx={8} cy={18} r={2} />
 </>);
+
+// The printer the kick asks (drawerPrinter over this till's printers), so the row never names another one.
+function DrawerPrinterRow({ close }: { close: () => void }) {
+  const orders = useOutboxOrders();
+  const { profiles, reading } = usePrinterProfilesRead(orders);
+  if (!orders || reading) return null;
+  const printer = drawerPrinter(profiles);
+  return <View className="flex-row items-center gap-2 pl-13">
+    {printer
+      ? <View testID="cart-settings-drawer-printer" className="flex-1 flex-row gap-2">
+        <Text className="text-muted-foreground">Drawer</Text><Text className="flex-1">{printer.name}</Text>
+      </View>
+      : <Text testID="cart-settings-drawer-none" className="flex-1 text-sm text-warning-text">Nothing opens until a printer opens the drawer</Text>}
+    <Button variant="outline" size="sm" testID="cart-settings-drawer-setup" onPress={() => {
+      close();
+      void import('expo-router').then(({ router }) => router.push({ pathname: '/settings', params: { section: 'printing' } }));
+    }}><Text>{printer ? 'Change' : 'Set up'}</Text></Button>
+  </View>;
+}
 
 export function CartSettingsButton({ settings, save, reset, printing, phone = false }: ReturnType<typeof useCartSettings> & {
   printing: { settings: PrintingSettings; save: (next: PrintingSettings) => void }; phone?: boolean;
@@ -158,6 +180,12 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         {printing.settings.autoPrintReceipt && !settings.autoShowReceipt && <Text testID="cart-settings-auto-print-hint" className="pl-13 text-sm text-muted-foreground">
           Without a receipt printer, the print dialog opens after each sale.
         </Text>}
+        <View className="flex-row items-center gap-2">
+          <LabelledSwitch testID="cart-settings-open-drawer-on-movement" className="flex-1" checked={settings.openDrawerOnMovement}
+            onCheckedChange={(on) => save({ ...settings, openDrawerOnMovement: on })}>Open the cash drawer for Paid in and Paid out</LabelledSwitch>
+        </View>
+        <Text testID="cart-settings-open-drawer-hint" className="pl-13 text-sm text-muted-foreground">The drawer opens when the cashier confirms.</Text>
+        {settings.openDrawerOnMovement && <DrawerPrinterRow close={() => setOpen(false)} />}
         <Text>Columns</Text>
         {order.map((column) => {
           const moving = drag?.id === column;
