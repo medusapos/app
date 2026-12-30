@@ -13,6 +13,15 @@ export function undoErrorText(error: unknown): string {
   return isCode(message) ? `${failed}.` : `${failed}: ${message}`;
 }
 
+/** Why a count could not start, shown at the foot of the user sheet. */
+export function countErrorText(error: unknown): string {
+  const failed = 'The count could not start';
+  if (error instanceof RegisterSessionRequiredError) return `${failed}: the register isn't open for sales now.`;
+  if (error instanceof RegisterSessionClosedError) return `${failed}: its register session is closed.`;
+  const message = error instanceof Error ? error.message : String(error);
+  return !message || isCode(message) ? `${failed}.` : `${failed}: ${message}`;
+}
+
 /** Why a count's own close failed, shown above TallyUI's Finish closing card. */
 export function closeErrorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);

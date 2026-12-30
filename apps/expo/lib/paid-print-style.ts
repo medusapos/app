@@ -12,6 +12,9 @@ export const PAID_PRINT_CSS = `@media print {
   body:has(${pane}):not(:has([data-print="receipt"])) *:not(:has(${pane})):not(${pane}):not(${pane} *) { display: none !important }
   /* The split's fractional flex-grow would leave the receipt at its screen share even with the summary hidden. */
   [data-testid="paid-layout-start"] { flex-grow: 1 !important }
+  /* The paper has its own margins: the preview's wrapper and its scroller's content drop their screen padding, as in the Orders reprint. */
+  ${pane} > :has(> [data-print="scroll"]) { padding: 0 !important }
+  ${pane} [data-print="scroll"] > * { padding: 0 !important }
   ${RECEIPT_ZOOM_PRINT_RULES}
 }`;
 

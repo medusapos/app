@@ -112,6 +112,35 @@ describe('Settings › Tax', () => {
     expect(screen.getByTestId('settings-tax-rates-none').textContent).toBe('None');
   });
 
+  it('while open follows what is stored for this store, and not for another', async () => {
+    saveCachedSettings(localStorage, baseUrl, withRates);
+    saveCachedPricing(localStorage, baseUrl, pricing);
+    params.section = 'tax';
+    await mount();
+    const next: StoreSettings = { ...held, taxRates: [{ name: 'Standard', rate: 20, isDefault: true }] };
+    await act(async () => {
+      saveCachedSettings(localStorage, 'https://other.test', next);
+      saveCachedPricing(localStorage, 'https://other.test', { ...pricing, pricesIncludeTax: false });
+    });
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('25% · Default');
+    expect(screen.getByTestId('settings-store-prices-include-tax').textContent).toBe('Yes');
+    await act(async () => { saveCachedSettings(localStorage, baseUrl, next); });
+    expect(screen.getByTestId('settings-tax-rate-0').textContent).toBe('20% · Default');
+    expect(screen.queryByTestId('settings-tax-rate-1')).toBeNull();
+    await act(async () => { saveCachedPricing(localStorage, baseUrl, { ...pricing, pricesIncludeTax: false, pricingContext: { ...pricing.pricingContext, region_id: 'reg_dk' } }); });
+    expect(screen.getByTestId('settings-store-prices-include-tax').textContent).toBe('No');
+    expect(screen.getByTestId('settings-store-region').textContent).toBe('Denmark');
+  });
+
+  it('without the stored settings, refused by the browser, stays open and shows —', async () => {
+    const { getItem } = localStorage;
+    vi.stubGlobal('localStorage', { ...localStorage, getItem: (key: string) => { if (/^medusapos\.(settings|pricing)\./.test(key)) throw new Error('Storage refused'); return getItem(key); } });
+    params.section = 'tax';
+    await mount();
+    await act(async () => { saveCachedSettings(localStorage, baseUrl, withRates); });
+    expect(screen.getByTestId('settings-tax-rates-none').textContent).toBe('—');
+  });
+
   it('never shows the publishable key from the cached pricing context', async () => {
     saveCachedSettings(localStorage, baseUrl, withRates);
     saveCachedPricing(localStorage, baseUrl, pricing);

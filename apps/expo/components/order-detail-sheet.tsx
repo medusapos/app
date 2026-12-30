@@ -181,7 +181,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   // Key on the id rather than the order so a live sync-status update keeps the receipt up.
   useEffect(() => { setReprint(initialView === 'receipt' ? 'direct' : false); setTab('view'); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
-    cashRoundings: order?.cashRoundings, resetKey: order?.id });
+    cashRoundings: order?.cashRoundings, resetKey: order?.id, details: refundDetails, onRetryDetails: onRetryRefundDetails });
   const adminNotice = refusal && !refundDetails && !refundsUnread ? REFUND_ADMIN_TEXT[refusal] : undefined;
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
