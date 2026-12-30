@@ -1,0 +1,23 @@
+{
+  "kind": "plugin",
+  "sha": "6a2e9a596339e18b9aa49755f44379a64b556bc4",
+  "suite": "http",
+  "tests": [
+    "refund-goods-returned"
+  ],
+  "perJob": 4,
+  "mutations": [
+    {
+      "name": "same-accepted",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+      "find": "if (uncounted(r)) throw",
+      "replace": "if (r.status === 'edit') throw"
+    },
+    {
+      "name": "counts-units",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+      "find": "r.status === 'edit' || r.status === 'fulfillment'\n",
+      "replace": "r.status === 'edit'\n"
+    }
+  ]
+}
