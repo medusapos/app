@@ -6,7 +6,7 @@ import { createMemoryDisplaySignalling } from '@tallyui/core/server';
 import { PortalHost } from '@tallyui/primitives';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import SettingsScreen from '../app/settings';
+import SettingsScreen from '../components/settings-screen';
 import { CustomerDisplayProvider } from '../lib/customer-display-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { PortalHost } from '@tallyui/primitives';
 import { BackHandler, Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsScreen from '../app/index';
+import ProductsScreen from '../components/sale-screen';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import * as paidHaptic from '../lib/paid-haptic';

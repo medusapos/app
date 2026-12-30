@@ -1,7 +1,8 @@
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { Uniwind } from 'uniwind';
-import { ScaleProvider, type ScaleScopeProps } from '@tallyui/components';
+import { ScaleProvider } from '../lib/first-screen';
+import type { ScaleScopeProps } from '@tallyui/components';
 import { SCALE_VARIABLE_NAMES } from '@tallyui/theme';
 import { defaultStorage } from '../lib/session';
 import { useScaleChoice } from '../lib/scale-choice';

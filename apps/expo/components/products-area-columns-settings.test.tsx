@@ -4,7 +4,7 @@ import type { ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import type { ProductAreaRow } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMN_ORDER, DEFAULT_PRODUCTS_AREA_COLUMNS } from '../lib/products-area-columns';
 

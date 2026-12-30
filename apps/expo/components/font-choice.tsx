@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
-import { FontProvider, RadioGroup, RadioGroupItem, Text } from '@tallyui/components';
+import { FontProvider, RadioGroup, RadioGroupItem, Text } from '../lib/first-screen';
 import { familiesForType, fontFamilyStyle, TYPE_SETS, type ThemeType } from '@tallyui/theme';
 import { defaultStorage } from '../lib/session';
 import { FONT_CHOICES, FONT_LABELS, isFontChoice, loadFontFaces, useFontChoice } from '../lib/font-choice';

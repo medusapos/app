@@ -25,7 +25,7 @@ import { useProductSettings } from '../lib/product-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
-import ProductsAreaScreen from '../app/products';
+import ProductsAreaScreen from '../components/products-screen';
 import { SCAN_TOAST_MS } from '../components/scan-toast';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';

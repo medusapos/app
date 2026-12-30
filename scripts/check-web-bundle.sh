@@ -4,9 +4,9 @@ set -euo pipefail
 export LC_ALL=C
 
 # The bytes of every script index.html loads, so what a till downloads before its first screen; chunks loaded later do
-# not count. Measured 2026-12-29: about 6,130,800 B (the Vercel demo build). A PR that raises this says why; first try
+# not count. Measured 2026-12-29: about 4,286,015 B (CI's plain web export). A PR that raises this says why; first try
 # to load the new code after the first screen.
-MAX_UPFRONT_JS_BYTES=6250000
+MAX_UPFRONT_JS_BYTES=4380000
 dist_dir=$1
 app_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../apps/expo" && pwd)"
 js_count=0
