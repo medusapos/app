@@ -8,6 +8,8 @@ import { saveSession, type Session } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { SignInAgain } from '../components/sign-in-again';
 
+vi.mock('expo-linking', () => ({ openURL: vi.fn() }));
+
 let outbox: ReturnType<typeof useOutboxContext>;
 let session: Session;
 let sequence = 0;
@@ -233,6 +235,29 @@ describe('Sign in again with the real session and outbox', () => {
     if (!moves) return;
     fireEvent.change(document.activeElement!, { target: { value: 'correct' } });
     expect(password.value).toBe('correct');
+  }, 10000);
+
+  it('links a failed connection to the help page until the password is edited, and a wrong password to none', async () => {
+    await pause();
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const password = screen.getByLabelText<HTMLInputElement>('Password');
+    fireEvent.change(password, { target: { value: 'correct' } });
+    fetchStub.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const link = await screen.findByRole('link', { name: 'Learn more' });
+    expect(screen.getByRole('alert').contains(link)).toBe(false);
+    fireEvent.click(link);
+    await waitFor(() => expect(open.mock.calls).toEqual([
+      ['https://medusapos.com/docs/troubleshooting#setup-problems', '_blank', 'noopener,noreferrer']]));
+    open.mockRestore();
+    expect(password.value).toBe('correct');
+    fireEvent.change(password, { target: { value: 'wrong' } });
+    expect([screen.queryByTestId('login-error-help'), screen.queryByRole('alert')]).toEqual([null, null]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Incorrect email or password.');
+    expect(screen.queryByTestId('login-error-help')).toBeNull();
   }, 10000);
 
   it('submits with Enter, but not with an empty password or while signing in', async () => {
