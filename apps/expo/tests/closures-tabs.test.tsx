@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
 import ReportsScreen from '../components/reports-screen';
+import { ClosuresTabs } from '../components/closures-tabs';
 import { closureContext } from '../components/register-close';
 import { rememberApprover } from '../lib/approval';
 import { rememberCashierName } from '../lib/cashiers';
@@ -47,6 +48,20 @@ const session = { id: 's1', register_id: 'register-1', status: 'open', opened_at
 let n = 0;
 let baseUrl: string;
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+// react-native-web keeps the class names off the DOM in jsdom, so they are read from the component.
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+function classes(node: Element) {
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  const current = host.alternate && host.alternate.memoizedProps === props ? host.alternate : host;
+  for (let fiber = current.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    const value = fiber.memoizedProps?.className;
+    if (value) return value.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(async () => {
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   baseUrl = `https://closures-tabs-${++n}.test`;
@@ -102,11 +117,39 @@ const follows = (first: HTMLElement, second: HTMLElement) =>
   !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('Closures tabs and the open session row', () => {
+  it('draws only the chosen tab as chosen, and reports a press on another tab once', () => {
+    const onChange = vi.fn();
+    const ids = ['all', 'open', 'closed'] as const;
+    const view = render(<ClosuresTabs value="all" onChange={onChange} count={2} />);
+    const list = screen.getByRole('tablist', { name: 'Sessions' });
+    expect(within(list).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All', 'Open', 'Closed']);
+    expect(classes(list)).toContain('w-auto');
+    expect(classes(list)).not.toContain('w-full');
+    expect(within(screen.getByTestId('closures-tabs')).getByTestId('closures-count').textContent).toBe('2 sessions');
+    expect(within(list).queryByTestId('closures-count')).toBeNull();
+    for (const [index, chosen] of ids.entries()) {
+      view.rerender(<ClosuresTabs value={chosen} onChange={onChange} count={2} />);
+      for (const id of ids) {
+        const tab = screen.getByTestId(`closures-tab-${id}`);
+        expect(tab.getAttribute('aria-selected')).toBe(String(id === chosen));
+        expect(classes(tab).includes('border-primary')).toBe(id === chosen);
+        expect(classes(tab)).toEqual(expect.arrayContaining(['flex-none', 'min-h-11']));
+        expect(classes(tab)).not.toContain('flex-1');
+      }
+      onChange.mockClear();
+      fireEvent.click(screen.getByTestId(`closures-tab-${chosen}`));
+      expect(onChange).not.toHaveBeenCalled();
+      const other = ids[(index + 1) % 3];
+      fireEvent.click(screen.getByTestId(`closures-tab-${other}`));
+      expect(onChange.mock.calls).toEqual([[other]]);
+    }
+  });
+
   it('All lists the open session under Today, ahead of today\'s closures, and counts both', async () => {
     await registerCollections(store.orders).closures.insert(closure());
     await mountClosures();
     const row = await screen.findByTestId('closure-row-c1');
-    expect(screen.getByTestId('closures-tab-all').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('closures-tab-all').getAttribute('aria-selected')).toBe('true');
     const table = screen.getByTestId('closures-table');
     const open = within(table).getByTestId('closures-open-session');
     expect(follows(within(table).getByTestId(`closures-table-day-${localDay(new Date())}`), open)).toBe(true);
@@ -176,7 +219,7 @@ describe('Closures tabs and the open session row', () => {
     fireEvent.click(screen.getByTestId('closures-tab-open'));
     await waitFor(() => expect(screen.queryByTestId('closure-row-c1')).toBeNull());
     expect(screen.getByTestId('closures-open-session')).toBeTruthy();
-    expect(screen.getByTestId('closures-tab-open').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('closures-tab-open').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByTestId('closures-export')).toBeNull();
     expect(screen.queryByTestId('earlier-closures-heading')).toBeNull();
     expect(screen.queryByTestId('earlier-closures-table')).toBeNull();
