@@ -1,19 +1,29 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect, type ReactNode } from 'react';
+import { Portal } from '@tallyui/primitives';
 import RootLayout from '../app/_layout';
 
 let pathname: string;
-vi.mock('expo-router', () => ({ usePathname: () => pathname, Slot: () => <div data-testid="slot" />, Stack: () => null }));
-vi.mock('../lib/session-context', () => ({ SessionProvider: () => <div data-testid="session-provider" /> }));
+// What the display's screen and the till's app draw, and how often each mounted.
+const app = vi.hoisted(() => ({ broken: false, mounts: vi.fn() }));
+function App({ testID }: { testID: string }) {
+  if (app.broken) throw new Error('no rate');
+  useEffect(() => { app.mounts(testID); }, [testID]);
+  return <div data-testid={testID} />;
+}
+vi.mock('expo-router', () => ({ usePathname: () => pathname, Slot: () => <App testID="slot" />, Stack: () => null }));
+vi.mock('../lib/session-context', () => ({ SessionProvider: ({ children }: { children: ReactNode }) => <div data-testid="session-provider">{children}</div>,
+  useSession: () => ({ session: null }) }));
+vi.mock('../components/live-tab-gate', () => ({ LiveTabGate: () => <App testID="till" /> }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: () => null, useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }) }));
 vi.mock('@tallyui/components', async (importOriginal) => ({
   ...await importOriginal<typeof import('@tallyui/components')>(),
   SheetInsetProvider: ({ bottom, children }: { bottom: number; children: ReactNode }) => <div data-testid="sheet-inset" data-bottom={bottom}>{children}</div>,
 }));
-vi.mock('uniwind', () => ({ Uniwind: { setTheme: vi.fn() } }));
+vi.mock('uniwind', () => ({ Uniwind: { setTheme: vi.fn() }, useCSSVariable: () => undefined }));
 vi.mock('../components/clear-local-data', async () => ({ ClearLocalDataGate: (await import('react')).Fragment }));
 vi.mock('../components/font-choice', async () => ({ AppFontProvider: (await import('react')).Fragment }));
 vi.mock('../components/app-frame', () => ({ AppFrame: () => null }));
@@ -23,7 +33,19 @@ vi.mock('../components/store-refused', () => ({ OutboxStrip: () => null }));
 vi.mock('../lib/outbox-context', () => ({ OutboxProvider: () => null }));
 vi.mock('../lib/customer-display-context', () => ({ CustomerDisplayProvider: () => null }));
 
-afterEach(cleanup);
+let error: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  app.broken = false;
+  app.mounts.mockClear();
+  error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  cleanup();
+  // Only React's own report of a caught error and the log's console line.
+  const others = error.mock.calls.filter((call: unknown[]) => !String(call[2]).startsWith('The above error occurred') && !String(call[0]).startsWith('[screen] '));
+  vi.restoreAllMocks();
+  expect(others).toEqual([]);
+});
 
 it('RL-1: /display renders the route slot outside the till session', () => {
   pathname = '/display';
@@ -45,4 +67,27 @@ it('RL-3: phone sheets are told how much of the bottom edge the device keeps', (
   const inset = screen.getByTestId('sheet-inset');
   expect(inset.getAttribute('data-bottom')).toBe('34');
   expect(inset.contains(screen.getByTestId('session-provider'))).toBe(true);
+});
+
+describe.each([['/', 'till', 'no rate'], ['/display', 'slot', undefined]])('something throws on %s', (path, testID, reason) => {
+  const Dialog = () => { throw new Error('no rate'); };
+
+  it('a dialog: its card covers the window, and the app stays mounted', () => {
+    pathname = path;
+    render(<><RootLayout /><Portal name="dialog"><Dialog /></Portal></>);
+    expect(screen.getByTestId('crash-cover').contains(screen.getByTestId('crash'))).toBe(true);
+    expect(screen.queryByTestId('crash-reason')?.textContent).toBe(reason);
+    expect(screen.getByTestId(testID)).toBeTruthy();
+    expect(app.mounts.mock.calls).toEqual([[testID]]);
+  });
+
+  it('the app itself: the last boundary shows the card', () => {
+    pathname = path;
+    app.broken = true;
+    render(<RootLayout />);
+    expect(screen.getByTestId('crash')).toBeTruthy();
+    expect(screen.queryByTestId('crash-cover')).toBeNull();
+    expect(screen.queryByTestId('crash-reason')?.textContent).toBe(reason);
+    expect(screen.queryByTestId(testID)).toBeNull();
+  });
 });
