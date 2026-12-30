@@ -1939,8 +1939,8 @@ medusaIntegrationTestRunner({
 
     it('L9: a cancelled fulfillment of a line Medusa keeps no stock of does not stop the refund', async () => {
       const sale = await twoLines('B'), lineId = sale.secondLine!, start = await stock()
-      const item = await stop(sale, refund({ ...sale, lineId }, 1, 1000)), [id] = await fulfillments(sale)
-      await cancelFulfillment(sale, id)
+      const item = await stop(sale, refund({ ...sale, lineId }, 1, 1000))
+      for (const id of await fulfillments(sale)) await cancelFulfillment(sale, id)
       expect(await stock()).toBe(start + 3) // The other line's units: not part of this refund.
       await fulfill(sale, 1, lineId, 0) // Medusa takes back only fulfilled units.
       await applied(sale, item, 0)
