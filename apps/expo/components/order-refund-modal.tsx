@@ -14,7 +14,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 import { useOverlayStep } from '../lib/use-address-step';
 import { useStoreOffline } from './offline-mark';
-import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
+import { outcomeMessage, REFUND_IN_PROGRESS, REFUND_NOT_SAVED } from './order-refund-dialog';
 import { PanelClose } from './panel-close';
 
 const NOT_READY = 'Open the register to refund';
@@ -85,7 +85,8 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
       onUnanswered(outcome.kind === 'needs_admin' ? '' : outcomeMessage(outcome), record);
     } catch (error) {
       if (error instanceof RefundAnswerPendingError) return onUnanswered(REFUND_IN_PROGRESS, error.record);
-      setMessage(error instanceof Error ? error.message : String(error));
+      console.warn('Could not save the refund:', error);
+      setMessage(REFUND_NOT_SAVED);
     } finally {
       inFlight.current = false;
     }
