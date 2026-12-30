@@ -1,6 +1,6 @@
 import type { SalesFilters } from '@tallyui/components';
 import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, saleFigures, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, formatClosureDate, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, saleFigures, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { COUPON_DATE_PRESET_LABELS } from './coupon-filters';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
@@ -284,6 +284,19 @@ export function historyTableRow(entry: ClosureHistoryEntry, registerName: string
       ? Object.keys(entry.counted).reduce((total, key) => total + (expected[key] ?? 0), 0) : null,
     varianceMinor: entry.counted && variance ? closureVarianceMinor({ variance }) : null,
   };
+}
+
+/** The line under an opened closure's title, as v2's heading: store · register · when · who, without the unknown parts. */
+export function closurePanelLine(row: Pick<ClosureTableRow, 'openedAt' | 'closedAt' | 'registerName' | 'cashierName'>,
+  storeName: string, ctx: ClosureContext): string {
+  // formatClosureDate throws on a time it can't read and gives empty text for a missing one.
+  const read = (value: string) => { try { return formatClosureDate(value, ctx); } catch { return null; } };
+  const opened = read(row.openedAt), closed = read(row.closedAt);
+  const onDay = closed?.time ? `${closed.weekday_short} ${Number(closed.day)} ${closed.month_short}` : '';
+  const span = !closed?.time ? '' : !opened?.time ? `${onDay} ${closed.time}`
+    : opened.date_ymd === closed.date_ymd ? `${onDay} ${opened.time}–${closed.time}`
+    : `${opened.date} ${opened.time} → ${closed.date} ${closed.time}`;
+  return [storeName, row.registerName, span, row.cashierName].filter((part) => part && part !== '—').join(' · ');
 }
 
 export function varianceLabel(varianceMinor: number, ctx: Pick<ClosureContext, 'formatMoney' | 'exponent'>): string {
