@@ -1,0 +1,109 @@
+{
+ "kind": "app",
+ "sha": "ac9e12ab4cd5ed2ddbdd8fa33ab4f8975857079a",
+ "tests": [
+  "apps/expo/lib/order-customer-search.test.ts",
+  "apps/expo/tests/orders-store-wide.test.tsx",
+  "apps/expo/tests/area-state-screens.test.tsx",
+  "apps/expo/tests/till-reopen-money.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cf-guest-off",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "const guests = guest && matchesWords(needle, [GUEST_CUSTOMER.label]) ? [GUEST_CUSTOMER] : [];",
+   "replace": "const guests: CustomerOption[] = guest && Math.random() > 2 ? [GUEST_CUSTOMER] : [];"
+  },
+  {
+   "name": "cf-guest-any-text",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "const guests = guest && matchesWords(needle, [GUEST_CUSTOMER.label]) ? [GUEST_CUSTOMER] : [];",
+   "replace": "const guests = guest ? [GUEST_CUSTOMER] : [];"
+  },
+  {
+   "name": "cf-guest-any-store",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "const guests = guest && matchesWords(needle, [GUEST_CUSTOMER.label]) ? [GUEST_CUSTOMER] : [];",
+   "replace": "const guests = matchesWords(needle, [GUEST_CUSTOMER.label]) ? [GUEST_CUSTOMER] : [];"
+  },
+  {
+   "name": "cf-guest-last",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "for (const option of [...guests, ...(needle && found ? found : []), ...matches, ...more, ...(picked ? [picked] : [])]) {",
+   "replace": "for (const option of [...(needle && found ? found : []), ...matches, ...more, ...(picked ? [picked] : []), ...guests]) {"
+  },
+  {
+   "name": "cf-no-first-read",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || Math.random() < 2 || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-reads-with-customers",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-reads-before-guest-fill",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1\n      || asked.current || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-never-after-guest-search",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || guest\n      || asked.current || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-asks-again-after-failure",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-asks-again-after-none",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current) return;"
+  },
+  {
+   "name": "cf-page-one-twice",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "if (!onEndReached || !noCustomers || query.trim() || nextPage.current !== 1 || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;",
+   "replace": "if (!onEndReached || !noCustomers || query.trim() || (guest && !typed.current)\n      || asked.current || noneFor.current === context) return;"
+  },
+  {
+   "name": "cf-asked-never-reset",
+   "file": "apps/expo/lib/order-customer-search.ts",
+   "find": "    asked.current = false;\n",
+   "replace": ""
+  },
+  {
+   "name": "cf-before-orders",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "ordersRead && !local.customer.length",
+   "replace": "!local.customer.length"
+  },
+  {
+   "name": "cf-not-after-failed-orders",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "(store.loaded || store.failure !== null)",
+   "replace": "store.loaded"
+  },
+  {
+   "name": "cf-refused-counts",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "!store.refused && (store.loaded",
+   "replace": "(store.loaded"
+  },
+  {
+   "name": "cf-picked-ignored",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "!local.customer.length && !pickedCustomer",
+   "replace": "!local.customer.length"
+  }
+ ]
+}

@@ -1,0 +1,144 @@
+{
+ "kind": "app",
+ "sha": "5e6645e56ab10417a969220e6566ecddca684015",
+ "tests": [
+  "apps/expo/lib/cart-settings.test.ts",
+  "apps/expo/tests/products-screen.test.tsx",
+  "apps/expo/tests/register-movement-toast.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "md-default-on",
+   "file": "apps/expo/lib/cart-settings.ts",
+   "find": "openDrawerOnMovement: false,",
+   "replace": "openDrawerOnMovement: true,"
+  },
+  {
+   "name": "md-invalid-kept",
+   "file": "apps/expo/lib/cart-settings.ts",
+   "find": "openDrawerOnMovement: typeof openDrawerOnMovement === 'boolean' ? openDrawerOnMovement : DEFAULT_CART_SETTINGS.openDrawerOnMovement,",
+   "replace": "openDrawerOnMovement: openDrawerOnMovement as boolean,"
+  },
+  {
+   "name": "md-save-unchecked",
+   "file": "apps/expo/lib/cart-settings.ts",
+   "find": "if (typeof settings.openDrawerOnMovement !== 'boolean') throw",
+   "replace": "if (Math.random() > 2) throw"
+  },
+  {
+   "name": "md-row-first-printer",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "const printer = drawerPrinter(profiles);",
+   "replace": "const printer = profiles[0];"
+  },
+  {
+   "name": "md-row-before-read",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "if (!orders || reading) return null;",
+   "replace": "if (!orders) return null;"
+  },
+  {
+   "name": "md-row-always",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "{settings.openDrawerOnMovement && <DrawerPrinterRow",
+   "replace": "{<DrawerPrinterRow"
+  },
+  {
+   "name": "md-sheet-stays",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "      close();\n      void import('expo-router')",
+   "replace": "      void import('expo-router')"
+  },
+  {
+   "name": "md-no-sale-kicks",
+   "file": "apps/expo/components/register.tsx",
+   "find": "(input.type === 'paid_in' || input.type === 'paid_out') && signedIn",
+   "replace": "signedIn"
+  },
+  {
+   "name": "md-only-paid-in",
+   "file": "apps/expo/components/register.tsx",
+   "find": "(input.type === 'paid_in' || input.type === 'paid_out') && signedIn",
+   "replace": "input.type === 'paid_in' && signedIn"
+  },
+  {
+   "name": "md-setting-ignored",
+   "file": "apps/expo/components/register.tsx",
+   "find": "signedIn.email).openDrawerOnMovement) {",
+   "replace": "signedIn.email)) {"
+  },
+  {
+   "name": "md-store-setting",
+   "file": "apps/expo/components/register.tsx",
+   "find": "loadCartSettings(heldSettings, signedIn.baseUrl, signedIn.email)",
+   "replace": "loadCartSettings(heldSettings, signedIn.baseUrl)"
+  },
+  {
+   "name": "md-awaited",
+   "file": "apps/expo/components/register.tsx",
+   "find": "void openDrawer(row.id, text,",
+   "replace": "await openDrawer(row.id, text,"
+  },
+  {
+   "name": "md-panel-undo-bare",
+   "file": "apps/expo/components/register.tsx",
+   "find": "...register.actions, voidMovement,",
+   "replace": "...register.actions,"
+  },
+  {
+   "name": "md-opened-without-start",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (started) setToast(",
+   "replace": "setToast("
+  },
+  {
+   "name": "md-opened-anywhere",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "setToast(current => current?.id === id ? { id, text: `${text} · drawer opened` } : current)",
+   "replace": "setToast({ id, text: `${text} · drawer opened` })"
+  },
+  {
+   "name": "md-failed-after-undo",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (latest.current === id) latest.current = null;",
+   "replace": ""
+  },
+  {
+   "name": "md-failed-over-newer",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (latest.current === id && pending.current !== id) {",
+   "replace": "if (latest.current !== null && pending.current !== id) {"
+  },
+  {
+   "name": "md-failed-while-undoing",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (latest.current === id && pending.current !== id) {",
+   "replace": "if (latest.current === id) {"
+  },
+  {
+   "name": "md-failed-only-when-shown",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "setToast({ id, text: `${text} · the drawer did not open`, retry: () => { void openDrawer(id, text, kick); } });",
+   "replace": "setToast(current => current?.id === id ? { id, text: `${text} · the drawer did not open`, retry: () => { void openDrawer(id, text, kick); } } : current);"
+  },
+  {
+   "name": "md-warning-times-out",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (!toast || toast.retry) return;",
+   "replace": "if (!toast) return;"
+  },
+  {
+   "name": "md-double-try",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (kicking.current === id) return;",
+   "replace": ""
+  },
+  {
+   "name": "md-one-try-only",
+   "file": "apps/expo/components/movement-toast.tsx",
+   "find": "if (kicking.current === id) kicking.current = null;",
+   "replace": ""
+  }
+ ]
+}

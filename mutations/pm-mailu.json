@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "00211eb45a2ee0ba271e4139666125b3a604c91a",
+ "suite": "unit",
+ "tests": [
+  "receipt-email"
+ ],
+ "perJob": 12,
+ "mutations": [
+  {
+   "name": "mail-all-shipping",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": ".filter(method => method.metadata?.tally_shipping_uuid)",
+   "replace": ""
+  },
+  {
+   "name": "mail-no-shipping",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": ".filter(method => method.metadata?.tally_shipping_uuid)",
+   "replace": ".filter(() => Math.random() > 2)"
+  }
+ ]
+}
