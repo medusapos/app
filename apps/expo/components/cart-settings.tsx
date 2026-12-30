@@ -83,6 +83,9 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
     reset(); setEditing(null); setError(null);
     printing.save({ ...printing.settings, autoPrintReceipt: DEFAULT_PRINTING_SETTINGS.autoPrintReceipt });
   }
+  const message = error ? <Text className="text-destructive" accessibilityRole="alert">{error}</Text> : null;
+  // On web the open key's popover covers the space under the row, so the message goes inside it.
+  const messageInPopover = Platform.OS === 'web' && editing !== null;
   return <>
     <IconButton testID="cart-settings-button" accessibilityLabel="Cart settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>
@@ -147,8 +150,9 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
             return <Popover key={i} open={editing === i} onOpenChange={(next) => next ? edit(i) : commit()}>
               <PopoverTrigger asChild role="presentation" ref={trigger}>{cell}</PopoverTrigger>
               {/* No bottom sheet on a phone: it takes the focus, and the field's blur commits the edit. */}
-              <PopoverContent sheet={false} focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); setError(null); }}
+              <PopoverContent className="gap-2" sheet={false} focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); setError(null); }}
                 onPointerDown={(event) => event.preventDefault()} {...{ onMouseDown: (event: React.MouseEvent) => event.preventDefault() }}>
+                {message}
                 <Keypad face="cell" testID="cart-settings-discount-keypad" onPress={pressDigitKey}
                   rows={[...DIGIT_ROWS, [{ name: 'backspace', label: 'Backspace', icon: BackspaceIcon },
                     { name: '0', label: '0' }, { name: 'done', label: 'Done', icon: CheckIcon }]]} />
@@ -158,7 +162,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         </View>
         <Text testID="cart-settings-discounts-help" className="text-muted-foreground">{settings.quickDiscounts.length === 0
           ? 'No quick keys. The price keypad shows the digits only.' : 'As the cashier sees them on the price keypad. Tap a key to change it.'}</Text>
-        {error ? <Text className="text-destructive" accessibilityRole="alert">{error}</Text> : null}
+        {messageInPopover ? null : message}
         <View className="flex-row items-center gap-2">
           <LabelledSwitch testID="cart-settings-complete-on-paid" checked={settings.completeOnPaid}
             onCheckedChange={(on) => save({ ...settings, completeOnPaid: on })}>Complete sale when paid</LabelledSwitch>

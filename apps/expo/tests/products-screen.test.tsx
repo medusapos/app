@@ -2077,6 +2077,28 @@ describe('ProductsScreen cart settings', () => {
       expect(saved()).toEqual([10, 12, 15]);
     });
 
+    it.each([['a double', ['1', '0'], DOUBLE], ['101', ['1', '0', '1'], 'Enter a whole percentage above 0 and up to 100']])(
+      'shows the refusal of %s above the open keypad, then under the row once the key is left', async (_, digits, text) => {
+        await openSettings();
+        mouse(key(1)); pad(...digits);
+        const keypad = screen.getByTestId('cart-settings-discount-keypad');
+        const popover = keypad.closest('[role="dialog"]')!;
+        expect(popover.contains(screen.getByTestId('cart-settings-discounts'))).toBe(false);
+        pad('done');
+        // getByRole fails on a second alert.
+        const inside = screen.getByRole('alert');
+        expect(inside.textContent).toBe(text);
+        expect(popover.contains(inside)).toBe(true);
+        expect(inside.nextElementSibling).toBe(keypad);
+        expect(screen.getByTestId('cart-settings-discount-keypad')).toBe(keypad);
+        expect(document.activeElement).toBe(field(1));
+        mouse(screen.getByTestId('cart-settings-discounts-help'));
+        expect(screen.queryByTestId('cart-settings-discount-keypad')).toBeNull();
+        const under = screen.getByRole('alert');
+        expect(under.textContent).toBe(text);
+        expect(under.previousElementSibling).toBe(screen.getByTestId('cart-settings-discounts-help'));
+      });
+
     it('keeps the key open and focused after Enter with a double', async () => {
       const setItem = await openSettings();
       mouse(key(1));
