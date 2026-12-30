@@ -4609,7 +4609,7 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
     const id = `product-edit-${field}-v1`;
     const line = (name: string) => screen.queryByTestId(`product-edit-${price ? '' : 'stock-'}${name}-v1`);
     const amount = (value: number) => ({ basePrice: { amount: value * 100, currency: 'EUR', taxInclusive: false } });
-    const [row, store] = price ? ['€5.00', '6.00'] : ['5', '6'];
+    const [row, store, shown] = price ? ['€5.00', '6.00', '€6.00'] : ['5', '6', '6'];
     const start = async (options: Parameters<typeof setUp>[0] = {}) => {
       const made = setUp(options);
       const { productEdit, fetchMock, catalogue } = made;
@@ -4653,7 +4653,7 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
         else if (end === 'no key') press(`${id}-done`);
         else for (const key of [...'4006381333931', 'Enter']) fireEvent.keyDown(document, { key });
       });
-      expect(cell.value).toBe(store);
+      expect(cell.value).toBe(shown);
       expect(sent()).toEqual([]);
       expect(line('error')).toBeNull();
     });
@@ -4714,7 +4714,7 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       await answer(false);
       const other = screen.getByTestId(`product-edit-${price ? 'stockOnHand' : 'basePrice'}-v1`);
       await enterCell(other);
-      expect(screen.getByTestId(id).textContent).toBe(store);
+      expect(screen.getByTestId(id).textContent).toBe(shown);
       await leaveCell(other);
       expect(sent()).toEqual([]);
     });
