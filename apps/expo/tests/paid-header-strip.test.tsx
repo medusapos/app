@@ -32,7 +32,7 @@ vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connect
 vi.mock('../lib/receipt-pdf', async (original) => ({
   ...await original<typeof import('../lib/receipt-pdf')>(), downloadReceiptPdf: vi.fn(async () => {}),
 }));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { setParams: vi.fn() },
   Stack: { Screen: ({ options }: { options: { title: string; headerShown: boolean; headerRight: () => ReactNode } }) =>
     <header data-testid="header" data-title={options.title} data-header-shown={options.headerShown}>
       {options.headerShown && options.headerRight()}
