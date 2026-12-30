@@ -50,7 +50,9 @@ it('shows Needs attention when this hour had failed requests', async () => {
 
 it('shows Needs attention when readiness warns', async () => {
   await mount([bucket(0, 3)], true);
-  expect(screen.getByTestId('performance-status').textContent).toBe('⚠ Needs attention');
+  const line = screen.getByTestId('performance-status-line');
+  expect(line.textContent).toBe('⚠ Needs attention');
+  expect(line.querySelector('svg')).toBeNull();
 });
 
 it('the status mark and word share one non-shrinking group that the summary wraps below', async () => {

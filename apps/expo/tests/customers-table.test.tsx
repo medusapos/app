@@ -105,6 +105,23 @@ describe('CustomersTable', () => {
     }
   });
 
+  it.each([
+    { width: 768, shares: ['1', '1.5', '1.5', '1.5', '1.4', '1.4', '1.6'] },
+    { width: 1023, shares: ['1', '1.5', '1.5', '1.5', '1.4', '1.4', '1.6'] },
+    { width: 1024, shares: ['1', '1', '1', '2', '2', '2', '1'] },
+  ])('shares the free width at $width px, with names and the date on one line', ({ width, shares }) => {
+    setWindowWidth(width, 1024);
+    render(<CustomersTable customers={[{ ...ada, createdAt: '2026-10-06T10:00:00Z' }]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }} />);
+    const cells = ['id', 'first', 'last', 'email', 'billing', 'shipping', 'created'].map((id) => screen.getByTestId(`customer-cell-ada-${id}`));
+    expect(screen.getAllByRole('columnheader').slice(1).map((head) => head.style.flexGrow)).toEqual(shares);
+    expect(cells.map((cell) => cell.style.flexGrow)).toEqual(shares);
+    for (const cell of [cells[1]!, cells[2]!, cells[6]!]) {
+      expect(cell.textContent).not.toBe('');
+      expect(getComputedStyle(cell.firstElementChild!).whiteSpace).toBe('nowrap');
+      expect(getComputedStyle(cell.firstElementChild!).textOverflow).toBe('ellipsis');
+    }
+  });
+
   it('keeps the sort arrow outside the clamped label', () => {
     render(<CustomersTable customers={[ada]} />);
     const head = sortHeader('createdAt');
