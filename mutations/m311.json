@@ -1,0 +1,54 @@
+{
+ "kind": "app",
+ "sha": "3c370247583f463957fbfbdc368774d67c7502db",
+ "tests": [
+  "apps/expo/lib/login-errors.test.ts",
+  "apps/expo/tests/login-session-expired.test.tsx",
+  "apps/expo/tests/sign-in-again.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "lh-password-link",
+   "file": "apps/expo/lib/login-errors.ts",
+   "find": "invalid_credentials: null",
+   "replace": "invalid_credentials: SETUP_PROBLEMS_URL"
+  },
+  {
+   "name": "lh-access-section",
+   "file": "apps/expo/lib/login-errors.ts",
+   "find": "${TROUBLESHOOTING_URL}#this-account-cant-use-the-pos",
+   "replace": "${TROUBLESHOOTING_URL}#setup-problems"
+  },
+  {
+   "name": "lh-no-link",
+   "file": "apps/expo/components/login-error.tsx",
+   "find": "{help ? <Pressable",
+   "replace": "{help && Math.random() > 2 ? <Pressable"
+  },
+  {
+   "name": "lh-wrong-page",
+   "file": "apps/expo/components/login-error.tsx",
+   "find": "openFeedbackUrl(url))",
+   "replace": "openFeedbackUrl(url.split('#')[0]!))"
+  },
+  {
+   "name": "lh-unknown-code",
+   "file": "apps/expo/lib/login-errors.ts",
+   "find": "error instanceof LoginError ? error.code : 'server_error'",
+   "replace": "error instanceof LoginError ? error.code : 'unreachable'"
+  },
+  {
+   "name": "lh-stays-login",
+   "file": "apps/expo/app/login.tsx",
+   "find": "onChangeText={(value) => { setPassword(value); setError(null); }}",
+   "replace": "onChangeText={(value) => { setPassword(value); }}"
+  },
+  {
+   "name": "lh-stays-again",
+   "file": "apps/expo/components/sign-in-again.tsx",
+   "find": "onChangeText={(value) => { setPassword(value); setError(null); }}",
+   "replace": "onChangeText={(value) => { setPassword(value); }}"
+  }
+ ]
+}
