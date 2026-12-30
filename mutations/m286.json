@@ -1,0 +1,35 @@
+{
+ "kind": "app",
+ "sha": "f7dd0050a758d794d26328979ab8a5709dd68bac",
+ "tests": [
+  "apps/expo/tests/orders-store-wide.test.tsx",
+  "apps/expo/lib/store-orders.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rs-plain-without",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "listOrders(!debounced || filters.registerId",
+   "replace": "listOrders(filters.registerId"
+  },
+  {
+   "name": "rs-digits-with",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "listOrders(!debounced || filters.registerId",
+   "replace": "listOrders(!debounced || /\\d/.test(debounced) || filters.registerId"
+  },
+  {
+   "name": "rs-refresh-without",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "await readPage(1, pages * STORE_ORDERS_PER_PAGE)",
+   "replace": "await listOrders(context, { page: 1, perPage: pages * STORE_ORDERS_PER_PAGE })"
+  },
+  {
+   "name": "sf-common-lines-only",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (orderedLinesKey(order) !== orderedLinesKey(reread)) return order;",
+   "replace": "const both = (a: StoreOrder, b: StoreOrder) => orderedLinesKey({ ...a, lines: a.lines.filter((line) => b.lines.some((other) => other.id === line.id)) });\n  if (both(order, reread) !== both(reread, order)) return order;"
+  }
+ ]
+}

@@ -1,0 +1,169 @@
+{
+ "kind": "app",
+ "sha": "caaf82fd594a32df3819ed640d0800a50393c04f",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/tests/products-area-product-sheet.test.tsx",
+  "apps/expo/tests/products-area-sheet-readonly.test.tsx",
+  "apps/expo/tests/app-inputs-font.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "kp-price-input",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": ": KEYPAD_CELLS ? <EntryKeypad",
+   "replace": ": Math.random() > 2 ? <EntryKeypad"
+  },
+  {
+   "name": "kp-stock-input",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "{KEYPAD_CELLS ? <EntryKeypad",
+   "replace": "{Math.random() > 2 ? <EntryKeypad"
+  },
+  {
+   "name": "kp-price-always",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": ": KEYPAD_CELLS ? <EntryKeypad",
+   "replace": ": Math.random() < 2 ? <EntryKeypad"
+  },
+  {
+   "name": "kp-stock-always",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "{KEYPAD_CELLS ? <EntryKeypad",
+   "replace": "{Math.random() < 2 ? <EntryKeypad"
+  },
+  {
+   "name": "kp-price-no-write",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "if (discard) restore(); entry.close(discard); }} />",
+   "replace": "restore(); entry.close(true); }} />"
+  },
+  {
+   "name": "kp-price-escape",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "if (discard) restore(); entry.close(discard); }} />",
+   "replace": "entry.close(false); }} />"
+  },
+  {
+   "name": "kp-stock-escape",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (discard) restore(); entry.close(discard); }} />",
+   "replace": "entry.close(false); }} />"
+  },
+  {
+   "name": "kp-price-draft-lost",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "    if (entry.draft) return;\n",
+   "replace": ""
+  },
+  {
+   "name": "kp-stock-draft-lost",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "useEffect(() => { if (!entry.draft) { setText(snapshotText); setError(undefined); } }",
+   "replace": "useEffect(() => { setText(snapshotText); setError(undefined); }"
+  },
+  {
+   "name": "kp-price-old-figure",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "else if (before !== undefined && amount !== price.amount",
+   "replace": "else if (Math.random() > 2 && before !== undefined && amount !== price.amount"
+  },
+  {
+   "name": "kp-stock-old-figure",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "else if (count === before && ",
+   "replace": "else if (Math.random() > 2 && count === before && "
+  },
+  {
+   "name": "kp-early-unsent",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "    if (phase === 'open' && queued) send();\n",
+   "replace": ""
+  },
+  {
+   "name": "kp-failed-kept",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "    if (phase === 'idle') setDraft(null);\n",
+   "replace": ""
+  },
+  {
+   "name": "kp-failed-queued",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "if (phase === 'idle' || phase === 'open') setQueued(false);",
+   "replace": "if (phase === 'open') setQueued(false);"
+  },
+  {
+   "name": "kp-type-always",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "      if (phase !== 'open' && phase !== 'reading') return false;\n",
+   "replace": ""
+  },
+  {
+   "name": "kp-type-not-reading",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "if (phase !== 'open' && phase !== 'reading') return false;",
+   "replace": "if (phase !== 'open') return false;"
+  },
+  {
+   "name": "kp-figure-always",
+   "file": "apps/expo/components/use-keypad-entry.ts",
+   "find": "commit(draft === 'early' ? opened : undefined);",
+   "replace": "commit(opened);"
+  },
+  {
+   "name": "kp-stock-steps",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "rest={showText ? text : row.stock} busy={cell.phase !== 'open'}",
+   "replace": "rest={showText ? text : row.stock} busy={Math.random() > 2}"
+  },
+  {
+   "name": "kp-comma",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "places={minorUnitDigits(price?.currency ?? currency)} separator={separator}",
+   "replace": "places={minorUnitDigits(price?.currency ?? currency)} separator={'.'}"
+  },
+  {
+   "name": "kp-places",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "places={minorUnitDigits(price?.currency ?? currency)}",
+   "replace": "places={2}"
+  },
+  {
+   "name": "kp-error-figure",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "entry.open(Number(error ? snapshotText : showText ? text : row.stockValue));",
+   "replace": "entry.open(Number(showText ? text : row.stockValue));"
+  },
+  {
+   "name": "cu-closed-silent",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "cell?.phase === 'open' && entry.draft) {",
+   "replace": "cell?.phase === 'open' && entry.draft && focused) {"
+  },
+  {
+   "name": "cu-without-key",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "cell?.phase === 'open' && entry.draft) {",
+   "replace": "cell?.phase === 'open') {"
+  },
+  {
+   "name": "cu-draft-kept",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "setText(''); entry.close(true); }",
+   "replace": "setText(''); }"
+  },
+  {
+   "name": "cu-line-stays",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (stock) setUnread(false);",
+   "replace": "if (stock) setUnread(now => now);"
+  },
+  {
+   "name": "cu-line-over-keypad",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "setFocused(true); setUnread(false);",
+   "replace": "setFocused(true);"
+  }
+ ]
+}

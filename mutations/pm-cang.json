@@ -1,0 +1,65 @@
+{
+ "kind": "plugin",
+ "sha": "6a2e9a596339e18b9aa49755f44379a64b556bc4",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "no-window",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "u.canceled_at >= f.created_at - ? * interval '1 minute'",
+   "replace": "u.canceled_at is not null and ? >= 0"
+  },
+  {
+   "name": "no-skew",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "u.canceled_at >= f.created_at - ? * interval '1 minute'",
+   "replace": "u.canceled_at >= f.created_at - 0 * ? * interval '1 minute'"
+  },
+  {
+   "name": "inventory-dropped",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "        and i.inventory_item_id is not null and i.line_item_id",
+   "replace": "        and i.line_item_id"
+  },
+  {
+   "name": "inventory-inverted",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "i.inventory_item_id is not null and i.line_item_id",
+   "replace": "i.inventory_item_id is null and i.line_item_id"
+  },
+  {
+   "name": "any-line",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "i.line_item_id = any(?::text[])))",
+   "replace": "(i.line_item_id = any(?::text[]) or true)))"
+  },
+  {
+   "name": "deleted-link",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "l.order_id = f.order_id and l.deleted_at is null join fulfillment",
+   "replace": "l.order_id = f.order_id join fulfillment"
+  },
+  {
+   "name": "same-accepted",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "if (uncounted(r)) throw",
+   "replace": "if (r.status === 'edit') throw"
+  },
+  {
+   "name": "counts-units",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "r.status === 'edit' || r.status === 'fulfillment'\n",
+   "replace": "r.status === 'edit'\n"
+  },
+  {
+   "name": "old-text-units",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "If some of this refund's units are part of another fulfillment that still stands, return only those,",
+   "replace": "Return only the units of another fulfillment that still stands,"
+  }
+ ]
+}

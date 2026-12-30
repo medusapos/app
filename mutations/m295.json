@@ -1,0 +1,40 @@
+{
+ "kind": "app",
+ "sha": "355d0e205d6c094e9e71fce29620970b295ac493",
+ "tests": [
+  "apps/expo/components/customer-editor.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "af-every-grid",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "autoFocus={autoFocus && field === 'address1'}",
+   "replace": "autoFocus={field === 'address1'}"
+  },
+  {
+   "name": "af-no-billing",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "autoFocus={added.current === 'billing'}",
+   "replace": "autoFocus={false}"
+  },
+  {
+   "name": "af-no-shipping",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "autoFocus={added.current === 'shipping'}",
+   "replace": "autoFocus={false}"
+  },
+  {
+   "name": "af-stays-armed",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "useEffect(() => { added.current = null; }, [open]);",
+   "replace": ""
+  },
+  {
+   "name": "af-wrong-field",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "autoFocus && field === 'address1'",
+   "replace": "autoFocus && field === 'city'"
+  }
+ ]
+}
