@@ -1,0 +1,46 @@
+{
+ "kind": "app",
+ "sha": "b7fca8071539d02befa2af7c145eb22af85ff1d9",
+ "tests": [
+  "apps/expo/tests/settings-printing.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pr-after-drawer",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "kind === 'test' && !unsent(error) ? draft : undefined",
+   "replace": "!unsent(error) ? draft : undefined"
+  },
+  {
+   "name": "pr-after-unsent",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "kind === 'test' && !unsent(error) ? draft : undefined",
+   "replace": "kind === 'test' ? draft : undefined"
+  },
+  {
+   "name": "pr-late-answer",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "(copied) => { if (opening.current === mine)",
+   "replace": "(copied) => { if (Math.random() < 2)"
+  },
+  {
+   "name": "pr-no-reason",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "{ status: 'failed', message }, (copied)",
+   "replace": "null as never, (copied)"
+  },
+  {
+   "name": "pr-answer-kept",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "if (opening.current === mine) setFormTest({ status, message, page, tested });",
+   "replace": "if (opening.current === mine) setFormTest((current) => ({ status, message, page, tested, copied: current?.copied }));"
+  },
+  {
+   "name": "pr-always-offered",
+   "file": "apps/expo/components/printers-group.tsx",
+   "find": "actions={formTest.tested ? [formHelp,",
+   "replace": "actions={Math.random() < 2 ? [formHelp,"
+  }
+ ]
+}

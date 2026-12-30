@@ -1,0 +1,52 @@
+{
+ "kind": "app",
+ "sha": "1b4acb2c824165ca5712749da6214266049100b9",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pc-plain-again",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "rest={rest}",
+   "replace": "rest={figure}"
+  },
+  {
+   "name": "pc-over-error",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;",
+   "replace": "const rest = cell.phase === 'open' && snapshot && price && !focused && !notice && !catalogue.follow ? value(snapshot) : figure;"
+  },
+  {
+   "name": "pc-over-notice",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;",
+   "replace": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !catalogue.follow ? value(snapshot) : figure;"
+  },
+  {
+   "name": "pc-over-list",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;",
+   "replace": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice ? value(snapshot) : figure;"
+  },
+  {
+   "name": "pc-while-saving",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;",
+   "replace": "const rest = snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;"
+  },
+  {
+   "name": "pc-while-open",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;",
+   "replace": "const rest = cell.phase === 'open' && snapshot && price && !error && !notice && !catalogue.follow ? value(snapshot) : figure;"
+  },
+  {
+   "name": "pc-opens-on-money",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "entry.open(error ? snapshotText : figure)",
+   "replace": "entry.open(error ? snapshotText : rest)"
+  }
+ ]
+}

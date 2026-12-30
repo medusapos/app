@@ -1,0 +1,40 @@
+{
+ "kind": "app",
+ "sha": "ce3de20a2c0cd5ac065623d2b3ddc0d3abe39f0f",
+ "tests": [
+  "apps/expo/tests/products-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "qd-not-in-keypad",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "                {message}\n",
+   "replace": "                {null}\n"
+  },
+  {
+   "name": "qd-both-places",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "{messageInPopover ? null : message}",
+   "replace": "{message}"
+  },
+  {
+   "name": "qd-never-under-row",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "{messageInPopover ? null : message}",
+   "replace": "{null}"
+  },
+  {
+   "name": "qd-no-web-condition",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "Platform.OS === 'web' && editing !== null",
+   "replace": "editing !== null"
+  },
+  {
+   "name": "qd-no-open-condition",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "Platform.OS === 'web' && editing !== null",
+   "replace": "Platform.OS === 'web'"
+  }
+ ]
+}

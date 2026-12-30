@@ -1,0 +1,70 @@
+{
+ "kind": "app",
+ "sha": "3b108090f3656c007bd55041d4b2f5bef770e8e1",
+ "tests": [
+  "apps/expo/tests/display-route.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "dw-no-wait",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "NOT_CONNECTED_AFTER_MS = 30_000",
+   "replace": "NOT_CONNECTED_AFTER_MS = 0"
+  },
+  {
+   "name": "dw-short-wait",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "NOT_CONNECTED_AFTER_MS = 30_000",
+   "replace": "NOT_CONNECTED_AFTER_MS = 25_000"
+  },
+  {
+   "name": "dw-link-restarts",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "<NotConnected key={reason}",
+   "replace": "<NotConnected key={reason + (view.phase.phase === 'paired' ? view.phase.link : '')}"
+  },
+  {
+   "name": "dw-one-wait",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "<NotConnected key={reason}",
+   "replace": "<NotConnected key=\"one\""
+  },
+  {
+   "name": "dw-till-first",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "  if (!phase.online) return phase.link === 'open' ? null : 'store';\n  return phase.source === 'none' ? 'till' : null;",
+   "replace": "  if (phase.source === 'none') return 'till';\n  return !phase.online && phase.link !== 'open' ? 'store' : null;"
+  },
+  {
+   "name": "dw-link-unread",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "return phase.link === 'open' ? null : 'store'",
+   "replace": "return 'store'"
+  },
+  {
+   "name": "dw-content-unread",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "return phase.source === 'none' ? 'till' : null",
+   "replace": "return 'till'"
+  },
+  {
+   "name": "dw-store-never",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "return phase.link === 'open' ? null : 'store'",
+   "replace": "return null"
+  },
+  {
+   "name": "dw-timer-left",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "return () => clearTimeout(timer);",
+   "replace": "return () => { void timer; };"
+  },
+  {
+   "name": "dw-blocks-presses",
+   "file": "apps/expo/components/display-screen.tsx",
+   "find": "style={{ pointerEvents: 'none' }}\n    className=\"absolute",
+   "replace": "\n    className=\"absolute"
+  }
+ ]
+}

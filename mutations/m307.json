@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "24aec10feb63f4ded0f03c0d65e5d88d50ca3ce2",
+ "tests": [
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ch-header-scrolls",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "        <View className=\"w-full max-w-5xl gap-4 self-center\">{header}</View>\n      </View>\n      <ScrollView testID={low ? undefined : 'closures-scroll'} scrollEnabled={web || !low}\n        style={low ? { flexGrow: 0, flexShrink: 0 } : { flex: 1 }} contentContainerClassName=\"px-6 pb-6 pt-4\">\n        <View className=\"w-full max-w-5xl gap-4 self-center\">\n",
+   "replace": "      </View>\n      <ScrollView testID={low ? undefined : 'closures-scroll'} scrollEnabled={web || !low}\n        style={low ? { flexGrow: 0, flexShrink: 0 } : { flex: 1 }} contentContainerClassName=\"px-6 pb-6 pt-4\">\n        <View className=\"w-full max-w-5xl gap-4 self-center\">\n          {header}\n"
+  },
+  {
+   "name": "ch-no-low-screen",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "const [low, setLow] = useState(short);\n  if (low !== short",
+   "replace": "const [low, setLow] = useState(false);\n  if (low && low !== short"
+  },
+  {
+   "name": "ch-limit-off-by-one",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": ".height < STANDING_HEADER_MIN_HEIGHT",
+   "replace": ".height <= STANDING_HEADER_MIN_HEIGHT"
+  },
+  {
+   "name": "ch-no-wait-open",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "low !== short && !panelTarget && !opened",
+   "replace": "low !== short"
+  },
+  {
+   "name": "ch-header-remounts",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "<View className=\"px-6\" style={{ paddingTop: 24 + topInset }}>",
+   "replace": "<View key={String(low)} className=\"px-6\" style={{ paddingTop: 24 + topInset }}>"
+  },
+  {
+   "name": "ch-list-remounts",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "<ScrollView testID={low ? undefined : 'closures-scroll'}",
+   "replace": "<ScrollView key={String(low)} testID={low ? undefined : 'closures-scroll'}"
+  },
+  {
+   "name": "ch-room-shows",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "pageOpen || closuresOpen ? { display",
+   "replace": "pageOpen ? { display"
+  }
+ ]
+}

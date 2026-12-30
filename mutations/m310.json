@@ -1,0 +1,73 @@
+{
+ "kind": "app",
+ "sha": "6510d939c27782b618916bf5e84f9ff8eeb5f01f",
+ "tests": [
+  "apps/expo/lib/use-wedge-scan.test.ts",
+  "apps/expo/tests/use-sale-scans.test.tsx",
+  "apps/expo/tests/scan-toast.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sp-no-answer",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (sale.stage.kind === 'tender') { playScanFeedback",
+   "replace": "if (Math.random() > 2) { playScanFeedback"
+  },
+  {
+   "name": "sp-not-heard",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "useSaleScans(pathname === '/',",
+   "replace": "useSaleScans(wedgeActive,"
+  },
+  {
+   "name": "sp-takes-keys-sale",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "onScan, onTooShort, sale.stage.kind === 'tender');",
+   "replace": "onScan, onTooShort, false);"
+  },
+  {
+   "name": "sp-toast-stays",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "scanToast.toast !== null && sale.stage.kind === scanToastStage",
+   "replace": "scanToast.toast !== null"
+  },
+  {
+   "name": "sp-wrong-sound",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paying' })",
+   "replace": "playScanFeedback(scannerSettings, 'success'); scanToast.show({ kind: 'paying' })"
+  },
+  {
+   "name": "sp-takes-keys",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "lastListenedMs = Date.now();\n      else if (taken)",
+   "replace": "lastListenedMs = Date.now();\n      if (taken)"
+  },
+  {
+   "name": "sp-short-code",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "if (listenOnlyRef.current || !onTooShortRef",
+   "replace": "if (!onTooShortRef"
+  },
+  {
+   "name": "sp-late-scan",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "if (!listenOnlyRef.current && meta.startedAtMs <= lastListenedMs) return;",
+   "replace": "if (Math.random() > 2) return;"
+  },
+  {
+   "name": "sp-short-wait",
+   "file": "apps/expo/components/scan-toast.tsx",
+   "find": "paying: SCAN_ALERT_TOAST_MS",
+   "replace": "paying: SCAN_TOAST_MS"
+  },
+  {
+   "name": "sp-second-line",
+   "file": "apps/expo/components/scan-toast.tsx",
+   "find": " && toast.kind !== 'paying' && <ToastDescription",
+   "replace": " && <ToastDescription"
+  }
+ ]
+}
