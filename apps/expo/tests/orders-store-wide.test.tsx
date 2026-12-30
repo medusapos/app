@@ -2459,6 +2459,88 @@ describe('Sync a saved store order (AUDIT 18)', () => {
   });
 });
 
+describe('An open store order the list drops', () => {
+  const hats = (quantity: number) => storeOrder(1, { totalMinor: quantity * 250,
+    lines: [{ id: 'line_1', name: 'Red hat', quantity, subtotalMinor: quantity * 250, subtotalTaxMinor: 0, totalMinor: quantity * 250, taxMinor: 0 }] });
+  const money = (quantity: number) => formatMoney({ amount: quantity * 250, currency: 'EUR' });
+  const totals = () => within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-totals').textContent;
+  const sync = async () => { fireEvent.click(screen.getByTestId('order-detail-sync')); await settle(); };
+  const press = async (name: string) => { fireEvent.click(screen.getByRole('button', { name })); await settle(); };
+  const close = async () => { fireEvent.click(screen.getByTestId('store-order-dismiss')); await settle(); };
+  async function list(...orders: StoreOrder[]) {
+    listOrders.mockResolvedValue(page(orders));
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+  }
+  async function open(from: 'the list' | 'its address') {
+    connector.getOrders = vi.fn().mockResolvedValue([hats(3)]);
+    listOrders.mockResolvedValue(page(from === 'the list' ? [hats(2), storeOrder(2)] : [storeOrder(2)]));
+    if (from === 'its address') vi.mocked(useLocalSearchParams).mockReturnValueOnce({ orderId: 'order_1' });
+    await mount();
+    if (from === 'the list') await press('Open order #1001').then(sync);
+    expect(totals()).toContain(money(3));
+  }
+
+  it.each(['the list', 'its address'] as const)("opened from %s keeps the list's newer copy", async (from) => {
+    await open(from);
+    await list(hats(5), storeOrder(2));
+    expect(totals()).toContain(money(5));
+    await list(storeOrder(2));
+    expect(screen.queryByTestId('orders-row-order_1')).toBeNull();
+    expect(totals()).toContain(money(5));
+    expect(totals()).not.toContain(money(3));
+  });
+
+  it.each(['the list', 'its address'] as const)('opened from %s, one read of the order serves a refresh and the drop', async (from) => {
+    await open(from);
+    await list(hats(5), storeOrder(2));
+    await list(storeOrder(2));
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+  });
+
+  it('shows a Sync answer that arrives after the list dropped it', async () => {
+    await open('the list');
+    let finish!: (orders: StoreOrder[]) => void;
+    vi.mocked(connector.getOrders!).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await sync();
+    await list(hats(5), storeOrder(2));
+    await list(storeOrder(2));
+    await act(async () => finish([hats(7)]));
+    expect(totals()).toContain(money(7));
+  });
+
+  it('keeps the read copy of an order the list never held', async () => {
+    await open('its address');
+    await list(storeOrder(3));
+    expect(totals()).toContain(money(3));
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+  });
+
+  it('shows the next order opened its own copy', async () => {
+    await open('the list');
+    await list(hats(5), storeOrder(2));
+    await close();
+    await press('Open order #1002');
+    await list(storeOrder(3));
+    expect(totals()).toContain(formatMoney({ amount: 1500, currency: 'EUR' }));
+    expect(totals()).not.toContain(money(5));
+  });
+
+  it("the browser's Forward to an order dropped since shows the list's last copy without a read", async () => {
+    window.history.pushState({ id: 'orders' }, '', '/orders?orderId=order_1');
+    try {
+      await open('its address');
+      await list(hats(5), storeOrder(2));
+      await close();
+      await list(storeOrder(2));
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+      expect(totals()).toContain(money(5));
+      expect(connector.getOrders).toHaveBeenCalledOnce();
+    } finally { window.history.pushState(null, '', '/'); }
+  });
+});
+
 // v2's Re-open (row 10.3), Medusa's way: a new sale with the order's lines, started by the Sale screen (lib/reopen-order.ts).
 describe('Reopen a store order (row 10.3)', () => {
   const sheet = (onReopen?: (order: StoreOrder) => void) => render(<><StoreOrderDetailSheet order={storeOrder(4)}

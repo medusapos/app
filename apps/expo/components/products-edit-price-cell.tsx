@@ -104,6 +104,8 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     return true;
   };
   const figure = showText ? text : regularPrice;
+  // A closed keypad cell reads as money, like the other rows. `figure` stays what `entry.open` compares.
+  const rest = cell.phase === 'open' && snapshot && price && !focused && !error && !notice && !catalogue.follow ? value(snapshot) : figure;
   const digits = regularPrice.replace(/\D/g, '');
   const label = `Regular price of ${row.name}${row.attributes ? ` (${row.attributes})` : ''}`;
   const look = (box: boolean) => `border ${box ? 'border-border bg-background' : 'border-transparent bg-transparent'} px-2 py-1`;
@@ -113,7 +115,7 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
     </> : KEYPAD_CELLS ? <EntryKeypad kind="price" testID={`product-edit-basePrice-${id}`} label={label}
-      text={showText || !currency || !digits ? text : inputText(Number(digits), currency, separator)} rest={figure}
+      text={showText || !currency || !digits ? text : inputText(Number(digits), currency, separator)} rest={rest}
       places={minorUnitDigits(price?.currency ?? currency)} separator={separator} busy={cell.phase !== 'open'}
       className={`mx-0 w-full min-w-0 ${look(boxed)}`} textClassName={onSale ? 'text-muted-foreground' : undefined}
       onOpen={() => { entry.open(error ? snapshotText : figure); setFocused(true); edit.open(target, 'basePrice'); }}
