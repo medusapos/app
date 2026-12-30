@@ -43,6 +43,34 @@ Tests:       4 failed, 34 passed, 38 total
 JEST_COLOUR = ("\x1b[1m  \x1b[1m● \x1b[22m\x1b[1mlets the first tap act\x1b[22m\n"
                "\x1b[1mTests:       \x1b[22m\x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m, "
                "\x1b[1m\x1b[32m12 passed\x1b[39m\x1b[22m, 13 total\n")
+# A suite whose describe has an empty name, as medusaIntegrationTestRunner makes it.
+JEST_EMPTY = """FAIL integration-tests/http/refunds.spec.ts (31.2 s)
+  ● Console
+
+    console.info
+      Error: a logged one
+
+      at log (src/x.ts:3:5)
+
+  ●  › W6 resume pays nothing
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 500
+
+    > 12 |     expect(response.status).toBe(200)
+         |                             ^
+
+      at Object.<anonymous> (integration-tests/http/refunds.spec.ts:12:29)
+
+  ●  › the cap › holds
+
+    Request failed with status code 500
+
+Test Suites: 1 failed, 1 total
+Tests:       2 failed, 9 skipped, 5 passed, 16 total
+"""
 JEST_LOAD = """  ● Test suite failed to run
     SyntaxError: Unexpected token
 Test Suites: 1 failed, 1 total
@@ -216,14 +244,14 @@ class RunTests(Repository):
 
     def test_killed_and_survived_are_a_good_job(self):
         self.assertTrue(self.job(mutation("a"), mutation("b", "ok(€)")))
-        self.assertEqual(self.log.getvalue(), "BASELINE: 12 passed\nMUT a: KILLED\n  - the cap › holds › at zero\n"
-                                              "MUT b: SURVIVED\n")
-        self.assertIn("| MUT a | KILLED | the cap › holds › at zero |\n| MUT b | SURVIVED |  |\n",
+        self.assertEqual(self.log.getvalue(), "BASELINE: 12 passed\nMUT a: KILLED (4 of 38 tests failed)\n"
+                                              "  - the cap › holds › at zero\nMUT b: SURVIVED\n")
+        self.assertIn("| MUT a | KILLED (4 of 38 tests failed) | the cap › holds › at zero |\n| MUT b | SURVIVED |  |\n",
                       self.summary.read_text(encoding="utf-8"))
 
     def test_an_error_is_not_killed_and_fails_the_job(self):
         self.assertFalse(self.job(mutation("load", "LOAD"), mutation("crash", "CRASH"), mutation("after")))
-        for line in ("MUT load: ERROR\n", "  |     SyntaxError: ", "MUT crash: ERROR\n", "MUT after: KILLED\n"):
+        for line in ("MUT load: ERROR\n", "  |     SyntaxError: ", "MUT crash: ERROR\n", "MUT after: KILLED (4 "):
             self.assertIn(line, self.log.getvalue())
 
     def test_a_time_out_ends_the_whole_process_tree(self):
@@ -342,6 +370,15 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(self.read(JEST_COLOUR), ((1, 12), ["lets the first tap act"], "KILLED"))
         self.assertEqual(self.read(JEST_LOAD), ((0, 0), [], "ERROR"))
         self.assertEqual(run.counts("Tests:  9 failed\n" + JEST_RED), (4, 34))  # The last summary counts.
+
+    def test_names_of_a_suite_with_an_empty_describe_name(self):
+        self.assertEqual(self.read(JEST_EMPTY), ((2, 5), ["W6 resume pays nothing", "the cap › holds"], "KILLED"))
+
+    def test_headings_that_are_no_test_give_no_name(self):
+        for heading in ("Console", "Test suite failed to run"):
+            for start in ("  ● ", "  ●  ", "  ●  › "):
+                with self.subTest(heading=heading, start=start):
+                    self.assertEqual(run.failed_names(f"{start}{heading}\n"), [])
 
     def test_real_lines_of_a_test_file(self):
         # vitest 4.0.18 and jest 29.7. The coloured lines and the skipped counts follow the reporters' source.
