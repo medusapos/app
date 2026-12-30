@@ -1288,16 +1288,18 @@ describe('with searchCustomersPage', () => {
       expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
     });
 
-    it('does not repeat the read of an opened customer refused because of the sign-in', async () => {
+    it.each([['reads', new CustomerServiceError('network', 'offline'), 2], ['does not read', new ConnectorUnauthorizedError('expired', 401), 1],
+    ])('%s an opened customer again after: %s', async (_, error, reads) => {
       reading.enabled = true;
       params.customerId = 'ada';
       try {
-        getCustomer.mockReset().mockRejectedValue(new ConnectorUnauthorizedError('expired', 401));
+        getCustomer.mockReset().mockRejectedValue(error);
         const view = render(<CustomersScreen />);
         await debounce();
         await network(view, false);
-        await network(view, true);
         expect(getCustomer).toHaveBeenCalledOnce();
+        await network(view, true);
+        expect(getCustomer).toHaveBeenCalledTimes(reads);
       } finally {
         reading.enabled = false;
         delete params.customerId;

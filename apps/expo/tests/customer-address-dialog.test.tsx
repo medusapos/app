@@ -315,6 +315,7 @@ describe('CustomerAddressDialog', () => {
       expect(screen.getByTestId('customer-address-retry')).toBeTruthy();
       getCustomer.mockResolvedValue(ada);
       await network('offline');
+      expect(getCustomer).toHaveBeenCalledTimes(2);
       await network('online');
       expect(getCustomer.mock.calls).toEqual([['ada'], ['ada'], ['ada']]);
       expect(input('City').value).toBe('London');

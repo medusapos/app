@@ -148,6 +148,7 @@ describe('CustomerEditor billing', () => {
       expect(screen.getByTestId('customer-addresses-retry')).toBeTruthy();
       load.mockResolvedValue({ billing: stored });
       await network('offline');
+      expect(load).toHaveBeenCalledTimes(2);
       await network('online');
       expect(load).toHaveBeenCalledTimes(3);
       expect(input('City').value).toBe('London');

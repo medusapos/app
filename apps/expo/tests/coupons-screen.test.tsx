@@ -1335,6 +1335,7 @@ describe('CouponsScreen', () => {
         expect(screen.getByTestId('coupons-load-more-error')).toBeTruthy();
         expect(screen.getByTestId('coupons-load-more')).toBeTruthy();
         await network(false);
+        expect(offsets()).toEqual(['0', '1', '1']);
         await network(true);
         expect(offsets()).toEqual(['0', '1', '1', '1']);
         expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
