@@ -191,6 +191,17 @@ it('leaves that shipping out of a sale without shipping too, whatever its metada
   expect(receipt(returnedOrder)).toEqual({ ...before, refundedMinor: 333, items: [{ ...before.items[0], returnedQuantity: 1 }] })
 })
 
+it.each<[string, string | undefined, Record<string, number>]>([
+  ['without shipping', undefined, { subtotalMinor: 3000, taxTotalMinor: 570, shippingTotalMinor: 0, totalMinor: 3570 }],
+  ['with shipping', '5.95', { subtotalMinor: 3595, taxTotalMinor: 683, shippingTotalMinor: 708, totalMinor: 4278 }],
+])('leaves that shipping out with tax added to the price, a sale %s', (_name, shipping, figures) => {
+  const sale: Sale = { taxInclusive: false, lines: [{ price: '10', quantity: 3 }], shipping }
+  const before = receipt(graphOrder(sale))
+  expect(before).toMatchObject({ ...figures, refundedMinor: 0 })
+  const returnedOrder = graphOrder(back({ ...sale, adminShipping: '4' }, { received: 1 }, '11.90'))
+  expect(receipt(returnedOrder)).toEqual({ ...before, refundedMinor: 1190, items: [{ ...before.items[0], returnedQuantity: 1 }] })
+})
+
 it('keeps every shipping charge of the till', () => {
   const returnedOrder = graphOrder(back({ taxInclusive: true, lines: [coffee], shipping: '5.95' }, { received: 1 }, '3.33'))
   const [method] = returnedOrder.shipping_methods!

@@ -305,6 +305,23 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.intent(leg.pi).status).toBe('canceled')
     })
 
+    it('receipt email lists only the cash that paid after a declined card', async () => {
+      const clientPaymentId = randomUUID()
+      const { paymentIntentId } = await terminalAnswer('collect', { clientPaymentId, amountMinor: 600, currency: 'eur', readerId: 'tmr_A' })
+      fakeStripe.present('tmr_A', '4000000000009995')
+      const query = new URLSearchParams({ clientPaymentId, paymentIntentId })
+      expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'declined' })
+      const result = await send(command({ payments: [cashLeg(400), cashLeg(600)] }))
+      expect(result.status).toBe('applied')
+      const response = await api.post(`/tally/v1/orders/${result.serverRefs.orderId}/receipt-email`, { email: 'buyer@example.com' }, { headers })
+      expect(response.status).toBe(202)
+      const { data: stored } = await container.resolve(Modules.NOTIFICATION).retrieveNotification(response.data.notificationId)
+      expect((stored as Record<string, any>).order.payments).toEqual([400, 600].map(amountMinor =>
+        ({ method: 'cash', methodId: null, amountMinor, tenderedMinor: null, changeMinor: null })))
+      expect(await row(clientPaymentId)).toMatchObject({ state: 'declined', order_id: null, capture_state: 'none' })
+      expect(fakeStripe.counters.captures).toBe(0)
+    })
+
     it('receipt email lists a card payment only once it is captured', async () => {
       const split = async () => {
         const leg = await tapped(600)
