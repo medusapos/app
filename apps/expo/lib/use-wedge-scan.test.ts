@@ -385,6 +385,18 @@ describe('useWedgeScan on window, with the TallyUI wedge rule', () => {
     } finally { document.removeEventListener('keydown', stop, true); }
   });
 
+  it('without a short-code callback a short code says nothing and starts no wait', () => {
+    const onScan = vi.fn(), onTooShort = vi.fn();
+    const { rerender } = renderHook((props: { warn?: (code: string) => void }) => useWedgeScan(true, settings, onScan, props.warn), { initialProps: {} });
+    type(['1', '2', 'Enter'], 10, Date.now());
+    vi.advanceTimersByTime(150);
+    rerender({ warn: onTooShort });
+    type(['3', '4', 'Enter'], 10, Date.now());
+    vi.advanceTimersByTime(150);
+    expect(onTooShort).toHaveBeenCalledExactlyOnceWith('34');
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
   it('spec W3: states its settings as the wedge rule', () => {
     mount();
     expect(wedgeRule()).toEqual(rule);
