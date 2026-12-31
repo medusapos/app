@@ -1800,14 +1800,14 @@ medusaIntegrationTestRunner({
     /** `minutes` before the refund began, or before now. */
     const cancelledEarlier = (id: string, minutes: number, from = new Date()) => db()('fulfillment').where({ id })
       .update({ canceled_at: new Date(from.getTime() - minutes * 60_000) })
-    function cancelledDirections(message: string, item: Item, ids: string[], own = '') {
+    function cancelledDirections(message: string, item: Item, ids: string[], own = '', plain = true) {
       expect(message.match(/Fulfillment \S+ with units/g)).toHaveLength(ids.length)
       const run = `tally-ledger-resolve ${item.id}`
       for (const id of ids) {
         expect(message).toContain(`Fulfillment ${id} with units of this refund's lines was cancelled.`)
         expect(message).not.toContain(`return ${id} same`)
       }
-      const advice = `If all of this refund's units are part of another fulfillment that still stands, use ${ids.map(id => `${run} return ${id} other`).join(' and ')}. If not, never run resume or receive for this refund: Medusa already put the units of the ${ids.length > 1 ? 'cancelled ones' : 'cancelled one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${own && ` (${own})`} already holds them.${own && ` If Medusa refuses, cancel this refund's own return (${own}) there first.`} ${REQUESTED} Settle the rest in Medusa Admin, then run ${run} end <who> <reason>. ${REST}`
+      const advice = `If all of this refund's units are part of another fulfillment that still stands, use ${ids.map(id => `${run} return ${id} other`).join(' and ')}. If not, never run resume or receive for this refund: Medusa already put the units of the ${ids.length > 1 ? 'cancelled ones' : 'cancelled one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${own && ` (${own})`} already holds them.${own && ` If Medusa refuses, cancel this refund's own return (${own}) there first.`} ${REQUESTED} ${plain ? `Settle the rest in Medusa Admin, then run ${run} end <who> <reason>.` : 'Leave this refund parked and settle the rest in Medusa Admin.'} ${REST}`
       for (const once of [advice, "If all of this refund's units", REQUESTED, REST]) expect(message.split(once)).toHaveLength(2)
       expect(message).toContain(`Once other is noted for everything listed, run ${run} resume, or ${run} receive if the customer was already paid: it records the goods and pays nothing.`)
       expect(message).not.toContain('After all listed returns')
@@ -2032,7 +2032,7 @@ medusaIntegrationTestRunner({
     })
 
     // medusapos/app#2212: Medusa already put the units of the cancelled fulfillment back into stock.
-    const keepOut = (item: Item, id: string) => `Do not receive ${id} in Medusa unless its units are part of another fulfillment that still stands; if they are not, cancel it. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${item.id} return ${id} same.`
+    const keepOut = (item: Item, id: string, room = true) => `Do not receive ${id} in Medusa unless all its units are part of another fulfillment that still stands; if they are not, cancel it${room ? ' before you follow the directions above' : `, run tally-ledger-resolve ${item.id} resume and follow its directions instead of these`}. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${item.id} return ${id} same.`
     const different = (item: Item, id: string) => ` If it stays and holds different units, use tally-ledger-resolve ${item.id} return ${id} other.`
 
     it.each([['T5', 3], ['T7', 1]] as const)('%s: a return was requested, then the fulfillment of %i units was cancelled', async (test, sold) => {
@@ -2045,7 +2045,7 @@ medusaIntegrationTestRunner({
         expect(message).toContain(keepOut(item, id) + different(item, id))
       } else {
         expect(message).toContain(`Order line ${sale.lineId} has 0 units left.`)
-        expect(message).toContain(`${keepOut(item, id)} If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+        expect(message).toContain(`${keepOut(item, id, false)} If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
         expect(message).not.toContain('holds different units')
       }
       await post(`/admin/returns/${id}/cancel`)
@@ -2067,6 +2067,36 @@ medusaIntegrationTestRunner({
       expect(await stock()).toBe(start + 1)
       expect((await medusa(sale)).map(part => Number(part.amount))).toEqual([10])
       await pending(sale, 0)
+    })
+
+    it.each([['T11', 2], ['T12', 4]] as const)('%s: a return of two units was requested, then one of the two fulfillments was cancelled (%i sold)', async (test, sold) => {
+      const before = await stock(), sale = await sell(sold, 1000, 0), [first] = await fulfillments(sale), adjustment = test === 'T11' ? -100 : 0
+      await cancelFulfillment(sale, first)
+      await cancelledEarlier(first, 10)
+      await fulfill(sale, 1)
+      const ful = await fulfill(sale, sold - 1), item = await stop(sale, refund(sale, 2, 2000 + adjustment, 'original_method', adjustment)), id = await adminReturn(sale, 2, 0)
+      await cancelFulfillment(sale, ful)
+      const message = await parked(sale, item)
+      expect(message).not.toContain(`Receive ${id} in Medusa first`)
+      if (test === 'T11') {
+        expect(message).toContain(`Order line ${sale.lineId} has 0 units left.`)
+        expect(message).toContain(`${keepOut(item, id, false)} If not, leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      } else {
+        cancelledDirections(message, item, [ful])
+        const advice = keepOut(item, id) + different(item, id)
+        expect(message).toContain(advice)
+        expect(message.indexOf(advice)).toBeGreaterThan(message.indexOf('return only those, in Medusa Admin'))
+      }
+      await post(`/admin/returns/${id}/cancel`)
+      if (test === 'T11') {
+        const next = await parked(sale, item)
+        cancelledDirections(next, item, [ful], '', false)
+        expect(next).not.toContain(id)
+      }
+      const back = await adminReturn(sale)
+      // Cancelling a fulfillment puts all its units back, also the ones the customer keeps (T5 too): each unit is back once.
+      expect(await effects(sale)).toEqual({ stock: before, returns: [[id, 'canceled'], [back, 'received']].sort(), money: [], stripe: [] })
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', received_at: null, money_started_at: null })
     })
 
     it.each([3, 1])('T8: a requested return without a cancelled fulfillment keeps its words (%i sold)', async sold => {

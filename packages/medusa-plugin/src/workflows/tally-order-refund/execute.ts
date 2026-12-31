@@ -590,10 +590,11 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     // `same` takes a return that still misses units only once they are received.
     const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
+    const noOther = noRoom.length > 0 || outside.some(r => r.exchange_id || r.claim_id)
     // Medusa already put a cancelled fulfillment's units back into stock: a return only requested for them must not be received too (#2212).
     const keepOut = (r: typeof outside[number]) => !outside.some(other => other.status === 'fulfillment') || r.owner || r.partial || r.hasReceipts || r.exchange_id || r.claim_id || ['edit', 'fulfillment', 'received', 'partially_received'].includes(r.status) ? ''
-      : `Do not receive ${r.id} in Medusa unless its units are part of another fulfillment that still stands; if they are not, cancel it. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${id} return ${r.id} same.`
-    if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
+      : `Do not receive ${r.id} in Medusa unless all its units are part of another fulfillment that still stands; if they are not, cancel it${noOther ? `, run tally-ledger-resolve ${id} resume and follow its directions instead of these` : ' before you follow the directions above'}. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${id} return ${r.id} same.`
+    if (noOther) {
       let alternative = false
       for (const r of outside) {
         if (r.owner) {
