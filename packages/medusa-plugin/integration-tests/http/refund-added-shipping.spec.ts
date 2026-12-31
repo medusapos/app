@@ -12,6 +12,7 @@ FeatureFlag.setFlag('rbac', true)
 const openedAt = '2026-01-01T08:00:00.000Z'
 const inAdmin = 'This shipping was added in Medusa Admin. Refund it there.'
 const outside = 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.'
+const nothing = 'There is nothing to refund on this order.', paidLater = 'This order was paid in Medusa Admin after the sale. Refund it there.'
 const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
 const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
 const overShipping = 'The shipping refunded is more than the order has left to refund.'
@@ -210,7 +211,18 @@ medusaIntegrationTestRunner({
       const sale = await sell(0, 0, 0)
       await edit(sale)
       await payInAdmin(sale.orderId)
-      await ask(sale, 0, 0, 'There is nothing to refund on this order.', { adjustmentMinor: 476, totalMinor: 476 })
+      expect((await ask(sale, 0, 0, paidLater, { adjustmentMinor: 476, totalMinor: 476 })).error.code).toBe('nothing_to_refund')
+    })
+
+    it('R3b: a till sale of total 0 whose later payment Admin gave back has nothing to refund', async () => {
+      const sale = await sell(0, 0, 0)
+      await edit(sale)
+      await admin(`payments/${await payInAdmin(sale.orderId)}/refund`, { amount: 4.76 })
+      await ask(sale, 0, 0, nothing, { adjustmentMinor: 476, totalMinor: 476 })
+    })
+
+    it('R3c: a till sale of total 0 without a later payment has nothing to refund', async () => {
+      await ask(await sell(0, 0, 0), 0, 0, nothing, { adjustmentMinor: 476, totalMinor: 476 })
     })
 
     it('T1: till sale, shipping added by a return in Admin', async () => {

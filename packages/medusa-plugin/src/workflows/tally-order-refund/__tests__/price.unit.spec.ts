@@ -91,6 +91,37 @@ describe('priceRefund (pos priceRefund on the connector split, ADR 0026 decision
   })
 })
 
+describe('an order paid in Medusa Admin after the sale (#2228)', () => {
+  const unpaid = { ...base, linesMoneyMinor: null, paidMinor: null, refundableMoneyMinor: null }
+  const asks = request({ adjustmentMinor: 476, totalMinor: 476 })
+  const refused = (message: string) => ({ ok: false, error: { code: 'nothing_to_refund', message } })
+  const today = refused('There is nothing to refund on this order.')
+
+  it('T1: names Medusa Admin when only later money is left, whatever the request asks for', () => {
+    for (const asked of [asks, request({ shippingMinor: 1, totalMinor: 1 }), request({ lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true }] })]) {
+      expect(priceRefund({ ...unpaid, paidLater: true, request: asked })).toEqual(refused('This order was paid in Medusa Admin after the sale. Refund it there.'))
+    }
+  })
+
+  it('T2: without later money there is nothing to refund', () => {
+    expect(priceRefund({ ...unpaid, paidLater: false, request: asks })).toEqual(today)
+    expect(priceRefund({ ...unpaid, request: asks })).toEqual(today)
+  })
+
+  it("T3: later money does not change the price of an order with its own sale's money", () => {
+    expect(priceRefund({ ...base, paidLater: true, request: asks })).toEqual({ ok: true, lines: [], totalMinor: 476 })
+  })
+
+  it('T4: an empty request has nothing to refund', () => {
+    expect(priceRefund({ ...unpaid, paidLater: true, request: request({}) })).toEqual(today)
+  })
+
+  it('T5: a refund made outside the till is refused first', () => {
+    expect(priceRefund({ ...unpaid, paidLater: true, outsideRefundsMinor: 1, request: asks }))
+      .toMatchObject({ ok: false, error: { code: 'order_state', data: { reason: 'refunded_outside_till' } } })
+  })
+})
+
 // The remainder rule (ADR 0026 decision 5, desk ruling 2026-11-23): three one-unit lines at 0.99 ex 19% (gross 1.1781 each),
 // paid 3.53. Each line prices at 1.18, so the per-line sum is 3.54, one more than was paid.
 describe('the last units take the remainder', () => {

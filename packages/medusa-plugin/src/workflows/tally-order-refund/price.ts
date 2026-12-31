@@ -81,6 +81,8 @@ export interface PriceRefundInput {
   chargeCount?: number
   /** The order also has shipping that was added after the sale; it is refunded in Medusa Admin. */
   shippingAddedLater?: boolean
+  /** The order still holds money from a payment that is not one of its sale's; it is refunded in Medusa Admin. */
+  paidLater?: boolean
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -121,8 +123,12 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.',
     data: { reason: 'refunded_outside_till', outsideMinor: input.outsideRefundsMinor } } }
   const nothing = { ok: false as const, error: { code: 'nothing_to_refund' as const, message: 'There is nothing to refund on this order.' } }
+  const emptyRequest = request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0
+  if (input.refundableMoneyMinor === null && input.paidLater && !emptyRequest) {
+    return { ok: false, error: { code: 'nothing_to_refund', message: 'This order was paid in Medusa Admin after the sale. Refund it there.' } }
+  }
   if (input.refundableMoneyMinor === null || input.linesMoneyMinor === null) return nothing
-  if (request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0) return nothing
+  if (emptyRequest) return nothing
   const refunded = new Map<string, number>()
   for (const earlier of input.earlier) for (const line of earlier.lines) {
     refunded.set(line.orderLineId, (refunded.get(line.orderLineId) ?? 0) + line.quantity)
