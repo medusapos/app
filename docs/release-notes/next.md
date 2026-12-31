@@ -56,6 +56,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **The top of Closures stands still above the list**, so the filters and the tabs stay in reach while the closures scroll. In a very low window it scrolls along as before.
 - **A failed test print in the printer's sheet offers its setup report**, to copy and send along when you ask for help.
 - **The Regular price in the Products table reads as money**, with the currency, until you open its keypad.
+- **Without a connection, prices and stock in the Products table are plain text**, as barcodes already are, and a product's sheet says that changes need a connection.
 - **A failed sign-in links to the help page that explains it.** A wrong password gets no link: its message is the whole answer.
 - **An open order keeps the newest copy the till has seen.** When a filter dropped the order from the list, its sheet could go back to an older copy.
 - **The receipt of an unpaid store order says "Not paid"** with the amount due, also when its only payment is authorized and not captured.

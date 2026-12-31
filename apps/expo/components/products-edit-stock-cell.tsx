@@ -9,8 +9,9 @@ import { STANDALONE_FIELD } from './standalone-field';
 import { useKeypadEntry } from './use-keypad-entry';
 
 /** Edit the absolute count at the till location, starting from the store's snapshot rather than the catalogue row; on a keypad on the web. */
-export function EditableStockCount({ row, edit, readOnly }: {
+export function EditableStockCount({ row, edit, readOnly, offline }: {
   row: Extract<ProductAreaItem, { kind: 'variant' }>; edit: ProductEditController; readOnly: ReactNode;
+  offline?: boolean;
 }) {
   const { id } = row, target = edit.targetOf(row), cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot, stock = snapshot?.stockOnHand;
@@ -55,8 +56,9 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const restore = () => { typed.current = false; setText(snapshotText); setError(undefined); };
   const change = (next: string) => { typed.current = true; setText(next); setError(undefined); return true; };
   const label = `Stock of ${row.name}${row.attributes ? ` (${row.attributes})` : ''}`;
+  const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));
   return <View className="w-full items-center gap-1">
-    {KEYPAD_CELLS ? <EntryKeypad kind="count" testID={`product-edit-stockOnHand-${id}`} label={label} places={0}
+    {plain ? readOnly : KEYPAD_CELLS ? <EntryKeypad kind="count" testID={`product-edit-stockOnHand-${id}`} label={label} places={0}
       text={showText ? text : String(row.stockValue ?? '')} rest={showText ? text : row.stock} busy={cell.phase !== 'open'}
       className="w-full min-w-0 items-center rounded-md bg-background px-2 text-center"
       onOpen={() => {

@@ -36,8 +36,9 @@ export function noticeText(notice: ProductEditNotice, value: (snapshot: ProductE
  * On the web, as in v2, the cell is a button that opens a keypad, and closing the keypad is the blur.
  * `readOnly` is the plain cell, shown when the row has no edit target.
  */
-export function EditableRegularPrice({ row, edit, readOnly }: {
+export function EditableRegularPrice({ row, edit, readOnly, offline }: {
   row: Extract<ProductAreaItem, { kind: 'variant' }>; edit: ProductEditController; readOnly: ReactNode;
+  offline?: boolean;
 }) {
   const { id, regularPrice, onSale } = row;
   const formatMoney = useFormatMoney();
@@ -110,11 +111,13 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   const label = `Regular price of ${row.name}${row.attributes ? ` (${row.attributes})` : ''}`;
   const look = (box: boolean) => `border ${box ? 'border-border bg-background' : 'border-transparent bg-transparent'} px-2 py-1`;
   const boxed = focused || cell.phase === 'reading' || cell.phase === 'saving';
+  // Offline a closed, settled cell is the plain one. An open cell's message is about the figure in its field, so that field stays.
+  const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));
   return <View className="items-end gap-1">
     {cell.phase === 'open' && !price ? <>
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
-    </> : KEYPAD_CELLS ? <EntryKeypad kind="price" testID={`product-edit-basePrice-${id}`} label={label}
+    </> : plain ? readOnly : KEYPAD_CELLS ? <EntryKeypad kind="price" testID={`product-edit-basePrice-${id}`} label={label}
       text={showText || !currency || !digits ? text : inputText(Number(digits), currency, separator)} rest={rest}
       places={minorUnitDigits(price?.currency ?? currency)} separator={separator} busy={cell.phase !== 'open'}
       className={`mx-0 w-full min-w-0 ${look(boxed)}`} textClassName={onSale ? 'text-muted-foreground' : undefined}
