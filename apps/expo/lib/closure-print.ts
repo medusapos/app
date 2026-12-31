@@ -16,6 +16,7 @@ export const PRINT_FRAME_ID = 'closure-print-frame';
 const PRINT_SETTLE_MS = 50;
 // Black on white, readable on 80 mm paper and as a centred column on A4.
 // A row's one value breaks when it is too long for the paper; its min-width keeps an amount beside a long label whole.
+// In the tax-rate table (9pt, as v2's) and the sales summary the name breaks and an amount never does.
 const STYLE = `
 @page { margin: 6mm }
 body { margin: 0; font: 11pt/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #000; background: #fff }
@@ -26,6 +27,9 @@ th { text-align: left; font-weight: normal }
 .tax-rates thead th:not(:first-child) { text-align: right }
 td { text-align: right; font-variant-numeric: tabular-nums }
 th + td:last-child, td:only-child { overflow-wrap: anywhere; min-width: 6.5em }
+.tax-rates table { font-size: 9pt }
+.tax-rates th[scope="row"], .sales-summary th, .sales-summary .scope { overflow-wrap: anywhere }
+.tax-rates td, .sales-summary td { white-space: nowrap }
 section { border-top: 1px solid #000; padding-top: 2mm }
 .warning { font-weight: bold }
 header p:not(:last-child) { margin-bottom: 0 } header p + p { margin-top: 0 }
