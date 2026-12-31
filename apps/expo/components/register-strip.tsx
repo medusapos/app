@@ -10,7 +10,7 @@ import type { LastClosureFigures } from '../lib/use-last-closure-figures';
 import { RegisterPanelSheet } from './register';
 
 
-export function RegisterStrip({ register, lastFigures, registerName, cashierName, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
+export function RegisterStrip({ register, lastFigures, registerName, cashierName, ctx, action, panel, onOpenCount, onOpenClosures, onOpenLastClosure }: {
   register: RegisterContextValue['register']; ctx: ClosureContext; action?: ReactNode;
   /** The store's figures for `register.lastClosure`, corrections included; without them the strip shows the till's own. */
   lastFigures?: LastClosureFigures | null;
@@ -19,6 +19,8 @@ export function RegisterStrip({ register, lastFigures, registerName, cashierName
   cashierName?: (id: string) => string | undefined;
   /** The strip's Register block opens the till's register panel, while there is a session or a last closure. */
   panel?: { currency: string; store: { name: string; address?: string } };
+  /** Goes to the count at the till: the Register block's press while counting, and after the panel's Close register. */
+  onOpenCount?: () => void;
   /** v2's chevron at the strip's right edge opens Closures (reports/index.mdx#closures). */
   onOpenClosures?: () => void;
   onOpenLastClosure?: () => void;
@@ -43,6 +45,7 @@ export function RegisterStrip({ register, lastFigures, registerName, cashierName
     ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${cashierName?.(session.opened_by) ?? session.opened_by}` : ''}`
     : closedAt ? `Closed ${closedAt.time} · ${closedBy ?? 'Cashier'}` : null;
   const variance = lastFigures?.varianceMinor ?? (lastClosure ? closureVarianceMinor(lastClosure) : 0);
+  const openCount = session?.status === 'counting' ? onOpenCount : undefined;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
   const status = <View className="min-w-0 flex-row flex-wrap items-center gap-2">
     <Text testID="register-strip-name" className="font-semibold text-foreground">{registerName || 'Register'}</Text>
@@ -83,8 +86,8 @@ export function RegisterStrip({ register, lastFigures, registerName, cashierName
       {/* A phone has no other way to the last closure's panel and its re-approval card while the register is closed. */}
       <View className="min-w-0 flex-1 gap-1">
         {showPanel ? <Pressable testID="register-strip-open-panel" accessibilityRole="button"
-          accessibilityHint="Opens the register panel" className={last ? 'min-h-11 -mt-6 pt-6' : undefined}
-          onPress={() => setPanelOpen(true)}>
+          accessibilityHint={openCount ? 'Opens the count' : 'Opens the register panel'} className={last ? 'min-h-11 -mt-6 pt-6' : undefined}
+          onPress={openCount ?? (() => setPanelOpen(true))}>
           {status}
         </Pressable> : status}
         {lastClosure && onOpenLastClosure ? <Pressable accessibilityRole="button" accessibilityLabel={`Open closure #${lastClosure.number}`}
@@ -129,6 +132,6 @@ export function RegisterStrip({ register, lastFigures, registerName, cashierName
   </View>
   {/* Reports has no connection state of its own; the re-approval dialog checks the store is reachable itself. */}
   {showPanel ? <RegisterPanelSheet currency={panel.currency} store={panel.store} online open={panelOpen}
-    onOpenChange={setPanelOpen} /> : null}
+    onOpenChange={setPanelOpen} onCounting={onOpenCount} /> : null}
   </>;
 }

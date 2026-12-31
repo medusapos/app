@@ -818,7 +818,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // avatar does, and its drawer card drills into the panel; a last closure with no session still opens the panel.
   const openUserSheet = () => { setSheetFromArea(false); setUserSheetOpen(true); };
   useFrameAccountOpenRequest(openUserSheet);
-  const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else setPanelOpen(true); };
+  // The panel can't close a register that is being counted, so its entries go to the count, which stands over the cart.
+  // Checkout and the paid screen have no gate: there they still open the panel.
+  const countAtGate = registerStatus === 'counting' && sale.stage.kind === 'cart';
+  const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else if (countAtGate) openGate(); else setPanelOpen(true); };
+  const openGateFromSheet = sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate;
   // v2's phone has no register row (row 17a): every state the wide header names shows in the phone header instead.
   const awaitingStore = awaitingStoreCount(online, outboxState);
   const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register, awaitingStore) : null;
@@ -1356,12 +1360,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         headerLeft: () => phoneTender || showColumnHeader ? null : <FrameMenuButton />,
         headerRight: () => showColumnHeader ? null : headerControls,
       }} />
-      <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
+      <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen}
+        onCounting={sheetFromArea ? () => router.dismissTo('/') : undefined} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} storeAddress={receiptStore.address} currency={pricing.currency}
         online={online} openCarts={openCarts} cashierParked={cashierParked.length} paying={sale.order.payments.some(isInMotion)}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
-        open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
-        onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}
+        open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={countAtGate ? openGateFromSheet : () => setPanelOpen(true)}
+        onChooseRegister={openGateFromSheet}
         signOut={signOut} signOutLocked={signOutLocked} lockMessage={lockMessage} />
       <RegisterClosedSheet currency={pricing.currency} store={receiptStore} />
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}

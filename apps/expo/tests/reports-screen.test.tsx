@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage, SyncContext } from '@tallyui/core';
+import { router } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
 import ReportsScreen from '../components/reports-screen';
@@ -34,7 +35,7 @@ const route = vi.hoisted(() => ({ pathname: '/reports' }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { setParams: vi.fn(), replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: vi.fn(() => false) }, usePathname: () => route.pathname,
+  router: { setParams: vi.fn(), replace: vi.fn(), back: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(() => false) }, usePathname: () => route.pathname,
   useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
@@ -477,6 +478,30 @@ describe('register strip', () => {
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     fireEvent.click(screen.getByTestId('register-strip-open-panel'));
     expect((await screen.findByTestId('register-panel-title')).textContent).toBe('Register 1');
+    expect(router.dismissTo).not.toHaveBeenCalled();
+  });
+
+  it('while counting, the strip\'s Register block goes to the count at the till and opens no panel', async () => {
+    openRegister('counting');
+    mount();
+    await act(async () => { fireEvent.click(screen.getByTestId('register-strip-open-panel')); });
+    expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
+    expect(screen.queryByTestId('register-panel')).toBeNull();
+  });
+
+  it('Close register in the strip\'s panel goes to the till once the count started, not when it was refused', async () => {
+    openRegister();
+    const startCounting = vi.fn().mockRejectedValueOnce(new Error('The count could not start.')).mockResolvedValue({});
+    const value = useRegister();
+    vi.mocked(useRegister).mockReturnValue({ ...value, register: { ...value.register, actions: { startCounting } } } as unknown as ReturnType<typeof useRegister>);
+    mount();
+    fireEvent.click(screen.getByTestId('register-strip-open-panel'));
+    const close = await screen.findByTestId('register-panel-close');
+    await act(async () => { fireEvent.click(close); });
+    expect(router.dismissTo).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId('register-panel')).getByText('The count could not start.')).toBeTruthy();
+    await act(async () => { fireEvent.click(close); });
+    expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
   });
 
   describe('the last closure is recounted in the store', () => {
