@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
+import type { PaymentMethodKind, StoreOrder, StoreOrderLine } from '@tallyui/core';
 import { priceRefund, refundableLines, type PosOrder } from '@tallyui/pos';
 import type { RefundFormValue } from '@tallyui/components';
 import { paymentLabel } from './order-detail';
-import { ownPaymentRemainderPlan, refundFormInput, refundRequest, refundVersion } from './refund';
+import { ownPaymentRemainderPlan, refundFormInput, refundRequest, refundVersion, storeOrderTenders } from './refund';
 
 // 0.99 ex 19% splits the plugin's way (net = round(gross − tax)): net 99, tax 19, 1.18 a line.
 const line = (id: string, extra: Partial<StoreOrderLine> = {}): StoreOrderLine => ({
@@ -273,16 +273,28 @@ describe('own-payment refunds of a same-channel web order (ae13)', () => {
   });
 
   it('offers Medusa item lines, its own payment only, and no till rounding', () => {
-    const input = refundFormInput(web({ paid: 353, cashRoundingMinor: 2 }), card, { ...own, roundingUnknown: true });
+    // The title names the order's payments, so these say what they were; a payment the store gives no name has none.
+    const external = { method: 'pp_card', kind: 'external' as const, amountMinor: 353 };
+    const input = refundFormInput(web({ paid: 353, cashRoundingMinor: 2, payments: [external] }), card, { ...own, roundingUnknown: true });
     expect(input).toMatchObject({ offered: true, ownPayment: true, saleRoundingMinor: 0, orderTotalMinor: 353, remainderShareMinor: -1,
       originalMethod: { title: paymentLabel('external'), available: true, only: true } });
     expect(input.offered && input.lines.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
     // Cash is named too: the order's own payment is the only destination, whatever it was.
-    expect(refundFormInput(web({ paid: 353 }), [...cash, ...card], own))
+    expect(refundFormInput(web({ paid: 353, payments: [{ ...external, kind: 'cash', amountMinor: 100 }, { ...external, amountMinor: 253 }] }), [...cash, ...card], own))
       .toMatchObject({ originalMethod: { title: `${paymentLabel('cash')}, ${paymentLabel('external')}`, only: true } });
-    expect(refundFormInput(web({ paid: 353 }), [], own)).toMatchObject({ originalMethod: { title: 'its payment', only: true } });
+    expect(refundFormInput(web({ paid: 353, payments: [{ method: '', amountMinor: 353 }] }), [], own)).toMatchObject({ originalMethod: { title: 'its payment', only: true } });
     // The same order without ownPayment is a till sale with no till lines: no line is offered.
     expect(refundFormInput(web({ paid: 353 }), card, { refundVersion: 2 })).toMatchObject({ offered: true, lines: [], ownPayment: false });
+  });
+
+  it.each<[string, string[], PaymentMethodKind[] | undefined, string]>([
+    ['U6', ['pp_stripe_stripe'], ['cash'], 'Stripe'],
+    ['U7', ['pp_system_default'], undefined, 'Manual payment'],
+    ['U8', ['pp_stripe_stripe', 'pp_stripe_stripe'], undefined, 'Stripe'],
+  ])('%s: a web order paid with %j (till kinds %j) names %s', (_, methods, tillKinds, title) => {
+    const sale = web({ paid: 353, payments: methods.map((method, index) => ({ method, amountMinor: index ? 253 : methods.length > 1 ? 100 : 353 })) });
+    const input = refundFormInput(sale, storeOrderTenders(sale, tillKinds), own);
+    expect(input.offered && input.originalMethod).toEqual({ title, available: true, only: true });
   });
 
   it('keeps every other refusal', () => {
@@ -296,5 +308,31 @@ describe('own-payment refunds of a same-channel web order (ae13)', () => {
     if (!input.offered) throw new Error('not offered');
     const value = { ...formValue, adjustmentMinor: 0, destination: 'original_method' as const };
     expect(refundRequest(value, input)).toBe(value);
+  });
+});
+
+describe("another till's sale: the kinds the till recorded decide the destinations", () => {
+  const single = [{ id: 'pay_1', method: 'pp_system_default', amountMinor: 353 }];
+  const two = [{ ...single[0], amountMinor: 100 }, { ...single[0], id: 'pay_2', amountMinor: 253 }];
+  const terminal = { title: 'Card terminal', available: true };
+  it.each<[string, StoreOrder['payments'], PaymentMethodKind[] | null | undefined, typeof terminal | undefined]>([
+    ['U1', single, ['cash'], undefined],
+    ['U2', single, ['external'], terminal],
+    ['U3', single, ['cash', 'external'], terminal],
+    ['U4 null', single, null, terminal],
+    ['U4 undefined', single, undefined, terminal],
+    ['U4 empty', single, [], terminal],
+    ['U5', two, ['cash'], terminal],
+    ['U9', [{ ...single[0], kind: 'external' }], ['cash'], terminal],
+  ])('%s', (_, payments, tillKinds, originalMethod) => {
+    const sale = order({ paid: 353, payments });
+    const input = refundFormInput(sale, storeOrderTenders(sale, tillKinds));
+    expect(input.offered).toBe(true);
+    expect(input.offered && input.originalMethod).toEqual(originalMethod);
+  });
+
+  it('a web order is never till cash', () => {
+    const sale = order({ paid: 353, payments: single, clientOrderId: undefined });
+    expect(storeOrderTenders(sale, ['cash'])).toMatchObject([{ method: 'external' }]);
   });
 });
