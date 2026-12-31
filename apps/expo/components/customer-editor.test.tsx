@@ -5,7 +5,8 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type CustomerAddress 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
-import { CUSTOMER_SAVE_FAILED, CustomerEditor } from './customer-editor';
+import { LIMIT_MESSAGE } from '../lib/limited-fetch';
+import { CUSTOMER_SAVE_FAILED, CUSTOMER_SAVE_UNANSWERED, CustomerEditor, NETWORK_ERROR_TEXT } from './customer-editor';
 
 const { createCustomer, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
   createCustomer: vi.fn(), updateCustomer: vi.fn(), reportUnauthorized: vi.fn() }));
@@ -65,6 +66,22 @@ it('reports an unchanged form as unsaved while its save is pending', async () =>
   expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
   await act(async () => { saved.resolve(); });
   expect(report).toHaveBeenLastCalledWith([]);
+});
+
+it.each([
+  ['a save the store never answered may already be saved', new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED],
+  ['a lost connection keeps its own message', new CustomerServiceError('network', 'offline'), NETWORK_ERROR_TEXT],
+  ['the limit’s words in another kind of error are not the limit', new CustomerServiceError('server', LIMIT_MESSAGE), CUSTOMER_SAVE_FAILED],
+])('%s', async (_, error, text) => {
+  const save = vi.fn().mockRejectedValue(error);
+  render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} />);
+  changeForm('email@example.com', 'ada@example.com');
+  await submit();
+  expect(screen.getByRole('alert').textContent).toBe(text);
+  expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+  expect(screen.getByTestId('customer-save').getAttribute('aria-disabled')).not.toBe('true');
+  await submit();
+  expect(save).toHaveBeenCalledTimes(2);
 });
 
 it('disables Save and shows Saving… until the save finishes', async () => {
@@ -424,6 +441,7 @@ describe('CustomerEditor billing', () => {
   });
   it.each([[new Error('offline'), BILLING_NOT_SAVED, 0], [new CustomerServiceError('network', 'offline'), BILLING_NOT_SAVED, 0],
     [new ConnectorUnauthorizedError('expired', 401), BILLING_NOT_SAVED, 1], [forbidden(), ADDRESS_FORBIDDEN, 0],
+    [new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED, 0],
   ] as const)('shows a partial save error: %s', async (cause, text, signedOut) => {
     const onUnauthorized = vi.fn();
     const error = new BillingNotSavedError(ada, cause);
@@ -540,7 +558,7 @@ describe('CustomerEditor shipping', () => {
     fireEvent.click(screen.getByTestId('customer-add-shipping'));
     change('Shipping city', 'York');
     await submit();
-    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
     expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, created.id, { shipping: { firstName: 'Nia', city: 'York' } });
     expect(screen.queryByTestId('customer-editor')).toBeNull();
   });
@@ -561,7 +579,7 @@ it('retries only billing after a partial creation, keeps one latest row, and res
   expect(screen.getByText(BILLING_NOT_SAVED)).toBeTruthy();
   expect(screen.getAllByTestId('customer-row-nia')).toHaveLength(1);
   await submit();
-  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
   expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: created.email, firstName: 'Nia' });
   expect(updateCustomer).toHaveBeenCalledTimes(2);
   expect(updateCustomer).toHaveBeenNthCalledWith(1, context, created.id, { billing: { firstName: 'Nia', city: 'Leeds' } });
@@ -592,7 +610,7 @@ it('saves corrected customer fields with billing when retrying a partial creatio
   changeForm('First name', 'Nina');
   changeForm('Phone number', '555');
   await submit();
-  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
   expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: created.email, firstName: 'Nia' });
   expect(updateCustomer).toHaveBeenCalledTimes(2);
   expect(updateCustomer).toHaveBeenNthCalledWith(2, context, 'nia', {

@@ -160,6 +160,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **While the drawer is being counted, the register's controls take you to the count.** The register line in Reports, **Register ›** at the top of the POS and "back to the count" in your name's sheet now open the count. Before, they opened the register panel, where Close register could only fail. Closing the register from Reports goes to the count too.
 - **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
 - **A list no longer loads forever when the store doesn't answer.** Orders, Customers, Closures and Reports, and the customer search in the cart, now stop waiting after 30 seconds and say that they couldn't be loaded, so you can try again.
+- **Saving a customer no longer waits forever when the store doesn't answer.** After 30 seconds the form says that the customer may already be saved. Press Save again to check: it never adds the same customer twice. This also holds for a new customer or an address in the cart.
 
 ## Register figures
 

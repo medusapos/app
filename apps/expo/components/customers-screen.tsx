@@ -68,9 +68,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
-    headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
-  // The editor's writes stay on `context`: no answer in time doesn't say whether a write was done.
-  const readContext = useMemo<SyncContext>(() => ({ ...context, fetch: readFetch }), [context]);
+    headers: authHeaders(session.token), fetch: readFetch }), [connector.id, session.baseUrl, session.token]);
   const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
   const [listMessage, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
@@ -128,7 +126,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     if (!restoreId || !connector.getCustomer) return;
     setRestoreMessage(CUSTOMER_LOADING);
     let live = true;
-    connector.getCustomer(readContext, restoreId).then((customer) => {
+    connector.getCustomer(context, restoreId).then((customer) => {
       if (!live) return;
       if (!customer) {
         setRestoreMessage(CUSTOMER_GONE);
@@ -165,8 +163,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     const timer = setTimeout(async () => {
       try {
         const answer = connector.searchCustomersPage
-          ? await connector.searchCustomersPage(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
-          : { customers: await searchCustomers(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
+          ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
+          : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
         reading.current = null;
         setPage(1);
@@ -199,7 +197,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; reading.current = null; };
-  }, [connector, readContext, query, onUnauthorized, attempt]);
+  }, [connector, context, query, onUnauthorized, attempt]);
 
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
@@ -230,7 +228,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     setLoading('more');
     setPageError(null);
     try {
-      const answer = await connector.searchCustomersPage(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
+      const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
       if (current !== request.current) return;
       const landed = added.current !== addedBefore;
       setList((list) => {

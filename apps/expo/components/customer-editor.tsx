@@ -8,10 +8,12 @@ import { billingAddress, billingChanged, billingCountryValid, billingFields, has
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_LOAD_FORBIDDEN, BILLING_NOT_SAVED, BILLING_SAVE_FORBIDDEN, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { EMAIL_SHAPE } from '../lib/email-shape';
+import { LIMIT_MESSAGE } from '../lib/limited-fetch';
 import { foldText as fold } from '../lib/search-words';
 import { useNetworkOnline } from '../lib/use-network-online';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
+export const CUSTOMER_SAVE_UNANSWERED = "The store didn't answer in time, so this may already be saved. Save again to check.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
 /** TallyUI's own words for a refused customer search (`customers.error_forbidden`). */
 export const CUSTOMER_SAVE_FORBIDDEN = "Your account isn't allowed to do this on this store. Ask the store owner.";
@@ -25,6 +27,7 @@ export function isCustomerEmailTaken(error: unknown): boolean {
 
 /** A 403: the session is good, but the account's role doesn't allow it, so trying again can't work. */
 const isForbidden = (error: unknown) => error instanceof ConnectorUnauthorizedError && error.code === 'forbidden';
+const isUnanswered = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' && error.message === LIMIT_MESSAGE;
 
 type Addresses = { billing?: CustomerAddress; shipping?: CustomerAddress };
 /** Shipping starts as "Same as billing" when there is none stored or its six fields match billing's. */
@@ -146,12 +149,13 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       await save(values, billingWrite ? billingValue : undefined, shipping);
     } catch (error) {
       if (error instanceof BillingNotSavedError) {
-        setMessage(isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
+        setMessage(isUnanswered(error.cause) ? CUSTOMER_SAVE_UNANSWERED : isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
         if (error.cause instanceof ConnectorUnauthorizedError && error.cause.code === 'unauthorized') onUnauthorized();
       } else if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
       else if (isForbidden(error)) setMessage(CUSTOMER_SAVE_FORBIDDEN);
       else if (isCustomerEmailTaken(error)) setEmailError(CUSTOMER_EMAIL_TAKEN);
       else if (error instanceof CustomerServiceError && error.code === 'invalid') setMessage(error.message);
+      else if (isUnanswered(error)) setMessage(CUSTOMER_SAVE_UNANSWERED);
       else if (error instanceof CustomerServiceError && error.code === 'network') setMessage(NETWORK_ERROR_TEXT);
       else setMessage(CUSTOMER_SAVE_FAILED);
     } finally {

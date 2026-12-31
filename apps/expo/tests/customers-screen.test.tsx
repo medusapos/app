@@ -9,11 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { defaultStorage, type Session } from '../lib/session';
+import { BILLING_LOAD_FAILED } from '../lib/customer-billing';
 import { saveCachedSettings } from '../lib/store-settings';
 import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOAD_ERROR_TEXT, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../components/customers-screen';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_GONE } from '../components/customer-address-dialog';
-import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
+import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED, CUSTOMER_SAVE_UNANSWERED } from '../components/customer-editor';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
 
@@ -47,8 +48,7 @@ vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
-const writeContext = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
-const context = { ...writeContext, fetch: expect.any(Function) };
+const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
 beforeEach(() => {
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   // The table, not the phone rows, unless a test narrows the window.
@@ -230,23 +230,61 @@ describe('CustomersScreen', () => {
     expect(screen.queryByPlaceholderText('Street address')).toBeNull();
     changeField('Phone number', '+44 2');
     await saveCustomer();
-    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, 'ada', { phone: '+44 2' });
+    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, 'ada', { phone: '+44 2' });
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
   });
 
-  it('a save the store never answers is still waiting after a minute', async () => {
-    await editAda();
-    const fetchImpl = vi.fn<typeof fetch>(() => new Promise(() => {}));
-    vi.stubGlobal('fetch', fetchImpl);
-    updateCustomer.mockImplementation((context: SyncContext) => (context.fetch ?? fetch)('https://store.test/admin/customers/ada', { method: 'POST' }));
-    changeField('Phone number', '+44 2');
+  // As the connector does: the request goes over the context's fetch, and a rejected one keeps only its message.
+  const unanswered = (context: SyncContext) => (context.fetch ?? fetch)('https://store.test/admin/customers', { method: 'POST' })
+    .catch((error: Error) => { throw new CustomerServiceError('network', error.message); });
+  async function saveUntilTheLimit() {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     await saveCustomer();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    const post = fetchImpl.mock.calls.find(([, init]) => init?.method === 'POST')!;
-    expect(post[1]!.signal?.aborted ?? false).toBe(false);
-    expect(screen.getByTestId('customer-editor')).toBeTruthy();
-    expect(screen.queryByText(CUSTOMER_SAVE_FAILED)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+    expect(screen.getByTestId('customer-save').textContent).toBe('Saving…');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(within(screen.getByTestId('customer-editor')).getByRole('alert').textContent).toBe(CUSTOMER_SAVE_UNANSWERED);
+  }
+
+  it('says after 30 seconds that an unanswered new customer may be saved, and Save again finds the email taken', async () => {
+    createCustomer.mockImplementationOnce(unanswered).mockRejectedValueOnce(new CustomerServiceError('invalid',
+      'Customer with email: new@example.com, has_account: false, already exists.', { status: 400 }));
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'new@example.com');
+    await saveUntilTheLimit();
+    expect(createCustomer).toHaveBeenCalledTimes(1);
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe(CUSTOMER_EMAIL_TAKEN);
+    expect(screen.queryByText(CUSTOMER_SAVE_UNANSWERED)).toBeNull();
+    expect(createCustomer).toHaveBeenCalledTimes(2);
+  });
+
+  it('says after 30 seconds that an unanswered edit may be saved, and Save again saves it', async () => {
+    updateCustomer.mockImplementationOnce(unanswered);
+    await editAda();
+    changeField('Phone number', '+44 2');
+    await saveUntilTheLimit();
+    await saveCustomer();
+    expect(updateCustomer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+    expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
+  });
+
+  it('says after 30 seconds that unanswered addresses could not be loaded, and Retry reads them again', async () => {
+    const answer = fetch;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    await editAda();
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+    expect(screen.queryByText(BILLING_LOAD_FAILED)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+    vi.stubGlobal('fetch', answer);
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-addresses-retry')); });
+    expect(screen.queryByText(BILLING_LOAD_FAILED)).toBeNull();
   });
 
   it('closes without updating or showing a toast when nothing changed', async () => {
@@ -261,7 +299,7 @@ describe('CustomersScreen', () => {
     await editAda();
     changeField('Phone number', '');
     await saveCustomer();
-    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, 'ada', { phone: '' });
+    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, 'ada', { phone: '' });
   });
 
   it('refuses a malformed email when editing a customer', async () => {
@@ -339,7 +377,7 @@ describe('CustomersScreen', () => {
     changeField('email@example.com', 'ada@example.com');
     expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
     await saveCustomer();
-    expect(createCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, { email: 'ada@example.com' });
+    expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: 'ada@example.com' });
   });
 
   it('shows a duplicate email under Email and keeps the typed value on Add', async () => {
@@ -400,7 +438,7 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
     changeField('First name', 'Nia');
     await saveCustomer();
-    expect(createCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, { email: 'new@example.com', firstName: 'Nia' });
+    expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: 'new@example.com', firstName: 'Nia' });
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     expect(screen.getByLabelText('Nia, new@example.com')).toBeTruthy();
     expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Nia saved');
@@ -454,7 +492,7 @@ describe('CustomersScreen', () => {
       fireEvent.click(screen.getByTestId('customer-row-ada'));
       changeField('Phone number', '+44 2');
       await saveCustomer();
-      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, ada.id, { phone: '+44 2' });
+      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id, { phone: '+44 2' });
       close();
       fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       fireEvent.click(screen.getByTestId(`customer-row-${next.id}`));
@@ -478,12 +516,12 @@ describe('CustomersScreen', () => {
       fireEvent.click(screen.getByTestId('customer-add-billing'));
       fireEvent.change(screen.getByLabelText('Address line 1'), { target: { value: '1 Market St' } });
       await saveCustomer();
-      expect(createCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, { firstName: 'Anna', email: anna.email });
+      expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { firstName: 'Anna', email: anna.email });
       close();
       fireEvent.click(screen.getByTestId('customer-discard-confirm'));
       openAdd(bob);
       await act(async () => { created.resolve(anna); });
-      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(writeContext, anna.id, {
+      expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, anna.id, {
         billing: { firstName: 'Anna', address1: '1 Market St' },
       });
       if (billingState === 'L4 rejected') {
@@ -496,7 +534,7 @@ describe('CustomersScreen', () => {
       expect(editor.queryByRole('alert')).toBeNull();
       expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
       await saveCustomer();
-      expect(createCustomer).toHaveBeenNthCalledWith(2, writeContext, { firstName: 'Bob', email: bob.email });
+      expect(createCustomer).toHaveBeenNthCalledWith(2, context, { firstName: 'Bob', email: bob.email });
       expect(updateCustomer).toHaveBeenCalledTimes(1);
       if (billingState === 'L3 pending') await act(async () => { address.resolve(anna); });
     });
