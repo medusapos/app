@@ -1,0 +1,72 @@
+{
+ "kind": "app",
+ "sha": "825c36a8868559a1ea76f5b7f92e4a56f7dc9045",
+ "tests": [
+  "apps/expo/tests/counting-goes-to-count.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/user-sheet.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cg-strip",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "onPress={openCount ?? (() => setPanelOpen(true))}",
+   "replace": "onPress={() => setPanelOpen(true)}"
+  },
+  {
+   "name": "cg-strip-open",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "session?.status === 'counting' ? onOpenCount",
+   "replace": "session ? onOpenCount"
+  },
+  {
+   "name": "cg-refused",
+   "file": "apps/expo/components/register.tsx",
+   "find": "const row = await register.actions.startCounting();\n      onCounting?.();",
+   "replace": "onCounting?.();\n      const row = await register.actions.startCounting();"
+  },
+  {
+   "name": "cg-stays",
+   "file": "apps/expo/components/register.tsx",
+   "find": "      onCounting?.();\n",
+   "replace": ""
+  },
+  {
+   "name": "cg-account",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "onRegister={countAtGate ? openGateFromSheet : () => setPanelOpen(true)}",
+   "replace": "onRegister={() => setPanelOpen(true)}"
+  },
+  {
+   "name": "cg-area",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate;",
+   "replace": "openGate;"
+  },
+  {
+   "name": "cg-header",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "else if (countAtGate) openGate(); else",
+   "replace": "else"
+  },
+  {
+   "name": "cg-paid",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "const countAtGate = registerStatus === 'counting' && sale.stage.kind === 'cart';",
+   "replace": "const countAtGate = registerStatus === 'counting';"
+  },
+  {
+   "name": "cg-open",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "const countAtGate = registerStatus === 'counting' && sale.stage.kind === 'cart';",
+   "replace": "const countAtGate = (registerStatus === 'counting' || registerStatus === 'open') && sale.stage.kind === 'cart';"
+  },
+  {
+   "name": "cg-always",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "onCounting={sheetFromArea ? () => router.dismissTo('/') : undefined}",
+   "replace": "onCounting={() => router.dismissTo('/')}"
+  }
+ ]
+}

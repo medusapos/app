@@ -1,0 +1,53 @@
+{
+ "kind": "plugin",
+ "sha": "c822f0f8eb6bcb99b367e4dcdf24f32bd4777ff7",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "er-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const stays = outside.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "const stays = outside.length >= 0"
+  },
+  {
+   "name": "er-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const stays = outside.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "const stays = outside.length < 0"
+  },
+  {
+   "name": "er-full",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const stays = outside.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "const stays = outside.some(r => r.tag === row.id && r.hasReceipts)"
+  },
+  {
+   "name": "er-any",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const stays = outside.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "const stays = outside.some(r => r.hasReceipts && r.short)"
+  },
+  {
+   "name": "er-rest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "settleRest = settleInAdmin(advised, id, '', true)",
+   "replace": "settleRest = settleInAdmin(row, id, '', true)"
+  },
+  {
+   "name": "er-owner",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const end = stays ? 'leave this refund parked' : `run tally-ledger-resolve ${id} end <who> <reason>`",
+   "replace": "const end = `run tally-ledger-resolve ${id} end <who> <reason>`"
+  },
+  {
+   "name": "er-missing",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "do not use same: ${settleInAdmin(advised, id, CHECK_PAID)}",
+   "replace": "do not use same: ${settleInAdmin(row, id, CHECK_PAID)}"
+  }
+ ]
+}

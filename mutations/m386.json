@@ -1,0 +1,71 @@
+{
+ "kind": "app",
+ "sha": "39ec58b21cdef2f4ca2f03705b1d30a8b4e7a728",
+ "tests": [
+  "apps/expo/tests/catalogue-sync.test.tsx",
+  "apps/expo/tests/products-area-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pr-raw",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "testID=\"products-error\">{PRODUCTS_LOAD_FAILED}",
+   "replace": "testID=\"products-error\">{loaded.error ?? PRODUCTS_LOAD_FAILED}"
+  },
+  {
+   "name": "pr-no-sync",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "loaded?.retry ?? loaded?.sync",
+   "replace": "loaded?.retry"
+  },
+  {
+   "name": "pr-order",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "loaded?.retry ?? loaded?.sync",
+   "replace": "loaded?.sync ?? loaded?.retry"
+  },
+  {
+   "name": "pr-busy",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "disabled={loaded.syncing} onPress={retryLoad}",
+   "replace": "onPress={retryLoad}"
+  },
+  {
+   "name": "pr-warn",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "loadError && loadError !== warnedError.current",
+   "replace": "loadError"
+  },
+  {
+   "name": "pr-queue",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "else if (failed.current === 'pull')",
+   "replace": "else if (Math.random() > 2 && failed.current === 'pull')"
+  },
+  {
+   "name": "pr-always",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "else if (failed.current === 'pull')",
+   "replace": "else if (Math.random() < 2 || failed.current === 'pull')"
+  },
+  {
+   "name": "pr-keeps",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "wasActive && !active) {\n            failed.current = undefined;\n",
+   "replace": "wasActive && !active) {\n"
+  },
+  {
+   "name": "pr-state",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "      setState('syncing');\n      void replication.resume()",
+   "replace": "      void replication.resume()"
+  },
+  {
+   "name": "pr-open",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "if (!openCache.current) failed.current = 'open';",
+   "replace": ""
+  }
+ ]
+}
