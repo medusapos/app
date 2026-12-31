@@ -1,0 +1,23 @@
+{
+ "kind": "app",
+ "sha": "6701f56a172bf4be5cfdf8186d4f4584fee48bae",
+ "tests": [
+  "apps/expo/lib/closure-reads.test.ts",
+  "apps/expo/tests/closures-recount.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rn-limit",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "await readFetch(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}/recount`",
+   "replace": "await (fetchImpl ?? globalThis.fetch)(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}/recount`"
+  },
+  {
+   "name": "rn-caller",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "'content-type': 'application/json' }, signal: context.signal,",
+   "replace": "'content-type': 'application/json' },"
+  }
+ ]
+}
