@@ -130,7 +130,7 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0
   if ((input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest) {
     // Admin can also mark an order as paid for the failed card payment itself; then nobody paid, so that sentence can't say to refund.
-    return { ok: false, error: { code: 'nothing_to_refund', message: input.refundableMoneyMinor === null
+    return { ok: false, error: { code: 'nothing_to_refund', message: input.refundableMoneyMinor === null && !input.cardPaymentsFailed
       ? 'This order was paid in Medusa Admin after the sale. Refund it there.'
       : "This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back." } }
   }

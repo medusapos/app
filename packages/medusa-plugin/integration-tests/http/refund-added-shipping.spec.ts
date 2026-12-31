@@ -235,12 +235,15 @@ medusaIntegrationTestRunner({
     })
 
     it.each([
-      ['R3d: failed and stayed open, may have been paid another way', [1000], ['failed'], cardFailed, cardFailed],
-      ['R3e: is still being checked, is not sent to Admin', [1000], ['uncertain'], overMoney, "The refund total differs from the store's."],
-      ['R3f: failed next to one still being checked, is not sent to Admin', [600, 400], ['failed', 'uncertain'], overMoney, "The refund total differs from the store's."],
-    ])('a till sale paid in Admin whose card payment %s', async (_name, cards, states, expected, quoted) => {
+      ['R3d: failed and stayed open, may have been paid another way', [1000], ['failed'], 0, cardFailed, cardFailed],
+      ['K4: failed and was cancelled, may have been paid another way', [1000], ['failed'], 1, cardFailed, cardFailed],
+      ['K5: failed and was cancelled, next to a failed one that stayed open', [600, 400], ['failed', 'failed'], 1, cardFailed, cardFailed],
+      ['R3e: is still being checked, is not sent to Admin', [1000], ['uncertain'], 0, overMoney, "The refund total differs from the store's."],
+      ['R3f: failed next to one still being checked, is not sent to Admin', [600, 400], ['failed', 'uncertain'], 0, overMoney, "The refund total differs from the store's."],
+    ])('a till sale paid in Admin whose card payment %s', async (_name, cards, states, canceled, expected, quoted) => {
       for (const outcome of states) fakeStripe.failNextCapture(outcome === 'failed' ? { kind: 'refused', intentStatus: 'requires_payment_method' } : { kind: 'network' })
-      if (states.includes('failed')) fakeStripe.failNextIntentCancel()
+      // This stops the first cancel only: with two failed payments the other one is cancelled.
+      if (states.filter(state => state === 'failed').length > canceled) fakeStripe.failNextIntentCancel()
       const sale = await sell(cards, 0, 1000, 1)
       expect(await db()('tally_terminal_payment').where({ order_id: sale.orderId }).orderBy('capture_state').pluck('capture_state')).toEqual(states)
       const money = async () => {
@@ -251,7 +254,8 @@ medusaIntegrationTestRunner({
       }
       const own = await money()
       expect(own.map(part => part.amount).sort()).toEqual(cards.map(minor => minor / 100).sort())
-      expect(own.every(part => part.canceled_at === null && part.captured === 0)).toBe(true)
+      expect(own.every(part => part.captured === 0)).toBe(true)
+      expect(own.filter(part => part.canceled_at !== null)).toHaveLength(canceled)
       const later = await payInAdmin(sale.orderId, 10), before = await money()
       expect(before).toHaveLength(cards.length + 1)
       expect(before).toEqual(expect.arrayContaining([...own, { id: later, amount: 10, canceled_at: null, captured: 10 }]))
