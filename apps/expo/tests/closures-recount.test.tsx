@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
@@ -436,6 +436,7 @@ it.each([
     if (!response.ok) return response;
     const body = await response.json(), corrected = { correctionsCount: held, corrections: recounts.slice(0, held) };
     if (body.closures) {
+      if (readFails) return Response.json({}, { status: 500 }); // The list is read again after the save too.
       const others = body.closures.filter((entry: { closureId: string }) => entry.closureId !== storeId);
       const listed = body.closures.find((entry: { closureId: string }) => entry.closureId === storeId) ?? { ...body.closures[0], closureId: storeId };
       return Response.json({ closures: [{ ...listed, ...corrected }, ...others], more: false });
@@ -701,3 +702,153 @@ it('row 15: the printed report of rows 2 and 6 is the closure as filed', async (
     fireEvent.click(screen.getByTestId('closure-panel-close'));
   }
 });
+
+/** #2235. One recount of the closure is at the store, and the open sheet is filled in for a second one. `gates` holds back the answers in `waits`. */
+async function secondRecount({ row, storeId, panelKnows = 1 }: { row: string; storeId: string; panelKnows?: number }) {
+  const { fetchImpl, rerender } = await mount(41);
+  type Kind = 'list' | 'panel' | 'save';
+  const asked: Kind[] = [], waits = new Set<Kind>(), fails = new Set<Kind>();
+  const gates: Record<Kind, (() => void)[]> = { list: [], panel: [], save: [] };
+  const says = { held: panelKnows, save: 'both' as 'both' | 'unreadable' | 'lost' | 'lost, recorded later' | 'refused' };
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementation(async (url, init) => {
+    const kind = String(url).includes('/registers/reg/closures?') ? 'list' : init?.method === 'POST' ? 'save' : 'panel';
+    asked.push(kind);
+    if (kind === 'save' && ['both', 'unreadable', 'lost'].includes(says.save)) says.held = 2;
+    const { held, save } = says; // What the store knows when it is asked.
+    if (waits.has(kind)) await new Promise<void>((resolve) => { gates[kind].push(resolve); });
+    if (kind === 'save' && save === 'refused') return Response.json({ code: 'approval_required' }, { status: 409 });
+    if (kind === 'save' && save.startsWith('lost')) throw new TypeError('Failed to fetch');
+    if (kind === 'save' && save === 'unreadable') return Response.json({});
+    if (fails.has(kind)) return Response.json({}, { status: 500 });
+    const body = await (await answer(url, init)).json(), corrected = { correctionsCount: held, corrections: recounts.slice(0, held) };
+    if (kind !== 'list') return Response.json({ closure: { ...body.closure, ...(String(url).includes(`/closures/${storeId}`) ? corrected : {}) } });
+    const others = body.closures.filter((entry: { closureId: string }) => entry.closureId !== storeId);
+    return Response.json({ closures: [{ ...body.closures[0], closureId: storeId, ...corrected }, ...others], more: false });
+  });
+  fireEvent.click(screen.getByTestId(`${row}-open`));
+  await screen.findByTestId('closure-panel-figures');
+  await waitFor(() => expect(shown(row)).toEqual(panelKnows ? firstCount : { ...filedFigures, chip: undefined, file: [] }));
+  says.held = 1; // Without a correction in the panel, another till recounts it now.
+  const times = (kind: Kind) => asked.filter((entry) => entry === kind).length;
+  return { says, waits, fails, gates, times,
+    keys: () => fetchImpl.mock.calls.flatMap(([, init]) => init?.method === 'POST' ? [JSON.parse(String(init.body)).correctionId] : []),
+    settle: () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }),
+    /** Offline and online again: the list is asked for, and its answer waits. */
+    startListRead: async () => {
+      waits.add('list');
+      for (const online of [false, true]) { vi.mocked(useNetworkOnline).mockReturnValue(online); rerender(); }
+      await waitFor(() => expect(gates.list).toHaveLength(1));
+    },
+    save: async () => {
+      await waitFor(() => { fireEvent.click(screen.getByTestId('closure-panel-recount')); expect(screen.getByTestId('recount-sheet')).toBeTruthy(); });
+      fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: '12.00' } });
+      fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+      await waitFor(() => { fireEvent.click(screen.getByTestId('recount-save')); expect(times('save')).toBe(1); });
+    } };
+}
+const ownAndStore = [
+  { kind: 'own', row: 'closure-row-local', storeId: 'stored', other: 'earlier-closure-earlier' },
+  { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier', other: 'closure-row-local' },
+];
+
+it.each(ownAndStore.flatMap((closure) => [
+  { ...closure, panelKnows: 1, second: 'is still open', shows: filedFigures },
+  { ...closure, panelKnows: 0, second: 'is still open', shows: filedFigures },
+  { ...closure, panelKnows: 1, second: 'brings both', shows: secondCount },
+  { ...closure, panelKnows: 0, second: 'brings both', shows: secondCount },
+]))('#2235 rows 1 and 2: a list asked for before an unreadable recount is dropped ($kind row, the panel knew $panelKnows, the second read $second)', async ({ second, shows, ...closure }) => {
+  const { says, fails, gates, startListRead, save, settle } = await secondRecount(closure);
+  await startListRead();
+  says.save = 'unreadable';
+  fails.add('panel');
+  await save();
+  await screen.findByTestId('closure-panel-error');
+  await settle();
+  gates.list[0]();
+  await settle();
+  if (second === 'brings both') gates.list[1]?.();
+  await settle();
+  expect(shown(closure.row)).toEqual(shows);
+  expect(gates.list).toHaveLength(2);
+});
+
+it.each(ownAndStore)('#2235 row 3: when the second read of the list fails too, the filed figures stand beside Retry ($kind row)', async (closure) => {
+  const { says, fails, save, times } = await secondRecount(closure);
+  const lists = times('list');
+  says.save = 'unreadable';
+  fails.add('panel').add('list');
+  await save();
+  await screen.findByTestId('earlier-closures-retry');
+  await screen.findByTestId('closure-panel-error');
+  await waitFor(() => expect(shown(closure.row)).toEqual(filedFigures));
+  expect(times('list')).toBe(lists + 1);
+});
+
+it.each(ownAndStore)('#2235 row 4: a recount whose answer is lost shows its error at once and reads the closure again ($kind row)', async (closure) => {
+  const { says, waits, gates, save, times } = await secondRecount(closure);
+  const lists = times('list');
+  says.save = 'lost';
+  waits.add('panel');
+  await save();
+  expect((await screen.findByTestId('recount-error')).textContent).toBe('Recount failed. Try again.');
+  expect(shown(closure.row)).toEqual(firstCount);
+  gates.panel[0]?.();
+  await waitFor(() => expect(shown(closure.row)).toEqual(secondCount));
+  expect(screen.getByTestId('recount-sheet')).toBeTruthy();
+  expect(screen.getByTestId('recount-error').textContent).toBe('Recount failed. Try again.');
+  expect(times('list')).toBe(lists);
+});
+
+it.each(ownAndStore)('#2235 row 5: a read before the store has recorded it changes nothing, and Save again sends the same id ($kind row)', async (closure) => {
+  const { says, save, settle, times, keys } = await secondRecount(closure);
+  const reads = times('panel');
+  says.save = 'lost, recorded later';
+  await save();
+  await screen.findByTestId('recount-error');
+  await settle();
+  expect(times('panel')).toBe(reads + 1);
+  expect(shown(closure.row)).toEqual(firstCount);
+  says.save = 'both';
+  await waitFor(() => { fireEvent.click(screen.getByTestId('recount-save')); expect(times('save')).toBe(2); });
+  await waitFor(() => expect(shown(closure.row)).toEqual(secondCount));
+  expect(keys()).toEqual([expect.any(String), keys()[0]]);
+});
+
+it.each(ownAndStore)('#2235 rows 6 and 7: a readable answer and a refusal read nothing extra ($kind row)', async (closure) => {
+  const { says, save, settle, times } = await secondRecount(closure);
+  const lists = times('list'), reads = times('panel');
+  says.save = 'refused';
+  await save();
+  await screen.findByTestId('recount-error');
+  await settle();
+  expect([times('list'), times('panel')]).toEqual([lists, reads]);
+  expect(shown(closure.row)).toEqual(firstCount);
+  cleanup();
+  await closeOrderStores();
+
+  const readable = await secondRecount(closure), before = readable.times('list');
+  await readable.save();
+  await waitFor(() => expect(shown(closure.row)).toEqual(secondCount));
+  await readable.settle();
+  expect(readable.times('list')).toBe(before);
+});
+
+it.each(ownAndStore.flatMap((closure) => [{ ...closure, open: 'no' }, { ...closure, open: "another closure's" }]))(
+  '#2235 row 8: a recount that fails with $open panel open reads nothing ($kind row)', async ({ open, other, ...closure }) => {
+    const { says, waits, gates, save, settle, times } = await secondRecount(closure);
+    says.save = 'lost';
+    waits.add('save');
+    await save();
+    fireEvent.click(screen.getByTestId('closure-panel-close'));
+    expect(screen.queryByTestId('closure-panel')).toBeNull();
+    if (open !== 'no') {
+      fireEvent.click(screen.getByTestId(`${other}-open`));
+      await screen.findByTestId('closure-panel-figures');
+    }
+    await settle();
+    const before = [times('list'), times('panel')];
+    gates.save[0]();
+    await settle();
+    expect([times('list'), times('panel')]).toEqual(before);
+  });

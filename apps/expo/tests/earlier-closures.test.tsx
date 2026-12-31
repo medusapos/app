@@ -558,3 +558,23 @@ it.each([{ from: '2026-11-02' }, { cashierId: 'user-1' }, { registerId: 'reg/2' 
   expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
   expect(spies.onRows).toHaveBeenLastCalledWith([]);
 });
+
+it('readAgain reads the first page again when it changes, not at its first value, and drops the answer under way', async () => {
+  const answers: ((body: unknown) => void)[] = [];
+  fetchImpl.mockImplementation(() => new Promise((resolve) => { answers.push((body) => resolve(response(body))); }));
+  const settle = (index: number, body: unknown) => act(async () => { answers[index](body); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {} };
+  const view = render(<EarlierClosures {...props} readAgain={3} />);
+  await settle(0, { closures: [first], more: false });
+  view.rerender(<EarlierClosures {...props} readAgain={3} />);
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  view.rerender(<EarlierClosures {...props} readAgain={4} />);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(rowIds()).toEqual(['earlier-closure-c12']);
+  view.rerender(<EarlierClosures {...props} readAgain={5} />);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  await settle(1, { closures: [second], more: false });
+  expect(rowIds()).toEqual(['earlier-closure-c12']);
+  await settle(2, { closures: [third], more: false });
+  expect(rowIds()).toEqual(['earlier-closure-c10']);
+});

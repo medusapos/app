@@ -956,3 +956,86 @@ describe('#1407 cumulative floor cap', () => {
       .toMatchObject({ ok: false, error: { code: 'order_state', data: { state: 'money_drift' } } })
   })
 })
+
+describe('a product added to a till sale in Medusa Admin (#2227)', () => {
+  const sold = { id: 'sold', quantity: 3, returnedQuantity: 0, netMinor: 2521, taxMinor: 479, grossMajor: '30' }
+  const unmarked = { id: 'added', quantity: 1, returnedQuantity: 0, netMinor: 1000, taxMinor: 190, grossMajor: '11.9' }
+  const added = { ...unmarked, addedLater: true }
+  const sale = { ...base, decimals: 2, lines: [sold, added], linesMoneyMinor: 3000, paidMinor: 3000, shippingMinor: 0, refundableMoneyMinor: 3000 }
+  const take = (id: string, quantity = 1) => ({ orderLineId: id, quantity, restock: true })
+  const price = (order: Omit<PriceRefundInput, 'request'>, lines: ReturnType<typeof take>[], totalMinor: number, shippingMinor = 0) =>
+    priceRefund({ ...order, request: request({ lines, totalMinor, shippingMinor }) })
+  const priced = (line: ReturnType<typeof take>, netMinor: number, taxMinor: number, totalMinor = netMinor + taxMinor) =>
+    ({ ok: true, lines: [{ ...line, netMinor, taxMinor }], totalMinor })
+  const refused = (message: string, data: object) => ({ ok: false, error: { code: 'order_state', message, data } })
+  const drift = refused("The order's money and its lines differ by more than rounding; an admin must look at this order.", { state: 'money_drift' })
+  const inAdmin = refused('This product was added in Medusa Admin. Refund it there.', { reason: 'product_added_later' })
+  const soldLinesOnly = true
+  /** Refunds the units of a line one at a time, each on top of the ones before; answers the totals. */
+  function oneByOne(order: Omit<PriceRefundInput, 'request'>, id: string, totals: number[]) {
+    const earlier: PriceRefundInput['earlier'] = []
+    let left = order.refundableMoneyMinor!
+    const answers = totals.map(totalMinor => {
+      const result = price({ ...order, earlier, refundableMoneyMinor: left }, [take(id)], totalMinor)
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      left -= result.totalMinor
+      return result
+    })
+    expect(price({ ...order, earlier, refundableMoneyMinor: left }, [take(id)], 1)).toMatchObject({ ok: false, error: { code: 'quantity_exceeds' } })
+    return { answers, left }
+  }
+
+  it('U1, U2: refunds one sold unit, or all three', () => {
+    expect(price(sale, [take('sold')], 1000)).toEqual({ ...priced(take('sold'), 840, 160), soldLinesOnly })
+    expect(price(sale, [take('sold', 3)], 3000)).toEqual({ ...priced(take('sold', 3), 2521, 479), soldLinesOnly })
+  })
+
+  it('U3: the last sold unit takes what is left of the sale', () => {
+    const { answers, left } = oneByOne(sale, 'sold', [1000, 1000, 1000])
+    expect(answers[2]).toEqual({ ...priced(take('sold'), 840, 160), soldLinesOnly })
+    expect(left).toBe(0)
+  })
+
+  it('U4, U5: refuses the added product, alone or beside a sold unit', () => {
+    expect(price(sale, [take('added')], 1190)).toEqual(inAdmin)
+    expect(price(sale, [take('sold'), take('added')], 2190)).toEqual(inAdmin)
+  })
+
+  it('U6: money that does not fit the sold lines either is drift', () => {
+    const short = { ...sale, linesMoneyMinor: 2500, paidMinor: 2500, refundableMoneyMinor: 2500 }
+    expect(price(short, [take('sold')], 1000)).toEqual({ ...drift, soldLinesOnly })
+  })
+
+  it('U7: the cumulative floor gives the same amounts as without the added product', () => {
+    const cheap = { id: 'sold', quantity: 3, returnedQuantity: 0, netMinor: 297, taxMinor: 56, grossMajor: '3.5343' }
+    const order = { ...sale, linesMoneyMinor: 353, paidMinor: 353, refundableMoneyMinor: 353 }
+    const [withAdded, without] = [[cheap, added], [cheap]].map(lines => oneByOne({ ...order, lines }, 'sold', [117, 118, 118]))
+    expect(withAdded).toEqual({ left: 0, answers: without.answers.map(answer => ({ ...answer, soldLinesOnly })) })
+  })
+
+  it('U8, U9: an added product the money fits is priced as without the mark', () => {
+    const free = { netMinor: 0, taxMinor: 0, grossMajor: '0' }, swapped = { netMinor: 840, taxMinor: 160, grossMajor: '10' }
+    const two = { ...sold, quantity: 2, netMinor: 1681, taxMinor: 319, grossMajor: '20' }
+    for (const line of [added, unmarked]) {
+      const gift = { ...sale, lines: [sold, { ...line, ...free }] }, swap = { ...sale, lines: [two, { ...line, ...swapped }] }
+      expect(price(gift, [take('sold')], 1000)).toEqual(priced(take('sold'), 840, 160))
+      expect(price(gift, [take('added')], 0)).toEqual(priced(take('added'), 0, 0))
+      expect(price(swap, [take('sold')], 1000)).toEqual(priced(take('sold'), 840, 160))
+      expect(price(swap, [take('added')], 1000)).toEqual(priced(take('added'), 840, 160))
+    }
+  })
+
+  it('U10: sold shipping goes back with a sold unit', () => {
+    const order = { ...sale, shippingMinor: 500, chargeCount: 2, paidMinor: 3600, refundableMoneyMinor: 3600 }
+    expect(price(order, [take('sold')], 1500, 500)).toEqual({ ...priced(take('sold'), 840, 160, 1500), soldLinesOnly })
+  })
+
+  it('U12: a refusal other than drift is final', () => {
+    expect(price(sale, [take('sold', 4)], 4000)).toEqual({ ok: false, error: expect.objectContaining({ code: 'quantity_exceeds' }) })
+  })
+
+  it('U11: without the mark (a web order, an exchange) the refusal stays', () => {
+    expect(price({ ...sale, lines: [sold, unmarked] }, [take('sold')], 1000)).toEqual(drift)
+  })
+})

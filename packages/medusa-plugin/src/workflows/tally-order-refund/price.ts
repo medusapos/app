@@ -67,7 +67,9 @@ export function shareMinor(total: number, quantity: number, refunded: number, no
 }
 
 /** returnedQuantity: Medusa's return requested + received + dismissed on the item (#547's clamp guard; #565's refundable quantity). */
-export interface RefundableLine { id: string; quantity: number; netMinor: number; taxMinor: number; returnedQuantity: number; grossMajor?: string }
+export interface RefundableLine { id: string; quantity: number; netMinor: number; taxMinor: number; returnedQuantity: number; grossMajor?: string
+  /** Added to a till sale in Medusa Admin; never set on another order, or one with an exchange or a claim. */
+  addedLater?: boolean }
 export interface PricedLine { orderLineId: string; quantity: number; restock: boolean; netMinor: number; taxMinor: number }
 export interface RefundRefusal { code: 'nothing_to_refund' | 'quantity_exceeds' | 'amount_mismatch' | 'order_state'; message: string; data?: Record<string, unknown> }
 
@@ -110,8 +112,23 @@ export function takesEveryLine(lines: RefundableLine[], earlier: { lines: Priced
   return lines.every(line => (taken.get(line.id) ?? 0) >= line.quantity)
 }
 
-/** Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. */
-export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedLine[]; totalMinor: number } | { ok: false; error: RefundRefusal } {
+type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number } | { ok: false; error: RefundRefusal }
+
+/**
+ * Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. Only when the money does not fit
+ * all lines, and some were added later, it prices the lines sold with the order alone (#2227); `soldLinesOnly` then marks the answer.
+ */
+export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesOnly?: true } {
+  const price = priceLines(input)
+  const added = input.lines.filter(line => line.addedLater)
+  if (price.ok || price.error.data?.state !== 'money_drift' || !added.length) return price
+  if (input.request.lines.some(asked => added.some(line => line.id === asked.orderLineId))) return { ok: false, error: { code: 'order_state',
+    message: 'This product was added in Medusa Admin. Refund it there.', data: { reason: 'product_added_later' } } }
+  return { ...priceLines({ ...input, lines: input.lines.filter(line => !line.addedLater) }), soldLinesOnly: true }
+}
+
+/** Prices the request over the input's lines. */
+function priceLines(input: PriceRefundInput): RefundPrice {
   const { request } = input
   // #547 (desk 2026-11-24): refused before any pricing, so the clamp serves recorded goodwill only and no return is requested.
   // #571: when the till's own unrecorded refunds cover the figure, the operator finishes those with tally-ledger-resolve instead.

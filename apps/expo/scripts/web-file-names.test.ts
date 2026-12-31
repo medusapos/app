@@ -109,6 +109,8 @@ describe('renameScripts', () => {
     refused({ [old('entry')]: `"${old('gone')}"` }, `${old('entry')} names ${old('gone')}`));
   it('stops at scripts that name each other in a circle', () =>
     refused({ [old('a')]: `"${old('b')}"`, [old('b')]: `"${old('a')}"` }, `${old('a')} -> ${old('b')} -> ${old('a')}`));
+  it('stops at a script that names itself', () =>
+    refused({ [old('a')]: `"${old('a')}"` }, `${old('a')} -> ${old('a')}`));
   it.each([
     ['a script outside the folder', '/worker.js', LOWEST],
     ['a script, without its folder', old('entry'), LOWEST.slice(JS.length)],
