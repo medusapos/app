@@ -475,9 +475,9 @@ medusaIntegrationTestRunner({
       expect(await creditLineCents(sale)).toEqual([])
     }
     /** The refund that takes the last units is refused and records nothing. */
-    async function refusedLast(sale: Sale, units: number, totalMinor: number) {
+    async function refusedLast(sale: Sale, units: number, totalMinor: number, deducted = 0) {
       const before = [await stored(sale), await state(sale.orderId)]
-      const { error } = await ask(sale, units, 0, unpayable, { totalMinor, cashRoundingMinor: -4 })
+      const { error } = await ask(sale, units, 0, unpayable, { totalMinor, cashRoundingMinor: -4, adjustmentMinor: 0 - deducted })
       expect(error).toMatchObject({ code: 'order_state', data: { reason: 'cash_rounding_unpayable' } })
       expect([await stored(sale), await state(sale.orderId)]).toEqual(before)
     }
@@ -535,14 +535,14 @@ medusaIntegrationTestRunner({
       expect(await stored(sale)).toEqual([[4, 0]])
     })
 
-    it('A8: a refund stopped before its money holds the rest, so the refund of every unit is refused', async () => {
+    it('S1: a refund stopped before its money holds the rest, so the refund of every unit less that amount is refused', async () => {
       const sale = await sellWithRest(), steps = require('../../.medusa/server/src/workflows/tally-order-refund/workflow')
       const stopped = jest.spyOn(steps, 'moneyStep').mockRejectedValueOnce(new Error('interrupted'))
       expect((await send('order.refund', { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 4,
         lines: [], totalMinor: 4, destination: 'cash', reason: 'Goodwill', createdAt: openedAt }))).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
       expect(stopped).toHaveBeenCalledTimes(1)
       stopped.mockRestore()
-      await refusedLast(sale, 2, 1996)
+      await refusedLast(sale, 2, 1996, 4)
       expect((await state(sale.orderId)).paid).toEqual({})
     })
 
