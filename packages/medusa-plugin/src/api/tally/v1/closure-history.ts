@@ -1,4 +1,4 @@
-import type { ClosureLeftOut, LatePayment, StoredClosure } from '../../../modules/tally-register/types'
+import type { ClosureLeftOut, LatePayment, StoredClosure, StoredClosureCorrection } from '../../../modules/tally-register/types'
 
 // Default number of closures returned per page.
 export const CLOSURES_DEFAULT_LIMIT = 50
@@ -42,8 +42,21 @@ export function parseClosuresQuery(query: Record<string, unknown>): { ok: true; 
   return { ok: true, query: parsed }
 }
 
+/** A closure's corrections as the detail and the history row both answer them. */
+export function toClosureCorrections(corrections: StoredClosureCorrection[]) {
+  return corrections.map(c => ({
+    id: c.sequence, correctionId: c.correction_id, type: c.type, createdAt: new Date(c.created_at).toISOString(),
+    actor: { id: c.actor_id, name: c.actor_name },
+    approver: c.approver_id === null ? null : { id: c.approver_id, name: c.approver_name ?? c.approver_id },
+    reason: c.reason, figures: { counted: c.figures.counted, variance: c.figures.variance,
+      ...Object.fromEntries(Object.entries(c.figures).filter(([key]) => ['expected_delta', 'sales_delta', 'refunds_delta', 'cash_delta'].includes(key))) },
+  }))
+}
+
 export interface ClosureHistoryRow {
   correctionsCount: number
+  /** Only on a closure that has corrections. */
+  corrections?: ReturnType<typeof toClosureCorrections>
   closureId: string; sessionId: string; registerId: string; number: number
   businessDay?: string; openedAt: string; closedAt: string
   openedBy?: string; closedBy?: string; approvedBy?: string; approvalVerified: boolean
@@ -61,9 +74,10 @@ export interface ClosureHistoryRow {
   leftOut?: ClosureLeftOut; latePayments?: LatePayment[]
 }
 
-export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?: number }): ClosureHistoryRow {
+export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?: number; corrections?: StoredClosureCorrection[] }): ClosureHistoryRow {
   return {
     correctionsCount: stored.corrections_count ?? 0,
+    ...(stored.corrections?.length ? { corrections: toClosureCorrections(stored.corrections) } : {}),
     closureId: stored.id, sessionId: stored.session_id, registerId: stored.register_id, number: stored.number,
     ...(stored.business_day === null ? {} : { businessDay: stored.business_day }),
     openedAt: stored.opened_at, closedAt: stored.closed_at,

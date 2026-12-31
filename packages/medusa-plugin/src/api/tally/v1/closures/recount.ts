@@ -1,5 +1,5 @@
 import type { StoredClosure, StoredClosureCorrection } from '../../../../modules/tally-register/types'
-import { toClosureHistoryRow } from '../closure-history'
+import { toClosureCorrections, toClosureHistoryRow } from '../closure-history'
 
 export const CLOSURE_NOT_FOUND = { code: 'not_found', message: 'This closure is not known to the store.' }
 
@@ -72,13 +72,7 @@ export function toClosureDetail(stored: StoredClosure & { corrections: StoredClo
     ...toClosureHistoryRow(stored),
     ...(stored.expected == null ? {} : { expected: stored.expected }),
     ...(stored.variance == null ? {} : { variance: stored.variance }),
-    corrections: stored.corrections.map(c => ({
-      id: c.sequence, correctionId: c.correction_id, type: c.type, createdAt: new Date(c.created_at).toISOString(),
-      actor: { id: c.actor_id, name: c.actor_name },
-      approver: c.approver_id === null ? null : { id: c.approver_id, name: c.approver_name ?? c.approver_id },
-      reason: c.reason, figures: { counted: c.figures.counted, variance: c.figures.variance,
-        ...Object.fromEntries(Object.entries(c.figures).filter(([key]) => ['expected_delta', 'sales_delta', 'refunds_delta', 'cash_delta'].includes(key))) },
-    })),
+    corrections: toClosureCorrections(stored.corrections),
     correctionsCount: stored.corrections.length,
   }
 }

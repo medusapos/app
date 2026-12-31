@@ -9,6 +9,7 @@
 
 ### Added
 
+- **`GET /tally/v1/registers/{id}/closures` lists the corrections of each corrected closure**, as `corrections`, in the same shape as `GET /tally/v1/closures/{id}` (plugin contract 41). The recorded figures don't change, and a closure without corrections has no such field.
 - **`GET /tally/v1/closures/{id}` lists what the closure doesn't count**, as `unlisted`: sales, refunds and cash movements of its session that aren't in it, that the store never finished, or that belong to another closure (plugin contract 40). It changes no figure.
 - **The receipt email's template data says how the sale was paid, its note and who bought it**: `order.payments`, `order.note` and `order.customer` (`name` and `company`). A card reader payment is listed only once the store has captured it. Nothing else in the data changes, so a template that doesn't read them sends the same email. The note can be meant for the staff; print it only if yours are for the customer.
 - **A held payment the store has recorded counts as recorded.** When a closure names a payment in `heldPayments` with another method, or with less than the store recorded, the recorded payment counts in the expected figures and is stored with the closure. Before, the closure's own amount counted, and too small an amount hid a shortage. An amount above the recorded one still stands.

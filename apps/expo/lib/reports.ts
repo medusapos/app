@@ -1,6 +1,6 @@
 import type { SalesFilters } from '@tallyui/components';
-import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, formatClosureDate, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, saleFigures, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import type { Correction, ProductTraits, ServerCapabilities, StoreClosure, StoreOrder } from '@tallyui/core';
+import { clampClosureScope, closureVariance, comparisonRange, DATE_PRESETS, formatClosureDate, inRange, minorToDecimal, presetRange, productCategories, replacedOrderIds, reportOrderFromPosOrder, reportOrderFromStoreOrder, saleFigures, salesFigures, settledOf, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { COUPON_DATE_PRESET_LABELS } from './coupon-filters';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
@@ -243,6 +243,36 @@ export function closureVarianceMinor(row: Pick<Closure, 'variance'>): number {
   return Object.values(row.variance).reduce((total, amount) => total + amount, 0);
 }
 
+type Figures = Pick<Closure, 'expected' | 'counted' | 'variance'>;
+
+/** The longer of two lists of one closure's corrections. They are only ever appended, so the longer one is the newer. */
+export function newerCorrections(a: Correction[] = [], b: Correction[] = []): Correction[] {
+  return b.length > a.length ? b : a;
+}
+
+/** A closure's figures per tender with its corrections applied; null without corrections, or when the store withheld a side. */
+export function settledFigures({ expected, counted, variance }: Partial<Figures>, corrections: Correction[] | undefined): Figures | null {
+  const settled = corrections?.length ? settledOf({ expected, counted, variance, corrections } as StoreClosure) : null;
+  return settled && { expected: settled.expected, counted: settled.counted, variance: settled.variance };
+}
+
+/** A copy of the closure with its corrected figures, for Export CSV. The closure itself stays as filed, as print needs it. */
+export function settledClosure(row: Closure, corrections: Correction[] | undefined): Closure {
+  return { ...row, ...settledFigures(row, corrections) };
+}
+
+/** `settledFigures` of a store history row. */
+export function settledHistoryFigures(entry: ClosureHistoryEntry): Figures | null {
+  return settledFigures({ ...entry, expected: entry.expected ?? entry.tillExpected }, entry.corrections);
+}
+
+/** A corrected row's amounts, over the tenders in its settled count: one that was expected but never counted adds nothing. */
+function settledTotals({ expected, counted }: Figures) {
+  const countedMinor = Object.values(counted).reduce((total, amount) => total + amount, 0);
+  const expectedMinor = Object.keys(counted).reduce((total, key) => total + (expected[key] ?? 0), 0);
+  return { expectedMinor, countedMinor, varianceMinor: countedMinor - expectedMinor };
+}
+
 export type ClosureTableRow = {
   correctionsCount?: number;
   unsynced?: boolean;
@@ -257,8 +287,10 @@ export function closedByName(row: Pick<Closure, 'closed_by' | 'breakdowns'>, nam
   return (stored === row.closed_by && nameOf(stored)) || stored;
 }
 
-export function closureTableRow(row: Closure, registerNames: Record<string, string>, cashierNames: Record<string, string> = {}): ClosureTableRow {
+export function closureTableRow(row: Closure, registerNames: Record<string, string>, cashierNames: Record<string, string> = {},
+  corrections?: Correction[]): ClosureTableRow {
   const { register_name } = row.breakdowns;
+  const settled = settledFigures(row, corrections);
   return {
     ...(typeof row.corrections_count === 'number' ? { correctionsCount: row.corrections_count } : {}),
     id: row.id, number: row.number, day: row.business_day || localDay(new Date(row.closed_at)), openedAt: row.opened_at, closedAt: row.closed_at,
@@ -267,11 +299,13 @@ export function closureTableRow(row: Closure, registerNames: Record<string, stri
     salesMinor: row.period_sales_total_minor, countedMinor: Object.values(row.counted).reduce((total, amount) => total + amount, 0),
     expectedMinor: Object.keys(row.counted).reduce((total, key) => total + (row.expected[key] ?? 0), 0),
     varianceMinor: closureVarianceMinor(row),
+    ...(settled && settledTotals(settled)),
   };
 }
 
 export function historyTableRow(entry: ClosureHistoryEntry, registerName: string, cashierNames: Record<string, string>): ClosureTableRow {
   const expected = entry.expected ?? entry.tillExpected;
+  const settled = settledHistoryFigures(entry);
   const variance = entry.variance ?? (entry.counted && entry.tillExpected ? closureVariance(entry.counted, entry.tillExpected) : null);
   const countedMinor = entry.counted ? Object.values(entry.counted).reduce((total, amount) => total + amount, 0) : null;
   return {
@@ -283,6 +317,7 @@ export function historyTableRow(entry: ClosureHistoryEntry, registerName: string
     expectedMinor: entry.counted && expected
       ? Object.keys(entry.counted).reduce((total, key) => total + (expected[key] ?? 0), 0) : null,
     varianceMinor: entry.counted && variance ? closureVarianceMinor({ variance }) : null,
+    ...(settled && settledTotals(settled)),
   };
 }
 
@@ -366,14 +401,16 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
 
 /**
  * The closure Export CSV writes for a store history row: the device's own copy when it holds one, else the store's
- * figures with the register and closer as the table names them. None without figures (`historyClosure`).
+ * figures with the register and closer as the table names them, with the entry's corrections applied. None without figures (`historyClosure`).
  */
 export function historyCsvClosure(entry: ClosureHistoryEntry, local: Closure[], registerName: string,
   cashierNames: Record<string, string>): Closure | null {
   const found = historyClosure(entry, local);
-  if (!found || found.frozen) return found?.closure ?? null;
+  if (!found) return null;
+  const closure = settledClosure(found.closure, entry.corrections);
+  if (found.frozen) return closure;
   const shown = historyTableRow(entry, registerName, cashierNames);
-  return { ...found.closure, unsynced_count: entry.unsyncedCount ?? found.closure.unsynced_count, breakdowns: {
+  return { ...closure, unsynced_count: entry.unsyncedCount ?? closure.unsynced_count, breakdowns: {
     register_name: shown.registerName, ...(entry.closedBy ? { closed_by_name: shown.cashierName } : {}),
     ...(entry.countNote ? { variance_note: entry.countNote } : {}),
   } };
