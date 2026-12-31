@@ -128,7 +128,8 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
       message: 'The refund is more than the money the order has left to refund.', data: { expectedMinor: 1000, serverMinor } } })
     // linesMoneyMinor counts the failed payment's amount; the money figures count only what was captured.
     const failed = { ...base, lines: [{ ...line, quantity: 1, netMinor: 840, taxMinor: 160 }], linesMoneyMinor: 1000, shippingMinor: 0,
-      paidMinor: 0, refundableMoneyMinor: 0, paidLater: true }
+      paidMinor: 0, refundableMoneyMinor: 0, paidLater: true, cardPaymentsFailed: true }
+    const free = { orderLineId: 'ordli_free', quantity: 1, restock: true }
 
     it.each<[string, Partial<PriceRefundInput>, PriceRefundInput['request'], unknown]>([
       ['F1: one unit', {}, oneUnit, inAdmin],
@@ -142,6 +143,9 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
       ['F7: a refund made outside the till', { outsideRefundsMinor: 1 }, oneUnit, { ok: false, error: { code: 'order_state',
         message: 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.',
         data: { reason: 'refunded_outside_till', outsideMinor: 1 } } }],
+      ['F8: a card payment is still being checked', { cardPaymentsFailed: false }, oneUnit, tooMuch(0)],
+      ['F9: a return of only a free item', { lines: [...failed.lines, { ...line, id: 'ordli_free', quantity: 1, netMinor: 0, taxMinor: 0 }] },
+        request({ lines: [free] }), { ok: true, totalMinor: 0, lines: [{ ...free, netMinor: 0, taxMinor: 0 }] }],
     ])('%s', (_name, input, asked, answer) => {
       expect(priceRefund({ ...failed, ...input, request: asked })).toEqual(answer)
     })

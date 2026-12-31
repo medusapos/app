@@ -83,6 +83,8 @@ export interface PriceRefundInput {
   shippingAddedLater?: boolean
   /** The order still holds money from a payment that is not one of its sale's; it is refunded in Medusa Admin. */
   paidLater?: boolean
+  /** The sale's own payments are all card reader payments whose capture failed. */
+  cardPaymentsFailed?: boolean
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -124,8 +126,9 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     data: { reason: 'refunded_outside_till', outsideMinor: input.outsideRefundsMinor } } }
   const nothing = { ok: false as const, error: { code: 'nothing_to_refund' as const, message: 'There is nothing to refund on this order.' } }
   const emptyRequest = request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0
-  // #2238: a card payment that failed can stay open on the order with nothing captured; the sale then holds 0, not null.
-  if ((input.refundableMoneyMinor === null || input.paidMinor === 0) && input.paidLater && !emptyRequest) {
+  // #2238: a card payment that failed can stay open on the order; the sale then holds 0, not null. A return that gives no money back stays allowed.
+  const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0
+  if ((input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest) {
     return { ok: false, error: { code: 'nothing_to_refund', message: 'This order was paid in Medusa Admin after the sale. Refund it there.' } }
   }
   if (input.refundableMoneyMinor === null || input.linesMoneyMinor === null) return nothing
