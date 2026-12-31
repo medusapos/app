@@ -120,3 +120,11 @@ overrule any of them.
   its money and says succeeded, or parks the command for Medusa Admin and
   prints nothing, so there is never an owed part to show. If the plugin
   ever reports a part as pending, turn the lines on then.
+- **2026-12-31, a refund needs a reason (AUDIT 19).** v2 lets the reason stay
+  empty. Here the refund form asks for one before it can be sent. Different,
+  kept as it is.
+- **2026-12-31, lists go by width, not by pointer (AUDIT 18, 31, 32).** v2
+  draws rows without column heads on any touch screen, a wide tablet
+  included. Here a tablet gets the table with its column heads: Orders and Coupons
+  from 600 px wide, Customers from 768 px. Narrower than that, a list
+  gets the rows. Different, kept as it is.

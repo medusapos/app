@@ -548,7 +548,9 @@ it("rows 8, 9 and 10: without it in the list the till's figures stand until the 
   await waitFor(() => expect(page()).toEqual(storesFigures));
   fireEvent.click(screen.getByTestId('closure-panel-close'));
   await readListAgain();
-  await waitFor(() => expect(page()).toEqual(storesFigures));
+  // The newest closure has no figures, so each Export draws its note again. `waitFor` tries again on every change of
+  // the page and would never end on a wrong figure; `vi.waitFor` tries by the clock.
+  await vi.waitFor(() => expect(page()).toEqual(storesFigures));
 });
 
 it("an opened closure without the store's own expected amount does not undo the list's", async () => {
