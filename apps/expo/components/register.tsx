@@ -195,7 +195,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
       onPrintXReport={canPrintHtml() && register.session?.status === 'open'
         ? () => printXReport({ session: register.session!, expected: register.expected,
-          salesCount: register.salesCount, registerName, context: closureContext(currency, store) }) : undefined}
+          salesCount: register.salesCount, registerName, openedByName: opener, movements: register.movements, context: closureContext(currency, store) }) : undefined}
       onOpenChange={onOpenChange} reapprove={reapprove} />
     {dialog}
     {toast && <MovementToast toast={toast} undo={undo} close={close} />}

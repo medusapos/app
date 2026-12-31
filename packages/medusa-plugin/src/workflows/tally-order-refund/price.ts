@@ -79,6 +79,8 @@ export interface PriceRefundInput {
   linesMoneyExactMajor?: string | null
   /** The order's shipping and fee items, each of which can add up to half a minor of rounding drift. */
   chargeCount?: number
+  /** The order also has shipping that was added after the sale; it is refunded in Medusa Admin. */
+  shippingAddedLater?: boolean
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -227,6 +229,8 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     message, data: { expectedMinor: request.totalMinor, serverMinor } } })
   // serverMinor is what the store would refund: the shipping capped at what is left of it, the total at the money left.
   if (request.shippingMinor > shippingLeft) {
+    if (input.shippingAddedLater) return { ok: false, error: { code: 'order_state',
+      message: 'This shipping was added in Medusa Admin. Refund it there.', data: { reason: 'shipping_added_later' } } }
     return mismatch(linesMinor + shippingLeft + request.adjustmentMinor, 'The shipping refunded is more than the order has left to refund.')
   }
   // Desk rulings A/B (2026-11-23): the last units take payment less gross shipping, fees and earlier line money only.

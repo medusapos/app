@@ -19,6 +19,7 @@ import { useAreaState } from '../lib/area-state';
 import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printXReport, salesSummaryHtml, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
+import { openerName } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
@@ -193,7 +194,9 @@ export default function ReportsScreen() {
               setXError(null);
               try {
                 await printXReport({ session: register.session!, expected: register.expected,
-                  salesCount: register.salesCount, registerName, context: ctx });
+                  salesCount: register.salesCount, registerName, movements: register.movements, context: ctx,
+                  openedByName: openerName(register.session!.opened_by, session.email, session.name || session.email,
+                    loadCashierNames(defaultStorage(), session.baseUrl)) });
               } catch (error) {
                 setXError(error instanceof Error ? error.message : X_PRINT_FAILED);
               } finally { setXBusy(false); }
