@@ -1072,6 +1072,43 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('reports-closure-print').textContent).toBe('Print closure'));
   });
 
+  describe.each([
+    ['the whole address, its lines close together', 'Street 1\n2nd floor\n1165 Copenhagen\nDK', ['Street 1', '2nd floor', '1165 Copenhagen', 'DK']],
+    ['the short line when the stored settings lack the whole address', undefined, ['Street 1, Copenhagen']],
+  ])('prints %s', (_name, receiptAddress, lines) => {
+    it.each([
+      ['Print closure', async () => { fireEvent.click(screen.getByTestId('reports-closure-print')); }],
+      ['a closure in Closures', async () => {
+        await openClosures();
+        fireEvent.click(await screen.findByTestId('closure-row-c1-open'));
+        fireEvent.click(await screen.findByTestId('closure-print'));
+      }],
+      ['the last closure in the register panel', async () => {
+        fireEvent.click(screen.getByTestId('register-strip-open-panel'));
+        fireEvent.click(await screen.findByTestId('last-closure-print'));
+      }],
+      ['Print X-report', async () => { fireEvent.click(screen.getByTestId('reports-x-print')); }],
+    ])('from %s', async (name, press) => {
+      document.getElementById('closure-print-frame')?.remove();
+      saveCachedSettings(localStorage, baseUrl, { storeName: 'Test shop', currency: 'EUR',
+        location: { id: 'loc', name: 'Main', countryCode: 'dk', addressLine: 'Street 1, Copenhagen', ...(receiptAddress && { receiptAddress }) } });
+      await registerCollections(store.orders).closures.insert(closure());
+      if (name === 'Print X-report') openRegister();
+      else vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, lastClosure: closure() } });
+      mount();
+      await press();
+      const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+      const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+      await waitFor(() => expect(print).toHaveBeenCalledOnce());
+      const printed = Array.from(frame.contentDocument!.querySelectorAll('header p'));
+      expect(printed.map((line) => line.textContent)).toEqual(lines);
+      // No gap between the lines; the gaps before the first and after the last stay.
+      const gaps = printed.map((line) => frame.contentWindow!.getComputedStyle(line))
+        .map(({ marginTop, marginBottom }) => [marginTop !== '0px', marginBottom !== '0px']);
+      expect(gaps).toEqual(lines.map((_line, index) => [index === 0, index === lines.length - 1]));
+    });
+  });
+
   it('a failed Print closure says why', async () => {
     document.getElementById('closure-print-frame')?.remove();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
