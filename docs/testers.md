@@ -196,27 +196,31 @@ In the web app the lines stand in three columns: Item, Qty and Total. A
 line's Total is before any discount. When the quantity isn't 1, quantity ×
 unit price stands under the name. The line's own discount, if it has one, is
 a row underneath. On an iPhone, iPad or Android device the printed Standard
-receipt has no columns; it shows quantity × unit price. Below the lines, an
-order discount (if any) gets its own row. Then Subtotal, Discount, VAT (or
-"incl. VAT" if your store's prices include tax) and Total.
+receipt has no columns; it shows quantity × unit price. Below the lines come
+Subtotal, Line discounts and Order discount (each only if there is one), the
+tax under your store's own name for it (with "incl." before it if your
+store's prices include tax), Total and, if anything was taken off, Total
+saved.
 
 For example, selling 2 of a €2.00 product with 10% off the line and €0.50
 off the whole order:
 
 - Item, with 2 × €2.00 under it, Qty 2, Total €4.00
 - 10% off: −€0.40
-- Order discount: −€0.50
 - Subtotal: €4.00
-- Discount: −€0.90
-- VAT 25%: €0.78
+- Line discounts: −€0.40
+- Order discount: −€0.50
+- Danish VAT 25%: €0.78
 - Total: €3.88
+- Total saved: €0.90
 
-Subtotal is every line before its own discount, added up. Discount is every
-discount added together. VAT is worked out on what's left after discounts.
-Total is Subtotal − Discount + VAT, or Subtotal − Discount if your store's
-prices already include tax.
+Subtotal is every line before its own discount, added up. Line discounts is
+the discounts of all lines together. Tax is worked out on what's left after
+all discounts. Total is Subtotal minus the discounts, plus tax unless your
+store's prices already include it. A cash sale then shows Cash and Tendered,
+and Change if you gave any back.
 
-![The receipt for the worked example above, with cash tendered and change](testers/receipt.png)
+![The receipt for the worked example above, paid with the exact amount in cash](testers/receipt.png)
 
 ## Sign-in and sync banners
 
