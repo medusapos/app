@@ -24,7 +24,7 @@ export function classifyReplicationError(err: unknown): 'unauthorized' | 'http' 
   if (isUnauthorizedError(err)) return 'unauthorized';
   const error = err as { message?: unknown; parameters?: { errors?: { message?: unknown }[] } } | null;
   const message = error?.parameters?.errors?.[0]?.message ?? error?.message;
-  return typeof message === 'string' && /^Medusa API error: \d+$/.test(message) ? 'http' : 'offline';
+  return typeof message === 'string' && /^Medusa API error: \d+(?:[: ]|$)/.test(message) ? 'http' : 'offline';
 }
 
 /**

@@ -156,6 +156,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
 - **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
+- **A store that answers with an error is no longer called offline.** When the store answers the product update with an error, the till says that the update failed. Before, it could say "Offline" as if the store couldn't be reached.
 
 ## Register figures
 

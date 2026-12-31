@@ -49,6 +49,11 @@ describe('classifyReplicationError', () => {
     [new Error('Medusa API error: 401'), 'unauthorized'],
     [new Error('Medusa API error: 403'), 'http'],
     [new Error('Medusa API error: 500'), 'http'],
+    [new Error('Medusa API error: 500: An unknown error occurred.'), 'http'],
+    [new Error('Medusa API error: 403: Forbidden'), 'http'],
+    [new Error('Medusa API error: 404 for product prod_1'), 'http'],
+    [new Error('Medusa API error: none'), 'offline'],
+    [new Error('Request failed: Medusa API error: 500'), 'offline'],
     [new TypeError('Failed to fetch'), 'offline'],
     [new Error('connection lost'), 'offline'],
   ] as const)('classifies direct and RxDB-wrapped errors: %j', (error, expected) => {
