@@ -264,6 +264,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
     shippingAddedLater: current.shippingAddedLater,
+    paidLater: current.payments.some(part => !funding.some(own => own.id === part.id) && part.capturedMinor > part.refundedMinor),
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,
     decimals: current.decimals,
