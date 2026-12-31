@@ -282,7 +282,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
       cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={(saved) => {
         if (saved?.corrections?.length) mergeClosure(saved);
-        else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)); // Recorded, but not readable.
+        else { // Recorded, but not readable: one more than the page knows. The list may know more than the panel.
+          const { id } = state.closure!, known = correctionCountOf(state.closure) ?? 0;
+          if (saved?.correctionsCount !== undefined) mergeClosure(state.closure, Math.max(saved.correctionsCount, known + 1));
+          else setCorrectionCounts((current) => ({ ...current, [id]: Math.max(current[id] ?? 0, known) + 1 }));
+        }
         return state.refetch();
       }}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}

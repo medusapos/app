@@ -102,8 +102,8 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   return { fetchImpl, rerender: () => view.rerender(tree()) };
 }
 
-/** Two recounts of a closure filed at €10.00: €11.25, then €12.00. */
-const recounts = [1125, 1200].map((cash, index) => ({ id: index + 1, correctionId: `count-${index}`, type: 'recount',
+/** Three recounts of a closure filed at €10.00: €11.25, €12.00, then €13.00. */
+const recounts = [1125, 1200, 1300].map((cash, index) => ({ id: index + 1, correctionId: `count-${index}`, type: 'recount',
   createdAt: `2026-11-10T13:0${index}:00.000Z`, actor: { id: 'admin', name: 'Admin' }, approver: null, reason: 'Again', figures: { counted: { cash } } }));
 
 /** What the page says of one closure: its row, the discrepancy card and its line in the file. */
@@ -362,6 +362,7 @@ it.each([
 const filedFigures = { row: ['€10.00', '€10.00', '€0.00'], chip: 'Corrected', card: '—', file: [['10.00', '10.00', '0.00 Exact']] };
 const firstCount = { row: ['€10.00', '€11.25', '+€1.25'], chip: 'Corrected', card: '+€1.25', file: [['10.00', '11.25', '1.25 over']] };
 const secondCount = { row: ['€10.00', '€12.00', '+€2.00'], chip: 'Corrected', card: '+€2.00', file: [['10.00', '12.00', '2.00 over']] };
+const thirdCount = { row: ['€10.00', '€13.00', '+€3.00'], chip: 'Corrected', card: '+€3.00', file: [['10.00', '13.00', '3.00 over']] };
 it.each([
   { kind: 'own', row: 'closure-row-local', storeId: 'stored' },
   { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
@@ -418,7 +419,12 @@ it.each([
 it.each([
   { kind: 'own', row: 'closure-row-local', storeId: 'stored' },
   { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
-])('a saved recount counts what its answer says when the list knew more than the open panel ($kind row)', async ({ row, storeId }) => {
+].flatMap((closure) => [
+  { ...closure, answer: 'a closure with a count and no list', brings: 'count', readAfter: 'fails' },
+  { ...closure, answer: 'no closure', brings: 'nothing', readAfter: 'fails' },
+  { ...closure, answer: 'a closure with an empty list and no count', brings: 'empty', readAfter: 'fails' },
+  { ...closure, answer: 'no closure', brings: 'nothing', readAfter: 'works' },
+]))('a saved recount counts when the list knew more than the open panel ($kind row, the save answers $answer, the read after it $readAfter)', async ({ row, storeId, brings, readAfter }) => {
   const { fetchImpl } = await mount(41);
   let held = 1, readFails = false;
   const answer = fetchImpl.getMockImplementation()!;
@@ -433,8 +439,9 @@ it.each([
     }
     if (init?.method === 'POST') {
       held += 1;
-      readFails = true; // The read right after the save.
-      return Response.json({ closure: { ...body.closure, correctionsCount: held, corrections: undefined } });
+      readFails = readAfter === 'fails'; // The read right after the save.
+      if (brings === 'nothing') return Response.json({});
+      return Response.json({ closure: { ...body.closure, correctionsCount: brings === 'count' ? held : undefined, corrections: brings === 'empty' ? [] : undefined } });
     }
     return readFails ? Response.json({}, { status: 500 }) : Response.json({ closure: { ...body.closure, ...corrected } });
   });
@@ -464,9 +471,17 @@ it.each([
     fireEvent.click(screen.getByTestId('recount-save'));
     expect(held).toBe(3);
   });
-  await screen.findByTestId('closure-panel-error');
-  // The store holds three and the page has two of them, so neither count is shown.
-  await waitFor(() => expect(shown(row)).toEqual(filedFigures));
+  if (readAfter === 'fails') {
+    await screen.findByTestId('closure-panel-error');
+    // The store holds three and the page has two of them, so neither count is shown.
+    await waitFor(() => expect(shown(row)).toEqual(filedFigures));
+    readFails = false;
+    await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
+    fireEvent.click(screen.getByTestId('closure-panel-close'));
+    fireEvent.click(screen.getByTestId(`${row}-open`));
+  }
+  await screen.findByTestId('closure-panel-correction-3');
+  await waitFor(() => expect(shown(row)).toEqual(thirdCount));
 });
 
 it('V7: a pending close command offers no recount', async () => {
