@@ -85,4 +85,13 @@ for src in /gone.js //cdn/x.js https://cdn/x.js; do
   expect "T10: $src did not fail" 1 err "index.html loads $src, which is not in the export"
 done
 
+scripts="$dist/_expo/static/js/web"
+mkdir -p "$scripts"
+printf '<script src="/x.js"></script>\n' > "$dist/index.html"
+printf 'x\n' > "$scripts/entry-401b30e3b8b5d629635a5c613cdb7919.js"
+expect 'T11: a script named after its content did not pass' 0 out 'web file names ok'
+
+mv "$scripts/entry-401b30e3b8b5d629635a5c613cdb7919.js" "$scripts/entry-401b30e3b8b5d629635a5c613cdb7918.js"
+expect 'T12: a script not named after its content did not fail' 1 err 'entry-401b30e3b8b5d629635a5c613cdb7918.js'
+
 printf 'ok\n'
