@@ -292,11 +292,14 @@ it.each([
   expect(cashAtClose() - cashBefore).toBeCloseTo(1.25);
   expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?'))).toHaveLength(1);
 
-  fireEvent.click(screen.getByTestId('closures-export'));
-  const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
-  const inFile = lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected');
-  expect(inFile.map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])))
-    .toEqual([['10.00', '11.25', '1.25 over']]);
+  // The button gets the new figures just after the row shows them.
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+    const inFile = lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected');
+    expect(inFile.map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])))
+      .toEqual([['10.00', '11.25', '1.25 over']]);
+  });
   fireEvent.click(screen.getByTestId('closure-panel-print'));
   expect(vi.mocked(printClosure).mock.lastCall![0]).toMatchObject({ id: localId, expected: { cash: 1000 }, counted: { cash: 1000 }, variance: { cash: 0 } });
   expect(await filed()).toEqual(before);
@@ -368,7 +371,7 @@ it.each([
   { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
 ].flatMap((closure) => [
   { ...closure, before: 1, answer: 'both corrections', brings: 'all', opened: firstCount, saved: secondCount, readAgain: secondCount },
-  { ...closure, before: 1, answer: 'a closure with an empty list', brings: 'empty', opened: firstCount, saved: filedFigures, readAgain: secondCount },
+  { ...closure, before: 1, answer: 'a closure with an empty list and no count', brings: 'empty', opened: firstCount, saved: filedFigures, readAgain: secondCount },
   { ...closure, before: 1, answer: 'a closure with a count and no list', brings: 'count', opened: firstCount, saved: filedFigures, readAgain: secondCount },
   { ...closure, before: 1, answer: 'no closure', brings: 'nothing', opened: firstCount, saved: filedFigures, readAgain: secondCount },
   { ...closure, before: 0, answer: 'no closure', brings: 'nothing', opened: { ...filedFigures, chip: undefined, file: [] }, saved: filedFigures, readAgain: firstCount },
@@ -384,7 +387,7 @@ it.each([
       held += 1;
       readFails = true; // The one read right after the save.
       if (brings === 'nothing') return Response.json({});
-      if (brings !== 'all') return Response.json({ closure: { ...closure, correctionsCount: held, corrections: brings === 'empty' ? [] : undefined } });
+      if (brings !== 'all') return Response.json({ closure: { ...closure, ...(brings === 'empty' ? { correctionsCount: undefined, corrections: [] } : { correctionsCount: held, corrections: undefined }) } });
     } else if (readFails) {
       readFails = false;
       return Response.json({}, { status: 500 });
