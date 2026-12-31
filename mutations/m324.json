@@ -1,0 +1,32 @@
+{
+ "kind": "app",
+ "sha": "0e566f6c04d90c468274269915ab6eb281be618b",
+ "tests": [
+  "apps/expo/tests/closure-table.test.tsx",
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/earlier-closures.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/tests/closures-tabs.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pr-phone-recount",
+   "file": "apps/expo/components/closure-table.tsx",
+   "find": "if (recountColumn) return <TableRow",
+   "replace": "if (recountColumn || recount) return <TableRow"
+  },
+  {
+   "name": "pr-column-phone",
+   "file": "apps/expo/components/closure-table.tsx",
+   "find": "const recountColumn = !phone && ",
+   "replace": "const recountColumn = "
+  },
+  {
+   "name": "pr-no-column",
+   "file": "apps/expo/components/closure-table.tsx",
+   "find": "const recountColumn = !phone && ",
+   "replace": "const recountColumn = Math.random() > 2 && !phone && "
+  }
+ ]
+}
