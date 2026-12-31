@@ -1,0 +1,71 @@
+{
+ "kind": "plugin",
+ "sha": "652c7b12aa877ace2e5ebd3dfedcf48559bfc096",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "pl-exchange",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".whereNotExists(knex('order_exchange').where({ order_id: order.id }))",
+   "replace": ""
+  },
+  {
+   "name": "pl-claim",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".whereNotExists(knex('order_claim').where({ order_id: order.id }))",
+   "replace": ""
+  },
+  {
+   "name": "pl-max",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "havingRaw('min(version) > 1')",
+   "replace": "havingRaw('max(version) > 1')"
+  },
+  {
+   "name": "pl-round-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused",
+   "replace": "if (refused) return refused"
+  },
+  {
+   "name": "pl-round-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused",
+   "replace": ""
+  },
+  {
+   "name": "pl-web",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const later: string[] = tillId ? await knex('order_item')",
+   "replace": "const later: string[] = order.id ? await knex('order_item')"
+  },
+  {
+   "name": "pl2-owed-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later",
+   "replace": "later"
+  },
+  {
+   "name": "pl2-owed-zero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later",
+   "replace": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0) ? [] : later"
+  },
+  {
+   "name": "pl2-tolerance-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later",
+   "replace": "later.length && MathBN.gt(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0) ? [] : later"
+  },
+  {
+   "name": "pl2-tolerance-wide",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later",
+   "replace": "later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 1.5) ? [] : later"
+  }
+ ],
+ "perJob": 3
+}

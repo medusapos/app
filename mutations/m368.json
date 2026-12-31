@@ -1,0 +1,40 @@
+{
+ "kind": "plugin",
+ "sha": "652c7b12aa877ace2e5ebd3dfedcf48559bfc096",
+ "suite": "unit",
+ "tests": [
+  "price"
+ ],
+ "mutations": [
+  {
+   "name": "pl-mark-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const added = input.lines.filter(line => line.addedLater)",
+   "replace": "const added = input.lines.filter(line => line.addedLater && Math.random() > 2)"
+  },
+  {
+   "name": "pl-named-allowed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (input.request.lines.some(asked =>",
+   "replace": "if (Math.random() > 2 && input.request.lines.some(asked =>"
+  },
+  {
+   "name": "pl-always-again",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "price.error.data?.state !== 'money_drift' || !added.length",
+   "replace": "!added.length"
+  },
+  {
+   "name": "pl-again-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "lines: input.lines.filter(line => !line.addedLater) }), soldLinesOnly",
+   "replace": "lines: input.lines }), soldLinesOnly"
+  },
+  {
+   "name": "pl-no-flag",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "soldLinesOnly: true }\n}",
+   "replace": "}\n}"
+  }
+ ]
+}
