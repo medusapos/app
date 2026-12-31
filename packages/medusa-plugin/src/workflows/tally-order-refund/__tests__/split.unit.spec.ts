@@ -137,6 +137,7 @@ describe('the split after a card refund failed and was undone (#2278)', () => {
     ['4: a refund that stands is still counted', [reader(600, 200), drawer()], [refund(['R', 400])], 800, 600, [['R', 200], ['C', 600]]],
     ['5: one undone, then one that stands', [reader(600, 200), drawer()], [refund(['R', 400, 'undone']), refund(['R', 400])], 400, 600, [['R', 200], ['C', 200]]],
     ['6: only the card part of a refund was undone', half, [refund(['R', 600, 'undone'], ['C', 200])], 1000, 400, [['R', 600], ['C', 400]]],
+    ['6b: the typed card part of that refund still counts', [reader(600), { ...typed, amountMinor: 300 }, drawer(300)], [refund(['R', 600, 'undone'], ['T', 200])], 1000, 400, [['R', 600], ['T', 100], ['C', 300]]],
     ['7: two readers', two, [refund(['A', 500, 'undone'])], 700, 0, [['A', 500], ['B', 200]]],
     ['7b: two readers in one refund, one part undone', [two[0], reader(500, 200, 'B')], [refund(['A', 500, 'undone'], ['B', 300])], 700, 0, [['A', 500], ['B', 200]]],
     ['8: another refund is planned on the reader', [reader(600, 300), drawer()], [refund(['R', 400, 'undone']), refund(['R', 300])], 500, 600, [['R', 300], ['C', 200]]],
