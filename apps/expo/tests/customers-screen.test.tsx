@@ -1733,7 +1733,7 @@ describe('a save on a customer the store refuses with 404', () => {
     await save();
     for (const reads of [1, 2]) {
       expect(getCustomer).toHaveBeenCalledTimes(reads);
-      expect(getCustomer).toHaveBeenLastCalledWith(context, 'ada');
+      expect(getCustomer).toHaveBeenLastCalledWith(writeContext, 'ada');
       expect([alert(), typed()]).toEqual([CUSTOMER_GONE, '+44 2']);
       expect(screen.queryByTestId('customer-row-ada')).toBeNull();
       expect(screen.getByTestId('customer-row-grace')).toBeTruthy();

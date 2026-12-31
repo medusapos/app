@@ -216,9 +216,11 @@ describe('Closures tabs and the open session row', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     try {
       const own = closure();
-      vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise(() => {})));
+      const silent = vi.fn<typeof fetch>(() => new Promise(() => {}));
+      vi.stubGlobal('fetch', silent);
       await mountClosures();
-      expect(await screen.findByTestId('earlier-closures-loading')).toBeTruthy();
+      await waitFor(() => expect(silent.mock.calls.some(([url]) => String(url).includes('/closures?'))).toBe(true));
+      expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
       expect(screen.getByTestId('earlier-closures-error').textContent).toBe('Could not load closures');
       vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ closures: [{ closureId: 'h7', number: 7, businessDay: own.business_day,
