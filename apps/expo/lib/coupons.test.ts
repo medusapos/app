@@ -27,6 +27,13 @@ function store(body: unknown = { coupons: [priced] }, status = 200) {
 const provider = (fetchImpl: typeof fetch, options: Partial<MedusaDiscountCodesOptions> = {}) =>
   createMedusaDiscountCodes({ baseUrl, token: () => 'token', fetchImpl, ...options });
 const transient = { refusal: COUPONS_NEED_CONNECTION, transient: true };
+const checkFailed = { refusal: COUPON_CHECK_FAILED, transient: true };
+// An answer whose body fails with `error`: at once, or only when the request is aborted.
+const brokenBody = (error: Error, onAbort: boolean) => vi.fn(async (_url: string | URL | Request, init?: RequestInit) =>
+  new Response(new ReadableStream({ start(stream) {
+    if (onAbort) init?.signal?.addEventListener('abort', () => stream.error(error), { once: true });
+    else stream.error(error);
+  } })));
 
 describe('Medusa discount codes', () => {
   it('maps an exclusive discounted order and reads the token for each POST', async () => {
@@ -108,21 +115,31 @@ describe('Medusa discount codes', () => {
     await expect(provider(fetchImpl).find('save', state(order()))).resolves.toEqual(transient);
   });
 
-  it('returns a transient refusal for a 503', async () => {
-    await expect(provider(store({}, 503).fetchImpl).find('save', state(order()))).resolves.toEqual(transient);
+  it('says the check failed, transient, for a 503', async () => {
+    await expect(provider(store({}, 503).fetchImpl).find('save', state(order()))).resolves.toEqual(checkFailed);
   });
 
-  it('returns a transient refusal for a 401', async () => {
-    await expect(provider(store({}, 401).fetchImpl).find('save', state(order()))).resolves.toEqual(transient);
+  it('says the check failed, transient, for a 401', async () => {
+    await expect(provider(store({}, 401).fetchImpl).find('save', state(order()))).resolves.toEqual(checkFailed);
   });
 
-  it('aborts a request that never resolves and returns a transient refusal', async () => {
+  it('aborts a request that never resolves and says the check failed, transient', async () => {
     const fetchImpl = vi.fn((_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
     }));
     expect(COUPON_PREVIEW_TIMEOUT_MS).toBe(15000);
-    await expect(provider(fetchImpl, { timeoutMs: 5 }).find('save', state(order()))).resolves.toEqual(transient);
+    await expect(provider(fetchImpl, { timeoutMs: 5 }).find('save', state(order()))).resolves.toEqual(checkFailed);
     expect(fetchImpl.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
+  it('says the check failed, transient, when the time runs out while the body is read', async () => {
+    const fetchImpl = brokenBody(new DOMException('Aborted', 'AbortError'), true);
+    await expect(provider(fetchImpl, { timeoutMs: 5 }).find('save', state(order()))).resolves.toEqual(checkFailed);
+  });
+
+  it('needs a connection when the body breaks off before the time runs out', async () => {
+    const fetchImpl = brokenBody(new TypeError('network error'), false);
+    await expect(provider(fetchImpl).find('save', state(order()))).resolves.toEqual(transient);
   });
 
   it('returns COUPON_CHECK_FAILED for a 400', async () => {
@@ -163,8 +180,8 @@ describe('Medusa discount codes', () => {
     expect(couponPreviewRequest(['save'], b.getSnapshot())).toHaveProperty('body.customerId', id);
   });
 
-  it('returns a transient refusal for a 403', async () => {
-    await expect(provider(store({}, 403).fetchImpl).find('save', state(order()))).resolves.toEqual(transient);
+  it('says the check failed, transient, for a 403', async () => {
+    await expect(provider(store({}, 403).fetchImpl).find('save', state(order()))).resolves.toEqual(checkFailed);
   });
 
   it.each([null, {}, { coupons: {} }, { coupons: [priced, priced] }])('refuses a malformed reply (%j)', async body => {
