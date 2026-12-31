@@ -1780,8 +1780,8 @@ describe('a scan during payment', () => {
     await settle();
   };
   const spyFeedback = () => vi.spyOn(scanFeedback, 'playScanFeedback');
-  let feedback: ReturnType<typeof spyFeedback>;
-  afterEach(() => { feedback.mockRestore(); });
+  let feedback: ReturnType<typeof spyFeedback>, later: { mockRestore(): void };
+  afterEach(() => { feedback.mockRestore(); later.mockRestore(); });
   // The tender's summary line has no Remove button: quantity, name, unit price, total.
   const summaryLine = () => screen.getByText('Shirt').parentElement!.parentElement!.textContent;
   // The pane's own words for a scan it saw come and go; everything else it shows counts.
@@ -1790,6 +1790,9 @@ describe('a scan during payment', () => {
 
   /** A tender with 5.00 taken in cash and 1.25 typed, a key at a time, at a cashier's fast pace. */
   beforeEach(async () => {
+    // Past the 30 s wait of a short-code warning in a test above. Set before the screen: its scan detector keeps the clock it starts with.
+    const { now } = Date;
+    later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
     feedback = spyFeedback();
     await openTestRegister(store.orders, baseUrl);
     await act(async () => {
@@ -1850,18 +1853,13 @@ describe('a scan during payment', () => {
   }, 15000);
 
   it('two quick digits both reach the amount, say nothing, and leave the short-code warning to the cart', async () => {
-    const { now } = Date;
-    // Past the 30 s wait of a warning in a test above.
-    const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
-    try {
-      await type(['4', '2'], 10);
-      expect(tenderEntry()).toBe('€125.42');
-      expect(screen.queryByTestId('scan-toast')).toBeNull();
-      expect(feedback).not.toHaveBeenCalled();
-      await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
-      await wedge('12', () => document.body);
-      expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode scanned: 12');
-    } finally { later.mockRestore(); }
+    await type(['4', '2'], 10);
+    expect(tenderEntry()).toBe('€125.42');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(feedback).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    await wedge('12', () => document.body);
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode scanned: 12');
   }, 15000);
 
   it('the toast goes with the payment, and the scan never reaches the cart or its search', async () => {
