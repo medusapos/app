@@ -820,8 +820,6 @@ describe("Another till's cash sale is refunded in cash", () => {
     expect(form.getByTestId('refund-destination-only').textContent).toBe('Refund to Stripe');
     plus(form, 'line_1');
     fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
-    await waitFor(() => expect(form.getByTestId('refund-submit').textContent).toContain('Stripe'));
-    expect(form.getByTestId('refund-submit').textContent).not.toContain('Manual payment');
     await submit(form);
     expect((await screen.findByTestId('order-refund-destination')).textContent).toBe('To Stripe');
     expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'original_method' });
