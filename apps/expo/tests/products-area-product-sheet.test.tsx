@@ -430,17 +430,19 @@ it.each([1280, 390])('at %i wide says above Sync that changes need a connection,
   const { catalogue } = keeping();
   const synced = { ...catalogue, sync: vi.fn() };
   mount(synced);
-  const sheet = await openSheet('product-open-v1');
-  expect(sheet.queryByTestId('product-sheet-offline')).toBeNull();
+  await openSheet('product-open-v1');
+  // Going offline takes the sheet's edit target away, and the sheet is drawn anew: look it up each time.
+  const sheet = () => within(screen.getByTestId(sheetId));
+  expect(sheet().queryByTestId('product-sheet-offline')).toBeNull();
   act(() => publishCatalogue({ ...synced, pullState: 'offline' }));
-  const line = sheet.getByTestId('product-sheet-offline');
+  const line = sheet().getByTestId('product-sheet-offline');
   expect(line.textContent).toBe('Changes need a connection.');
-  expect(line.compareDocumentPosition(sheet.getByTestId('product-sheet-sync'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(line.compareDocumentPosition(sheet().getByTestId('product-sheet-sync'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   act(() => publishCatalogue({ ...catalogue, pullState: 'offline' }));
-  expect(sheet.queryByTestId('product-sheet-sync')).toBeNull();
-  expect(sheet.getByTestId('product-sheet-offline')).toBeTruthy();
+  expect(sheet().queryByTestId('product-sheet-sync')).toBeNull();
+  expect(sheet().getByTestId('product-sheet-offline')).toBeTruthy();
   act(() => publishCatalogue(synced));
-  expect(sheet.queryByTestId('product-sheet-offline')).toBeNull();
+  expect(sheet().queryByTestId('product-sheet-offline')).toBeNull();
 });
 
 it.each([
