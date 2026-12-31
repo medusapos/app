@@ -102,6 +102,11 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.clientOrderId, orderId: order?.id,
     queueOrderId: order?.id, defaultEmail: order?.customer?.email, initialView });
   const captured = capturedAt && order?.payments.length === 1 ? `Captured ${formatDate(capturedAt)}` : undefined;
+  const owing = !!order && ['pending', 'on-hold'].includes(storeOrderStatus(order.status)) && order.totalMinor > 0
+    && order.needsPayment !== false && !order.paymentRecordUnreadable && refundedMinor === null && order.refunds.length === 0;
+  const noPaymentsYet = owing && order.payments.length === 0;
+  // One payment the store read as not captured is no money yet either; undefined is a read that has not come.
+  const notPaid = noPaymentsYet || (owing && order.payments.length === 1 && capturedAt === null);
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
     if (reprint === 'fromOrder') showReceipt(false);
@@ -111,7 +116,12 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
       {sync.state === 'failed' && <SheetSyncFailed testID="store-order-sync-failed" />}
       <Tabs value={tab} onValueChange={(value) => ask(value as typeof tab)}>
       <View className="min-h-12 flex-row items-center justify-between pl-4 pr-12 pt-4">
-        <DialogTitle className="min-w-0 flex-1 text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
+        <View className="min-w-0 flex-1">
+          <DialogTitle className="text-lg font-semibold" numberOfLines={1}>{`Order #${order.reference}`}</DialogTitle>
+          {receipt && notPaid ? <Text testID="store-order-receipt-not-paid" className="text-warning-text">
+            Not paid · {money(order.totalMinor)} due
+          </Text> : null}
+        </View>
         <PanelClose testID="store-order-dismiss" label="Close panel" />
       </View>
       {!reprint && <View className="px-4 pt-2"><TabsList className={recordTabListClasses}>
@@ -137,10 +147,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={paidMinor} /> : null}
           <Text className="mt-2 text-base font-semibold text-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
-          {order.payments.length === 0 && ['pending', 'on-hold'].includes(storeOrderStatus(order.status))
-            && order.totalMinor > 0 && order.needsPayment !== false && !order.paymentRecordUnreadable
-            && refundedMinor === null && order.refunds.length === 0
-            ? <Text testID="store-order-detail-no-payments" className="text-sm text-muted-foreground">No payments yet</Text> : null}
+          {noPaymentsYet ? <Text testID="store-order-detail-no-payments" className="text-sm text-muted-foreground">No payments yet</Text> : null}
           {order.payments.map((payment, index) => order.clientOrderId || captured ? <SummaryPaymentRow key={payment.id ?? index}
             section currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),
