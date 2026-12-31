@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 // The register on the sale screen (ADR 0017): a real RegisterProvider, useRegisterSession and TallyUI register
 // components over a real order store (memory storage); the outbox is a stand-in whose record inserts into it.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
-  bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  unbindRegister, useCameraScan, useRegisterSession, voidMovement, type Closure, type LogEntry, type PosOrder,
+  bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, ScanHubProvider, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
+  unbindRegister, useCameraScan, useRegisterSession, useScanHub, voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
 import { COUNTING_DRAWER, PRICE_CHECK_ONLY } from '../components/price-check-banner';
+import { SCAN_PAYING_REFUSED } from '../components/scan-toast';
 import { OPEN_TO_PAY } from '../components/register';
 import { APPROVE_OFFLINE, closureContext } from '../components/register-close';
 import { rememberApprover } from '../lib/approval';
@@ -30,7 +31,7 @@ import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../l
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { openTestRegister } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { cartLineCells, pickMethod, take, tenderLegs } from './tender-pane';
+import { cartLineCells, pickMethod, take, tenderEntry, tenderLegs } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (importOriginal) => (await import('./pos-connector-mock')).mockPosConnector(importOriginal));
 vi.mock('expo-router', () => ({
@@ -1745,4 +1746,131 @@ describe('the tender gate', () => {
     expect(record).toHaveBeenCalledOnce();
     expect(record.mock.calls[0][0].payments).toEqual([expect.objectContaining({ method: 'external', amountMinor: 1500 })]);
   });
+});
+
+describe('a scan during payment', () => {
+  const hub: { current?: ReturnType<typeof useScanHub> } = {};
+  function HubProbe() { hub.current = useScanHub(); return null; }
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  // The pane takes digits only from inside itself, as after a tap on it.
+  const press = (key: string) => fireEvent.keyDown(screen.getByTestId('tender-pane'), { key });
+  // The clocks move only with the keys, so their pace does not depend on how fast this machine redraws.
+  const type = async (keys: string[], gapMs: number, target = () => screen.getByTestId('tender-pane')) => {
+    const at = performance.now(), { now } = Date, started = now();
+    let ms = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => at + ms);
+    Date.now = () => started + ms;
+    try {
+      for (const key of keys) {
+        const node = target(), event = createEvent.keyDown(node, { key });
+        Object.defineProperty(event, 'timeStamp', { value: at + ms });
+        // As in a browser: an Enter nobody took presses the focused button.
+        if (fireEvent(node, event) && key === 'Enter' && node instanceof HTMLButtonElement) fireEvent.click(node);
+        ms += gapMs;
+      }
+    } finally {
+      clock.mockRestore();
+      Date.now = now;
+    }
+    await settle();
+  };
+  const wedge = (code: string, target?: () => HTMLElement) => type([...code, 'Enter'], 5, target);
+  const device = async (code: string) => {
+    act(() => { hub.current!.emit({ code, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
+    await settle();
+  };
+  const spyFeedback = () => vi.spyOn(scanFeedback, 'playScanFeedback');
+  let feedback: ReturnType<typeof spyFeedback>, later: { mockRestore(): void };
+  afterEach(() => { feedback.mockRestore(); later.mockRestore(); });
+  // The tender's summary line has no Remove button: quantity, name, unit price, total.
+  const summaryLine = () => screen.getByText('Shirt').parentElement!.parentElement!.textContent;
+  // The pane's own words for a scan it saw come and go; everything else it shows counts.
+  const paneText = () => screen.getByTestId('tender-pane').textContent!.replace(screen.queryByTestId('tender-entry-scanned')?.textContent ?? '', '');
+  const figures = () => [summaryLine(), tenderEntry(), paneText(), tenderLegs()];
+
+  /** A tender with 5.00 taken in cash and 1.25 typed, a key at a time, at a cashier's fast pace. */
+  beforeEach(async () => {
+    // Past the 30 s wait of a short-code warning in a test above. Set before the screen: its scan detector keeps the clock it starts with.
+    const { now } = Date;
+    later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
+    feedback = spyFeedback();
+    await openTestRegister(store.orders, baseUrl);
+    await act(async () => {
+      render(<SessionProvider><ScanHubProvider profiles={{ read: async () => [], save: async () => {} }} settings={DEFAULT_SCANNER_SETTINGS}>
+        <HubProbe /><RegisterProvider orders={store.orders} deviceId="test-device"><ProductsScreen /></RegisterProvider></ScanHubProvider><PortalHost /></SessionProvider>);
+    });
+    await screen.findByRole('button', { name: 'Open register panel' });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(checkoutButton()); });
+    for (const key of '500') { press(key); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); }); }
+    await act(async () => { take(); });
+    expect(tenderLegs()).toEqual(['Cash €5.00']);
+    for (const key of '125') { press(key); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); }); }
+    await settle();
+    expect(tenderEntry()).toBe('€1.25');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(feedback).not.toHaveBeenCalled();
+  });
+
+  it.each([['keyboard', 'BLUE', wedge], ['keyboard', '4006381333931', wedge], ['hub', 'BLUE', device]] as const)(
+    'a %s scan of %s says why nothing was added and changes nothing; the payment goes on', async (_, code, scan) => {
+      const before = figures();
+      await scan(code);
+      expect(screen.getAllByTestId('scan-toast').map((toast) => toast.textContent)).toEqual([SCAN_PAYING_REFUSED]);
+      expect(feedback.mock.calls).toEqual([[expect.anything(), 'failure']]);
+      expect(figures()).toEqual(before);
+      press('Backspace');
+      press('0');
+      await settle();
+      await act(async () => { take(); });
+      expect(tenderLegs()).toEqual(['Cash €5.00', 'Cash €1.20']);
+      pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByRole('button', { name: 'New sale' });
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(record.mock.calls[0][0].lines).toHaveLength(1);
+    }, 15000);
+
+  it.each(['tender-take', 'tender-method-external'])('the Enter of a scan does not press the focused %s', async (id) => {
+    const before = figures();
+    screen.getByTestId(id).focus();
+    for (const code of ['BLUE', '4006381333931']) {
+      await wedge(code, () => screen.getByTestId(id));
+      expect(figures()).toEqual(before);
+    }
+    expect(feedback).toHaveBeenCalledTimes(2);
+  }, 15000);
+
+  it('a scan on the untouched amount leaves the amount due pre-filled, so the next digit replaces it', async () => {
+    await act(async () => { take(); });
+    const before = figures();
+    expect(tenderEntry()).toBe('€8.75');
+    await wedge('4006381333931');
+    expect(figures()).toEqual(before);
+    press('1');
+    await settle();
+    expect(tenderEntry()).toBe('€0.01');
+  }, 15000);
+
+  it('two quick digits both reach the amount, say nothing, and leave the short-code warning to the cart', async () => {
+    await type(['4', '2'], 10);
+    expect(tenderEntry()).toBe('€125.42');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(feedback).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    await wedge('12', () => document.body);
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode scanned: 12');
+  }, 15000);
+
+  it('the toast goes with the payment, and the scan never reaches the cart or its search', async () => {
+    await wedge('BLUE');
+    expect(screen.getByTestId('scan-toast')).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    expect(screen.queryByTestId('tender-pane')).toBeNull();
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    await settle();
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  }, 15000);
 });

@@ -139,6 +139,11 @@ describe('ScanToast', () => {
     expect(screen.getByRole('alert').textContent).toBe('This sale is already paid. Refund it to change its items.');
   });
 
+  it('announces a scan during payment as an alert with just the payment notice', () => {
+    render(<ScanToast toast={{ kind: 'paying' }} />);
+    expect(screen.getByRole('alert').textContent).toBe('Finish or cancel the payment to add items.');
+  });
+
   it('shows just the product name when a refused add has no reason', () => {
     render(<ScanToast toast={{ kind: 'add-failed', name: 'Shirt' }} />);
     expect(screen.getByRole('alert').textContent).toBe("Couldn't add to cartShirt");
@@ -188,7 +193,7 @@ describe('useScanToast', () => {
     expect(result.current.toast).toBeNull();
   });
 
-  it.each(['counting', 'paid'] as const)('keeps the %s refusal for the alert duration', (kind) => {
+  it.each(['counting', 'paid', 'paying'] as const)('keeps the %s refusal for the alert duration', (kind) => {
     const { result } = renderHook(() => useScanToast());
     act(() => { result.current.show({ kind }); });
     advance(SCAN_ALERT_TOAST_MS - 1);

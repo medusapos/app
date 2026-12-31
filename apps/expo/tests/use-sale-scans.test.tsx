@@ -11,8 +11,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function mount(active = true) {
   const onScan = vi.fn(), onTooShort = vi.fn();
+  let warns = true;
   const { result, rerender } = renderHook((callback) => {
-    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, onTooShort);
+    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, warns ? onTooShort : undefined);
     return useScanHub();
   }, {
     initialProps: onScan,
@@ -25,7 +26,8 @@ function mount(active = true) {
   const device = (code: string, symbology?: string) => act(() => {
     result.current.emit({ code, symbology, source: { kind: 'hid-pos' }, timestamp: Date.now() });
   });
-  return { onScan, onTooShort, device, rerender };
+  const warn = (on: boolean) => { warns = on; rerender(onScan); };
+  return { onScan, onTooShort, device, rerender, warn };
 }
 
 function wedge(code: string) {
@@ -94,4 +96,36 @@ it('still warns for a short keyboard burst', () => {
   wedge('12');
   expect(onTooShort).toHaveBeenCalledExactlyOnceWith('12');
   expect(onScan).not.toHaveBeenCalled();
+});
+
+it('says nothing for a short code without a callback, and the next one with a callback still warns', () => {
+  vi.advanceTimersByTime(31_000); // past the wait the test above started
+  const { onScan, onTooShort, warn } = mount();
+  warn(false);
+  wedge('12');
+  warn(true);
+  wedge('34');
+  expect(onTooShort).toHaveBeenCalledExactlyOnceWith('34');
+  expect(onScan).not.toHaveBeenCalled();
+});
+
+it('answers a device scan once when its keyboard copy settles in another stage', () => {
+  const { device, onScan, rerender } = mount();
+  device('AB123');
+  for (const key of 'AB123') fireEvent.keyDown(document.body, { key });
+  const next = vi.fn();
+  rerender(next);
+  act(() => { vi.advanceTimersByTime(150); });
+  expect(onScan).toHaveBeenCalledExactlyOnceWith('AB123', undefined);
+  expect(next).not.toHaveBeenCalled();
+});
+
+it('answers a scan by the stage in which it ends', () => {
+  const { onScan, rerender } = mount();
+  for (const key of 'AB1') fireEvent.keyDown(document.body, { key });
+  const next = vi.fn();
+  rerender(next);
+  wedge('23');
+  expect(onScan).not.toHaveBeenCalled();
+  expect(next).toHaveBeenCalledExactlyOnceWith('AB123', undefined);
 });
