@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { orderPendingDifference } from '../../src/workflows/tally-order-refund/credit-line-trace'
 import { loadRefundOrder } from '../../src/workflows/tally-order-refund/execute'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
@@ -316,6 +317,26 @@ medusaIntegrationTestRunner({
       await payInAdmin(sale.orderId, owed)
       await ask(sale, 1, 0, 1000)
       expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] }, 0])
+    })
+
+    it('P13: a remainder far below a cent after the added product was fulfilled does not count as owed', async () => {
+      const sale = await sell(0, 0, 450, 2), { product: { lines: [{ orderLineId: id }] } } = await addProduct(sale)
+      await admin(`orders/${sale.orderId}/fulfillments`, { location_id: data.berlinId, shipping_option_id: data.berlinShippingOptionId, items: [{ id, quantity: 1 }] })
+      const open = Number(await orderPendingDifference(db(), sale.orderId))
+      expect(open).toBeGreaterThan(0)
+      expect(open).toBeLessThan(0.005)
+      await ask(sale, 1, 0, 450)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 4.5 }, units: 1, rows: ['applied'] }, 0])
+      await ask(sale, 1, 0, 450)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 9 }, units: 2, rows: ['applied', 'applied'] }, 0])
+    })
+
+    it('P14: one cent still owed for the added product keeps the refusal', async () => {
+      const sale = await sell()
+      await addProduct(sale, 0.998)
+      expect(await owes(sale)).toBeCloseTo(0.01, 6)
+      expect((await ask(sale, 1, 0, drift)).error).toMatchObject({ code: 'order_state', data: { state: 'money_drift' } })
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: {}, units: 0, rows: [] }, 0])
     })
 
     it('P2: the added product is refunded in Medusa Admin, also beside a sold unit', async () => {

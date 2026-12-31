@@ -139,8 +139,9 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
     .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
-  // While the customer still owes something on the order, a refund would settle that debt too, so no line is marked.
-  const addedLater = later.length && MathBN.gt(await orderPendingDifference(knex, order.id) ?? 0, 0) ? [] : later
+  // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
+  // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
+  const addedLater = later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,
