@@ -479,6 +479,81 @@ describe('register strip', () => {
     expect((await screen.findByTestId('register-panel-title')).textContent).toBe('Register 1');
   });
 
+  describe('the last closure is recounted in the store', () => {
+    const signedIn = () => {
+      saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token', capabilities: { orderCreate: 1, pluginContract: 16 } });
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register,
+        lastClosure: closure({ till_expected: { cash: 10000 }, expected: { cash: 10000 }, counted: { cash: 9800 }, variance: { cash: -200 } }) } });
+      const reads: string[] = [];
+      const recount = { id: 1, type: 'recount', createdAt: new Date().toISOString(), actor: { id: 'admin', name: 'Admin' },
+        approver: null, reason: 'Again', figures: { counted: { cash: 10100 } } };
+      const store = { corrections: [] as (typeof recount)[] };
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (!url.endsWith('/tally/v1/closures/c1')) return Response.json({ closures: [], more: false });
+        reads.push(url);
+        const { id, number, opened_at, closed_at, expected, counted, variance } = useRegister().register.lastClosure!;
+        return Response.json({ closure: { closureId: id, number, registerId: 'register-1', sessionId: 'session-1', openedAt: opened_at,
+          closedAt: closed_at, unsyncedCount: 0, tillExpected: expected, expected, counted, variance,
+          correctionsCount: store.corrections.length, corrections: store.corrections } });
+      }));
+      return { reads, recounted: () => { store.corrections = [recount]; } };
+    };
+    const page = <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>;
+    const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)); });
+    const line = () => screen.getByTestId('register-strip-last-closure').textContent!.split(' · ').at(-1);
+    const figures = () => screen.getByTestId('register-strip-closed-figures').textContent;
+
+    it('row 3: the strip shows the recount on the way back from Closures, and the Last closure sheet stays as filed', async () => {
+      const { reads, recounted } = signedIn();
+      render(page);
+      await settle();
+      expect(line()).toBe('€2.00 short');
+      expect(reads).toHaveLength(1);
+      await openClosures();
+      recounted();
+      fireEvent.click(screen.getByTestId('closures-back'));
+      await waitFor(() => expect(line()).toBe('€1.00 over'));
+      expect(figures()).toBe('Expected€100.00·Counted€101.00=Drawer result€1.00 over');
+      await settle();
+      expect(reads).toHaveLength(2);
+      fireEvent.click(screen.getByTestId('register-strip-open-panel'));
+      expect((await screen.findByTestId('last-closure-counted-cash')).textContent).toBe('€98.00');
+    });
+
+    it('asks nothing for a till without a register, which has no strip', async () => {
+      const { reads } = signedIn();
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: null });
+      render(page);
+      await settle();
+      expect(screen.queryByTestId('register-strip-last-closure')).toBeNull();
+      expect(reads).toEqual([]);
+    });
+
+    it('reads once more on the network\'s return and on the way back from another area, and nothing when they go', async () => {
+      onTestFinished(() => { route.pathname = '/reports'; });
+      const { reads, recounted } = signedIn();
+      const view = render(page);
+      await settle();
+      recounted();
+      const change = async (online: boolean, pathname = '/reports') => {
+        vi.mocked(useNetworkOnline).mockReturnValue(online);
+        route.pathname = pathname;
+        await settlePresses(view, <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+        await settle();
+      };
+      await change(false);
+      expect([reads.length, line()]).toEqual([1, '€2.00 short']);
+      await change(true);
+      expect([reads.length, line()]).toEqual([2, '€1.00 over']);
+      await change(false);
+      expect([reads.length, line()]).toEqual([2, '€1.00 over']);
+      await change(true, '/orders');
+      expect(reads).toHaveLength(2);
+      await change(true);
+      expect([reads.length, line()]).toEqual([3, '€1.00 over']);
+    });
+  });
+
   it('without a session or a last closure the strip opens no register panel, and its › still opens Closures', () => {
     mount();
     expect(screen.getByTestId('register-strip')).toBeTruthy();

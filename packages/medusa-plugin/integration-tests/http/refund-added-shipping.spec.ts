@@ -41,8 +41,8 @@ medusaIntegrationTestRunner({
     })
 
     const db = () => container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-    const send = async (type: string, payload: Row, version = 1) => (await api.post('/tally/v1/commands', { commands: [
-      { id: randomUUID(), type, version, payload, createdAt: openedAt, deviceId: 'test-refund', attempt: 1 }] }, { headers, validateStatus: () => true })).data
+    const send = async (type: string, payload: Row, version = 1, id = randomUUID()) => (await api.post('/tally/v1/commands', { commands: [
+      { id, type, version, payload, createdAt: openedAt, deviceId: 'test-refund', attempt: 1 }] }, { headers, validateStatus: () => true })).data
     async function admin(url: string, body: Row = {}): Promise<Row> {
       const response = await api.post(`/admin/${url}`, body, { headers, validateStatus: () => true })
       expect({ url, status: response.status, message: response.data.message }).toEqual({ url, status: 200, message: undefined })
@@ -122,18 +122,23 @@ medusaIntegrationTestRunner({
       return { paid, units, rows: (await db()('tally_refund').where({ order_id: orderId }).select('status')).map(row => row.status) }
     }
     /** Asks the quote route and then the command. A number is the total both must give; a text is the refusal both must give.
-     * A quote asks once more with the store's own total, so its amount_mismatch can carry another figure, or `quotedText`. */
+     * A quote asks once more with the store's own total, so its amount_mismatch can carry another figure, or `quotedText`.
+     * A refund that returns cash rounding is sent twice: the second answer is the first, and nothing more is refunded. */
     async function ask(sale: Sale, units: number, shippingMinor: number, expected: number | string, extra: Row = {}, quotedText = expected) {
       const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor, adjustmentMinor: 0,
         lines: units ? [{ orderLineId: sale.lineId, quantity: units, restock: true }] : [], totalMinor: units * sale.unitMinor + shippingMinor,
         destination: 'original_method', reason: 'Wrong size', createdAt: openedAt, ...extra }
-      const before = await state(sale.orderId)
+      const version = extra.cashRoundingMinor ? 2 : 1, id = randomUUID(), before = await state(sale.orderId)
       const quoted = (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })).data
-      const answer = await send('order.refund', payload), result = answer.results?.[0] ?? answer, after = await state(sale.orderId)
+      const answer = await send('order.refund', payload, version, id), result = answer.results?.[0] ?? answer, after = await state(sale.orderId)
       if (typeof expected === 'number') {
         expect(result).toMatchObject({ status: 'applied', refund: { totalMinor: expected } })
         expect(quoted).toMatchObject({ ok: true, totalMinor: expected })
         expect([after.units, after.rows]).toEqual([before.units + units, [...before.rows, 'applied']])
+        if (version === 2) {
+          expect((await send('order.refund', payload, version, id)).results[0]).toMatchObject({ status: 'duplicate', refund: result.refund })
+          expect(await state(sale.orderId)).toEqual(after)
+        }
       } else {
         const { code, message, data: details } = result.error ?? result
         expect(result).toMatchObject({ status: 'rejected', error: { message: expected } })
@@ -306,6 +311,40 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10.02 })
       await ask(sale, 1, 0, 1002)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
+    })
+
+    /** 2 × 10.02 EUR with 20.00 on the card reader; cash rounding writes off the last 0.04. */
+    async function sellWithRest() {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      return sell(2000, 0, 1002, 2, -4)
+    }
+    /** The exact total and the cash rounding of each stored refund. */
+    const stored = async (sale: Sale) => (await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at'))
+      .map(row => [Number(row.total_minor), Number(row.cash_rounding_minor ?? 0)])
+
+    it('M1: the refund of the last unit takes the cash rounding off the rest it wrote off, not off the card', async () => {
+      const sale = await sellWithRest()
+      expect((await ask(sale, 1, 0, 1002)).refund.byMethod).toEqual({ external: 1002 })
+      const { refund } = await ask(sale, 1, 0, 998, { totalMinor: 998, cashRoundingMinor: -4 })
+      expect([refund.byMethod, refund.refunds.map((entry: Row) => entry.totalMinor)]).toEqual([{ external: 998 }, [998]])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[1002, 0], [1002, -4]])
+    })
+
+    it('M2: a refund of every unit at once gives the card back what it paid and hands out no cash', async () => {
+      const sale = await sellWithRest()
+      const { refund } = await ask(sale, 2, 0, 2000, { totalMinor: 2000, cashRoundingMinor: -4 })
+      expect([refund.byMethod, refund.refunds.map((entry: Row) => entry.totalMinor)]).toEqual([{ external: 2000 }, [2000]])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[2004, -4]])
+    })
+
+    it('M4: the card part of the last unit is not refunded in cash', async () => {
+      const sale = await sellWithRest()
+      await ask(sale, 1, 0, 1002)
+      const { error } = await ask(sale, 1, 0, 'Refund the card part to the card.', { totalMinor: 998, cashRoundingMinor: -4, destination: 'cash' })
+      expect(error).toMatchObject({ code: 'order_state', data: { reason: 'card_part_to_card' } })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10.02 })
     })
 
     /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */
