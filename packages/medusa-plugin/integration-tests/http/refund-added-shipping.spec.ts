@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { orderPendingDifference } from '../../src/workflows/tally-order-refund/credit-line-trace'
 import { loadRefundOrder } from '../../src/workflows/tally-order-refund/execute'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
@@ -13,6 +14,7 @@ const openedAt = '2026-01-01T08:00:00.000Z'
 const inAdmin = 'This shipping was added in Medusa Admin. Refund it there.'
 const outside = 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.'
 const nothing = 'There is nothing to refund on this order.', paidLater = 'This order was paid in Medusa Admin after the sale. Refund it there.'
+const productInAdmin = 'This product was added in Medusa Admin. Refund it there.'
 const cardFailed = "This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back."
 const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
 const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
@@ -61,9 +63,9 @@ medusaIntegrationTestRunner({
       return session
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
-     * shipping and a rounding of its card tender. */
+     * shipping and a rounding of its first tender. */
     async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
-      const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), payments: Row[] = []
+      const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
       const linesMinor = quantity * unitMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
       for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
@@ -74,11 +76,11 @@ medusaIntegrationTestRunner({
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
         payments.push({ clientPaymentId, method: 'external', amountMinor, reference: collect.paymentIntentId })
       }
-      if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor })
+      if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: totalMinor - cardMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
         lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
-        ...(roundingMinor && { cashRoundings: [{ paymentId: cardId, minor: roundingMinor }] }),
+        ...(roundingMinor && { cashRoundings: [{ paymentId: cardMinor ? cardId : cashId, minor: roundingMinor }] }),
         display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: [{ clientLineId, amountMinor: linesMinor, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
@@ -304,14 +306,119 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30, [later]: 4.76 })
     })
 
-    it.each([['paid in Admin', true], ['not paid', false]])('T11: with a product added by an order edit, %s, a sold unit is refunded in Medusa Admin', async (_name, paid) => {
-      const sale = await sell()
+    /** Adds product B in Admin and records `share` of what the order then owes; answers a request for the product and that payment's id. */
+    async function addProduct(sale: Sale, share = 1) {
       await edit(sale, 'items')
-      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })
-      expect(order.summary.pending_difference).toBeGreaterThan(0)
-      if (paid) await payInAdmin(sale.orderId, order.summary.pending_difference)
-      await ask(sale, 1, 0, drift)
+      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers }), owedMinor = Math.round(order.summary.pending_difference * 100)
+      expect(owedMinor).toBeGreaterThan(300)
+      const later = share ? await payInAdmin(sale.orderId, Math.round(owedMinor * share) / 100) : ''
+      return { later, owed: owedMinor / 100, product: { lines: [await lastLine(sale)], totalMinor: owedMinor } }
+    }
+    const lastLine = async (sale: Sale) => {
+      const [{ item_id: orderLineId }] = await db()('order_item').where({ order_id: sale.orderId }).orderBy('created_at', 'desc').whereNot({ item_id: sale.lineId })
+      return { orderLineId, quantity: 1, restock: true }
+    }
+    const creditLines = async (sale: Sale) => (await db()('order_credit_line').where({ order_id: sale.orderId })).length
+
+    /** What the customer still owes on the order. */
+    const owes = async (sale: Sale) => (await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })).data.order.summary.pending_difference as number
+
+    it('P1: till sale, product added by an order edit and paid in Admin', async () => {
+      const sale = await sell()
+      await addProduct(sale)
+      await ask(sale, 1, 0, 1000)
+      expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] })
+      expect(await creditLines(sale)).toBe(0)
+      await ask(sale, 2, 0, 2000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
+      expect(await creditLines(sale)).toBe(0)
+    })
+
+    it.each([['P3: not paid', 0], ['P4: partly paid in Admin', 0.5]])('till sale, product added by an order edit, %s, is refused until it is paid', async (_name, share) => {
+      const sale = await sell(), { product } = await addProduct(sale, share), owed = await owes(sale)
+      expect(owed).toBeGreaterThan(0)
+      expect((await ask(sale, 1, 0, drift)).error).toMatchObject({ code: 'order_state', data: { state: 'money_drift' } })
+      await ask(sale, 0, 0, drift, product)
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+      expect(await db()('return').where({ order_id: sale.orderId })).toEqual([])
+      expect([await creditLines(sale), await owes(sale)]).toEqual([0, owed])
+      if (!share) return
+      // P4b: the other half is paid too.
+      await payInAdmin(sale.orderId, owed)
+      await ask(sale, 1, 0, 1000)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] }, 0])
+    })
+
+    it('P13: a remainder far below a cent after the added product was fulfilled does not count as owed', async () => {
+      const sale = await sell(0, 0, 450, 2), { product: { lines: [{ orderLineId: id }] } } = await addProduct(sale)
+      await admin(`orders/${sale.orderId}/fulfillments`, { location_id: data.berlinId, shipping_option_id: data.berlinShippingOptionId, items: [{ id, quantity: 1 }] })
+      const open = Number(await orderPendingDifference(db(), sale.orderId))
+      expect(open).toBeGreaterThan(0)
+      expect(open).toBeLessThan(0.005)
+      await ask(sale, 1, 0, 450)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 4.5 }, units: 1, rows: ['applied'] }, 0])
+      await ask(sale, 1, 0, 450)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 9 }, units: 2, rows: ['applied', 'applied'] }, 0])
+    })
+
+    it('P14: one cent still owed for the added product keeps the refusal', async () => {
+      const sale = await sell()
+      await addProduct(sale, 0.998)
+      expect(await owes(sale)).toBeCloseTo(0.01, 6)
+      expect((await ask(sale, 1, 0, drift)).error).toMatchObject({ code: 'order_state', data: { state: 'money_drift' } })
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: {}, units: 0, rows: [] }, 0])
+    })
+
+    it('P2: the added product is refunded in Medusa Admin, also beside a sold unit', async () => {
+      const sale = await sell(), { product } = await addProduct(sale)
+      const refused = { code: 'order_state', data: { reason: 'product_added_later' } }
+      expect((await ask(sale, 0, 0, productInAdmin, product)).error).toMatchObject(refused)
+      const both = { lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }, ...product.lines], totalMinor: 1000 + product.totalMinor }
+      expect((await ask(sale, 0, 0, productInAdmin, both)).error).toMatchObject(refused)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+      expect(await db()('return').where({ order_id: sale.orderId })).toEqual([])
+    })
+
+    it('P5: product and shipping both added and paid in Admin', async () => {
+      const sale = await sell()
+      await edit(sale)
+      await addProduct(sale)
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 0, 400, inAdmin)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+    })
+
+    it('P6: a card reader sale with a product added is refunded to the card', async () => {
+      const sale = await sell(3000)
+      await addProduct(sale)
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10 })
+    })
+
+    it('P7: a card and cash sale with a product added is refunded as it was split', async () => {
+      const sale = await sell(1200)
+      await addProduct(sale)
+      await ask(sale, 3, 0, 3000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 12, [sale.own]: 18 })
+    })
+
+    it('P8: the cash rounding goes back with the last sold unit though the added product stays', async () => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      const sale = await sell(0, 0, 1001, 3, -3), rounded = { cashRoundingMinor: -3 }
+      await addProduct(sale)
+      const notYet = "The cash rounding goes back only on the refund that takes every line's remaining quantity."
+      await ask(sale, 1, 0, notYet, { ...rounded, totalMinor: 998 })
+      await ask(sale, 1, 0, 1001)
+      await ask(sale, 2, 0, 1999, { ...rounded, totalMinor: 1999 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30.03 })
+      expect((await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at')).map(row => Number(row.cash_rounding_minor))).toEqual([0, -3])
+    })
+
+    it('P9: a payment for the added product that Admin gave back leaves the sale refundable', async () => {
+      const sale = await sell(), { later, owed } = await addProduct(sale)
+      await admin(`payments/${later}/refund`, { amount: owed })
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10, [later]: owed })
     })
 
     it('T12: a card sale whose rest was written off by cash rounding refunds its units', async () => {
@@ -395,6 +502,39 @@ medusaIntegrationTestRunner({
       await ask(sale, 0, 595 + 476, inAdmin)
       await ask(sale, 2, 0, 2380)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 23.8 })
+    })
+
+    it('P10: a web order with a product added and paid later keeps its refusal', async () => {
+      const sale = await storeOrder(), { product } = await addProduct(sale)
+      await ask(sale, 1, 0, drift)
+      await ask(sale, 0, 0, drift, product)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
+    it.each(['exchange', 'claim'])('P11: a sale with an even %s keeps its answers', async kind => {
+      const sale = await sell(), items = [{ id: sale.lineId, quantity: 1 }]
+      const base = `${kind}s/${(await admin(`${kind}s`, { order_id: sale.orderId, ...(kind === 'claim' && { type: 'replace' }) }))[kind].id}`
+      if (kind === 'claim') await admin(`${base}/claim-items`, { items })
+      await admin(`${base}/inbound/items`, { items, location_id: data.berlinId })
+      await admin(`${base}/outbound/items`, { items: [{ variant_id: data.variantA, quantity: 1, unit_price: 10 }] })
+      await admin(`${base}/request`)
+      // Both kept units and the replacement: today's refusal, not the sentence for a product added by an order edit. The requested
+      // return counts as a returned unit, and a refund of a part has no drift check then.
+      await ask(sale, 0, 0, "The refund total differs from the store's.", { lines: [{ orderLineId: sale.lineId, quantity: 2, restock: true }, await lastLine(sale)], totalMinor: 3000 },
+        'The refund is more than the money the order has left to refund.')
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+    })
+
+    it('P12: an exchange begun and cancelled in Admin before the product was added keeps the refusal', async () => {
+      const sale = await sell(), { exchange } = await admin('exchanges', { order_id: sale.orderId })
+      await admin(`exchanges/${exchange.id}/inbound/items`, { items: [{ id: sale.lineId, quantity: 1 }], location_id: data.berlinId })
+      await api.delete(`/admin/exchanges/${exchange.id}/request`, { headers })
+      // Medusa keeps the row of the cancelled exchange, marked as deleted.
+      expect(await db()('order_exchange').where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
+      await addProduct(sale)
+      await ask(sale, 1, 0, drift)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
     it('W3: a web order without shipping, shipping added by an order edit', async () => {
