@@ -75,6 +75,8 @@ export interface RefundOrder {
   payments: RefundPayment[]; terminalTenderIds: string[]
   /** The payments that paid the sale: the money a refund is priced against and paid from. `payments` is every live one. */
   salePayments: RefundPayment[]
+  /** Every payment of the sale is a reader payment whose capture failed for good; one still being checked is not. */
+  cardPaymentsFailed: boolean
   shippingAddedLater: boolean
 }
 
@@ -113,7 +115,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   // The payment session tells which payments the card reader took. Only a row recorded for this order gives its payment a tender to refund.
   const readerRows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
     .where(row => row.where({ order_id: orderId, state: 'recorded' }).orWhereIn('payment_session_id', live.map(payment => payment.payment_session_id)))
-    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state') : []
+    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state', 'capture_state') : []
   const rows = readerRows.filter(row => row.order_id === orderId && row.state === 'recorded')
   const payments = live.map(payment => ({
     id: payment.id, createdAt: payment.created_at as Date | string, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
@@ -154,6 +156,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
+    cardPaymentsFailed: salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length,
   }
 }
@@ -264,6 +267,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
     shippingAddedLater: current.shippingAddedLater,
+    cardPaymentsFailed: current.cardPaymentsFailed,
     paidLater: current.payments.some(part => !funding.some(own => own.id === part.id) && part.capturedMinor > part.refundedMinor),
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,

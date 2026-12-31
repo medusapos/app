@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Closure } from '@tallyui/pos';
+import { ReplaySubject } from 'rxjs';
+import type { Closure, RegisterCommand } from '@tallyui/pos';
 import { closureContext } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import type { RegisterContextValue } from '../lib/register-context';
@@ -10,6 +11,8 @@ import { useLastClosureFigures } from '../lib/use-last-closure-figures';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, usePathname: () => '/reports' }));
+// The order store's collections are streams here, so a test decides when the command rows arrive.
+vi.mock('@tallyui/pos', async (original) => ({ ...await original<typeof import('@tallyui/pos')>(), watchFresh: (collection: unknown) => collection }));
 
 const session: Session = { baseUrl: 'https://strip.test', email: 'ana@store.test', token: 'token', capabilities: { orderCreate: 1, pluginContract: 16 } };
 const now = '2026-12-11T14:30:00Z';
@@ -26,8 +29,13 @@ const answer = (overrides: object = {}, id = 'c7') => ({ closureId: id, number: 
 const recounted = { correctionsCount: 1, corrections: [recount(1, 10100)] };
 
 let requests: { url: string; reply: (closure: object | null, status?: number) => Promise<void> }[];
+type Orders = Parameters<typeof useLastClosureFigures>[3];
+let commands: ReplaySubject<Partial<RegisterCommand>[]>;
+let orders: Orders;
 beforeEach(() => {
   requests = [];
+  commands = new ReplaySubject(1);
+  orders = { database: { collections: { register_commands: commands } } } as unknown as Orders;
   vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((resolve) => {
     requests = [...requests, { url, reply: (closure, status = closure ? 200 : 404) =>
       act(async () => { resolve(Response.json({ closure }, { status })); }) }];
@@ -35,9 +43,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-type Props = { session?: Session; lastClosure?: Closure | null; active?: boolean; register?: object };
-function Strip({ session: signedIn = session, lastClosure = own(), active = true, register }: Props) {
-  const lastFigures = useLastClosureFigures(signedIn, lastClosure, active);
+type Props = { session?: Session; lastClosure?: Closure | null; active?: boolean; register?: object; store?: Orders };
+function Strip({ session: signedIn = session, lastClosure = own(), active = true, register, store = orders }: Props) {
+  const lastFigures = useLastClosureFigures(signedIn, lastClosure, active, store);
   return <RegisterStrip ctx={closureContext('EUR', { name: 'Shop' })} lastFigures={lastFigures}
     register={{ session: null, expected: {}, salesCount: 0, movements: [], lastClosure, ...register } as unknown as RegisterContextValue['register']} />;
 }
@@ -154,3 +162,110 @@ it.each([['cashier', { email: 'ben@store.test', token: 'other' }], ['store', { b
     await requests[1].reply(answer(recounted));
     expect(shown()).toEqual(asFiled);
   });
+
+const submit = (syncStatus: RegisterCommand['syncStatus'], id = 'c7') => act(() => commands.next([
+  { key: `closure.submit:${id}`, type: 'register.closure.submit', payload: { closureId: id }, syncStatus }]));
+const asked = () => requests.map(({ url }) => url.split('/').at(-1));
+const corrected = answer({ expected: { cash: 10500 }, variance: { cash: -700 } });
+const asCorrected = ['€7.00 short', chips('105.00', '98.00', '€7.00 short')];
+
+it('A1: asks once more when the closing command reaches the store after a "not found"', async () => {
+  mount();
+  submit('pending');
+  await requests[0].reply(null);
+  expect(asked()).toEqual(['c7']);
+  submit('applied');
+  expect(asked()).toEqual(['c7', 'c7']);
+  expect(shown()).toEqual(asFiled);
+  await requests[1].reply(corrected);
+  expect(shown()).toEqual(asCorrected);
+  submit('applied');
+  expect(asked()).toEqual(['c7', 'c7']);
+});
+
+it.each([['A2: "not found"', null, 2], ['A3: the closure', corrected, 1]])(
+  '%s, on a read that was open when the command was applied', async (_name, first, reads) => {
+    mount();
+    submit('applied');
+    expect(requests).toHaveLength(1);
+    await requests[0].reply(first);
+    expect(requests).toHaveLength(reads);
+    await requests.at(-1)!.reply(corrected);
+    expect(shown()).toEqual(asCorrected);
+    expect(requests).toHaveLength(reads);
+  });
+
+it.each([['A4: the closure', corrected, 1, asCorrected], ['A5: "not found" twice', null, 2, asFiled]])(
+  '%s, with the command applied at mount', async (_name, reply, reads, figures) => {
+    submit('applied');
+    mount();
+    expect(requests).toHaveLength(1);
+    await requests[0].reply(reply);
+    await requests.at(-1)!.reply(reply);
+    submit('applied');
+    expect(requests).toHaveLength(reads);
+    expect(shown()).toEqual(figures);
+  });
+
+it('A5: a second "not found" is the last extra read, also after a return to Reports', async () => {
+  submit('applied');
+  const update = mount();
+  await requests[0].reply(null);
+  await requests[1].reply(null);
+  update({ active: false });
+  update({ active: true });
+  await requests[2].reply(null);
+  expect(requests).toHaveLength(3);
+});
+
+it.each<[string, number, RegisterCommand['syncStatus'][], string, Props?]>([
+  ['A6: the command is pending, then rejected', 404, ['pending', 'rejected'], 'c7'],
+  ['A7: the first read failed', 500, ['applied'], 'c7'],
+  ["A9: another closure's command is applied", 404, ['applied'], 'c6'],
+  ['A11: no order store', 404, ['applied'], 'c7', { store: null }],
+])('%s: no second read', async (_name, status, statuses, id, props) => {
+  mount(props);
+  await requests[0].reply(null, status);
+  statuses.forEach((syncStatus) => submit(syncStatus, id));
+  expect(requests).toHaveLength(1);
+  expect(shown()).toEqual(asFiled);
+});
+
+it.each([['brings the closure', corrected, 2], ['is "not found" too', null, 3]])('A8: asks nothing while Reports is away; the read on return %s', async (_name, reply, reads) => {
+  const update = mount();
+  await requests[0].reply(null);
+  update({ active: false });
+  submit('applied');
+  expect(requests).toHaveLength(1);
+  update({ active: true });
+  await requests[1].reply(reply);
+  expect(requests).toHaveLength(reads);
+  await requests.at(-1)!.reply(corrected);
+  expect(shown()).toEqual(asCorrected);
+});
+
+it.each([['A10', false, ['c7', 'c8', 'c8']], ['A10 after an extra read for the one before', true, ['c7', 'c7', 'c8', 'c8']]])(
+  '%s: the next closure gets its own extra read', async (_name, before, ids) => {
+    const update = mount();
+    await requests[0].reply(null);
+    if (before) {
+      submit('applied');
+      await requests[1].reply(null);
+    }
+    update({ lastClosure: own({ id: 'c8', number: 8 }) });
+    await requests.at(-1)!.reply(null);
+    submit('applied', 'c8');
+    expect(asked()).toEqual(ids);
+    await requests.at(-1)!.reply({ ...corrected, closureId: 'c8' });
+    expect(shown()).toEqual(asCorrected);
+    expect(asked()).toEqual(ids);
+  });
+
+it('an old contract asks nothing, so the extra read is still there once the contract is known', async () => {
+  submit('applied');
+  const update = mount({ session: { ...session, capabilities: { orderCreate: 1, pluginContract: 15 } } });
+  expect(requests).toHaveLength(0);
+  update({ session });
+  await requests[0].reply(null);
+  expect(requests).toHaveLength(2);
+});
