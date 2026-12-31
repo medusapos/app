@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Customer, CustomerInput, CustomerPatch } from '@tallyui/core';
+import { CustomerServiceError, type Customer, type CustomerInput, type CustomerPatch } from '@tallyui/core';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
 import { setWindowWidth } from './window-width';
@@ -146,6 +146,20 @@ describe('NewCustomerDialog', () => {
     setup();
     fireEvent.click(screen.getByTestId('customer-add-billing'));
     expect(screen.getByTestId('customer-billing-country').textContent).toBe('Select a country');
+  });
+
+  it('sends a phone taken away again after an unanswered address', async () => {
+    const { create, update } = setup();
+    update.mockRejectedValue(new CustomerServiceError('network', 'offline'));
+    fill(nia.email!, 'Nia');
+    fireEvent.click(screen.getByTestId('customer-add-billing'));
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Leeds' } });
+    for (const value of ['', '2', '']) {
+      fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value } });
+      await saveCustomer();
+    }
+    expect(create).toHaveBeenCalledOnce();
+    expect(update.mock.calls.map((call) => call[1].phone)).toEqual([undefined, '2', '']);
   });
 
   it('reports the final customer to onAdded once, after its billing address is saved', async () => {

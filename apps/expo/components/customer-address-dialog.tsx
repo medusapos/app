@@ -86,8 +86,8 @@ export function CustomerAddressDialog({ customerId, onClose: close, getCustomer,
             <Button variant="outline" testID="customer-address-retry" onPress={() => setAttempt(attempt + 1)}><Text>Retry</Text></Button>
           </> })
             : <CustomerEditor onUnsavedChange={onUnsavedChange} key={customer.id} customer={customer} onUnauthorized={onUnauthorized} layout={parts} taxIds={taxIds}
-              loadAddresses={() => loadAddresses(customer.id)} save={async (values, billing, shipping) => {
-                const updated = await saveCustomerEdits(update, customer, values, billing, shipping, getCustomer);
+              loadAddresses={() => loadAddresses(customer.id)} save={async (values, billing, shipping, unanswered) => {
+                const updated = await saveCustomerEdits(update, customer, values, billing, shipping, getCustomer, unanswered);
                 if (currentId.current !== customer.id) return; // settled after the dialog closed or moved on: changes nothing
                 if (updated) onSaved(updated);
                 close();

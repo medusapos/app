@@ -5,8 +5,9 @@ import type { CustomerFormProps } from '@tallyui/components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPatch } from '@tallyui/core';
 import { CustomerAddressDialog, CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
-import { NETWORK_ERROR_TEXT } from '../components/customer-editor';
+import { CUSTOMER_SAVE_UNANSWERED, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
+import { LIMIT_MESSAGE } from '../lib/limited-fetch';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
 const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' };
@@ -185,16 +186,24 @@ describe('CustomerAddressDialog', () => {
     else expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
   });
 
-  it('stays open with the network message when the update fails', async () => {
+  it.each([['down', NETWORK_ERROR_TEXT], [LIMIT_MESSAGE, CUSTOMER_SAVE_UNANSWERED]])('stays open with its message when the update fails: %s', async (cause, text) => {
     const { update, onSaved, onClose } = setup();
-    update.mockRejectedValue(new CustomerServiceError('network', 'down'));
+    update.mockRejectedValue(new CustomerServiceError('network', cause));
     await settle();
     fireEvent.change(input('City'), { target: { value: 'Leeds' } });
     await saveCustomer();
     expect(update).toHaveBeenCalledTimes(1);
-    expect(within(screen.getByTestId('customer-address-dialog')).getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    expect(within(screen.getByTestId('customer-address-dialog')).getByRole('alert').textContent).toBe(text);
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    // Typed, sent and not answered, then put back: both go out again.
+    const typePhone = (value: string) => fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value } });
+    typePhone('2');
+    await saveCustomer();
+    typePhone('');
+    fireEvent.change(input('City'), { target: { value: 'London' } });
+    await saveCustomer();
+    expect(update).toHaveBeenLastCalledWith('ada', { phone: '', billing: stored });
   });
 
   it('a save that settles after the dialog closed reports nothing', async () => {

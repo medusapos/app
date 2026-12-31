@@ -5,7 +5,8 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type CustomerAddress 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
-import { CUSTOMER_SAVE_FAILED, CustomerEditor } from './customer-editor';
+import { LIMIT_MESSAGE } from '../lib/limited-fetch';
+import { CUSTOMER_SAVE_FAILED, CUSTOMER_SAVE_UNANSWERED, CustomerEditor, NETWORK_ERROR_TEXT } from './customer-editor';
 
 const { createCustomer, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
   createCustomer: vi.fn(), updateCustomer: vi.fn(), reportUnauthorized: vi.fn() }));
@@ -65,6 +66,22 @@ it('reports an unchanged form as unsaved while its save is pending', async () =>
   expect(report.mock.lastCall![0].length).toBeGreaterThan(0);
   await act(async () => { saved.resolve(); });
   expect(report).toHaveBeenLastCalledWith([]);
+});
+
+it.each([
+  ['a save the store never answered may already be saved', new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED],
+  ['a lost connection keeps its own message', new CustomerServiceError('network', 'offline'), NETWORK_ERROR_TEXT],
+  ['the limit’s words in another kind of error are not the limit', new CustomerServiceError('server', LIMIT_MESSAGE), CUSTOMER_SAVE_FAILED],
+])('%s', async (_, error, text) => {
+  const save = vi.fn().mockRejectedValue(error);
+  render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} />);
+  changeForm('email@example.com', 'ada@example.com');
+  await submit();
+  expect(screen.getByRole('alert').textContent).toBe(text);
+  expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+  expect(screen.getByTestId('customer-save').getAttribute('aria-disabled')).not.toBe('true');
+  await submit();
+  expect(save).toHaveBeenCalledTimes(2);
 });
 
 it('disables Save and shows Saving… until the save finishes', async () => {
@@ -424,6 +441,7 @@ describe('CustomerEditor billing', () => {
   });
   it.each([[new Error('offline'), BILLING_NOT_SAVED, 0], [new CustomerServiceError('network', 'offline'), BILLING_NOT_SAVED, 0],
     [new ConnectorUnauthorizedError('expired', 401), BILLING_NOT_SAVED, 1], [forbidden(), ADDRESS_FORBIDDEN, 0],
+    [new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED, 0],
   ] as const)('shows a partial save error: %s', async (cause, text, signedOut) => {
     const onUnauthorized = vi.fn();
     const error = new BillingNotSavedError(ada, cause);
@@ -433,6 +451,65 @@ describe('CustomerEditor billing', () => {
     expect(error.customer).toBe(ada);
     expect(error.cause).toBe(cause);
     expect(onUnauthorized).toHaveBeenCalledTimes(signedOut);
+  });
+});
+
+describe('Save again after a Save that failed', () => {
+  const shipping = { address1: '2 Dock Rd', city: 'Hull', country: 'GB' };
+  const limit = () => new CustomerServiceError('network', LIMIT_MESSAGE);
+  const refusal = () => new CustomerServiceError('invalid', 'refused');
+  const open = (error: Error, addresses: { billing?: CustomerAddress; shipping?: CustomerAddress }) => {
+    const save = vi.fn().mockRejectedValue(error);
+    render(<CustomerEditor customer={{ ...ada, phone: '1', ...addresses }} save={save} onUnauthorized={vi.fn()} />);
+    return save;
+  };
+  const phones = (...sent: string[]) => sent.map((phone) => expect.objectContaining({ phone }));
+
+  it.each([['the limit', limit()], ['a lost connection', new CustomerServiceError('network', 'offline')],
+    ['the limit on an address', new BillingNotSavedError(ada, limit())]])('passes what every unanswered Save sent: %s', async (_, error) => {
+    const save = open(error, {});
+    for (const phone of ['2', '3', '1']) {
+      changeForm('Phone number', phone);
+      await submit();
+    }
+    expect(save.mock.calls).toEqual([[...phones('2'), undefined, undefined], [...phones('3'), undefined, undefined, phones('2')],
+      [...phones('1'), undefined, undefined, phones('2', '3')]]);
+  });
+
+  it('keeps an unanswered Save through a refusal, and passes nothing of the refused one', async () => {
+    const save = open(refusal(), { billing: stored }).mockRejectedValueOnce(limit());
+    for (const [phone, city] of [['2', 'London'], ['3', 'Leeds'], ['1', 'London']]) {
+      changeForm('Phone number', phone);
+      change('City', city);
+      await submit();
+    }
+    expect(save.mock.calls[2]).toEqual([...phones('1'), undefined, undefined, phones('2')]);
+  });
+
+  it.each([['an unanswered Save', limit(), true], ['a refusal', refusal(), false]])('addresses put back after %s', async (_, error, again) => {
+    const save = open(error, { billing: stored, shipping });
+    for (const [city, shippingCity] of [['Leeds', 'Hull'], ['London', 'Beverley'], ['London', 'Hull']]) {
+      change('City', city);
+      change('Shipping city', shippingCity);
+      await submit();
+    }
+    expect(save.mock.calls.map((call) => call.slice(1, 3))).toEqual([[{ ...stored, city: 'Leeds' }, undefined],
+      [again ? stored : undefined, { ...shipping, city: 'Beverley' }], again ? [stored, shipping] : [undefined, undefined]]);
+  });
+
+  it('writes the billing address for shipping when Same as billing is put back, and nothing for a cleared address', async () => {
+    const save = open(limit(), {});
+    fireEvent.click(screen.getByTestId('customer-shipping-different'));
+    for (const [city, shippingCity] of [['Leeds', 'Hull'], ['', '']]) {
+      change('City', city);
+      change('Shipping city', shippingCity);
+      await submit();
+    }
+    change('City', 'London');
+    fireEvent.click(screen.getByTestId('customer-shipping-same'));
+    await submit();
+    expect(save.mock.calls.map((call) => call.slice(1, 3))).toEqual([[{ city: 'Leeds' }, { city: 'Hull' }], [undefined, undefined],
+      [{ city: 'London' }, { city: 'London' }]]);
   });
 });
 
@@ -540,7 +617,7 @@ describe('CustomerEditor shipping', () => {
     fireEvent.click(screen.getByTestId('customer-add-shipping'));
     change('Shipping city', 'York');
     await submit();
-    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
     expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, created.id, { shipping: { firstName: 'Nia', city: 'York' } });
     expect(screen.queryByTestId('customer-editor')).toBeNull();
   });
@@ -561,7 +638,7 @@ it('retries only billing after a partial creation, keeps one latest row, and res
   expect(screen.getByText(BILLING_NOT_SAVED)).toBeTruthy();
   expect(screen.getAllByTestId('customer-row-nia')).toHaveLength(1);
   await submit();
-  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
   expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: created.email, firstName: 'Nia' });
   expect(updateCustomer).toHaveBeenCalledTimes(2);
   expect(updateCustomer).toHaveBeenNthCalledWith(1, context, created.id, { billing: { firstName: 'Nia', city: 'Leeds' } });
@@ -592,7 +669,7 @@ it('saves corrected customer fields with billing when retrying a partial creatio
   changeForm('First name', 'Nina');
   changeForm('Phone number', '555');
   await submit();
-  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+  const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' }, fetch: expect.any(Function) };
   expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: created.email, firstName: 'Nia' });
   expect(updateCustomer).toHaveBeenCalledTimes(2);
   expect(updateCustomer).toHaveBeenNthCalledWith(2, context, 'nia', {

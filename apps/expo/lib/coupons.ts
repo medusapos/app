@@ -6,6 +6,8 @@ export const COUPON_PREVIEW_TIMEOUT_MS: number = 15000;
 export const COUPON_INCLUSIVE_DISCOUNT: string = "This coupon can't be combined with a discount on a tax-inclusive item yet.";
 export const COUPON_NEEDS_ITEMS: string = 'Add an item before applying a coupon';
 export const COUPON_CHECK_FAILED: string = "Couldn't check the coupon. Try again.";
+// No verdict from the store: an error, a refused sign-in, or no answer in time. `transient` keeps an applied coupon on an open sale and offers Retry.
+const CHECK_UNANSWERED: { refusal: string; transient: true } = { refusal: COUPON_CHECK_FAILED, transient: true };
 
 export type MedusaDiscountCodesOptions = {
   baseUrl: string;
@@ -49,7 +51,7 @@ export function createMedusaDiscountCodes({ baseUrl, token, fetchImpl = globalTh
         method: 'POST', headers: { ...authHeaders(token()), 'Content-Type': 'application/json' },
         body: JSON.stringify(request.body), signal: controller.signal,
       });
-      if (response.status >= 500 || response.status === 401 || response.status === 403) throw new Error(COUPON_CHECK_FAILED);
+      if (response.status >= 500 || response.status === 401 || response.status === 403) return CHECK_UNANSWERED;
       if (!response.ok) return { refusal: COUPON_CHECK_FAILED };
       let body: unknown;
       try { body = await response.json(); }
@@ -78,6 +80,10 @@ export function createMedusaDiscountCodes({ baseUrl, token, fetchImpl = globalTh
         priced.set(codes[index], { couponId: entry.couponId, lines: entry.lines });
       }
       return { priced };
+    } catch (error) {
+      // Only our timer aborts. Any other throw means no connection, which TallyUI words itself.
+      if (controller.signal.aborted) return CHECK_UNANSWERED;
+      throw error;
     } finally { clearTimeout(timeout); }
   } });
 }
