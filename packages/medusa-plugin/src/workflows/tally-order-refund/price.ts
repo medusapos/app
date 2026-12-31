@@ -83,13 +83,15 @@ export interface PriceRefundInput {
   shippingAddedLater?: boolean
   /** The order still holds money from a payment that is not one of its sale's; it is refunded in Medusa Admin. */
   paidLater?: boolean
+  /** The sale's own payments are all card reader payments whose capture failed. */
+  cardPaymentsFailed?: boolean
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
   earlier: { lines: PricedLine[]; shippingMinor: number; medusaRefundId: string | null
     /** The row's total; 0 is a stock-only return. */
     totalMinor?: number }[]
-  /** The payment's amount; null when the order has no payment. */
+  /** What the sale's own payments took: a till sale's reader payments count only captured money, any other payment its amount. Null without a payment of its own. */
   paidMinor: number | null
   /** Medusa's refunds beyond what the tally rows and baselines record (made outside the till); 0 when there is no payment. */
   outsideRefundsMinor: number
@@ -124,8 +126,13 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     data: { reason: 'refunded_outside_till', outsideMinor: input.outsideRefundsMinor } } }
   const nothing = { ok: false as const, error: { code: 'nothing_to_refund' as const, message: 'There is nothing to refund on this order.' } }
   const emptyRequest = request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0
-  if (input.refundableMoneyMinor === null && input.paidLater && !emptyRequest) {
-    return { ok: false, error: { code: 'nothing_to_refund', message: 'This order was paid in Medusa Admin after the sale. Refund it there.' } }
+  // #2238: a card payment that failed can stay open on the order; the sale then holds 0, not null. A return that gives no money back stays allowed.
+  const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0
+  if ((input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest) {
+    // Admin can also mark an order as paid for the failed card payment itself; then nobody paid, so that sentence can't say to refund.
+    return { ok: false, error: { code: 'nothing_to_refund', message: input.refundableMoneyMinor === null
+      ? 'This order was paid in Medusa Admin after the sale. Refund it there.'
+      : "This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back." } }
   }
   if (input.refundableMoneyMinor === null || input.linesMoneyMinor === null) return nothing
   if (emptyRequest) return nothing
