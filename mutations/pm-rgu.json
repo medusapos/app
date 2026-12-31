@@ -1,0 +1,17 @@
+{
+ "kind": "plugin",
+ "sha": "21cbb019b9bfcda89e5077c4e23ec91c99a1fb97",
+ "suite": "unit",
+ "tests": [
+  "goods-returned"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "rw-rest-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "moneyStarted(row) ? '' : \" The rest includes",
+   "replace": "Math.random() > 2 ? '' : \" The rest includes"
+  }
+ ]
+}

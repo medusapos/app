@@ -1,0 +1,65 @@
+{
+ "kind": "app",
+ "sha": "37536587d4093e0d90376cda9ec2f804816b04ee",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ra-short-line",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "settings?.location.receiptAddress ?? settings?.location.addressLine",
+   "replace": "settings?.location.addressLine"
+  },
+  {
+   "name": "ra-no-fallback",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "settings?.location.receiptAddress ?? settings?.location.addressLine",
+   "replace": "settings?.location.receiptAddress"
+  },
+  {
+   "name": "ra-one-paragraph",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "store.address.split('\\n')",
+   "replace": "[store.address]"
+  },
+  {
+   "name": "ra-blank-lines",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".filter((line) => line.trim())",
+   "replace": ""
+  },
+  {
+   "name": "ra-unescaped",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "`<p>${escapeHtml(line)}</p>`",
+   "replace": "`<p>${line}</p>`"
+  },
+  {
+   "name": "ra-last-closure-print",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "await printClosure(lastClosure!, currency!, { name: storeName, address: storeAddress }",
+   "replace": "await printClosure(lastClosure!, currency!, { name: storeName, address: settings?.location.addressLine }"
+  },
+  {
+   "name": "ra-closures-page",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "storeAddress={storeAddress}",
+   "replace": "storeAddress={settings?.location.addressLine}"
+  },
+  {
+   "name": "ra-panel",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "store: { name: storeName, address: storeAddress } }} action",
+   "replace": "store: { name: storeName, address: settings?.location.addressLine } }} action"
+  },
+  {
+   "name": "ra-x-report",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "closureContext(currency, { name: storeName, address: storeAddress })",
+   "replace": "closureContext(currency, { name: storeName, address: settings?.location.addressLine })"
+  }
+ ]
+}

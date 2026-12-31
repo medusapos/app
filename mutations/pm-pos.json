@@ -1,0 +1,71 @@
+{
+ "kind": "plugin",
+ "sha": "5f4a6dce67151a0de5c892a44646017c0330a4e9",
+ "suite": "http",
+ "tests": [
+  "pos-access"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "po-no-right",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "  'order:read',\n",
+   "replace": ""
+  },
+  {
+   "name": "po-more-right",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "  'order:read',\n",
+   "replace": "  'order:read',\n  'order:update',\n"
+  },
+  {
+   "name": "po-no-post",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  posRoleRoute('POST', '/admin/draft-orders*', 'order:update'),\n",
+   "replace": ""
+  },
+  {
+   "name": "po-no-delete",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  posRoleRoute('DELETE', '/admin/draft-orders*', 'order:update'),\n",
+   "replace": ""
+  },
+  {
+   "name": "po-below-only",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "posRoleRoute('POST', '/admin/draft-orders*'",
+   "replace": "posRoleRoute('POST', '/admin/draft-orders/*'"
+  },
+  {
+   "name": "po-asks-read",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "posRoleRoute('DELETE', '/admin/draft-orders*', 'order:update')",
+   "replace": "posRoleRoute('DELETE', '/admin/draft-orders*', 'order:read')"
+  },
+  {
+   "name": "po-no-changes",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  posRoleRoute('GET', '/admin/orders/:id/changes', 'order_change:read'),\n",
+   "replace": ""
+  },
+  {
+   "name": "po-no-items",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  posRoleRoute('GET', '/admin/orders/:id/line-items', 'order_item:read'),\n",
+   "replace": ""
+  },
+  {
+   "name": "po-no-ship",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  posRoleRoute('GET', '/admin/orders/:id/shipping-options', 'shipping_option:read'),\n",
+   "replace": ""
+  },
+  {
+   "name": "po-items-order",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "line-items', 'order_item:read')",
+   "replace": "line-items', 'order:read')"
+  }
+ ]
+}

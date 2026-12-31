@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "21cbb019b9bfcda89e5077c4e23ec91c99a1fb97",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "rw-deleted-open",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "own && !own.deleted_at && !canceled ? [row.return_id!]",
+   "replace": "own ? [row.return_id!]"
+  }
+ ],
+ "testName": "is not named as one that holds units"
+}
