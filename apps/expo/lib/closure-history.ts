@@ -1,5 +1,6 @@
 import type { Correction } from '@tallyui/core';
 import { toCorrections } from './closure-reads';
+import { readFetch } from './limited-fetch';
 import { authHeaders } from './pos-connector';
 import { NO_POS_ACCESS_MESSAGE, type Session } from './session';
 
@@ -24,7 +25,7 @@ export function dayBefore(day: string): string {
 }
 
 export async function fetchClosureHistory(session: Session, registerId: string, page: { from?: string; to: string; before?: number; cashier?: string },
-  fetchImpl = globalThis.fetch): Promise<{ closures: ClosureHistoryEntry[]; more: boolean }> {
+  fetchImpl = readFetch): Promise<{ closures: ClosureHistoryEntry[]; more: boolean }> {
   const query = new URLSearchParams({ limit: String(CLOSURE_HISTORY_PAGE), to: page.to });
   if (page.from !== undefined) query.set('from', page.from);
   if (page.before !== undefined) query.set('before', String(page.before));

@@ -160,6 +160,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Products says plainly when the catalogue could not load, and offers Retry.** Before, it could show the store's raw error with no button. Retry, and the sync button after a failed sync, now ask the store at once.
 - **While the drawer is being counted, the register's controls take you to the count.** The register line in Reports, **Register ›** at the top of the POS and "back to the count" in your name's sheet now open the count. Before, they opened the register panel, where Close register could only fail. Closing the register from Reports goes to the count too.
 - **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
+- **A list no longer loads forever when the store doesn't answer.** Orders, Customers, Closures and Reports, and the customer search in the cart, now stop waiting after 30 seconds and say that they couldn't be loaded, so you can try again.
 - **A store that answers with an error is no longer called offline.** When the store answers the product update with an error, the till says that the update failed. Before, it could say "Offline" as if the store couldn't be reached.
 
 ## Register figures

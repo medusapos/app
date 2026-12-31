@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, SyncContext } from '@tallyui/core';
 import type { Session } from '../lib/session';
+import { readFetch } from '../lib/limited-fetch';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
 
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn<(context: SyncContext, ids: readonly string[]) => Promise<StoreOrder[]>>() }));
@@ -51,6 +52,7 @@ describe('useStoreOrderWithRefundLines', () => {
     expect(ids).toEqual(['order_1']);
     expect(context).toMatchObject({ connectorId: 'medusa', baseUrl: 'https://store.test',
       headers: { Authorization: 'Bearer t' }, capabilities: { pluginContract: 6 } });
+    expect(context.fetch).toBe(readFetch); // ends after 30 seconds
     expect(context.signal).toBeInstanceOf(AbortSignal);
     expect(result.current.order?.refunds[0]?.lines).toEqual([{ orderLineId: 'line_1', quantity: 1, netMinor: 600, taxMinor: 0 }]);
   });

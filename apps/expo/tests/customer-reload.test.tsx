@@ -35,6 +35,7 @@ const reportStep = (customerId?: string) => act(async () => {
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
 const nia = { id: 'c9', name: 'Nia', firstName: 'Nia', email: 'nia@example.com' };
 const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+const readContext = { ...context, fetch: expect.any(Function) };
 beforeEach(() => {
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
@@ -160,7 +161,7 @@ describe('Customers reload', () => {
     mount('ada');
     expect(stepOptions().open).toBe(true);
     await reportStep('ada');
-    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id);
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(readContext, ada.id);
     await reportStep();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
     await act(async () => { read.resolve(ada); });
@@ -189,7 +190,7 @@ describe('Customers reload', () => {
     fireEvent.click(screen.getByTestId('customers-add'));
     fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Draft' } });
     await reportStep('ada');
-    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, ada.id);
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(readContext, ada.id);
     expect(screen.getByRole('heading', { name: 'Edit Ada Lovelace' })).toBeTruthy();
     expect(screen.getByDisplayValue('+44 2')).toBeTruthy();
     expect(screen.queryByDisplayValue('Draft')).toBeNull();
@@ -210,7 +211,7 @@ describe('Customers reload', () => {
     expect(sheet.queryByTestId('customer-save')).toBeNull();
     await loadList();
     expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
-    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, 'c9');
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(readContext, 'c9');
     await act(async () => { resolve(nia); });
     expect(sheet.getByRole('heading', { name: 'Edit Nia' })).toBeTruthy();
     expect(sheet.getByDisplayValue(nia.email)).toBeTruthy();
@@ -272,7 +273,7 @@ describe('Customers reload', () => {
     fireEvent.click(screen.getByTestId('customer-load-retry'));
     expect(screen.getByText(CUSTOMER_LOADING)).toBeTruthy();
     expect(screen.queryByTestId('customer-load-retry')).toBeNull();
-    expect(getCustomer.mock.calls).toEqual([[context, 'c9'], [context, 'c9'], [context, 'c9']]);
+    expect(getCustomer.mock.calls).toEqual([[readContext, 'c9'], [readContext, 'c9'], [readContext, 'c9']]);
     await act(async () => { resolve(answer); });
     if (answer) expect(screen.getByDisplayValue(answer.email)).toBeTruthy();
     else expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();

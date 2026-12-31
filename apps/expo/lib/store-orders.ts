@@ -4,6 +4,7 @@ import type { OrderStatus } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderPage, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
+import { readFetch } from './limited-fetch';
 import { receiptDetailFigures } from './order-detail';
 import { GUEST_CUSTOMER, ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
@@ -141,7 +142,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const connector = useMemo(() => createPosConnector(), []);
   const filterFields = useMemo(() => ordersScreenFilterFields(storeOrderFilters(session.capabilities)), [session.capabilities]);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
-    headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
+    headers: authHeaders(session.token), fetch: readFetch }), [connector.id, session.baseUrl, session.token]);
   // Every list without search words carries capabilities, so returned orders come with their sold figures (contract 7).
   // So do register and guest queries, searches containing a non-digit (TallyUI#2805, plugin contract 26 matches line
   // items) and, from contract 29, exactly 8 digits for receipt references. Other digits-only searches go without, or they
@@ -447,7 +448,7 @@ export function useStoreOrderWithRefundLines(session: Session, storeOrder: Store
     const controller = new AbortController();
     setStatus({ id, details: 'loading' });
     getOrders({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token),
-      capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {
+      capabilities: session.capabilities, fetch: readFetch, signal: controller.signal }, [id]).then((orders) => {
       if (controller.signal.aborted) return;
       setRead({ order: orders.find((order) => order.id === id), linesKey });
       setStatus(undefined);

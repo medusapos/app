@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError } from '@tallyui/core';
 import { createClosureReads, toStoreClosure, withClosureReads } from './closure-reads';
+import { READ_LIMIT_MS } from './limited-fetch';
 import { createPosConnector } from './pos-connector';
 
 const context = { baseUrl: 'https://store.test', connectorId: 'medusa', headers: { Authorization: 'Bearer token' },
@@ -16,7 +17,7 @@ it('R1: get uses the judged expected figures, or the till figures when absent', 
   const reads = createClosureReads(fetchImpl);
   expect(await reads.get(context, detail.closureId)).toMatchObject({ id: detail.closureId, expected: { cash: 2100 },
     tillExpected: { cash: 1100 }, closedBy: { id: 'cashier' }, reason: '', printCount: 0 });
-  expect(fetchImpl).toHaveBeenCalledWith(`${context.baseUrl}/tally/v1/closures/z%2F1`, { headers: context.headers, signal: context.signal });
+  expect(fetchImpl).toHaveBeenCalledWith(`${context.baseUrl}/tally/v1/closures/z%2F1`, { headers: context.headers, signal: expect.any(AbortSignal) });
   expect((await reads.get(context, detail.closureId))?.expected).toEqual(detail.tillExpected);
 });
 
@@ -134,4 +135,21 @@ it("R12: a closure with the store's list of what it left out reads and recounts 
   }));
   expect(results[1]).toStrictEqual(results[0]);
   expect(results[0][2]).toEqual({ closure: toStoreClosure(detail) });
+});
+
+it('R13: a closure read the store never answers ends after 30 seconds, the recount waits on', async () => {
+  vi.useFakeTimers();
+  try {
+    const reads = createClosureReads(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
+    const read = vi.fn(), recount = vi.fn();
+    void reads.get(context, 'z').catch(read);
+    void reads.recount(context, 'z', input).catch(recount);
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+    expect(read).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledOnce();
+    expect(recount).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

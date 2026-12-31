@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
@@ -210,6 +210,24 @@ describe('Closures tabs and the open session row', () => {
     view.rerender(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     expect(screen.queryByTestId('earlier-closures-offline')).toBeNull();
     expect(screen.getByTestId('closures-count').textContent).toBe('2 sessions');
+  });
+
+  it('says after 30 seconds that a store that never answers did not load, and Retry reads again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const own = closure();
+      const silent = vi.fn<typeof fetch>(() => new Promise(() => {}));
+      vi.stubGlobal('fetch', silent);
+      await mountClosures();
+      await waitFor(() => expect(silent.mock.calls.some(([url]) => String(url).includes('/closures?'))).toBe(true));
+      expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(screen.getByTestId('earlier-closures-error').textContent).toBe('Could not load closures');
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ closures: [{ closureId: 'h7', number: 7, businessDay: own.business_day,
+        openedAt: own.opened_at, closedAt: own.closed_at, periodSalesTotalMinor: 900 }], more: false })));
+      fireEvent.click(screen.getByTestId('earlier-closures-retry'));
+      expect(await screen.findByTestId('earlier-closure-h7')).toBeTruthy();
+    } finally { vi.useRealTimers(); }
   });
 
   it('Open shows only the open session, without Export CSV or earlier closures', async () => {

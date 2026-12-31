@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
+import type { ServerCapabilities, StoreOrder, StoreOrderPage, SyncContext } from '@tallyui/core';
 import { router } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
@@ -2026,6 +2026,22 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe("Refunds couldn't be read from the store.");
+  });
+
+  it('says the refunds could not be read when the store has not answered for 30 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      listOrders.mockImplementation((context) => (context as SyncContext).fetch!('https://store.test/admin/orders') as Promise<never>);
+      await mountRefundable();
+      await waitFor(() => expect(listOrders).toHaveBeenCalled());
+      expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(screen.getByTestId('reports-refunds-unread')).toBeTruthy();
+      listOrders.mockReset().mockResolvedValue({ orders: [refunded()], hasMore: false });
+      fireEvent.click(screen.getByTestId('reports-refunds-retry'));
+      await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    } finally { vi.useRealTimers(); }
   });
 
   const refunded = (id = 'store-1') => storeOrder({ id, clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] });

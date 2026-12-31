@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
-import OrdersScreen from '../components/orders-screen';
+import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage, type SyncContext } from '@tallyui/core';
+import OrdersScreen, { ORDERS_OFFLINE_TEXT } from '../components/orders-screen';
 import { useStoreOrders } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
 
@@ -65,6 +65,21 @@ it('waits a minute, then updates the status without a loading mark', async () =>
   expect(screen.queryByTestId('orders-loading')).toBeNull();
   await act(async () => finish(page(order('1', 'completed'))));
   expect(status()).toBe('Completed');
+});
+
+it('says after 30 seconds that a store that never answers was not reached, and Retry reads again', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  listOrders.mockImplementationOnce((context: SyncContext) => context.fetch!('https://store.test/admin/orders')
+    .catch(() => { throw new CustomerServiceError('network', 'late'); }));
+  render(<OrdersScreen />);
+  await advance(29_900);
+  expect(screen.queryByText(ORDERS_OFFLINE_TEXT)).toBeNull();
+  await advance(100);
+  expect(screen.getByText(ORDERS_OFFLINE_TEXT)).toBeTruthy();
+  fireEvent.click(screen.getByTestId('orders-retry'));
+  await advance(0);
+  expect(screen.getByTestId('orders-row-1-status')).toBeTruthy();
+  expect(screen.queryByText(ORDERS_OFFLINE_TEXT)).toBeNull();
 });
 
 it('pauses off Orders and in the background, reading immediately on each return', async () => {
