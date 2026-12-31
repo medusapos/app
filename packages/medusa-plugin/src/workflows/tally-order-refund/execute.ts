@@ -122,7 +122,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)),
   }))
   const terminalTenderIds: string[] = rows.map(row => row.client_payment_id)
-  const salePayments = paymentsOfSale(payments, { atTill: !!tillId,
+  const cashRoundings = tillId ? storedCashRoundings(metadata) : []
+  const salePayments = paymentsOfSale(payments, { atTill: !!tillId, roundingMinor: cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
     reader: readerRows.map(row => ({ tenderId: row.client_payment_id, paymentId: live.find(payment => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.id })),
     tenders: Array.isArray(metadata.tally_payments) ? tenders.map(tender => ({ id: tender.clientPaymentId ?? tender.id, amountMinor: tender.amountMinor })) : null })
   const payment = (tillId ? salePayments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : salePayments[0]) ?? null
@@ -136,7 +137,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
-    cashRoundings: tillId ? storedCashRoundings(metadata) : [],
+    cashRoundings,
     state: order.is_draft_order ? 'draft' : order.status === 'draft' || order.status === 'canceled' ? order.status : undefined,
     locationId, otherChannel,
     // The till's own payment id is clientPaymentId (order.create's payload).

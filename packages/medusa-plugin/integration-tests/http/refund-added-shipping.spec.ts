@@ -57,10 +57,11 @@ medusaIntegrationTestRunner({
       expect((await send('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })).results[0].status).toBe('applied')
       return session
     }
-    /** 3 × 10.00 EUR (or `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own shipping. */
-    async function sell(cardMinor = 0, shippingMinor = 0, unitMinor = 1000) {
+    /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own
+     * shipping and a rounding of its card tender. */
+    async function sell(cardMinor = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), payments: Row[] = []
-      const linesMinor = 3 * unitMinor, totalMinor = linesMinor + shippingMinor, netMinor = Math.round(totalMinor / 1.19), taxMinor = totalMinor - netMinor
+      const linesMinor = quantity * unitMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
       if (cardMinor) {
         const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
         fakeStripe.present('tmr_A', '4242424242424242')
@@ -71,10 +72,11 @@ medusaIntegrationTestRunner({
       if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
-        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
+        lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
+        ...(roundingMinor && { cashRoundings: [{ paymentId: cardId, minor: roundingMinor }] }),
         display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: [{ clientLineId, amountMinor: linesMinor, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, shippingMinor ? 5 : 3)
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
       expect(sale).toMatchObject({ status: 'applied' })
       return described(session, sale.serverRefs.orderId, unitMinor)
     }
@@ -263,6 +265,15 @@ medusaIntegrationTestRunner({
       if (paid) await payInAdmin(sale.orderId, order.summary.pending_difference)
       await ask(sale, 1, 0, drift)
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
+    it('T12: a card sale whose rest was written off by cash rounding refunds its units', async () => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      const sale = await sell(2000, 0, 1002, 2, -4)
+      await ask(sale, 1, 0, 1002)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10.02 })
+      await ask(sale, 1, 0, 1002)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
     })
 
     /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */

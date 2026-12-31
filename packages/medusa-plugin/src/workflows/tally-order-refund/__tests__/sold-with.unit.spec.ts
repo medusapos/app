@@ -6,9 +6,9 @@ const card = (id: string, minute: number) => ({ ...system(id, minute), providerI
 /** A card payment whose reader row is not recorded for this order: it has no tender to refund. */
 const authorized = (id: string, minute: number) => ({ ...system(id, minute), providerId: 'pp_stripe_terminal' })
 /** The reader took the payments in `reader`; the tender of payment x is `tender_x`. */
-const till = (tenderIds: string[] | null, reader: string[] = [], amountMinor: unknown = 1000) => ({ atTill: true,
+const till = (tenderIds: string[] | null, reader: string[] = [], amountMinor: unknown = 1000) => ({ atTill: true, roundingMinor: 0,
   tenders: tenderIds && tenderIds.map(id => ({ id, amountMinor })), reader: reader.map(paymentId => ({ paymentId, tenderId: `tender_${paymentId}` })) })
-const web = { atTill: false, tenders: null, reader: [] }
+const web = { atTill: false, roundingMinor: 0, tenders: null, reader: [] }
 const ids = (payments: { id: string }[]) => payments.map(payment => payment.id)
 
 describe('the payments of the sale', () => {
@@ -45,6 +45,18 @@ describe('the payments of the sale', () => {
     expect(paymentsOfSale([later], till(['cash'], [], 0))).toEqual([])
     expect(paymentsOfSale([], till(['cash'], [], 0))).toEqual([])
     expect(ids(paymentsOfSale([cash, later], till(['cash'], [], undefined)))).toEqual(['cash'])
+  })
+  const x = card('x', 1), y = card('y', 1), rest = system('rest', 3)
+  it.each([
+    ['card, nothing later', -4, [x, rest], till(['tender_x'], ['x']), ['x', 'rest']],
+    ['card, then a later payment', -4, [x, rest, later], till(['tender_x'], ['x']), ['x', 'rest']],
+    ['card rounded up, then a later payment', 2, [x, later], till(['tender_x'], ['x']), ['x']],
+    ['card whose payment is cancelled, then a later payment', -4, [rest, later], { ...till(['tender_x']), reader: [{ tenderId: 'tender_x' }] }, ['rest']],
+    ['cash 0', -4, [rest], till(['cash'], [], 0), ['rest']],
+    ['card and cash, then a later payment', -4, [x, cash, later], till(['tender_x', 'cash'], ['x']), ['x', 'cash']],
+    ['two cards', -4, [x, y, rest], till(['tender_x', 'tender_y'], ['x', 'y']), ['x', 'y', 'rest']],
+  ])('takes the oldest other payment when the roundings wrote off a rest: %s', (_name, roundingMinor, payments, sale, own) => {
+    expect(ids(paymentsOfSale(payments, { ...sale, roundingMinor }))).toEqual(own)
   })
   it('takes only the oldest payment of another order, also with a reader row', () => {
     expect(ids(paymentsOfSale([system('first', 1), card('x', 2)], { ...web, reader: [{ paymentId: 'x', tenderId: 'tender_x' }] }))).toEqual(['first'])
