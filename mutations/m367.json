@@ -1,0 +1,41 @@
+{
+ "kind": "plugin",
+ "sha": "fe8607e55a7736a45cbc7d6a446dfb31369e9cb1",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "fc2-off-store",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest",
+   "replace": "input.refundableMoneyMinor === null && input.paidLater && !emptyRequest"
+  },
+  {
+   "name": "fc2-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')",
+   "replace": "true"
+  },
+  {
+   "name": "fc2-one-enough",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')",
+   "replace": "salePayments.some(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')"
+  },
+  {
+   "name": "fc2-uncertain",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')",
+   "replace": "salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state !== 'captured')"
+  },
+  {
+   "name": "fc3-old-store",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "message: input.refundableMoneyMinor === null\n",
+   "replace": "message: Math.random() < 2\n"
+  }
+ ],
+ "perJob": 2
+}

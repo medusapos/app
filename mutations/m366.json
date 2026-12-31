@@ -1,0 +1,52 @@
+{
+ "kind": "plugin",
+ "sha": "fe8607e55a7736a45cbc7d6a446dfb31369e9cb1",
+ "suite": "unit",
+ "tests": [
+  "price"
+ ],
+ "mutations": [
+  {
+   "name": "fc2-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest",
+   "replace": "input.refundableMoneyMinor === null && input.paidLater && !emptyRequest"
+  },
+  {
+   "name": "fc2-unconfirmed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0",
+   "replace": "const onlyFailedCards = input.paidMinor === 0 && request.totalMinor !== 0"
+  },
+  {
+   "name": "fc2-some-paid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0",
+   "replace": "const onlyFailedCards = input.cardPaymentsFailed && (input.paidMinor ?? 0) < 1000 && request.totalMinor !== 0"
+  },
+  {
+   "name": "fc2-free-item",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0 && request.totalMinor !== 0",
+   "replace": "const onlyFailedCards = input.cardPaymentsFailed && input.paidMinor === 0"
+  },
+  {
+   "name": "fc2-not-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || onlyFailedCards) && input.paidLater && !emptyRequest",
+   "replace": "(input.refundableMoneyMinor === null && input.paidLater || onlyFailedCards) && !emptyRequest"
+  },
+  {
+   "name": "fc3-swapped",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "message: input.refundableMoneyMinor === null\n",
+   "replace": "message: input.refundableMoneyMinor !== null\n"
+  },
+  {
+   "name": "fc3-old",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "message: input.refundableMoneyMinor === null\n",
+   "replace": "message: Math.random() < 2\n"
+  }
+ ]
+}
