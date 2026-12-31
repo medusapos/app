@@ -1,0 +1,52 @@
+{
+ "kind": "plugin",
+ "sha": "aee8ac668b60102614af413c89d4f748b65012b6",
+ "suite": "unit",
+ "tests": [
+  "cash-rounding"
+ ],
+ "mutations": [
+  {
+   "name": "tr-left-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "systemLeftMinor < -roundingMinor || ",
+   "replace": ""
+  },
+  {
+   "name": "tr-left-need",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "systemLeftMinor < -roundingMinor",
+   "replace": "systemLeftMinor < need"
+  },
+  {
+   "name": "tr-whole",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "let rest = need",
+   "replace": "let rest = -roundingMinor"
+  },
+  {
+   "name": "tr-first",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "readers.reverse()",
+   "replace": "readers"
+  },
+  {
+   "name": "tr-positive",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "if (roundingMinor >= 0 || need <= 0",
+   "replace": "if (need <= 0"
+  },
+  {
+   "name": "tr-readers-short",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": " || sum(readers) < need",
+   "replace": ""
+  },
+  {
+   "name": "tr-sentence",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "The till can't settle this sale's cash rounding with this refund. Refund it in Medusa Admin.",
+   "replace": "The sale's cash rounding cannot come off this refund."
+  }
+ ]
+}

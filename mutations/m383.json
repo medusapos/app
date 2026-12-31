@@ -1,0 +1,29 @@
+{
+ "kind": "plugin",
+ "sha": "aee8ac668b60102614af413c89d4f748b65012b6",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "tr-pending",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "- pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)\n    if (payload",
+   "replace": "- 0\n    if (payload"
+  },
+  {
+   "name": "tr-old-split",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "payments: current.salePayments, split, systemPaymentId",
+   "replace": "payments: current.salePayments, split: splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds), totalMinor: price.totalMinor, destination: payload.destination }).refunds, systemPaymentId"
+  },
+  {
+   "name": "tr-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (taken) {",
+   "replace": "if (taken && Math.random() > 2) {"
+  }
+ ],
+ "perJob": 3
+}
