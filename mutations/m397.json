@@ -1,0 +1,115 @@
+{
+ "kind": "app",
+ "sha": "923ab50c92a5f8d728bf39368164e0cd987cdcab",
+ "tests": [
+  "apps/expo/lib/limited-fetch.test.ts",
+  "apps/expo/lib/closure-reads.test.ts",
+  "apps/expo/tests/customers-screen.test.tsx",
+  "apps/expo/tests/customer-reload.test.tsx",
+  "apps/expo/tests/customer-dropdown.test.tsx",
+  "apps/expo/tests/orders-store-wide.test.tsx",
+  "apps/expo/tests/closures-tabs.test.tsx",
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/store-orders-refresh.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rl-race",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "        reject(error);\n",
+   "replace": ""
+  },
+  {
+   "name": "rl-headers",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "controller.signal }), limit]);",
+   "replace": "controller.signal }), limit]).finally(() => clearTimeout(timer));"
+  },
+  {
+   "name": "rl-caller",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "else caller?.addEventListener('abort', onCallerAbort);",
+   "replace": "else void onCallerAbort;"
+  },
+  {
+   "name": "rl-before",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "if (caller?.aborted) onCallerAbort(); else",
+   "replace": "if (!caller?.aborted)"
+  },
+  {
+   "name": "rl-customers",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "({ ...context, fetch: readFetch })",
+   "replace": "({ ...context })"
+  },
+  {
+   "name": "rl-orders",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "({ ...context, fetch: readFetch })",
+   "replace": "({ ...context })"
+  },
+  {
+   "name": "rl-dropdown",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "({ ...syncContext, fetch: readFetch })",
+   "replace": "({ ...syncContext })"
+  },
+  {
+   "name": "rl-closures",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "fetchImpl = readFetch",
+   "replace": "fetchImpl = globalThis.fetch"
+  },
+  {
+   "name": "rl-closure",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "limitFetch(fetchImpl)",
+   "replace": "fetchImpl"
+  },
+  {
+   "name": "rl-recount",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "const readFetch = limitFetch(fetchImpl);",
+   "replace": "const readFetch = limitFetch(fetchImpl); fetchImpl = readFetch;"
+  },
+  {
+   "name": "rl-refunds",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "capabilities, fetch: readFetch }",
+   "replace": "capabilities }"
+  },
+  {
+   "name": "rl-list",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "headers: authHeaders(session.token), fetch: readFetch }",
+   "replace": "headers: authHeaders(session.token) }"
+  },
+  {
+   "name": "rl-one",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "capabilities: session.capabilities, fetch: readFetch, signal",
+   "replace": "capabilities: session.capabilities, signal"
+  },
+  {
+   "name": "rl-words",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "query.trim() ? SEARCH_ERROR_TEXT : LOAD_ERROR_TEXT",
+   "replace": "SEARCH_ERROR_TEXT"
+  },
+  {
+   "name": "rl-words2",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "query.trim() ? SEARCH_ERROR_TEXT : LOAD_ERROR_TEXT",
+   "replace": "LOAD_ERROR_TEXT"
+  },
+  {
+   "name": "rl-shared",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "const context = useMemo<SyncContext>(() => ({",
+   "replace": "const context = useMemo<SyncContext>(() => ({ fetch: readFetch,"
+  }
+ ]
+}

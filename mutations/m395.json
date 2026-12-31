@@ -1,0 +1,41 @@
+{
+ "kind": "app",
+ "sha": "9c44a3f5a9ddbe5fa457bc3f6989ee452c1bb951",
+ "tests": [
+  "apps/expo/lib/catalogue.test.ts",
+  "apps/expo/tests/catalogue-sync.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "no-old",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "/^Medusa (?:store )?API error: \\d+(?:[: ]|$)/",
+   "replace": "/^Medusa (?:store )?API error: \\d+$/"
+  },
+  {
+   "name": "no-start",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "/^Medusa (?:store )?API error: \\d+(?:[: ]|$)/",
+   "replace": "/Medusa (?:store )?API error: \\d+(?:[: ]|$)/"
+  },
+  {
+   "name": "no-number",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "/^Medusa (?:store )?API error: \\d+(?:[: ]|$)/",
+   "replace": "/^Medusa (?:store )?API error: /"
+  },
+  {
+   "name": "no-store",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "/^Medusa (?:store )?API error: \\d+(?:[: ]|$)/",
+   "replace": "/^Medusa API error: \\d+(?:[: ]|$)/"
+  },
+  {
+   "name": "no-any",
+   "file": "apps/expo/lib/use-replicated-products.ts",
+   "find": "/^Medusa (?:store )?API error: \\d+(?:[: ]|$)/",
+   "replace": "/^Medusa (?:\\w+ )?API error: \\d+(?:[: ]|$)/"
+  }
+ ]
+}
