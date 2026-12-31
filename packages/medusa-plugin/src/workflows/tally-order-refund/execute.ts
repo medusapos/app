@@ -75,6 +75,8 @@ export interface RefundOrder {
   payments: RefundPayment[]; terminalTenderIds: string[]
   /** The payments that paid the sale: the money a refund is priced against and paid from. `payments` is every live one. */
   salePayments: RefundPayment[]
+  /** Every payment of the sale is a reader payment whose capture failed for good; one still being checked is not. */
+  cardPaymentsFailed: boolean
   shippingAddedLater: boolean
 }
 
@@ -113,7 +115,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   // The payment session tells which payments the card reader took. Only a row recorded for this order gives its payment a tender to refund.
   const readerRows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
     .where(row => row.where({ order_id: orderId, state: 'recorded' }).orWhereIn('payment_session_id', live.map(payment => payment.payment_session_id)))
-    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state') : []
+    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state', 'capture_state') : []
   const rows = readerRows.filter(row => row.order_id === orderId && row.state === 'recorded')
   const payments = live.map(payment => ({
     id: payment.id, createdAt: payment.created_at as Date | string, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
@@ -135,6 +137,13 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"')).min('version as first') : []
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
+  // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
+  const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+    .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
+    .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+  // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
+  // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
+  const addedLater = later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,
@@ -149,11 +158,13 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       const sold = asSoldSplit(item as unknown as SoldItem, decimals)
       return { id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
         fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
-        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals) }
+        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals),
+        ...(addedLater.includes(item.id) && { addedLater: true }) }
     }),
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
+    cardPaymentsFailed: salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length,
   }
 }
@@ -235,10 +246,13 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
   const current = await loadRefundOrder(container, order.id) ?? order
   const roundingMinor = payload.cashRoundingMinor ?? 0
-  const refusal = refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
-    emptiesLines: takesEveryLine(current.lines, earlier, payload.lines),
+  const roundingRefusal = (lines: RefundableLine[]) => refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
+    emptiesLines: takesEveryLine(lines, earlier, payload.lines),
     earlierRoundingMinor: earlier.reduce((sum, entry) => sum + Number(entry.cash_rounding_minor), 0) })
-  if (refusal) return { ok: false, code: refusal.code, message: refusal.message, data: refusal.data }
+  // A refusal over all lines falls only when the sold lines alone pass and pricing ends with those (#2227).
+  const refusal = roundingRefusal(current.lines)
+  const refused = refusal && { ok: false as const, code: refusal.code, message: refusal.message, data: refusal.data }
+  if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused
   // An authorisation alone cannot fund a refund; refuse before writing the baseline or starting a return.
   if (!current.tillId && current.payment && current.payment.capturedMinor <= 0) {
     return { ok: false, code: 'nothing_to_refund', message: "This order's payment has no captured money to refund." }
@@ -264,6 +278,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
     shippingAddedLater: current.shippingAddedLater,
+    cardPaymentsFailed: current.cardPaymentsFailed,
     paidLater: current.payments.some(part => !funding.some(own => own.id === part.id) && part.capturedMinor > part.refundedMinor),
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,
@@ -276,6 +291,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     // Medusa refuses refunds above the captured amount on the order's own payment.
     refundableMoneyMinor: funding.length ? base - funding.reduce((sum, part) => sum + part.refundedMinor, 0) - pending.reduce((sum, part) => sum + part.totalMinor, 0) : null,
     request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
+  if (refused && !price.soldLinesOnly) return refused
   if (price.ok === false) {
     const { code, message, data } = price.error
     // The till's totals include the rounding that pricing excludes.
@@ -601,11 +617,18 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     // `same` takes a return that still misses units only once they are received.
     const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
-    if (noRoom.length || outside.some(r => r.exchange_id || r.claim_id)) {
+    const noOther = noRoom.length > 0 || outside.some(r => r.exchange_id || r.claim_id)
+    // Medusa already put a cancelled fulfillment's units back into stock: a return only requested for them must not be received too (#2212).
+    const keepOut = (r: typeof outside[number]) => !outside.some(other => other.status === 'fulfillment') || r.owner || r.partial || r.hasReceipts || r.exchange_id || r.claim_id || ['edit', 'fulfillment', 'received', 'partially_received'].includes(r.status) ? ''
+      : `Do not receive ${r.id} in Medusa unless all its units are part of another fulfillment that still stands; if they are not, cancel it${noOther ? `, run tally-ledger-resolve ${id} resume and follow its directions instead of these` : ' before you follow the directions above'}. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${id} return ${r.id} same.`
+    if (noOther) {
       let alternative = false
       for (const r of outside) {
         if (r.owner) {
           messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
+          alternative = true
+        } else if (keepOut(r)) {
+          messages.push(keepOut(r))
           alternative = true
         } else if (!r.partial && !r.exchange_id && !r.claim_id && r.status !== 'edit' && r.status !== 'fulfillment') {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it and run tally-ledger-resolve ${id} resume.`)
@@ -620,9 +643,10 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
         if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
-        else if (r.status === 'fulfillment') messages.push(...(r === putBack[0] ? [`If all of this refund's units are part of another fulfillment that still stands, use ${putBack.map(({ id: other }) => `tally-ledger-resolve ${id} return ${other} other`).join(' and ')}. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled ${putBack.length > 1 ? 'ones' : 'one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${ownReturns(open)} already holds them. ${REQUESTED_ONLY} ${settleRest[0].toUpperCase() + settleRest.slice(1)}`] : []))
+        else if (r.status === 'fulfillment') messages.push(...(r === putBack[0] ? [`If all of this refund's units are part of another fulfillment that still stands, use ${putBack.map(({ id: other }) => `tally-ledger-resolve ${id} return ${other} other`).join(' and ')}. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled ${putBack.length > 1 ? 'ones' : 'one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${ownReturns(open)} already holds them.${open.length ? ` If Medusa refuses, cancel this refund's own return${ownReturns(open)} there first.` : ''} ${REQUESTED_ONLY} ${settleRest[0].toUpperCase() + settleRest.slice(1)}`] : []))
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
+        else if (keepOut(r)) messages.push(`${keepOut(r)} If it stays and holds different units, use ${command} other.`)
         else {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
           messages.push(`${missing(r) && r.status !== 'received' ? 'Once the missing units are received and' : 'If'} these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)

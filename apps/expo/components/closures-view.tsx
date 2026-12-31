@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
@@ -17,6 +17,7 @@ import { StripHeightContext } from './store-refused';
 import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { useAppliedClosures } from '../lib/use-applied-closures';
 import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
@@ -53,10 +54,13 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const { recount } = useClosureRecount(connector, context);
   const online = useNetworkOnline();
   const [panelTarget, setPanelTarget] = useState<{ id: string; scope: string; closure?: Closure } | null>(null);
+  const openPanelId = useRef<string>(undefined);
+  openPanelId.current = panelTarget?.id;
   const [sheetOpen, setSheetOpen] = useState(false);
   const state = useStoreClosure(connector, context, panelTarget ? { id: panelTarget.id } : null);
   const [correctionCounts, setCorrectionCounts] = useState<Record<string, number>>({});
   const [corrections, setCorrections] = useState<Record<string, Correction[]>>({});
+  const [listReads, setListReads] = useState(0); // Raised to read the store's list again.
   // A later answer that knows fewer corrections never takes one away.
   const mergeCorrections = useCallback((counts: Record<string, number>, lists: Record<string, Correction[]>) => {
     setCorrectionCounts((current) => {
@@ -85,7 +89,6 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   useEffect(() => keepClosureFigures(state.closure), [state.closure, keepClosureFigures]);
   const [localRows, setClosures] = useState<Closure[] | null>(null);
   const closures = localRows ?? [];
-  const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
   const [exportError, setExportError] = useState(false);
   // `press` keys the line, so pressing Export again replaces it even when it reads the same.
   const [exportNote, setExportNote] = useState<{ text: string; press: number } | null>(null);
@@ -112,19 +115,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     return () => subscription.unsubscribe();
   }, [orders]);
 
-  useEffect(() => {
-    if (!orders) return;
-    const subscription = watchFresh(registerCollections(orders).commands, { selector: { type: 'register.closure.submit' } }).subscribe((commands) => {
-      const ids = new Set<string>();
-      for (const { key, payload, syncStatus } of commands) {
-        if (syncStatus !== 'applied') continue;
-        const id = (key.startsWith('closure.submit:') && key.slice('closure.submit:'.length)) || payload.closureId;
-        if (typeof id === 'string') ids.add(id);
-      }
-      setAppliedIds(ids);
-    });
-    return () => subscription.unsubscribe();
-  }, [orders]);
+  const appliedIds = useAppliedClosures(orders);
 
   function storeIdOf(row: Closure): string | null {
     return row.server_closure_id || (appliedIds?.has(row.id) ? row.id : null);
@@ -256,7 +247,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           if (closure) openClosure(closure);
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
-      online={online}
+      online={online} readAgain={listReads}
       registerName={earlierRegisterName} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
@@ -294,10 +285,19 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onRecount={recount ? () => setSheetOpen(true) : undefined}
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
-      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={(saved) => {
+      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input).catch((cause) => {
+        // The store may have recorded it. The sheet gets the error at once, and only the closure still open is read.
+        if (openPanelId.current === panelTarget?.id) void state.refetch();
+        throw cause;
+      })} onSaved={(saved) => {
         keepClosureFigures(saved);
         if (saved?.corrections?.length) mergeClosure(saved);
-        else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)); // Recorded, but not readable.
+        else { // Recorded, but not readable: one more than the page knows. The list may know more than the panel.
+          const { id } = state.closure!, known = correctionCountOf(state.closure) ?? 0;
+          if (saved?.correctionsCount !== undefined) mergeClosure(state.closure, Math.max(saved.correctionsCount, known + 1));
+          else setCorrectionCounts((current) => ({ ...current, [id]: Math.max(current[id] ?? 0, known) + 1 }));
+          setListReads((reads) => reads + 1); // A list asked for before the recount doesn't know it.
+        }
         return state.refetch();
       }}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}

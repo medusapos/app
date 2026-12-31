@@ -36,6 +36,7 @@ import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
   PRODUCTS_EDIT_DENIED,
+  PRODUCT_SHEET_OFFLINE,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts,
@@ -167,6 +168,7 @@ function PriceCell({ row }: { row: ProductAreaItem }) {
 
 function StockCell({ row }: { row: ProductAreaItem }) {
   const { edit, denied } = useContext(ProductEditing), stockEdit = useContext(StockEditing);
+  const offline = useStoreOffline();
   const counted = row.kind === 'variant' && isCounted(row);
   const text = <Text className={denied && counted ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
     testID={`product-stock-${row.id}`}>{row.stock}</Text>;
@@ -177,7 +179,7 @@ function StockCell({ row }: { row: ProductAreaItem }) {
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && stockEdit && counted
-    ? <CellEditor><EditableStockCount row={row} edit={edit} readOnly={text} /></CellEditor> : text;
+    ? <CellEditor><EditableStockCount row={row} edit={edit} offline={offline} readOnly={text} /></CellEditor> : text;
 }
 
 // As in v2's status-filter-cell.tsx, pressing a known status filters the table to it.
@@ -196,6 +198,7 @@ function StockStatusCell({ row }: { row: ProductAreaItem }) {
 // v2's Regular price: greyed beside a sale price, as v2's demo; an input on a variant row while the user may edit it.
 function RegularPriceCell({ row }: { row: ProductAreaItem }) {
   const { edit, denied } = useContext(ProductEditing);
+  const offline = useStoreOffline();
   const hint = denied && row.kind === 'variant';
   const text = <Text className={`tabular-nums${row.onSale || hint ? ' text-muted-foreground' : ''}`}
     testID={`product-regular-price-${row.id}`}>{row.regularPrice}</Text>;
@@ -206,7 +209,7 @@ function RegularPriceCell({ row }: { row: ProductAreaItem }) {
     <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
   </Tooltip>;
   return edit && row.kind === 'variant'
-    ? <CellEditor><EditableRegularPrice row={row} edit={edit} readOnly={text} /></CellEditor> : text;
+    ? <CellEditor><EditableRegularPrice row={row} edit={edit} offline={offline} readOnly={text} /></CellEditor> : text;
 }
 
 // A variant row's Product cell: its label, then a muted line per sub-switch that is on and has a value.
@@ -413,10 +416,11 @@ function useSyncOnSave(baseEdit: ProductEdit | undefined, syncCatalogue: (() => 
 const PRODUCT_STATUS_WORDS = new Map([['draft', 'Draft'], ['proposed', 'Proposed'], ['published', 'Published'], ['rejected', 'Rejected']]);
 
 // The copy error sits in the footer, inside the dialog, and goes when the sheet closes.
-function ProductSheet({ footer, ...props }: React.ComponentProps<typeof ProductEditSheet>) {
+function ProductSheet({ footer, offline, ...props }: React.ComponentProps<typeof ProductEditSheet> & { offline: boolean }) {
   const { copyText, toast } = useJsonCopy('product-edit-sheet-json-copy-error');
   return <ProductEditSheet {...props} copyText={copyText}
-    footer={toast || footer ? <View className="gap-2 sm:items-start">{toast}{footer}</View> : undefined} />;
+    footer={toast || footer || offline ? <View className="gap-2 sm:items-start">{toast}
+      {offline ? <Text className="text-sm text-muted-foreground" testID="product-sheet-offline">{PRODUCT_SHEET_OFFLINE}</Text> : null}{footer}</View> : undefined} />;
 }
 
 // v2's Products area: the Sale's catalogue when the Sale holds one, else its own read of the same cache. Prices, stock
@@ -829,7 +833,7 @@ export default function ProductsAreaScreen() {
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">
-        {productsAdminNote({ prices: !!edit && !(phone && offline), stock: stockEdit, barcodes: !phone && !!barcodeController && !offline,
+        {productsAdminNote({ prices: !!edit && !offline, stock: stockEdit, barcodes: !phone && !!barcodeController && !offline,
           details: !!detailsController && !offline })}
       </Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
@@ -889,6 +893,7 @@ export default function ProductsAreaScreen() {
     </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}
     {ready && openSheet ? <ProductSheet doc={openSheet.doc} json={openSheet.json} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+      offline={offline && !!((variantTarget && (edit ?? barcodeController)) || (!openVariantId && detailsController))}
       readOnlyStatus={openSheet.status} readOnlyVariant={openVariantId !== undefined}
       footer={ready.sync ? <>
         {sheetSyncFailed && <RefreshFailedToast testID="product-sheet-sync-failed" title="Couldn't refresh."

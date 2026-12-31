@@ -12,7 +12,7 @@ const emptyRows: ClosureHistoryEntry[] = [];
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
-  online = true,
+  online = true, readAgain,
   hideIds, quietWhenEmpty, onRecount, onCorrections, onFigures, correctionCounts, corrections,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
@@ -20,6 +20,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   onOpenStore?: (storeClosureId: string, row: ClosureHistoryEntry, local: Closure | null) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
   online?: boolean;
+  /** A change of it reads the first page again and drops the answers under way; its first value reads nothing extra. */
+  readAgain?: number;
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry, closure?: Closure) => void;
   /** Told what the loaded rows, hidden ones too, say about corrections: how many each has, and which. */
   onCorrections?: (counts: Record<string, number>, corrections: Record<string, Correction[]>) => void;
@@ -93,7 +95,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     if (!online) { setLoading(false); return; }
     void load();
     return () => { request.current++; };
-  }, [session.baseUrl, session.token, registerId, today, from, to, cashierId, online]);
+  }, [session.baseUrl, session.token, registerId, today, from, to, cashierId, online, readAgain]);
   useLayoutEffect(() => {
     if (cashierId === null && fetchedRows !== emptyRows) onCashiers?.(closedByOf(fetchedRows));
     onCount?.(rows.length);
