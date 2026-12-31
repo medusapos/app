@@ -17,6 +17,7 @@ import { StripHeightContext } from './store-refused';
 import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { useAppliedClosures } from '../lib/use-applied-closures';
 import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
@@ -85,7 +86,6 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   useEffect(() => keepClosureFigures(state.closure), [state.closure, keepClosureFigures]);
   const [localRows, setClosures] = useState<Closure[] | null>(null);
   const closures = localRows ?? [];
-  const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
   const [exportError, setExportError] = useState(false);
   // `press` keys the line, so pressing Export again replaces it even when it reads the same.
   const [exportNote, setExportNote] = useState<{ text: string; press: number } | null>(null);
@@ -112,19 +112,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     return () => subscription.unsubscribe();
   }, [orders]);
 
-  useEffect(() => {
-    if (!orders) return;
-    const subscription = watchFresh(registerCollections(orders).commands, { selector: { type: 'register.closure.submit' } }).subscribe((commands) => {
-      const ids = new Set<string>();
-      for (const { key, payload, syncStatus } of commands) {
-        if (syncStatus !== 'applied') continue;
-        const id = (key.startsWith('closure.submit:') && key.slice('closure.submit:'.length)) || payload.closureId;
-        if (typeof id === 'string') ids.add(id);
-      }
-      setAppliedIds(ids);
-    });
-    return () => subscription.unsubscribe();
-  }, [orders]);
+  const appliedIds = useAppliedClosures(orders);
 
   function storeIdOf(row: Closure): string | null {
     return row.server_closure_id || (appliedIds?.has(row.id) ? row.id : null);

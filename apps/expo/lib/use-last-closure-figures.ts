@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StoreClosure, SyncContext } from '@tallyui/core';
-import { useStoreClosure, type Closure } from '@tallyui/pos';
+import { useStoreClosure, type Closure, type PosOrder } from '@tallyui/pos';
+import type { RxCollection } from 'rxdb';
 import { withClosureReads } from './closure-reads';
 import { authHeaders, createPosConnector } from './pos-connector';
 import { closureTableRow, completeCorrections, settledClosure, withStoreFigures } from './reports';
 import type { Session } from './session';
+import { useAppliedClosures } from './use-applied-closures';
 
 /** `varianceMinor` is the difference over all tenders, as the closure's row in Closures shows it. */
 export type LastClosureFigures = Pick<Closure, 'expected' | 'counted' | 'variance'> & { varianceMinor: number | null };
@@ -17,14 +19,24 @@ function isOlder(answer: StoreClosure, kept: StoreClosure): boolean {
 }
 
 /** The last closure's figures as the store has them, corrections included (v2's reports/till-strip.tsx); null until the store
- * has answered for this closure. Reads once each time `active` turns true or the closure changes, and keeps the last good answer. */
-export function useLastClosureFigures(session: Session | null, lastClosure: Closure | null | undefined, active: boolean): LastClosureFigures | null {
+ * has answered for this closure. Reads once each time `active` turns true or the closure changes, and keeps the last good answer.
+ * A closure the store didn't have yet is read once more when its closing command has reached the store. */
+export function useLastClosureFigures(session: Session | null, lastClosure: Closure | null | undefined, active: boolean, orders: RxCollection<PosOrder> | null): LastClosureFigures | null {
   const contract = session?.capabilities?.pluginContract;
   const { baseUrl, email, token } = session ?? {};
   const connector = useMemo(() => withClosureReads(createPosConnector(), contract), [contract]);
   const context = useMemo<SyncContext | null>(() => (baseUrl !== undefined && token !== undefined
     ? { connectorId: connector.id, baseUrl, headers: authHeaders(token) } : null), [connector.id, baseUrl, token]);
-  const { closure: answer } = useStoreClosure(connector, context, active && lastClosure ? { id: lastClosure.id } : null);
+  const { closure: answer, loading, error, refetch } = useStoreClosure(connector, context, active && lastClosure ? { id: lastClosure.id } : null);
+  const applied = useAppliedClosures(orders);
+  const askedAgain = useRef(new Set<string>());
+  // Without a session or on an old contract nothing was asked, so there is no "not found" either.
+  const notFoundId = active && connector.closures && context && !loading && !error && !answer ? lastClosure?.id : undefined;
+  useEffect(() => {
+    if (!notFoundId || !applied?.has(notFoundId) || askedAgain.current.has(notFoundId)) return;
+    askedAgain.current.add(notFoundId);
+    void refetch();
+  }, [notFoundId, applied, refetch]);
   // Kept per store, cashier and closure: a renewed token is still the same session.
   const keyOf = (id: string) => JSON.stringify([baseUrl, email, id]);
   const answerKey = answer && keyOf(answer.id);
