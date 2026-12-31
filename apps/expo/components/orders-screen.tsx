@@ -376,7 +376,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // Without the store's answer on what may be edited, the form would name a wrong reason.
   const saleEditable = openSaleStore ? store.editable.get(openSaleStore.id) : undefined;
   const saleRow = openSale && { kind: 'local' as const, key: openSale.id, order: withStoreBilling(openSale, openSaleStore?.id), storeId: openSaleStore?.id };
-  const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
+  const listedStore = openStoreId ? store.orders.find((order) => order.id === openStoreId) : undefined;
+  // The list's copy replaces an older read one, so the sheet keeps it when the list drops the order. Not null: the browser's
+  // Forward would read the order again.
+  useEffect(() => {
+    if (listedStore && checkedOrder?.id === listedStore.id) setCheckedOrder(listedStore);
+  }, [listedStore, checkedOrder]);
+  const openStore = useKeptWhileOpen(openStoreId, listedStore ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
   const showNotFound = !!openStoreId && !openStore && restoreMiss === 'missing' && store.loaded && !fallback && !store.refused;
   useEffect(() => {
     if (openStore || openSale) clearOpenFeedback();
