@@ -520,6 +520,15 @@ describe('register strip', () => {
       expect((await screen.findByTestId('last-closure-counted-cash')).textContent).toBe('€98.00');
     });
 
+    it('asks nothing for a till without a register, which has no strip', async () => {
+      const { reads } = signedIn();
+      vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: null });
+      render(page);
+      await settle();
+      expect(screen.queryByTestId('register-strip-last-closure')).toBeNull();
+      expect(reads).toEqual([]);
+    });
+
     it('reads once more on the network\'s return and on the way back from another area, and nothing when they go', async () => {
       onTestFinished(() => { route.pathname = '/reports'; });
       const { reads, recounted } = signedIn();

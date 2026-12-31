@@ -119,6 +119,16 @@ it('rows 10 to 12: a recount stays offline, during a new read, after a failed on
   expect(requests).toHaveLength(6);
 });
 
+it('row 12: an answer that counts fewer corrections is older, also when it lists as many', async () => {
+  const update = mount();
+  await requests[0].reply(answer({ correctionsCount: 2, corrections: [recount(1, 10100)] }));
+  expect(shown()).toEqual(asFiled);
+  update({ active: false });
+  update({ active: true });
+  await requests[1].reply(answer(recounted));
+  expect(shown()).toEqual(asFiled);
+});
+
 it('row 15: the next closure shows its own figures at once, and a late answer for the one before changes nothing', async () => {
   const update = mount();
   await requests[0].reply(answer(recounted));
