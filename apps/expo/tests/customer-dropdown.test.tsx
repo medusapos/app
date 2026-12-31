@@ -4,9 +4,11 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type T
 import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, type useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CUSTOMER_SAVE_UNANSWERED } from '../components/customer-editor';
 import ProductsScreen from '../components/sale-screen';
 import { saveDefaultCustomerIsCashier } from '../lib/cashier-customer';
 import { loadCustomerAddresses } from '../lib/customer-billing';
+import { readFetch } from '../lib/limited-fetch';
 import { loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -184,6 +186,7 @@ it('does not refresh the default addresses when the cashier is the default', asy
   searchCustomers.mockResolvedValue([{ ...customer, email: 'admin@store.test' }]);
   await start();
   expect(button(`Customer: ${customer.name}`)).toBeTruthy();
+  expect(searchCustomers).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fetch: readFetch }), 'admin@store.test');
   expect(loadCustomerAddresses).not.toHaveBeenCalled();
 });
 
@@ -462,6 +465,48 @@ it('a refused address save keeps the sheet open and says nothing was saved', asy
   expect(updateCustomer).toHaveBeenCalledOnce();
   expect(screen.getByTestId('customer-address-dialog')).toBeTruthy();
   expect(savedToast()).toBeNull();
+});
+
+it.each(['new customer', 'address edit'])('says after 30 seconds that an unanswered %s may already be saved', async (form) => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const unanswered = (context: Parameters<typeof createCustomer>[0]) => (context.fetch ?? fetch)('https://store.test/admin/customers', { method: 'POST' })
+    .then((): Customer => stored, (error: Error) => { throw new CustomerServiceError('network', error.message); });
+  createCustomer.mockImplementation(unanswered);
+  updateCustomer.mockImplementation(unanswered);
+  if (form === 'address edit') {
+    await openAddress();
+    for (const read of [getCustomer, vi.mocked(loadCustomerAddresses)]) {
+      expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fetch: readFetch }), customer.id);
+    }
+  } else {
+    await start();
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add new customer' }));
+    fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: customer.email } });
+  }
+  fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Grace' } });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    await saveAddress();
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+    expect(screen.getByTestId('customer-save').textContent).toBe('Saving…');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByText(CUSTOMER_SAVE_UNANSWERED).getAttribute('role')).toBe('alert');
+    expect(form === 'address edit' ? updateCustomer : createCustomer).toHaveBeenCalledOnce();
+    expect(savedToast()).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('writes the address of a new customer with the time limit too', async () => {
+  updateCustomer.mockResolvedValue({ ...stored, billing: { city: 'Odense' } });
+  await start();
+  fireEvent.click(screen.getByTestId('cart-add-menu'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add new customer' }));
+  fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: customer.email } });
+  fireEvent.click(screen.getByTestId('customer-add-billing'));
+  fireEvent.change(screen.getByLabelText('City', { exact: true }), { target: { value: 'Odense' } });
+  await saveAddress();
+  expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fetch: readFetch }), customer.id, expect.anything());
 });
 
 it.each(['nothing', 'only a tax id'])('saving the address sheet with %s changed shows no saved message', async (changed) => {
