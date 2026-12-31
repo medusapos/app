@@ -70,6 +70,7 @@ describe('the payments of the sale', () => {
     ['S8 cash 1 and 1, all of it rounding', [1, 1], 2, [x, later], ['x']],
     ['S9 cash "2", not an integer', ['2'], 2, [x, later], ['x', 'later']],
     ['S10 known limit (#2229, gap 1): the order has lost its rounding of -2, so the rest is missed', [], 0, [x, rest], ['x']],
+    ['S13 no other tender, rounded down by 1', [], -1, [x, rest, later], ['x', 'rest']],
   ])('takes another payment of a reader sale only for a rest above 0: %s', (_name, amounts, roundingMinor, payments, own) => {
     const tenders = [{ id: 'tender_x', amountMinor: 1000 }, ...amounts.map((amountMinor, index) => ({ id: `cash_${index}`, amountMinor }))]
     expect(ids(paymentsOfSale(payments, { ...till(null, ['x']), roundingMinor, tenders }))).toEqual(own)
@@ -79,6 +80,9 @@ describe('the payments of the sale', () => {
   })
   it('takes only the oldest payment of another order, also with a reader row', () => {
     expect(ids(paymentsOfSale([system('first', 1), card('x', 2)], { ...web, reader: [{ paymentId: 'x', tenderId: 'tender_x' }] }))).toEqual(['first'])
+  })
+  it('takes the oldest payment of another order whose list of tenders is empty', () => {
+    expect(ids(paymentsOfSale([system('first', 1), later], { ...web, tenders: [] }))).toEqual(['first'])
   })
   it('takes none when there is none', () => expect(paymentsOfSale([], web)).toEqual([]))
 })
