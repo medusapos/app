@@ -369,6 +369,33 @@ medusaIntegrationTestRunner({
       expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: {}, units: 0, rows: [] }, 0])
     })
 
+    // Half a minor unit is the limit: 0.005 EUR, 0.5 JPY, 0.0005 KWD.
+    it.each([
+      ['eur', 0.0045, 1000], ['eur', 0.0055, drift], ['jpy', 0.4, 10], ['jpy', 0.6, drift], ['kwd', 0.0004, 10000], ['kwd', 0.0006, drift],
+    ])('P15: %s with %d still owed for the added product', async (currency, open, expected) => {
+      const sale = await sell()
+      await edit(sale, 'items')
+      await payInAdmin(sale.orderId, Number((await owes(sale) - open).toFixed(4)))
+      expect(Number(await orderPendingDifference(db(), sale.orderId))).toBeCloseTo(open, 8)
+      // The amounts stay as they are; only the number of decimals of the order's currency changes.
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: currency })
+      await ask({ ...sale, unitMinor: currency === 'jpy' ? 10 : currency === 'kwd' ? 10000 : 1000 }, 1, 0, expected)
+      const refunded = typeof expected === 'number'
+      expect(await state(sale.orderId)).toEqual({ paid: refunded ? { [sale.own]: 10 } : {}, units: refunded ? 1 : 0, rows: refunded ? ['applied'] : [] })
+    })
+
+    it('P16: a sale is refunded when the customer paid more than the order now costs', async () => {
+      const sale = await sell(), { product: { lines: [{ orderLineId: id }] } } = await addProduct(sale)
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/items/item/${id}`, { quantity: 1, unit_price: 5 })
+      await admin(`order-edits/${sale.orderId}/confirm`)
+      const over = await owes(sale)
+      expect(over).toBeLessThan(-1)
+      await ask(sale, 1, 0, 1000)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] }, 0])
+      expect(await owes(sale)).toBeCloseTo(over, 6)
+    })
+
     it('P2: the added product is refunded in Medusa Admin, also beside a sold unit', async () => {
       const sale = await sell(), { product } = await addProduct(sale)
       const refused = { code: 'order_state', data: { reason: 'product_added_later' } }
@@ -526,12 +553,14 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
     })
 
-    it('P12: an exchange begun and cancelled in Admin before the product was added keeps the refusal', async () => {
-      const sale = await sell(), { exchange } = await admin('exchanges', { order_id: sale.orderId })
-      await admin(`exchanges/${exchange.id}/inbound/items`, { items: [{ id: sale.lineId, quantity: 1 }], location_id: data.berlinId })
-      await api.delete(`/admin/exchanges/${exchange.id}/request`, { headers })
-      // Medusa keeps the row of the cancelled exchange, marked as deleted.
-      expect(await db()('order_exchange').where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
+    it.each(['exchange', 'claim'])('P12: an %s begun and cancelled in Admin before the product was added keeps the refusal', async kind => {
+      const sale = await sell(), items = [{ id: sale.lineId, quantity: 1 }]
+      const { id } = (await admin(`${kind}s`, { order_id: sale.orderId, ...(kind === 'claim' && { type: 'replace' }) }))[kind]
+      if (kind === 'claim') await admin(`claims/${id}/claim-items`, { items })
+      else await admin(`exchanges/${id}/inbound/items`, { items, location_id: data.berlinId })
+      await api.delete(`/admin/${kind}s/${id}/request`, { headers })
+      // Medusa keeps the row of the cancelled exchange or claim, marked as deleted.
+      expect(await db()(`order_${kind}`).where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
       await addProduct(sale)
       await ask(sale, 1, 0, drift)
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
