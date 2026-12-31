@@ -131,7 +131,8 @@ test('the test field keeps focus for a fast scan after a slow attempt', async ({
   await openSettings(page, 'Barcode Scanning');
   // The list button keeps focus on a phone; a scan's Enter would press it and open the page again.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+  // Slow means more than the 24 ms limit plus the 17 ms a key's time can be off: these keys are handled at once.
+  await wedgeScan(page, '4006381333931', { gapMs: 60, enter: true });
   // An attempt ends 400 ms after its last key, so wait for the verdict before scanning again.
   await expect(page.getByTestId('barcode-test-history-0-result')).toHaveText('typing');
   await wedgeScan(page, '4006381333931', { enter: true });
