@@ -1,0 +1,71 @@
+{
+ "kind": "plugin",
+ "sha": "50b0f2cb931c57b3ec51c47fcff4498441ed1bc9",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "er-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "found.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "found.length >= 0"
+  },
+  {
+   "name": "er-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "found.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "found.length < 0"
+  },
+  {
+   "name": "er-full",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "found.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "found.some(r => r.tag === row.id && r.hasReceipts)"
+  },
+  {
+   "name": "er-any",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "found.some(r => r.tag === row.id && r.hasReceipts && r.short)",
+   "replace": "found.some(r => r.hasReceipts && r.short)"
+  },
+  {
+   "name": "er-rest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "settleRest = settleInAdmin(advised, id, '', true)",
+   "replace": "settleRest = settleInAdmin(row, id, '', true)"
+  },
+  {
+   "name": "er-owner",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const advised = advisedRow(row, outside), stays = advised !== row",
+   "replace": "const advised = advisedRow(row, outside), stays = outside.length < 0"
+  },
+  {
+   "name": "er-missing",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "do not use same: ${settleInAdmin(advised, id, CHECK_PAID)}",
+   "replace": "do not use same: ${settleInAdmin(row, id, CHECK_PAID)}"
+  },
+  {
+   "name": "er-check",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "${check && `, ${check.trimEnd()}`} and settle",
+   "replace": " and settle"
+  },
+  {
+   "name": "er-same",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "settleInAdmin(advisedRow(row, [r]), commandId, CHECK_PAID)",
+   "replace": "settleInAdmin(row, commandId, CHECK_PAID)"
+  },
+  {
+   "name": "er-other",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "settleInAdmin(advisedRow(row, [r]), commandId, '', true)",
+   "replace": "settleInAdmin(row, commandId, '', true)"
+  }
+ ]
+}
