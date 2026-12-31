@@ -266,6 +266,16 @@ medusaIntegrationTestRunner({
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
+    it('K6: a till sale paid in Admin whose cancelled card payment is still being checked keeps its answer', async () => {
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      const sale = await sell([1000], 0, 1000, 1), row = { order_id: sale.orderId }
+      await payInAdmin(sale.orderId, 10)
+      await db()('tally_terminal_payment').where(row).update({ capture_state: 'uncertain' })
+      expect((await ask(sale, 1, 0, paidLater)).error.code).toBe('nothing_to_refund')
+      await db()('tally_terminal_payment').where(row).update({ capture_state: 'failed' })
+      expect((await ask(sale, 1, 0, cardFailed)).error.code).toBe('nothing_to_refund')
+    })
+
     it('T1: till sale, shipping added by a return in Admin', async () => {
       const sale = await sell()
       await returnInAdmin(sale, true)
