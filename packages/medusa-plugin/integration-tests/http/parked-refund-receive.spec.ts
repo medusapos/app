@@ -770,7 +770,7 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [], money: [], stripe: [] })
       for (const action of ['resume', 'receive', 'resume'] as const) {
         expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' }))
-          .toBe(`Return ${own} of this refund was deleted in Medusa after 1 of its 2 units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`)
+          .toBe(`Return ${own} of this refund was deleted in Medusa after 1 of its 2 units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin. The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money already given back for it. If other goods were given instead of those units, or a fee was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing.`)
         expect(await db()('return').where({ order_id: sale.orderId }).select('id', 'status', 'deleted_at'))
           .toEqual([{ id: own, status: 'partially_received', deleted_at: expect.any(Date) }])
       }

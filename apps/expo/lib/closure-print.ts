@@ -1,5 +1,5 @@
 import {
-  buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
+  buildXReportDocument, closureFigures, formatClosureDate, minorToDecimal, type buildClosureDocument, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
   handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
 import { carriedCardRows, lateCardSection } from './closure-late-cards';
@@ -38,7 +38,15 @@ export function netSalesDisplay(closure: Closure, context: ClosureContext): stri
   return context.formatMoney(minorToDecimal(closure.period_sales_total_minor - (closure.period_refunds_total_minor ?? 0), context.exponent));
 }
 
-export function closureReportHtml(document: ClosureDocument, context: ClosureContext, extras?: { netSalesDisplay?: string }): string {
+/** The session's counts from the frozen closure (ADR 0018), for the printed Z and the Last closure sheet alike. */
+export function closureCounts(closure: Closure) {
+  const figures = closureFigures(closure);
+  return { ...figures, noSaleCount: figures.movements.filter(({ type, voided }) => type === 'no_sale' && !voided).length,
+    averageSaleMinor: figures.transactionCount ? Math.round(closure.period_sales_total_minor / figures.transactionCount) : undefined };
+}
+
+/** `counts` is left out for a blind register: the page then has no Opened by, counts or cashiers. */
+export function closureReportHtml(document: ClosureDocument, context: ClosureContext, extras?: { netSalesDisplay?: string; counts?: ReturnType<typeof closureCounts> }): string {
   const { store, fiscal, register, closure: z, order } = document;
   const { opening_float: float, tax_rates: rates } = z.breakdowns;
   const hasExpected = typeof float.expected === 'string' && float.expected.length > 0;
@@ -48,6 +56,8 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
   const { cards_to_check: cards, terminal_refunds_owed: owed } = z;
   const lateCards = lateCardSection(z, context);
+  const counts = extras?.counts;
+  const money = (minor: number) => context.formatMoney(minorToDecimal(minor, context.exponent));
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
 <body><main class="z-report">
@@ -55,13 +65,18 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
   <h2>${escapeHtml(title)}</h2>
   <table class="rows"><tbody>
     ${register.name ? row('Register', register.name) : ''}
-    ${row('Opened', z.opened_at.datetime)}${row('Closed', z.closed_at.datetime)}
+    ${row('Opened', z.opened_at.datetime)}${counts && z.breakdowns.labels.opened_by_name ? row('Opened by', z.breakdowns.labels.opened_by_name) : ''}${row('Closed', z.closed_at.datetime)}
     ${z.breakdowns.labels.closed_by_name ? row('Closed by', z.breakdowns.labels.closed_by_name) : ''}
     ${row('Sales', z.period_sales_total_display)}
     ${Number(z.period_refunds_total || 0) !== 0 ? row('Refunds', z.period_refunds_total_display) : ''}
-    ${typeof extras?.netSalesDisplay === 'string' && extras.netSalesDisplay ? row('Net sales', extras.netSalesDisplay) : ''}
+    ${counts?.discountCount && counts.discountMinor !== undefined ? row('Discounts', `${counts.discountCount} · ${money(counts.discountMinor)}`) : ''}${typeof extras?.netSalesDisplay === 'string' && extras.netSalesDisplay ? row('Net sales', extras.netSalesDisplay) : ''}
     ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}${z.refund_tax_unassigned ? `
-    ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}
+    ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}${counts ? [
+      counts.transactionCount !== undefined ? row('Transactions', counts.transactionCount) : '',
+      counts.refundCount ? row('Refund count', counts.refundCount) : '',
+      counts.itemsSold !== undefined ? row('Items sold', counts.itemsSold) : '',
+      counts.averageSaleMinor !== undefined ? row('Average sale', money(counts.averageSaleMinor)) : '',
+      counts.noSaleCount ? row('Drawer openings', counts.noSaleCount) : ''].join('') : ''}
   </tbody></table>
   <section class="opening-float"><h3>Opening float</h3><table class="rows"><tbody>
     ${hasExpected ? row('Expected', float.expected_display) : ''}
@@ -117,7 +132,8 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
   <p class="warning" data-testid="z-cards-to-check">${escapeHtml(`${cards.name} · ${cards.count} · ${cards.amount_display}`)}</p>` : ''}${carriedCardRows(z).map(({ label, value }) => `
   <p class="warning" data-testid="z-card-carried">${escapeHtml(`${label} · ${value}`)}</p>`).join('')}${z.has_terminal_refunds_owed && owed ? `
   <p class="warning" data-testid="z-refunds-owed">${escapeHtml(`${owed.name} · ${owed.count} · ${owed.amount_display}`)}</p>` : ''}
-  ${approver ? `<p class="approved">Approved by ${escapeHtml(approver)}</p>` : ''}
+  ${approver ? `<p class="approved">Approved by ${escapeHtml(approver)}</p>` : ''}${counts?.cashiers.length ? `
+  <p class="cashiers">Cashiers: ${escapeHtml(counts.cashiers.map(({ name }) => name).join(', '))}</p>` : ''}
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
 </main></body></html>`;
 }

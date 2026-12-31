@@ -22,7 +22,7 @@ import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type Pri
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
-import { CHECK_PAID, goodsReturned, settleInAdmin } from './goods-returned'
+import { CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
 import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
@@ -532,12 +532,12 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     const { back, total } = own ? await unitsBack(knex, row.return_id!, lines) : { back: 0, total: 0 }
     allBack = back > 0 && back === total && !canceled
     if (allBack) return
-    if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.`, 'goods_returned')
+    if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.${restIncludes(row)}`, 'goods_returned')
     if (ownStatus === 'received' && !own.deleted_at) {
-      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? 'Leave this refund parked and settle the rest in Medusa Admin.' : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
+      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? `Leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}` : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
     if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
-      const next = back ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.`
+      const next = back ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}`
         : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
     }
@@ -581,18 +581,21 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
           alternative = true
         }
       }
-      messages.push(alternative ? `If not, ${settleRest}` : settleRest[0].toUpperCase() + settleRest.slice(1))
+      messages.push((alternative ? `If not, ${settleRest}` : settleRest[0].toUpperCase() + settleRest.slice(1)) + restIncludes(row))
     } else {
+      const putBack = outside.filter(r => r.status === 'fulfillment'), settles = outside.find(r => r.status === 'edit' || r.status === 'fulfillment' || (r.partial && !r.owner))
+      const open = [...(own && !own.deleted_at && !canceled ? [row.return_id!] : []), ...outside.filter(r => r.tag === row.id && !r.deleted).map(r => r.id)]
       for (const r of outside) {
         const command = `tally-ledger-resolve ${id} return ${r.id}`
         if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
-        else if (r.status === 'fulfillment') messages.push(`If all of this refund's units are part of another fulfillment that still stands, use ${command} other. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own already holds them. ${settleRest[0].toUpperCase() + settleRest.slice(1)}`)
+        else if (r.status === 'fulfillment') messages.push(...(r === putBack[0] ? [`If all of this refund's units are part of another fulfillment that still stands, use ${putBack.map(({ id: other }) => `tally-ledger-resolve ${id} return ${other} other`).join(' and ')}. If not, never run resume or receive for this refund: Medusa already put the units of the cancelled ${putBack.length > 1 ? 'ones' : 'one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${ownReturns(open)} already holds them. ${REQUESTED_ONLY} ${settleRest[0].toUpperCase() + settleRest.slice(1)}`] : []))
         else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
         else {
           if (!r.hasReceipts && r.status !== 'received' && r.status !== 'partially_received') messages.push(`Receive ${r.id} in Medusa first, or cancel it.`)
           messages.push(`${missing(r) && r.status !== 'received' ? 'Once the missing units are received and' : 'If'} these are this refund's goods, use ${command} same. If they are different units, use ${command} other.`)
         }
+        if (r === settles) messages[messages.length - 1] += restIncludes(row)
       }
       const after = outside.some(r => r.status === 'fulfillment') ? 'Once other is noted for everything listed,' : outside.some(r => r.deleted || (r.hasReceipts && r.status !== 'received'))
         ? "If all the listed returns hold different goods, follow the directions above for each one, then" : 'After all listed returns are marked other or cancelled,'

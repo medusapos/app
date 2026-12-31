@@ -93,7 +93,7 @@ async function sell(total: string, discounted = false): Promise<PosOrder> {
 /** The same sale opened from Orders, after the till's screen is gone. */
 function reprint(order: PosOrder, change: (receipt: ReceiptData) => ReceiptData = (receipt) => receipt) {
   cleanup();
-  render(<><ReceiptReprintView receipt={change(buildReceiptDataFromPosOrder(order, { storeName: 'Test shop' }))}
+  render(<><ReceiptReprintView orders={null} receipt={change(buildReceiptDataFromPosOrder(order, { storeName: 'Test shop' }))}
     posOrder={order} onBack={vi.fn()} testID="reprint" /><PortalHost /></>);
   return within(screen.getByTestId('reprint-scroll'));
 }

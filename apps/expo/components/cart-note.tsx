@@ -12,6 +12,7 @@ import { formatMoney, ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from 
 import type { SentOrder } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { useFrameRail } from '../lib/frame-rail';
+import { useOutboxOrders } from '../lib/outbox-context';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { paidReceiptData } from './receipt-pickers';
 import { ReceiptReprintView } from './receipt-reprint-view';
@@ -48,6 +49,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
 }) {
   const edge = sheetEdge(cartSide, phone);
   const rail = useFrameRail();
+  const orders = useOutboxOrders();
   const [tab, setTab] = useState('form');
   const [receipt, setReceipt] = useState(false);
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
@@ -99,7 +101,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
           <View className="text-foreground"><XIcon size={24} /></View>
         </IconButton>
       </View>
-      {draftReceipt ? <ReceiptReprintView testID="cart-note-receipt-view"
+      {draftReceipt ? <ReceiptReprintView testID="cart-note-receipt-view" orders={orders}
         receipt={draftReceipt}
         onBack={() => { setTab('form'); setReceipt(false); }} /> : <Tabs value={tab} onValueChange={setTab}>
         <View className="flex-1 gap-2">

@@ -32,8 +32,7 @@ const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 // The printer the kick asks (drawerPrinter over this till's printers), so the row never names another one.
-function DrawerPrinterRow({ close }: { close: () => void }) {
-  const orders = useOutboxOrders();
+function DrawerPrinterRow({ orders, close }: { orders: ReturnType<typeof useOutboxOrders>; close: () => void }) {
   const { profiles, reading } = usePrinterProfilesRead(orders);
   if (!orders || reading) return null;
   const printer = drawerPrinter(profiles);
@@ -58,6 +57,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   const { boxes, drag, gripProps } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
   const edge = sheetEdge(settings.cartSide, phone);
   const rail = useFrameRail();
+  const orders = useOutboxOrders();
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const replaceOnDigit = useRef(false);
@@ -205,7 +205,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
             onCheckedChange={(on) => save({ ...settings, openDrawerOnMovement: on })}>Open the cash drawer for Paid in and Paid out</LabelledSwitch>
         </View>
         <Text testID="cart-settings-open-drawer-hint" className="pl-13 text-sm text-muted-foreground">The drawer opens when the cashier confirms.</Text>
-        {settings.openDrawerOnMovement && <DrawerPrinterRow close={() => setOpen(false)} />}
+        {settings.openDrawerOnMovement && <DrawerPrinterRow orders={orders} close={() => setOpen(false)} />}
         <Text>Columns</Text>
         {order.map((column) => {
           const moving = drag?.id === column;
