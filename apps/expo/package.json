@@ -9,7 +9,7 @@
     "build:sqlite-worker": "tallyui-build-sqlite-worker public/sqlite",
     "build:camera-wasm": "node scripts/copy-camera-wasm.mjs",
     "dev": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo start",
-    "build:web": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo export --platform web",
+    "build:web": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && node scripts/export-web.mjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "pnpm run build:sqlite-worker && pnpm run build:camera-wasm && expo start --web",

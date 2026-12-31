@@ -51,6 +51,9 @@ while IFS= read -r -d '' file; do
   scan "$source_pattern" "$file"
 done < "$files"
 
+# Two exports must not share a script name with different content: /_expo/static/ is cached for a year (ADR 0005).
+node "$app_dir/scripts/web-file-names.mjs" --check "$dist_dir" || failed=1
+
 # upfront_scripts HTML: prints the src of each script element once, without ?query or #hash. Tags and attributes are
 # matched with their quoted values, so a ">" or "src=" inside a value is not misread, nor is data-src. No match is fine.
 upfront_scripts() {
