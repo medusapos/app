@@ -1038,4 +1038,59 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
   it('U11: without the mark (a web order, an exchange) the refusal stays', () => {
     expect(price({ ...sale, lines: [sold, unmarked] }, [take('sold')], 1000)).toEqual(drift)
   })
+
+  const returned = { ...sold, returnedQuantity: 1 }
+
+  it('U13: after a return outside the till the money check still finds the added product', () => {
+    const order = { ...sale, lines: [returned, added] }
+    expect(price(order, [take('sold')], 1000)).toEqual({ ...priced(take('sold'), 841, 159), soldLinesOnly })
+    expect(price(order, [take('added')], 1190)).toEqual(inAdmin)
+    expect(price(order, [take('sold'), take('added')], 2190)).toEqual(inAdmin)
+    // Without an addition there is no such check.
+    expect(price({ ...order, lines: [returned, unmarked] }, [take('sold')], 1000)).toEqual(priced(take('sold'), 841, 159))
+  })
+
+  it('U14: after a return outside the till another sold product keeps its price beside an added one', () => {
+    const order = { ...sale, lines: [returned, { ...sold, id: 'other' }, added], linesMoneyMinor: 6000, paidMinor: 6000, refundableMoneyMinor: 6000 }
+    expect(price(order, [take('other')], 1000)).toMatchObject(priced(take('other'), 840, 160))
+  })
+
+  it('U15: after a return outside the till a product swapped for one of the same price keeps its price', () => {
+    const order = { ...sale, lines: [returned, { ...added, netMinor: 840, taxMinor: 160, grossMajor: '10' }], linesMoneyMinor: 4000, paidMinor: 4000, refundableMoneyMinor: 4000 }
+    expect(price(order, [take('sold')], 1000)).toEqual(priced(take('sold'), 841, 159))
+  })
+
+  describe('something added is not paid (#2252)', () => {
+    const notPaid = refused("Something added to this order in Medusa Admin isn't paid yet. Settle that in Medusa Admin first, then refund here.", { reason: 'added_not_paid' })
+    const product = { ...sale, lines: [sold, unmarked], addedUnpaid: { product: true, shipping: false } }
+    const shipping = { ...sale, lines: [sold], shippingAddedLater: true, addedUnpaid: { product: false, shipping: true } }
+
+    it('U16: an added product stops the refund, also after a return outside the till', () => {
+      for (const lines of [[sold, unmarked], [returned, unmarked]]) {
+        expect(price({ ...product, lines }, [take('sold')], 1000)).toEqual(notPaid)
+        expect(price({ ...product, lines }, [take('added')], 1190)).toEqual(notPaid)
+      }
+    })
+
+    it('U17: an added product of 2 cents is inside the tolerance', () => {
+      const lines = [sold, { ...unmarked, netMinor: 2, taxMinor: 0, grossMajor: '0.02' }]
+      expect(price({ ...product, lines }, [take('sold')], 998)).toEqual(priced(take('sold'), 838, 160))
+    })
+
+    it('U18: added shipping stops a refund that gives money back for goods', () => {
+      expect(price(shipping, [take('sold')], 1000)).toEqual(notPaid)
+      expect(price(shipping, [take('sold', 3)], 3000)).toEqual(notPaid)
+      expect(priceRefund({ ...shipping, request: request({ adjustmentMinor: 100, totalMinor: 100 }) })).toEqual({ ok: true, lines: [], totalMinor: 100 })
+      const free = { ...unmarked, netMinor: 0, taxMinor: 0, grossMajor: '0' }
+      expect(price({ ...shipping, lines: [sold, free] }, [take('added')], 0)).toEqual(priced(take('added'), 0, 0))
+    })
+
+    it('U19: every other refusal comes first', () => {
+      expect(price(shipping, [take('sold', 4)], 4000)).toMatchObject({ ok: false, error: { code: 'quantity_exceeds' } })
+      expect(price({ ...shipping, outsideRefundsMinor: 1 }, [take('sold')], 1000)).toMatchObject({ ok: false, error: { data: { reason: 'refunded_outside_till' } } })
+      expect(price(shipping, [take('sold')], 999)).toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { serverMinor: 1000 } } })
+      // Without an added product nothing is compared after a return outside the till, so the wrong total is what stops it.
+      expect(price({ ...shipping, lines: [returned, unmarked] }, [take('sold')], 999)).toMatchObject({ ok: false, error: { code: 'amount_mismatch' } })
+    })
+  })
 })

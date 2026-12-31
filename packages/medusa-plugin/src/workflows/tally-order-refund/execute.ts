@@ -78,6 +78,8 @@ export interface RefundOrder {
   /** Every payment of the sale is a reader payment whose capture failed for good, also when it was cancelled after that; one still being checked is not. */
   cardPaymentsFailed: boolean
   shippingAddedLater: boolean
+  /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
+  addedUnpaid?: { product: boolean; shipping: boolean }
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -132,18 +134,25 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   // Medusa copies a shipping method's row to each new order version, so its lowest version is the one that added it.
   const methods = (order.shipping_methods ?? []).filter(method => method !== null)
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const versions: { shipping_method_id: string; first: number; ofReturn: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })
+  const versions: { shipping_method_id: string; first: number; ofReturn: boolean; swapped: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })
     .whereIn('shipping_method_id', methods.map(method => method.id)).whereNull('deleted_at').groupBy('shipping_method_id')
-    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"')).min('version as first') : []
+    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"'),
+      knex.raw('(exists (select 1 from order_exchange where order_id = :id) or exists (select 1 from order_claim where order_id = :id)) as swapped', { id: order.id })).min('version as first') : []
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
   const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
     .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+  const shippingLater = !!tillId && versions.some(row => row.first > 1 && !row.ofReturn && !row.swapped)
+  const owedMinor = later.length || shippingLater ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
-  const addedLater = later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later
+  const addedLater = MathBN.gte(owedMinor, 0.5) ? [] : later
+  // The sale's own card money that was never captured is owed for the sale, not for what was added.
+  const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
+    - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
+  const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater } : undefined
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,
@@ -167,7 +176,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     // A cancelled payment is not in salePayments, but its reader row is still there (#2253).
     cardPaymentsFailed: salePayments.length ? salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')
       : rows.length > 0 && rows.every(row => row.capture_state === 'failed'),
-    payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length,
+    payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length, addedUnpaid,
   }
 }
 
@@ -279,7 +288,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   let outsideRefundsMinor = 0
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
-    shippingAddedLater: current.shippingAddedLater,
+    shippingAddedLater: current.shippingAddedLater, addedUnpaid: current.addedUnpaid,
     cardPaymentsFailed: current.cardPaymentsFailed,
     paidLater: current.payments.some(part => !funding.some(own => own.id === part.id) && part.capturedMinor > part.refundedMinor),
     linesMoneyExactMajor: current.linesMoneyExactMajor,
