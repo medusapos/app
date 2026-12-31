@@ -47,6 +47,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Adding an address to a customer puts the cursor in its first line.** A delivery address that starts as "Same as billing" has no fields yet, so the cursor stays where it was.
 - **A saved button can keep the order the products are in.** Save as button has a row for it, off by default; pressing the button then sorts the grid that way.
 - **A coupon whose campaign has ended is refused with "This coupon has expired."** Before, it said the coupon isn't active right now. Needs the plugin version after 0.9.0.
+- **The register list says which register is open.** Before a till has a register, each row now shows whether it is open, being counted or closed, with the number of its last closure. Without a connection it still says "Not opened".
 - **The register strip in Reports names a pay-in and a pay-out by their reason** when there are one or two, and shows late refunds in their own part.
 - **The customer filter in Orders opens with Guest and your customers.** On a till whose orders name no customer yet, it said "No results found." until something was typed.
 - **Quick discount keys stand from the smallest to the largest**, and a percentage that is already on another key is refused with a message.
@@ -56,6 +57,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **The top of Closures stands still above the list**, so the filters and the tabs stay in reach while the closures scroll. In a very low window it scrolls along as before.
 - **A failed test print in the printer's sheet offers its setup report**, to copy and send along when you ask for help.
 - **The Regular price in the Products table reads as money**, with the currency, until you open its keypad.
+- **Without a connection, prices and stock in the Products table are plain text**, as barcodes already are, and a product's sheet says that changes need a connection.
 - **A failed sign-in links to the help page that explains it.** A wrong password gets no link: its message is the whole answer.
 - **An open order keeps the newest copy the till has seen.** When a filter dropped the order from the list, its sheet could go back to an older copy.
 - **The receipt of an unpaid store order says "Not paid"** with the amount due, also when its only payment is authorized and not captured.
@@ -151,6 +153,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **The store is still working on it:** wait two minutes, then retry on the same till. If the message stays, a manager signs in on that till and retries it there.
   - **The store didn't answer:** retry to check the same refund. If there is still no answer, a manager checks the order in the store admin. If they find no refund there, retry on the same till again. If the order was canceled there meanwhile, a manager retries on the same till after two minutes; the refund then waits for the store to settle it.
   - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
+- **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
 
 ## Register figures
@@ -163,6 +166,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A recounted closure shows its corrected figures in the list.** The closure's row, the cards above the list and **Export CSV** now use the figures after its corrections. Before, they kept the figures from the close, and only the opened closure showed the new ones. The recorded closure itself doesn't change. With a plugin older than the version released with this app, the list shows the corrected figures only after the closure has been opened on this till, and only until Closures is left or another till corrects the closure. (#2210)
 - **A closure shows one expected cash amount in the whole Closures page.** Its row, the cards above the list, its panel and **Export CSV** now show the same expected cash and the same difference. When the store worked out another amount than the till, they show the store's. Before, the row or the file could show one amount and the opened closure the other. The printed closing report stays as filed. (#2217)
 - **The last closure on Reports shows its corrected figures too.** After a recount, the "Last closure" line shows the difference with the correction, and while the register is closed, Expected, Counted and Drawer result follow it. A correction for a late card refund changes the line only, because those three amounts are the cash drawer's. Offline, or before the store has answered, they show the till's own figures or the last ones the store sent. The till asks the store once each time Reports is opened, the register is closed or the connection comes back. If the store doesn't have the closure yet at that moment, the figures already shown stay, and the till asks once more when the closure has reached the store. If the answer fails, they stay until the next time. A correction made on another till while Reports is open also shows the next time Reports is opened. The Last closure sheet and the printed closing report stay as filed.
+- **The Last closure sheet says when the closure still waits for the store.** When the closing report couldn't be sent, the sheet reads “Waiting for the store to answer. It sends by itself.” until the store has it. When the store refused an update of the till or the login has expired, it leaves out “It sends by itself.”
 
 ## Before you update
 

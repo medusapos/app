@@ -125,6 +125,7 @@ export function listProductCollections(products: readonly unknown[], titles: Rea
 
 export const PRODUCTS_ADMIN_NOTE = 'Products are read-only here. Edit names, prices and stock in Medusa Admin.';
 export const PRODUCTS_EDIT_DENIED = "You don't have permission to edit products. An administrator can grant it in Medusa Admin.";
+export const PRODUCT_SHEET_OFFLINE = 'Changes need a connection.';
 
 const listed = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join('');
 

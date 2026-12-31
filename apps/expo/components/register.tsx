@@ -13,12 +13,14 @@ import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
 import { heldSettings } from '../lib/held-settings';
 import { openerName } from '../lib/open-session';
+import { fetchRegisterState, type RegisterState } from '../lib/register-state';
 import { openCashDrawerOrThrow } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { defaultStorage } from '../lib/session';
+import { defaultStorage, type Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
+import { useLastClosureWaiting } from '../lib/use-applied-closures';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { useRefusedRegisterNotice } from './refused-register-chip';
@@ -154,6 +156,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const { orders } = useOutboxContext();
   const { toast, show, openDrawer, voidMovement, undo, close } = useMovementToast();
   const { notice, movementIds } = useRefusedRegisterNotice(currency);
+  const waiting = useLastClosureWaiting();
   const empty = !register.session && !register.lastClosure && !notice;
   // TU's RegisterPanel draws nothing without a session, closure or notices; close it so the Sale's panelOpen can't pop it later unasked (#1302).
   useEffect(() => {
@@ -172,7 +175,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
       return row;
     } } }), [register, currency, show, openDrawer, voidMovement, signedIn, orders]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
-    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} />;
+    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} waiting={waiting} />;
   }
   // ADR 0023: the store's new proof for the refused closure's session and variance; not live at the store, offline.
   const reapprove = async (needed: ApprovalNeeded) => {
@@ -210,6 +213,23 @@ function TickingRegisterCount({ descriptionAt, ...props }: RegisterCountProps & 
     return () => clearInterval(interval);
   }, []);
   return <RegisterCount {...props} description={descriptionAt(nowMs)} />;
+}
+
+/**
+ * The picker, with each register's state from the store once it answers; a row without one reads "Not opened". Every
+ * mount asks once and keeps its own answers, so one that arrives after the picker has gone changes nothing.
+ */
+function StoreRegisterPicker({ session, registers, onPick }: {
+  session: Session | null; registers: { id: string; name: string }[]; onPick: (id: string) => void;
+}) {
+  const [states, setStates] = useState<Record<string, RegisterState>>({});
+  useEffect(() => {
+    if (!session) return;
+    for (const { id } of registers) {
+      void fetchRegisterState(session, id).then((state) => { if (state) setStates((known) => ({ ...known, [id]: state })); });
+    }
+  }, []);
+  return <RegisterPicker registers={registers.map((entry) => ({ ...entry, ...states[entry.id] }))} onPick={onPick} switchHint={registers.length > 1} />;
 }
 
 /**
@@ -324,6 +344,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const openCarts = openCartsWarning(openSaleCount);
   const partPaid = partlyPaidWarning(partlyPaid);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
+  const waiting = useLastClosureWaiting();
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
   useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
@@ -332,12 +353,13 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null && pickFailed
       ? <Text testID="register-pick-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't choose the register. Try again.</Text> : null}
-    {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} switchHint={registers.length > 1} /> : null}
+    {/* Keyed by store: the state of one store's register never shows for another's. */}
+    {boundRegisterId === null ? <StoreRegisterPicker key={signedIn?.baseUrl} session={signedIn} registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
       openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
     }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
-    {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
+    {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} waiting={waiting} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}

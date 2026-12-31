@@ -76,6 +76,9 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   };
   // What is open over the sheet: the refund form, or the dialog that resends a refund sent without a final answer.
   const [refunding, setRefunding] = useState<null | string | PosRefund>(null);
+  // The destination choice the form opened with. A till's tender kinds can arrive or go away under an open form, and must
+  // not move the money's destination under the cashier.
+  const [openedWith, setOpenedWith] = useState<Extract<RefundFormInput, { offered: true }>['originalMethod']>();
   // Why the form handed its refund to the resume dialog.
   const [handoff, setHandoff] = useState('');
   useEffect(() => { setRefunding(null); setHandoff(''); }, [resetKey]);
@@ -99,13 +102,17 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   useOnReconnect(() => { if (details === 'failed' && !formOpen) onRetryDetails?.(); });
   const overlays = <>
     {formOpen ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
-      tenders={tenders} refunds={refunds} input={input} onApplied={onApplied} onClose={() => setRefunding(null)}
+      tenders={tenders} refunds={refunds} input={{ ...input, originalMethod: openedWith }} onApplied={onApplied} onClose={() => setRefunding(null)}
       onUnanswered={(message, record) => { setHandoff(message); setRefunding(record); }} /> : null}
     {refunding && typeof refunding === 'object' && tenders && storeOrder && refunds && records !== null ? <OrderRefundDialog key={refunding.id} order={storeOrder}
-      tenders={tenders} refunds={refunds} resume={refunding} notice={handoff || undefined} onApplied={onApplied}
+      tenders={tenders} refunds={refunds} resume={refunding} ownPayment={ownPayment} notice={handoff || undefined} onApplied={onApplied}
       onClose={() => { setRefunding(null); setHandoff(''); }} /> : null}
     {toast.text ? <RefundProcessedToast text={toast.text} /> : null}
   </>;
-  return { onRefund: canRefund ? () => setRefunding(mintUuid()) : undefined, refundedMinor, pendingRefunds: unlanded,
+  const openForm = () => {
+    setOpenedWith(input?.offered ? input.originalMethod : undefined);
+    setRefunding(mintUuid());
+  };
+  return { onRefund: canRefund ? openForm : undefined, refundedMinor, pendingRefunds: unlanded,
     refusal: gate && !resume && unlanded.length === 0 && input && !input.offered ? input.reason : undefined, overlays };
 }
