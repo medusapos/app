@@ -1,0 +1,48 @@
+{
+  "kind": "plugin",
+  "sha": "f7699ee02f07f80f825857cab016ba4dc48c1d74",
+  "suite": "http",
+  "tests": [
+    "refund-added-shipping"
+  ],
+  "perJob": 6,
+  "mutations": [
+    {
+      "name": "pl-claim-2",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": ".whereNotExists(knex('order_claim').where({ order_id: order.id }))",
+      "replace": ""
+    },
+    {
+      "name": "pl-exchange-2",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": ".whereNotExists(knex('order_exchange').where({ order_id: order.id }))",
+      "replace": ""
+    },
+    {
+      "name": "pl-looser",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5)",
+      "replace": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.65)"
+    },
+    {
+      "name": "pl-tighter",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5)",
+      "replace": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.35)"
+    },
+    {
+      "name": "pl-two-places",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5)",
+      "replace": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 100), 0.5)"
+    },
+    {
+      "name": "pl-absolute",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5)",
+      "replace": "MathBN.gte(MathBN.abs(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals)), 0.5)"
+    }
+  ],
+  "testName": "P1"
+}
