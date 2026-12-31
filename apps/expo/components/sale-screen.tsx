@@ -589,8 +589,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => { if (sale.stage.kind !== 'cart') clearCustomerSaved(); }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
   // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale.
-  // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
-  // The tender only listens, and refuses scans too (v2's tender-scans.tsx): its pane needs every key.
+  // Every layout and stage takes a scan's keys. The receipt and the tender only refuse the scan (v2's paid warning and tender-scans.tsx);
+  // the tender pane puts its typed amount back when it sees those taken keys. The camera stays cart-only.
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
@@ -696,7 +696,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useSaleScans(pathname === '/', scannerSettings, onScan, onTooShort, sale.stage.kind === 'tender');
+  // A short code says nothing in the tender: it may be a cashier's quick digits.
+  useSaleScans(pathname === '/', scannerSettings, onScan, sale.stage.kind === 'tender' ? undefined : onTooShort);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);

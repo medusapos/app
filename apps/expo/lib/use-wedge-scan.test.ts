@@ -385,21 +385,16 @@ describe('useWedgeScan on window, with the TallyUI wedge rule', () => {
     } finally { document.removeEventListener('keydown', stop, true); }
   });
 
-  it.each([true, false])('listenOnly=%s decides whether the keys of a scan are taken and a short code is reported', (listenOnly) => {
-    const onScan = vi.fn(), onTooShort = vi.fn(), bubbled = vi.fn();
-    renderHook(() => useWedgeScan(true, settings, onScan, onTooShort, undefined, listenOnly));
-    document.body.addEventListener('keydown', bubbled);
-    try {
-      const events = [...Array.from('E2E-2'), 'Enter'].map((key, index) => { if (index) vi.advanceTimersByTime(10); return keydown(key); });
-      vi.advanceTimersByTime(150);
-      expect(events.map((event) => event.defaultPrevented)).toEqual([false, ...Array(5).fill(!listenOnly)]);
-      expect(bubbled).toHaveBeenCalledTimes(listenOnly ? 6 : 1);
-      expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
-      type(['1', '2', '3', 'Enter'], 10, Date.now());
-      vi.advanceTimersByTime(150);
-      expect(onScan).toHaveBeenCalledOnce();
-      expect(onTooShort.mock.calls).toEqual(listenOnly ? [] : [['123']]);
-    } finally { document.body.removeEventListener('keydown', bubbled); }
+  it('without a short-code callback a short code says nothing and starts no wait', () => {
+    const onScan = vi.fn(), onTooShort = vi.fn();
+    const { rerender } = renderHook((props: { warn?: (code: string) => void }) => useWedgeScan(true, settings, onScan, props.warn), { initialProps: {} });
+    type(['1', '2', 'Enter'], 10, Date.now());
+    vi.advanceTimersByTime(150);
+    rerender({ warn: onTooShort });
+    type(['3', '4', 'Enter'], 10, Date.now());
+    vi.advanceTimersByTime(150);
+    expect(onTooShort).toHaveBeenCalledExactlyOnceWith('34');
+    expect(onScan).not.toHaveBeenCalled();
   });
 
   it('spec W3: states its settings as the wedge rule', () => {

@@ -1754,22 +1754,27 @@ describe('a scan during payment', () => {
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
   // The pane takes digits only from inside itself, as after a tap on it.
   const press = (key: string) => fireEvent.keyDown(screen.getByTestId('tender-pane'), { key });
-  // The clocks stand still during the scan, so its pace does not depend on how fast this machine redraws.
-  const wedge = async (code: string) => {
-    const at = performance.now();
-    const clocks = [vi.spyOn(performance, 'now').mockReturnValue(at), vi.spyOn(Date, 'now').mockReturnValue(Date.now())];
+  // The clocks move only with the keys, so their pace does not depend on how fast this machine redraws.
+  const type = async (keys: string[], gapMs: number, target = () => screen.getByTestId('tender-pane')) => {
+    const at = performance.now(), { now } = Date, started = now();
+    let ms = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => at + ms);
+    Date.now = () => started + ms;
     try {
-      for (const key of [...code, 'Enter']) {
-        const pane = screen.getByTestId('tender-pane');
-        const event = createEvent.keyDown(pane, { key });
-        Object.defineProperty(event, 'timeStamp', { value: at });
-        fireEvent(pane, event);
+      for (const key of keys) {
+        const node = target(), event = createEvent.keyDown(node, { key });
+        Object.defineProperty(event, 'timeStamp', { value: at + ms });
+        // As in a browser: an Enter nobody took presses the focused button.
+        if (fireEvent(node, event) && key === 'Enter' && node instanceof HTMLButtonElement) fireEvent.click(node);
+        ms += gapMs;
       }
     } finally {
-      for (const clock of clocks) clock.mockRestore();
+      clock.mockRestore();
+      Date.now = now;
     }
     await settle();
   };
+  const wedge = (code: string, target?: () => HTMLElement) => type([...code, 'Enter'], 5, target);
   const device = async (code: string) => {
     act(() => { hub.current!.emit({ code, source: { kind: 'hid-pos' }, timestamp: Date.now() }); });
     await settle();
@@ -1779,7 +1784,9 @@ describe('a scan during payment', () => {
   afterEach(() => { feedback.mockRestore(); });
   // The tender's summary line has no Remove button: quantity, name, unit price, total.
   const summaryLine = () => screen.getByText('Shirt').parentElement!.parentElement!.textContent;
-  const figures = () => [summaryLine(), tenderEntry(), screen.getByTestId('tender-pane').textContent, tenderLegs()];
+  // The pane's own words for a scan it saw come and go; everything else it shows counts.
+  const paneText = () => screen.getByTestId('tender-pane').textContent!.replace(screen.queryByTestId('tender-entry-scanned')?.textContent ?? '', '');
+  const figures = () => [summaryLine(), tenderEntry(), paneText(), tenderLegs()];
 
   /** A tender with 5.00 taken in cash and 1.25 typed, a key at a time, at a cashier's fast pace. */
   beforeEach(async () => {
@@ -1809,8 +1816,11 @@ describe('a scan during payment', () => {
       expect(screen.getAllByTestId('scan-toast').map((toast) => toast.textContent)).toEqual([SCAN_PAYING_REFUSED]);
       expect(feedback.mock.calls).toEqual([[expect.anything(), 'failure']]);
       expect(figures()).toEqual(before);
+      press('Backspace');
+      press('0');
+      await settle();
       await act(async () => { take(); });
-      expect(tenderLegs()).toEqual(['Cash €5.00', 'Cash €1.25']);
+      expect(tenderLegs()).toEqual(['Cash €5.00', 'Cash €1.20']);
       pickMethod('external');
       await act(async () => { take(); });
       await screen.findByRole('button', { name: 'New sale' });
@@ -1818,10 +1828,45 @@ describe('a scan during payment', () => {
       expect(record.mock.calls[0][0].lines).toHaveLength(1);
     }, 15000);
 
+  it.each(['tender-take', 'tender-method-external'])('the Enter of a scan does not press the focused %s', async (id) => {
+    const before = figures();
+    screen.getByTestId(id).focus();
+    for (const code of ['BLUE', '4006381333931']) {
+      await wedge(code, () => screen.getByTestId(id));
+      expect(figures()).toEqual(before);
+    }
+    expect(feedback).toHaveBeenCalledTimes(2);
+  }, 15000);
+
+  it('a scan on the untouched amount leaves the amount due pre-filled, so the next digit replaces it', async () => {
+    await act(async () => { take(); });
+    const before = figures();
+    expect(tenderEntry()).toBe('€8.75');
+    await wedge('4006381333931');
+    expect(figures()).toEqual(before);
+    press('1');
+    await settle();
+    expect(tenderEntry()).toBe('€0.01');
+  }, 15000);
+
+  it('two quick digits both reach the amount, say nothing, and leave the short-code warning to the cart', async () => {
+    const { now } = Date;
+    // Past the 30 s wait of a warning in a test above.
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
+    try {
+      await type(['4', '2'], 10);
+      expect(tenderEntry()).toBe('€125.42');
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(feedback).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+      await wedge('12', () => document.body);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode scanned: 12');
+    } finally { later.mockRestore(); }
+  }, 15000);
+
   it('the toast goes with the payment, and the scan never reaches the cart or its search', async () => {
     await wedge('BLUE');
     expect(screen.getByTestId('scan-toast')).toBeTruthy();
-    for (const key of 'NOPE1') press(key);
     await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
     expect(screen.queryByTestId('tender-pane')).toBeNull();
     expect(screen.queryByTestId('scan-toast')).toBeNull();

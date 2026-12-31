@@ -11,9 +11,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function mount(active = true) {
   const onScan = vi.fn(), onTooShort = vi.fn();
-  let listenOnly = false;
+  let warns = true;
   const { result, rerender } = renderHook((callback) => {
-    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, onTooShort, listenOnly);
+    useSaleScans(active, DEFAULT_SCANNER_SETTINGS, callback, warns ? onTooShort : undefined);
     return useScanHub();
   }, {
     initialProps: onScan,
@@ -26,8 +26,8 @@ function mount(active = true) {
   const device = (code: string, symbology?: string) => act(() => {
     result.current.emit({ code, symbology, source: { kind: 'hid-pos' }, timestamp: Date.now() });
   });
-  const listen = (only: boolean) => { listenOnly = only; rerender(onScan); };
-  return { onScan, onTooShort, device, rerender, listen };
+  const warn = (on: boolean) => { warns = on; rerender(onScan); };
+  return { onScan, onTooShort, device, rerender, warn };
 }
 
 function wedge(code: string) {
@@ -98,33 +98,34 @@ it('still warns for a short keyboard burst', () => {
   expect(onScan).not.toHaveBeenCalled();
 });
 
-it('hears both sources while only listening, and no short code', () => {
-  const { device, listen, onScan, onTooShort } = mount();
-  listen(true);
-  wedge('AB123');
-  device('XY456');
+it('says nothing for a short code without a callback, and the next one with a callback still warns', () => {
+  vi.advanceTimersByTime(31_000); // past the wait the test above started
+  const { onScan, onTooShort, warn } = mount();
+  warn(false);
   wedge('12');
-  expect(onScan.mock.calls).toEqual([['AB123', undefined], ['XY456', undefined]]);
-  expect(onTooShort).not.toHaveBeenCalled();
+  warn(true);
+  wedge('34');
+  expect(onTooShort).toHaveBeenCalledExactlyOnceWith('34');
+  expect(onScan).not.toHaveBeenCalled();
 });
 
-it.each([true, false])('answers a device scan once when its keyboard copy settles after the change to listenOnly=%s', (only) => {
-  const { device, listen, onScan } = mount();
-  listen(!only);
+it('answers a device scan once when its keyboard copy settles in another stage', () => {
+  const { device, onScan, rerender } = mount();
   device('AB123');
   for (const key of 'AB123') fireEvent.keyDown(document.body, { key });
-  listen(only);
+  const next = vi.fn();
+  rerender(next);
   act(() => { vi.advanceTimersByTime(150); });
   expect(onScan).toHaveBeenCalledExactlyOnceWith('AB123', undefined);
+  expect(next).not.toHaveBeenCalled();
 });
 
-it('drops a scan that began while only listening, wherever it ends, and hears the next one', () => {
-  const { listen, onScan } = mount();
-  listen(true);
+it('answers a scan by the stage in which it ends', () => {
+  const { onScan, rerender } = mount();
   for (const key of 'AB1') fireEvent.keyDown(document.body, { key });
-  listen(false);
-  wedge('23456');
+  const next = vi.fn();
+  rerender(next);
+  wedge('23');
   expect(onScan).not.toHaveBeenCalled();
-  wedge('XY456');
-  expect(onScan).toHaveBeenCalledExactlyOnceWith('XY456', undefined);
+  expect(next).toHaveBeenCalledExactlyOnceWith('AB123', undefined);
 });
