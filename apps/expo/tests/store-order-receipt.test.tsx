@@ -396,7 +396,7 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     const line = () => screen.queryByTestId('store-order-receipt-not-paid')?.textContent;
 
     it.each(['detail', 'receipt'] as const)('an unpaid order opened on its %s says so on the receipt only', async (initialView) => {
-      await show({}, undefined, initialView);
+      await show({}, null, initialView);
       if (initialView === 'detail') {
         expect(line()).toBeUndefined();
         await openReceipt();
@@ -413,13 +413,14 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
 
     // An authorized payment shows its amount on the order; the receipt names the order's total, not that amount.
     it.each<[string, Partial<StoreOrder>, string | null | undefined, boolean]>([
-      ['on hold', { status: 'requires_action' }, undefined, true],
+      ['on hold', { status: 'requires_action' }, null, true],
       ['paid', { status: 'completed', payments: one }, undefined, false],
-      ['cancelled', { status: 'canceled' }, undefined, false],
-      ['of total 0', { totalMinor: 0 }, undefined, false],
-      ['that needs no payment', { needsPayment: false }, undefined, false],
-      ['with an unreadable payment record', { paymentRecordUnreadable: true }, undefined, false],
-      ['with a refund', { refunds: [{ id: 'ref_1', amountMinor: 300 }] }, undefined, false],
+      ['cancelled', { status: 'canceled' }, null, false],
+      ['of total 0', { totalMinor: 0 }, null, false],
+      ['that needs no payment', { needsPayment: false }, null, false],
+      ['with an unreadable payment record', { paymentRecordUnreadable: true }, null, false],
+      ['with a refund', { refunds: [{ id: 'ref_1', amountMinor: 300 }] }, null, false],
+      ['with no payment, not read', {}, undefined, false],
       ['with no payment, read as not captured', {}, null, true],
       ['with one payment not captured', { payments: one }, null, true],
       ['with one payment not read', { payments: one }, undefined, false],
@@ -443,7 +444,7 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
 
     it('the printed page of an unpaid order has no Not paid', async () => {
       saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
-      await show({});
+      await show({}, null);
       expect(line()).toBe('Not paid · €14.00 due');
       const page = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
       expect(page).toContain('#1001');

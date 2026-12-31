@@ -18,7 +18,7 @@ const sale: StoreOrder = {
   payments: [cash], clientOrderId: 'pos_sale_1',
 };
 
-async function openSheet(overrides: Partial<StoreOrder> = {}, tendered?: StoreOrderTenderedChange, capturedAt?: string) {
+async function openSheet(overrides: Partial<StoreOrder> = {}, tendered?: StoreOrderTenderedChange, capturedAt?: string | null) {
   const order = { ...sale, ...overrides };
   render(<SessionProvider><StoreOrderDetailSheet order={order} refundOrder={order} tendered={tendered} capturedAt={capturedAt} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
     <PortalHost /></SessionProvider>);
@@ -55,7 +55,7 @@ describe('store order detail payments', () => {
   });
 
   it('keeps the Payment heading when there are no payments', async () => {
-    const sheet = await openSheet({ payments: [] });
+    const sheet = await openSheet({ payments: [] }, undefined, null);
     expect(sheet.getByText('Payment')).toBeTruthy();
     expect(sheet.queryByText('No payments yet')).toBeNull();
   });
@@ -65,7 +65,7 @@ describe('store order detail payments', () => {
     ['pending web', { status: 'pending', clientOrderId: undefined }],
     ['requires_action', { status: 'requires_action' }],
   ] as const)('shows No payments yet for a %s order without payments', async (_, overrides) => {
-    const sheet = await openSheet({ payments: [], ...overrides });
+    const sheet = await openSheet({ payments: [], ...overrides }, undefined, null);
     expect(sheet.getByText('Payment')).toBeTruthy();
     expect(sheet.getByTestId('store-order-detail-no-payments').textContent).toBe('No payments yet');
   });
@@ -78,8 +78,14 @@ describe('store order detail payments', () => {
     ['one refund', { refunds: [{ id: 'refund_1', amountMinor: 300 }] }],
     ['one payment', { payments: [cash] }],
   ])('omits No payments yet for %s', async (_, overrides) => {
-    const sheet = await openSheet({ status: 'pending', payments: [], ...overrides });
+    const sheet = await openSheet({ status: 'pending', payments: [], ...overrides }, undefined, null);
     expect(sheet.queryByText('No payments yet')).toBeNull();
+  });
+
+  it('says nothing about an unpaid order until its payments are read', async () => {
+    const sheet = await openSheet({ status: 'pending', payments: [] });
+    expect(sheet.getByText('Payment')).toBeTruthy();
+    expect(sheet.queryByTestId('store-order-detail-no-payments')).toBeNull();
   });
 
   it('does not mark a till order paid in full while the store says it still needs payment', async () => {

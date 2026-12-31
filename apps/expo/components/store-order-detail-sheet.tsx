@@ -106,8 +106,9 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const captured = capturedAt && order?.payments.length === 1 ? `Captured ${formatDate(capturedAt)}` : undefined;
   const owing = !!order && ['pending', 'on-hold'].includes(storeOrderStatus(order.status)) && order.totalMinor > 0
     && order.needsPayment !== false && !order.paymentRecordUnreadable && refundedMinor === null && order.refunds.length === 0;
-  const noPaymentsYet = owing && order.payments.length === 0;
-  // One payment the store read as not captured is no money yet either; undefined is a read that has not come.
+  // undefined is a read that has not come, so neither text shows yet.
+  const noPaymentsYet = owing && capturedAt !== undefined && order.payments.length === 0;
+  // One payment the store read as not captured is no money yet either.
   const notPaid = noPaymentsYet || (owing && order.payments.length === 1 && capturedAt === null);
   return <><Dialog open={order !== null} onOpenChange={(open) => {
     if (open) return;
