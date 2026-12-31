@@ -572,8 +572,8 @@ it("the answer to a saved recount brings the store's figures too", async () => {
 
 it("row 11: offline the till's own figures stand", async () => {
   const { page } = await mountJudged({ list: judged, online: false });
-  // The store's list is not there, so the card sums today's rows only.
-  await waitFor(() => expect(page()).toEqual({ ...tillsFigures, cards: ['−€1.20', '+€90.00'] }));
+  // Without the store's list the cards show no sum, as before.
+  await waitFor(() => expect(page()).toEqual({ ...tillsFigures, cards: ['—', '—'] }));
 });
 
 it('row 15: the printed report of rows 2 and 6 is the closure as filed', async () => {
