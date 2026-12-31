@@ -5,15 +5,16 @@ const time = (entry: Dated) => new Date(entry.createdAt).getTime()
 const oldest = <T extends Dated>(entries: T[]): T | undefined => [...entries].sort((a, b) => time(a) - time(b) || (a.id < b.id ? -1 : 1))[0]
 
 /**
- * The payments that paid the sale; one recorded later in Medusa Admin is refunded there. A till sale has its reader payments and, unless
- * the reader took every tender that has an amount, its oldest other payment. Without the till's tenders (null) that one always counts. Any
- * other order has one: its oldest. `reader` has the tender of each card reader row, whatever that row's state, and its payment if that is live.
- * `roundingMinor` is the sum of its cash roundings: below 0 it wrote off a rest, which the store records as a payment, so the oldest other one counts.
+ * The payments that paid the sale; one recorded later in Medusa Admin is refunded there. A till sale has its reader payments and, when a rest
+ * above 0 was left to pay, its oldest other payment. The rest is what order.create books as one payment: the tenders the reader did not take, minus
+ * `roundingMinor`, the sum of the cash roundings. Without the till's tenders (null), or with an amount that is no safe integer, that payment counts.
+ * Any other order has one: its oldest. `reader` has the tender of each card reader row, whatever that row's state, and its payment if that is live.
  */
 export function paymentsOfSale<T extends RefundPayment & Dated>(payments: T[],
   sale: { atTill: boolean; roundingMinor: number; tenders: { id: unknown; amountMinor?: unknown }[] | null; reader: { paymentId?: string; tenderId: string }[] }): T[] {
   const byReader = (payment: T) => sale.atTill && sale.reader.some(entry => entry.paymentId === payment.id)
-  const readerOnly = sale.atTill && sale.roundingMinor >= 0 && sale.tenders?.every(tender => tender.amountMinor === 0 || sale.reader.some(entry => entry.tenderId === tender.id))
+  const amounts = sale.tenders?.filter(tender => !sale.reader.some(entry => entry.tenderId === tender.id)).map(tender => tender.amountMinor)
+  const readerOnly = sale.atTill && amounts?.every(Number.isSafeInteger) && amounts.reduce<number>((sum, minor) => sum + Number(minor), 0) - sale.roundingMinor <= 0
   const own = readerOnly ? undefined : oldest(payments.filter(payment => !byReader(payment)))
   return payments.filter(payment => payment === own || byReader(payment))
 }
