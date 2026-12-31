@@ -13,10 +13,11 @@ import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
 import { heldSettings } from '../lib/held-settings';
 import { openerName } from '../lib/open-session';
+import { fetchRegisterState, type RegisterState } from '../lib/register-state';
 import { openCashDrawerOrThrow } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { defaultStorage } from '../lib/session';
+import { defaultStorage, type Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { useLastClosureWaiting } from '../lib/use-applied-closures';
@@ -222,6 +223,23 @@ function TickingRegisterCount({ descriptionAt, ...props }: RegisterCountProps & 
 }
 
 /**
+ * The picker, with each register's state from the store once it answers; a row without one reads "Not opened". Every
+ * mount asks once and keeps its own answers, so one that arrives after the picker has gone changes nothing.
+ */
+function StoreRegisterPicker({ session, registers, onPick }: {
+  session: Session | null; registers: { id: string; name: string }[]; onPick: (id: string) => void;
+}) {
+  const [states, setStates] = useState<Record<string, RegisterState>>({});
+  useEffect(() => {
+    if (!session) return;
+    for (const { id } of registers) {
+      void fetchRegisterState(session, id).then((state) => { if (state) setStates((known) => ({ ...known, [id]: state })); });
+    }
+  }, []);
+  return <RegisterPicker registers={registers.map((entry) => ({ ...entry, ...states[entry.id] }))} onPick={onPick} switchHint={registers.length > 1} />;
+}
+
+/**
  * Above the cart until a session is open: the picker while unbound, then the open card, with the cart still
  * usable below. RegisterColumn swaps the cart out wholesale, so it is used only for a non-conflict session, for
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
@@ -342,7 +360,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null && pickFailed
       ? <Text testID="register-pick-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't choose the register. Try again.</Text> : null}
-    {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} switchHint={registers.length > 1} /> : null}
+    {/* Keyed by store: the state of one store's register never shows for another's. */}
+    {boundRegisterId === null ? <StoreRegisterPicker key={signedIn?.baseUrl} session={signedIn} registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
       openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');

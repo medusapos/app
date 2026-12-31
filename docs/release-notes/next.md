@@ -47,6 +47,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Adding an address to a customer puts the cursor in its first line.** A delivery address that starts as "Same as billing" has no fields yet, so the cursor stays where it was.
 - **A saved button can keep the order the products are in.** Save as button has a row for it, off by default; pressing the button then sorts the grid that way.
 - **A coupon whose campaign has ended is refused with "This coupon has expired."** Before, it said the coupon isn't active right now. Needs the plugin version after 0.9.0.
+- **The register list says which register is open.** Before a till has a register, each row now shows whether it is open, being counted or closed, with the number of its last closure. Without a connection it still says "Not opened".
 - **The register strip in Reports names a pay-in and a pay-out by their reason** when there are one or two, and shows late refunds in their own part.
 - **The customer filter in Orders opens with Guest and your customers.** On a till whose orders name no customer yet, it said "No results found." until something was typed.
 - **Quick discount keys stand from the smallest to the largest**, and a percentage that is already on another key is refused with a message.
@@ -155,6 +156,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
 - **While the drawer is being counted, the register's controls take you to the count.** The register line in Reports, **Register ›** at the top of the POS and "back to the count" in your name's sheet now open the count. Before, they opened the register panel, where Close register could only fail. Closing the register from Reports goes to the count too.
+- **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
 
 ## Register figures
 

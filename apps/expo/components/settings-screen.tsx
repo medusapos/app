@@ -39,7 +39,7 @@ import { useCashierCustomer } from '../lib/cashier-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { THEME_CHOICES, useThemeChoice } from '../lib/theme-choice';
 import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-choice';
-import { brokenScanGap, keyTimeMs } from '../lib/use-wedge-scan';
+import { brokenScanGap, createKeyClock } from '../lib/use-wedge-scan';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { playScanTone } from '../lib/scan-beep';
 import { playScanFeedback } from '../lib/scan-feedback';
@@ -618,6 +618,7 @@ function ScannerSection({ session }: { session: Session }) {
     else if (fieldMark?.outcome === 'failed' && fieldMark.field in changes) setFieldMark(null);
   }
   const trace = useRef<TraceKey[]>([]), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [keyClock] = useState(createKeyClock);
   const latest = useRef(settings); latest.current = settings;
   const [keyDisplay, setKeyDisplay] = useState('');
   const [attempts, setAttempts] = useState<TraceKey[][]>([]);
@@ -657,7 +658,7 @@ function ScannerSection({ session }: { session: Session }) {
     }
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
-    recordKey(event.nativeEvent.key, keyTimeMs(event.nativeEvent));
+    recordKey(event.nativeEvent.key, keyClock(event.nativeEvent));
   }
   function recordKey(key: string, timeMs: number) {
     clearTimeout(timer.current);
@@ -679,7 +680,7 @@ function ScannerSection({ session }: { session: Session }) {
     const handler = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
-      if (!event.repeat) recordKey(event.key, keyTimeMs(event));
+      if (!event.repeat) recordKey(event.key, keyClock(event));
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
