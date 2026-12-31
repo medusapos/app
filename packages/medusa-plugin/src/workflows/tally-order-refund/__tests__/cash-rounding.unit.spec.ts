@@ -142,6 +142,40 @@ describe('placeRounding', () => {
       .toEqual({ ok: true, refunds: [card10, { ...gift, totalMinor: 8 }, cash(5, 'o:cash')], byMethod: { card: 10, gift: 8, cash: 5 } })
   })
 
+  const reader = (totalMinor: number, paymentId = 'reader1') => ({ paymentId, method: 'external', totalMinor })
+  const typed = (totalMinor: number) => ({ paymentId: 'typed1', method: 'card', totalMinor })
+  const onReader = { paymentId: 'reader1', minor: -4 }, onCash = { paymentId: 'cash1', minor: -4 }
+  const placeWithReaders = (refunds: SplitEntry[], roundings: { paymentId: string; minor: number }[]) => placeRounding({ orderId: 'o', refunds, roundings,
+    roundingMinor: roundings.reduce((sum, entry) => sum + entry.minor, 0), terminalTenderIds: ['reader1', 'reader2'] })
+
+  it.each([
+    { name: 'M5: two readers', refunds: [reader(1000), reader(1000, 'reader2'), cash(4, 'o:cash')], roundings: [{ paymentId: 'reader2', minor: -4 }],
+      expected: [reader(1000), reader(1000, 'reader2')], byMethod: { external: 2000 } },
+    { name: 'M6: the rounding of a cash tender', refunds: [reader(1000), cash(1004)], roundings: [onCash], expected: [reader(1000), cash(1000)], byMethod: { external: 1000, cash: 1000 } },
+    { name: 'M6: the same with the rest on its own entry', refunds: [reader(1000), cash(1000), cash(4, 'o:cash')], roundings: [onCash],
+      expected: [reader(1000), cash(996), cash(4, 'o:cash')], byMethod: { external: 1000, cash: 1000 } },
+    { name: 'M7: the rounding of a reader tender', refunds: [reader(1000), cash(1004)], roundings: [onReader], expected: [reader(1000), cash(1000)], byMethod: { external: 1000, cash: 1000 } },
+    { name: 'M10: a hand-typed card entry and no cash', refunds: [reader(998), typed(10)], roundings: [onReader], expected: [reader(998), typed(6)], byMethod: { external: 998, card: 6 } },
+    { name: 'a cash entry goes before a hand-typed card entry', refunds: [reader(998), cash(10), typed(10)], roundings: [onReader],
+      expected: [reader(998), cash(6), typed(10)], byMethod: { external: 998, cash: 6, card: 10 } },
+    { name: 'M11: a positive rounding of a cash tender', refunds: [reader(1000), cash(998)], roundings: [{ paymentId: 'cash1', minor: 2 }],
+      expected: [reader(1000), cash(1000)], byMethod: { external: 1000, cash: 1000 } },
+    { name: 'a positive rounding of a reader tender stays on it', refunds: [reader(998), cash(4)], roundings: [{ paymentId: 'reader1', minor: 2 }],
+      expected: [reader(1000), cash(4)], byMethod: { external: 1000, cash: 4 } },
+    { name: 'M12: two roundings of opposite sign', refunds: [reader(998), cash(4, 'o:cash')], roundings: [onReader, { paymentId: 'cash1', minor: 2 }],
+      expected: [reader(998), cash(2, 'o:cash')], byMethod: { external: 998, cash: 2 } },
+  ])('takes no negative rounding off a reader entry - $name', ({ refunds, roundings, expected, byMethod }) => {
+    expect(placeWithReaders(refunds, roundings)).toEqual({ ok: true, refunds: expected, byMethod })
+  })
+
+  it.each([
+    { name: 'M8: only the reader entry', refunds: [reader(998)] },
+    { name: 'M9: too little beside the reader entry', refunds: [reader(998), cash(2, 'o:cash')] },
+  ])('refuses a negative rounding that only a reader entry could carry - $name', ({ refunds }) => {
+    expect(placeWithReaders(refunds, [onReader])).toEqual({ ok: false, error: { code: 'order_state',
+      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
   it('places zero by copying every entry unchanged and summing the methods', () => {
     const refunds = [cash(248), cash(3, 'cash2'), { ...card, totalMinor: 0 }]
     const result = placeRounding({ orderId: 'o', refunds, roundings: [{ paymentId: 'cash1', minor: 2 }], roundingMinor: 0 })
