@@ -91,6 +91,17 @@ it('syncNow with a till-fixable notice resumes the held pull, as resumePull does
   expect(result.current.pullNotice).toBeUndefined();
 });
 
+it.each([
+  'Medusa API error: 500: An unknown error occurred.',
+  'Medusa store API error: 400: region not found',
+])('a store that answers with an error and a message is not called offline: %s', async (message) => {
+  handler.mockRejectedValueOnce(new Error(message));
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.error).toBe(message));
+  expect(result.current.state).toBe('error');
+  expect(onUnauthorized).not.toHaveBeenCalled();
+});
+
 it('clearAndRefresh removes the database, empties the products at once and refills them from an empty checkpoint', async () => {
   // Removing documents instead of the database would go through one of these.
   const removals = [
@@ -123,4 +134,77 @@ it('a second clearAndRefresh while one is running starts no third open', async (
   await waitFor(() => expect(result.current.state).toBe('synced'));
   expect(createTallyDatabase).toHaveBeenCalledTimes(2);
   expect(fromScratch()).toBe(2);
+});
+
+it('syncNow after a failed pull asks the store at once, not after the retry wait', async () => {
+  handler.mockRejectedValueOnce(new Error('Medusa API error: 500'));
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.state).toBe('error'));
+  expect(handler).toHaveBeenCalledTimes(1);
+  act(() => result.current.syncNow());
+  expect(result.current.state).toBe('syncing');
+  // waitFor gives up after 1 s; the failed pull's own wait is 5 s.
+  await waitFor(() => expect(handler.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(result.current.state).toBe('synced'));
+  await waitFor(() => expect(ids(result.current.products)).toEqual(['cap', 'hat']));
+  expect(result.current.error).toBeNull();
+  // Good again: the next one is a plain reSync.
+  const replication = vi.mocked(startReplication).mock.results[0].value;
+  const resume = vi.spyOn(replication, 'resume');
+  act(() => result.current.syncNow());
+  expect(resume).not.toHaveBeenCalled();
+});
+
+it('syncNow whose pull fails too shows the error again', async () => {
+  handler.mockRejectedValueOnce(new Error('Medusa API error: 500')).mockRejectedValueOnce(new Error('Medusa API error: 503'));
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.state).toBe('error'));
+  act(() => result.current.syncNow());
+  expect(result.current.state).toBe('syncing');
+  await waitFor(() => expect(result.current.state).toBe('error'));
+  expect(result.current.error).toBe('Medusa API error: 503');
+});
+
+it('syncNow after a good pull re-syncs and does not resume', async () => {
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.state).toBe('synced'));
+  const replication = vi.mocked(startReplication).mock.results[0].value;
+  const resume = vi.spyOn(replication, 'resume');
+  const reSync = vi.spyOn(replication, 'reSync');
+  act(() => result.current.syncNow());
+  expect(reSync).toHaveBeenCalledTimes(1);
+  expect(resume).not.toHaveBeenCalled();
+});
+
+it('a later pull that failed and then succeeded by itself counts as good again', async () => {
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.state).toBe('synced'));
+  const replication = vi.mocked(startReplication).mock.results[0].value;
+  // The replication's own retry comes after its 5 s wait.
+  handler.mockRejectedValueOnce(new Error('Medusa API error: 500'));
+  act(() => stream.next('RESYNC'));
+  await waitFor(() => expect(result.current.state).toBe('error'));
+  await waitFor(() => expect(result.current.state).toBe('synced'), { timeout: 8000 });
+  const resume = vi.spyOn(replication, 'resume');
+  const reSync = vi.spyOn(replication, 'reSync');
+  act(() => result.current.syncNow());
+  expect(reSync).toHaveBeenCalledTimes(1);
+  expect(resume).not.toHaveBeenCalled();
+}, 15_000);
+
+it('syncNow opens the local database again after opening it failed, and keeps the cache', async () => {
+  const dbRemove = vi.spyOn(RxDatabaseBase.prototype, 'remove');
+  vi.mocked(createTallyDatabase).mockRejectedValueOnce(new Error('disk I/O error'));
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  // Still opening: nothing to sync, and no second open.
+  act(() => result.current.syncNow());
+  await waitFor(() => expect(result.current.state).toBe('error'));
+  expect(createTallyDatabase).toHaveBeenCalledTimes(1);
+  act(() => result.current.syncNow());
+  expect(result.current.state).toBe('connecting');
+  act(() => result.current.syncNow());
+  await waitFor(() => expect(result.current.state).toBe('synced'));
+  expect(ids(result.current.products)).toEqual(['cap', 'hat']);
+  expect(createTallyDatabase).toHaveBeenCalledTimes(2);
+  expect(dbRemove).not.toHaveBeenCalled();
 });

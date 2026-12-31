@@ -24,7 +24,7 @@ export function classifyReplicationError(err: unknown): 'unauthorized' | 'http' 
   if (isUnauthorizedError(err)) return 'unauthorized';
   const error = err as { message?: unknown; parameters?: { errors?: { message?: unknown }[] } } | null;
   const message = error?.parameters?.errors?.[0]?.message ?? error?.message;
-  return typeof message === 'string' && /^Medusa API error: \d+$/.test(message) ? 'http' : 'offline';
+  return typeof message === 'string' && /^Medusa (?:store )?API error: \d+(?:[: ]|$)/.test(message) ? 'http' : 'offline';
 }
 
 /**
@@ -86,11 +86,21 @@ export function useReplicatedProducts(
       if (stockRunner.current === runner) console.warn('Stock refresh failed:', err);
     }
   }, []);
+  // What the last try failed at: opening the cache, or a pull (an error since the last completed one).
+  const failed = useRef<'open' | 'pull'>(undefined);
   const syncNow = useCallback(() => {
     const replication = currentReplication.current;
+    if (!replication && failed.current === 'open') {
+      setState('connecting');
+      setRefreshes((count) => count + 1);
+    }
     if (!replication) return;
     if (currentNotice.current?.fixedBy === 'till') resumePull();
-    else replication.reSync();
+    else if (failed.current === 'pull') {
+      // reSync() would queue behind the failed pull's retry wait; resume() ends the wait.
+      setState('syncing');
+      void replication.resume().catch((err) => console.warn('Product pull resume failed:', err));
+    } else replication.reSync();
     // The pull never reports a product deleted in Medusa; only the id check finds it.
     void reconcileIds();
     void reconcileStock();
@@ -188,6 +198,7 @@ export function useReplicatedProducts(
         cleanup.unshift(() => notices.unsubscribe());
         replication.error$.subscribe((err) => {
           if (cancelled) return;
+          failed.current = 'pull';
           const classification = classifyReplicationError(err);
           if (!currentNotice.current) setState(classification === 'offline' ? 'offline' : 'error');
           setError(String(err?.parameters?.errors?.[0]?.message ?? err?.message ?? err));
@@ -201,6 +212,7 @@ export function useReplicatedProducts(
         const activity = replication.active$.subscribe((active) => {
           // RxDB stays active during pull retries; idle after activity means the pull completed.
           if (!cancelled && !currentNotice.current && wasActive && !active) {
+            failed.current = undefined;
             setState('synced');
             setLastSyncedAt(new Date());
             setError(null);
@@ -275,6 +287,7 @@ export function useReplicatedProducts(
         await replication.awaitInitialReplication();
         if (!cancelled) {
           if (!currentNotice.current) {
+            failed.current = undefined;
             setState('synced');
             setLastSyncedAt(new Date());
             setError(null);
@@ -305,6 +318,7 @@ export function useReplicatedProducts(
         }
       } catch (err) {
         if (!cancelled) {
+          if (!openCache.current) failed.current = 'open';
           setState('error');
           setError(err instanceof Error ? err.message : String(err));
         }
@@ -318,6 +332,7 @@ export function useReplicatedProducts(
       for (const fn of cleanup) fn();
       currentReplication.current = undefined;
       currentNotice.current = undefined;
+      failed.current = undefined;
       setPullNotice(undefined);
     };
   }, [connector, baseUrl, context, onUnauthorized, reconcileStock, refreshes]);
