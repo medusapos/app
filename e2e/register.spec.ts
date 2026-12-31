@@ -94,6 +94,31 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
   });
 }
 
+// Too low for the whole card: a phone held sideways, and a small window. Both have the Cart tab.
+for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 480 }]) {
+  test.describe(`open card at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+    test('scrolls to Open register, which opens the register', async ({ page }) => {
+      await closeStoreRegister();
+      await signIn(page, 'Europe', false);
+      await cartTab(page).click();
+      await page.getByTestId('register-picker-row-register-1').click();
+      await page.getByTestId('open-register-amount').fill('100.00');
+      const openButton = page.getByTestId('open-register-button');
+      await openButton.scrollIntoViewIfNeeded();
+      // The card's own view scrolled, not a clipped parent (which a cashier can't scroll).
+      expect(await page.getByTestId('open-register-scroll').evaluate((card) => card.scrollTop)).toBeGreaterThan(0);
+      await expect(openButton).toBeInViewport({ ratio: 0.99 });
+      await expect(cartTab(page)).toBeInViewport({ ratio: 0.99 });
+      await shot(page, 'open-card-low');
+      await openButton.click();
+      await expect(page.getByTestId('open-register-card')).toHaveCount(0);
+      // As above: the open reaches the store before the next test (#1767).
+      await expect.poll(async () => (await storeRegister('register-1')).session?.status).toBe('open');
+    });
+  });
+}
+
 for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 }]) {
   test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport });
