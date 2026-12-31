@@ -1,0 +1,124 @@
+{
+ "kind": "app",
+ "sha": "730152239be02f660c7ee1caf3d161e132f0b2a0",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts",
+  "apps/expo/tests/closures-tabs.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/tests/closures-native-print.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/user-sheet.test.tsx"
+ ],
+ "perJob": 9,
+ "mutations": [
+  {
+   "name": "xr-all-sessions",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "movements.filter((movement) => movement.session_id === session.id)",
+   "replace": "movements.filter((movement) => Math.random() < 2 || movement.session_id === session.id)"
+  },
+  {
+   "name": "xr-minor-units",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "amount: minorToDecimal(movement.amountMinor, exponent) }",
+   "replace": "amount: String(movement.amountMinor) }"
+  },
+  {
+   "name": "xr-no-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "  ${movementsSection(x.breakdowns.movements)}\n",
+   "replace": "\n"
+  },
+  {
+   "name": "xr-no-opener",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "x.breakdowns.labels.opened_by_name ? row('Opened by'",
+   "replace": "Math.random() > 2 ? row('Opened by'"
+  },
+  {
+   "name": "xr-empty-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "return movements.length ? `<section class=\"movements\">",
+   "replace": "return movements.length >= 0 ? `<section class=\"movements\">"
+  },
+  {
+   "name": "xr-undone-lost",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "movement.voided ? ' · undone' : ''",
+   "replace": "Math.random() > 2 ? ' · undone' : ''"
+  },
+  {
+   "name": "xr-reason-raw",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "<td>${escapeHtml(value)}</td></tr>`;\n  return movements.length",
+   "replace": "<td>${value}</td></tr>`;\n  return movements.length"
+  },
+  {
+   "name": "slip-blind-shows",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "</tbody></table></section>`).join('') + movementsSection(closure.breakdowns.movements) : ''}",
+   "replace": "</tbody></table></section>`).join('') : ''}${movementsSection(closure.breakdowns.movements)}"
+  },
+  {
+   "name": "slip-no-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".join('') + movementsSection(closure.breakdowns.movements) : ''}",
+   "replace": ".join('') : ''}"
+  },
+  {
+   "name": "z-no-section",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "${movementsSection(z.breakdowns.movements)}",
+   "replace": "${movementsSection([])}"
+  },
+  {
+   "name": "cv-no-opener",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "openedByName: openerName(openSession.openedBy, session.email, session.name || session.email, cashierNames)",
+   "replace": "openedByName: null"
+  },
+  {
+   "name": "cv-no-movements",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "movements: register.movements, context: ctx",
+   "replace": "movements: [], context: ctx"
+  },
+  {
+   "name": "rp-no-movements",
+   "file": "apps/expo/components/register.tsx",
+   "find": "openedByName: opener, movements: register.movements",
+   "replace": "openedByName: opener, movements: []"
+  },
+  {
+   "name": "rp-no-opener",
+   "file": "apps/expo/components/register.tsx",
+   "find": "openedByName: opener, movements",
+   "replace": "openedByName: null, movements"
+  },
+  {
+   "name": "rs-no-movements",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "movements: register.movements, context: ctx",
+   "replace": "movements: [], context: ctx"
+  },
+  {
+   "name": "rs-names-unread",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "loadCashierNames(defaultStorage(), session.baseUrl)) });",
+   "replace": "{}) });"
+  },
+  {
+   "name": "us-no-address",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "{ name: storeName, address: storeAddress }",
+   "replace": "{ name: storeName }"
+  },
+  {
+   "name": "us-no-movements",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "outbox, movements: register.movements",
+   "replace": "outbox, movements: []"
+  }
+ ]
+}
