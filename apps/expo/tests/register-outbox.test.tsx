@@ -393,7 +393,8 @@ it.each([
 });
 
 it('sends a parked register update only once with a new token the store refuses too', async () => {
-  storeAnswers(async () => new Response(null, { status: 401 }));
+  // The refusal takes a moment, as on a real connection: the screen then draws both the sending and the stopped state.
+  storeAnswers(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return new Response(null, { status: 401 }); });
   const view = await mount();
   await open();
   await waitFor(() => expect(commandCalls()).toHaveLength(4), { timeout: 6000 });
