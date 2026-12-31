@@ -297,13 +297,17 @@ it('V8: closing the store panel removes it', async () => {
 
 it('the file marks an earlier row Corrected when only its panel has read the correction', async () => {
   await mount(16);
+  const inFile = () => {
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const [head, ...rows] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+    return rows.filter((cells) => cells[head.indexOf('Status')] === 'Corrected').map((cells) => cells[head.indexOf('Closure')]);
+  };
   expect(screen.queryByTestId('earlier-closure-earlier-corrected')).toBeNull();
+  expect(inFile()).toEqual([]);
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-open'));
   await screen.findByTestId('earlier-closure-earlier-corrected');
-  fireEvent.click(screen.getByTestId('closures-export'));
-  const [head, ...rows] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
-  const row = rows.find((cells) => cells[head.indexOf('Closure')] === '1');
-  expect(row?.[head.indexOf('Status')]).toBe('Corrected');
+  // The button takes its new press handler in an effect, after the row is drawn.
+  await waitFor(() => expect(inFile()).toEqual(['1']));
 });
 
 it('V9: an earlier row that renders last still opens the store panel when pressed at once', async () => {
