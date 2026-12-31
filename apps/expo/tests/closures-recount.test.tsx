@@ -366,10 +366,12 @@ it.each([
   { kind: 'own', row: 'closure-row-local', storeId: 'stored' },
   { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
 ].flatMap((closure) => [
-  { ...closure, before: 1, answer: 'both corrections', readable: true, opened: firstCount, saved: secondCount, readAgain: secondCount },
-  { ...closure, before: 1, answer: 'no closure', readable: false, opened: firstCount, saved: filedFigures, readAgain: secondCount },
-  { ...closure, before: 0, answer: 'no closure', readable: false, opened: { ...filedFigures, chip: undefined, file: [] }, saved: filedFigures, readAgain: firstCount },
-]))('a saved recount counts when the closure cannot be read again ($kind row, $before before, the save answers $answer)', async ({ row, storeId, before, readable, opened, saved, readAgain }) => {
+  { ...closure, before: 1, answer: 'both corrections', brings: 'all', opened: firstCount, saved: secondCount, readAgain: secondCount },
+  { ...closure, before: 1, answer: 'a closure with an empty list', brings: 'empty', opened: firstCount, saved: filedFigures, readAgain: secondCount },
+  { ...closure, before: 1, answer: 'a closure with a count and no list', brings: 'count', opened: firstCount, saved: filedFigures, readAgain: secondCount },
+  { ...closure, before: 1, answer: 'no closure', brings: 'nothing', opened: firstCount, saved: filedFigures, readAgain: secondCount },
+  { ...closure, before: 0, answer: 'no closure', brings: 'nothing', opened: { ...filedFigures, chip: undefined, file: [] }, saved: filedFigures, readAgain: firstCount },
+]))('a saved recount counts when the closure cannot be read again ($kind row, $before before, the save answers $answer)', async ({ row, storeId, before, brings, opened, saved, readAgain }) => {
   const { fetchImpl } = await mount(16);
   let held = before, readFails = false;
   const answer = fetchImpl.getMockImplementation()!;
@@ -380,7 +382,8 @@ it.each([
     if (init?.method === 'POST') {
       held += 1;
       readFails = true; // The one read right after the save.
-      if (!readable) return Response.json({});
+      if (brings === 'nothing') return Response.json({});
+      if (brings !== 'all') return Response.json({ closure: { ...closure, correctionsCount: held, corrections: brings === 'empty' ? [] : undefined } });
     } else if (readFails) {
       readFails = false;
       return Response.json({}, { status: 500 });
@@ -410,6 +413,60 @@ it.each([
   fireEvent.click(screen.getByTestId('closure-panel-close'));
   await openPanel();
   await waitFor(() => expect(shown(row)).toEqual(readAgain));
+});
+
+it.each([
+  { kind: 'own', row: 'closure-row-local', storeId: 'stored' },
+  { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
+])('a saved recount counts what its answer says when the list knew more than the open panel ($kind row)', async ({ row, storeId }) => {
+  const { fetchImpl } = await mount(41);
+  let held = 1, readFails = false;
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementation(async (url, init) => {
+    const response = await answer(url, init);
+    if (!response.ok) return response;
+    const body = await response.json(), corrected = { correctionsCount: held, corrections: recounts.slice(0, held) };
+    if (body.closures) {
+      const others = body.closures.filter((entry: { closureId: string }) => entry.closureId !== storeId);
+      const listed = body.closures.find((entry: { closureId: string }) => entry.closureId === storeId) ?? { ...body.closures[0], closureId: storeId };
+      return Response.json({ closures: [{ ...listed, ...corrected }, ...others], more: false });
+    }
+    if (init?.method === 'POST') {
+      held += 1;
+      readFails = true; // The read right after the save.
+      return Response.json({ closure: { ...body.closure, correctionsCount: held, corrections: undefined } });
+    }
+    return readFails ? Response.json({}, { status: 500 }) : Response.json({ closure: { ...body.closure, ...corrected } });
+  });
+  fireEvent.click(screen.getByTestId(`${row}-open`));
+  await screen.findByTestId('closure-panel-correction-1');
+  await waitFor(() => expect(shown(row)).toEqual(firstCount));
+
+  held = 2; // Another till recounts it, and only the list is read again: the panel still knows one.
+  for (const period of ['yesterday', 'today']) {
+    const reads = fetchImpl.mock.calls.length;
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId(`closures-period-${period}`));
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThan(reads));
+    await screen.findByTestId('earlier-closure-past-store');
+  }
+  await screen.findByTestId(row);
+  await waitFor(() => expect(shown(row)).toEqual(secondCount));
+  expect(screen.queryByTestId('closure-panel-correction-2')).toBeNull();
+
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('closure-panel-recount'));
+    expect(screen.getByTestId('recount-sheet')).toBeTruthy();
+  });
+  fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: '13.00' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('recount-save'));
+    expect(held).toBe(3);
+  });
+  await screen.findByTestId('closure-panel-error');
+  // The store holds three and the page has two of them, so neither count is shown.
+  await waitFor(() => expect(shown(row)).toEqual(filedFigures));
 });
 
 it('V7: a pending close command offers no recount', async () => {
