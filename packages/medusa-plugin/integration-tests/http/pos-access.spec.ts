@@ -636,7 +636,8 @@ medusaIntegrationTestRunner({
       })
 
       it("reads an order's changes, line items and shipping options only with another role that grants them", async () => {
-        const id = await createOrder({ sales_channel_id: (await seed(container)).channelId, region_id: 'x', items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })
+        const id = await createOrder({ sales_channel_id: (await seed(container)).channelId, region_id: 'x',
+          shipping_address: { country_code: 'de' }, items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })
         const both = await loginWithRoles([await posRole(name), await merchantRole(['order_change:read', 'order_item:read', 'shipping_option:read'])])
         const merchant = await loginWithRoles([await merchantRole(['order:read'])])
         for (const [route, key] of [['changes', 'order_change:read'], ['line-items', 'order_item:read'], ['shipping-options', 'shipping_option:read']]) {
@@ -659,12 +660,17 @@ medusaIntegrationTestRunner({
           .filter(file => /(^|\/)route\.js$/.test(file) && !file.includes('/subscribe/') && require(path.join(adminRoutes, file)).GET)
           .map(file => `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}`)
         expect(reads.length).toBeGreaterThanOrEqual(100)
-        const opened: string[] = [], refused: string[] = []
+        const opened: string[] = [], refused: string[] = [], silent: string[] = []
+        // A read without an answer is named, instead of the whole test running out of time.
+        const status = (url: string, as: Record<string, string>): Promise<number | null> =>
+          api.get(url, { headers: as, ...any, timeout: 5_000 }).then((response: { status: number }) => response.status, () => null)
         for (const url of reads) {
-          const [before, after] = [(await api.get(url, { headers: without, ...any })).status, (await api.get(url, { headers, ...any })).status]
+          const [before, after] = [await status(url, without), await status(url, headers)]
+          if (before === null || after === null) silent.push(url)
           if (after === 403) refused.push(url)
           if ((before === 403) !== (after === 403)) opened.push(url)
         }
+        expect(silent).toEqual([])
         const guarded = ['/admin/orders/x/changes', '/admin/orders/x/line-items', '/admin/orders/x/shipping-options']
         // Spelled out, so a read a later Medusa adds below orders shows here first.
         expect(opened.sort()).toEqual(['draft-orders', 'draft-orders/x', 'orders', 'orders/x', 'orders/x/preview'].map(route => `/admin/${route}`))
