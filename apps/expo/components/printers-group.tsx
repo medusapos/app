@@ -95,7 +95,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const focusDone = useCallback((button: View | null) => {
     if (web && button) (button as unknown as HTMLElement).focus({ preventScroll: true });
   }, [web]);
-  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string; page?: string } | null>(null);
+  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string; page?: string; tested?: PrinterFormDraft; copied?: string } | null>(null);
   const testPages = useRef(0);
   const formPending = useRef(new Set<'test' | 'drawer'>());
   // What formPending holds, for the buttons' loaders.
@@ -109,17 +109,17 @@ export function PrintersGroup({ session }: { session: Session }) {
     return settings ? { name: settings.storeName, address: settings.location.receiptAddress ?? settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
   };
+  // Only the web says how the copy went; a native till opens its share sheet.
+  const copySetupReport = (printer: PrinterProfile, lastTest: Parameters<typeof buildPrinterSetupReport>[0]['lastTest'], say: (message: string) => void) => {
+    const report = buildPrinterSetupReport({ app: { version, platform: Platform.OS }, printer, lastTest });
+    const feedback = (message: string) => { if (web) say(message); };
+    copyText(report).then(() => feedback('Setup report copied.'), () => feedback("Couldn't copy the report."));
+  };
   const copyReport = (printer: PrinterProfile) => {
     const result = status[printer.id];
-    const report = buildPrinterSetupReport({
-      app: { version, platform: Platform.OS }, printer,
-      lastTest: result === 'sent' || result === 'failed'
+    copySetupReport(printer, result === 'sent' || result === 'failed'
         ? { status: result, message: result === 'sent' ? `Sent to ${printer.name}` : failures[printer.id] ?? PRINT_FAILED } : null,
-    });
-    const feedback = (message: string) => {
-      if (web) setReportStatus((current) => ({ ...current, [printer.id]: message }));
-    };
-    copyText(report).then(() => feedback('Setup report copied.'), () => feedback("Couldn't copy the report."));
+    (message) => setReportStatus((current) => ({ ...current, [printer.id]: message })));
   };
   const testPrint = (profile: PrinterProfile) => {
     if (pending.current.has(profile.id)) return;
@@ -170,21 +170,27 @@ export function PrintersGroup({ session }: { session: Session }) {
     actions.add(kind);
     setFormBusy((current) => ({ ...current, [kind]: true }));
     setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
-    const settle = (status: PrintStatus, message: string) => {
+    const settle = (status: PrintStatus, message: string, tested?: PrinterFormDraft) => {
       actions.delete(kind);
       if (actions !== formPending.current) return;
       setFormBusy((current) => ({ ...current, [kind]: false }));
       // A later drawer action can own the status while this page still counts.
       const page = kind === 'test' && status === 'sent'
         ? `Test page ${++testPages.current} · ${draft.columns ?? 42} characters per line` : undefined;
-      if (opening.current === mine) setFormTest({ status, message, page });
+      if (opening.current === mine) setFormTest({ status, message, page, tested });
       if (opening.current === mine && kind === 'drawer' && status === 'sent') toast.show(message);
     };
-    const failure = (error: unknown) => error instanceof PrintError && error.code === 'unsupported'
+    const unsent = (error: unknown) => error instanceof PrintError && error.code === 'unsupported';
+    const failure = (error: unknown) => unsent(error)
       ? draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor
       : kind === 'test' ? testPrintFailureText(error) : DRAWER_FAILED;
-    send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
+    send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error), kind === 'test' && !unsent(error) ? draft : undefined));
   };
+  const copyFormReport = (tested: PrinterFormDraft, message: string) => {
+    const mine = opening.current;
+    copySetupReport({ ...tested, id: 'draft' }, { status: 'failed', message }, (copied) => { if (opening.current === mine) setFormTest((current) => current && { ...current, copied }); });
+  };
+  const formHelp = { label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' };
   // The form aborts `signal` on Stop, on a new search and when it goes: closed, saved or the page left.
   const discover: PrinterFormProps['onDiscover'] = async (_connection, { signal, onProgress }) => {
     setSearchReason(undefined);
@@ -336,7 +342,8 @@ export function PrintersGroup({ session }: { session: Session }) {
           {searchReason ? <Notice tone="info" testID="printer-form-discover-notice" title={DISCOVER_NOTICES[searchReason]} /> : null}
           {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
-              actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
+              actions={formTest.tested ? [formHelp, { label: 'Copy setup report', onPress: () => copyFormReport(formTest.tested!, formTest.message), testID: 'printer-form-copy-report' }] : [formHelp]} /> : null}
+          {formTest?.copied ? <Text testID="printer-form-report-status" accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">{formTest.copied}</Text> : null}
           {formTest?.page ? <Text testID="printer-form-test-page" className="text-sm text-muted-foreground">{formTest.page}</Text> : null}
         </View>}
       </DialogContent>

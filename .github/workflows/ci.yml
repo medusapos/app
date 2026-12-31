@@ -297,6 +297,13 @@ jobs:
         working-directory: app
       - run: bash scripts/check-web-bundle.sh apps/expo/dist
         working-directory: app
+      # For looking at a pull request in a browser without building it again. It is the same bundle a merge deploys,
+      # but for the store address, which stays the local default.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-export
+          path: app/apps/expo/dist
+          retention-days: 3
 
   dev-store:
     name: Dev store unit tests

@@ -3,12 +3,13 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, type TextInput, 
 import { IconButton, Input, InputField, XIcon } from '../lib/first-screen';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
+import { LoginErrorNote } from '../components/login-error';
 import { Redirect, router, Stack } from 'expo-router';
 import { version as appVersion } from '../package.json';
 import { storeConfig } from '../lib/config';
 import { feedbackUrl, openFeedbackUrl } from '../lib/feedback-url';
-import { loginErrorMessage } from '../lib/login-errors';
-import { LoginError, type LoginStage } from '../lib/session';
+import { loginErrorCode } from '../lib/login-errors';
+import { LoginError, type LoginErrorCode, type LoginStage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 
 export default function LoginScreen() {
@@ -22,7 +23,7 @@ export default function LoginScreen() {
   const passwordRef = useRef<TextInput>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [stage, setStage] = useState<LoginStage>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoginErrorCode | null>(null);
   const disabled = signingIn || !baseUrl.trim() || !email.trim() || !password;
 
   async function submit() {
@@ -34,7 +35,7 @@ export default function LoginScreen() {
       setPassword('');
       router.replace('/');
     } catch (err) {
-      setError(loginErrorMessage(err));
+      setError(loginErrorCode(err));
       // The cashier types the password again at once, unless they are already correcting the email.
       if (err instanceof LoginError && err.code === 'invalid_credentials' && !emailRef.current?.isFocused()) passwordRef.current?.focus();
     } finally {
@@ -79,7 +80,8 @@ export default function LoginScreen() {
           ref={passwordRef} returnKeyType="go" onSubmitEditing={submit}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
-        {error ?? signOutNotice ? <Text role="alert" className="text-sm text-destructive">{error ?? signOutNotice}</Text> : null}
+        {error ? <LoginErrorNote code={error} />
+          : signOutNotice ? <Text role="alert" className="text-sm text-destructive">{signOutNotice}</Text> : null}
         <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
           accessibilityState={{ disabled, busy: signingIn }} aria-busy={signingIn}
           className={`rounded-md bg-primary px-4 py-3 ${disabled ? 'opacity-50' : ''}`}>
