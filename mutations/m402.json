@@ -1,0 +1,84 @@
+{
+ "kind": "app",
+ "sha": "0e9e2159648015566e72e29ecfeb55379d8a5234",
+ "tests": [
+  "apps/expo/tests/closures-tabs.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/lib/report-panels.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rt-unsent",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": " && nothingOwn && !holdsUnsent;",
+   "replace": " && nothingOwn;"
+  },
+  {
+   "name": "rt-unread",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "!!appliedIds && selectClosureRows(",
+   "replace": "selectClosureRows("
+  },
+  {
+   "name": "rt-period",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "{ ...scope, ...range }",
+   "replace": "{ ...scope, ...range, from: '' }"
+  },
+  {
+   "name": "rt-own",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": " && nothingOwn && !holdsUnsent;",
+   "replace": " && !holdsUnsent;"
+  },
+  {
+   "name": "rt-today",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "showsToday && range.from < today && nothingOwn",
+   "replace": "showsToday && nothingOwn"
+  },
+  {
+   "name": "rt-open",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "shownRows.length === 0 && !(tab === 'all' && openRow);",
+   "replace": "shownRows.length === 0;"
+  },
+  {
+   "name": "rt-quiet",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "quietWhenEmpty={showsToday && !storeListAlone}",
+   "replace": "quietWhenEmpty={showsToday}"
+  },
+  {
+   "name": "rt-heading",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "!showsToday || (online && storeListAlone) ? null",
+   "replace": "!showsToday ? null"
+  },
+  {
+   "name": "rt-offline",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "(online && storeListAlone)",
+   "replace": "storeListAlone"
+  },
+  {
+   "name": "rt-date",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "`${day.format(at)} ${time}`",
+   "replace": "time"
+  },
+  {
+   "name": "rt-year",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": ", month: 'short', year: 'numeric' }",
+   "replace": ", month: 'short' }"
+  },
+  {
+   "name": "rt-locale",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "new Intl.DateTimeFormat(ctx.locale, { weekday",
+   "replace": "new Intl.DateTimeFormat('en-GB', { weekday"
+  }
+ ]
+}

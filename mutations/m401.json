@@ -1,0 +1,22 @@
+{
+ "kind": "app",
+ "sha": "8d71707bf728b1967ca1cdebc07e5c27a9d3f5be",
+ "tests": [
+  "apps/expo/tests/register-open-keypad.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "lc-shrink",
+   "file": "apps/expo/components/register.tsx",
+   "find": "testID=\"open-register-scroll\" style={{ flexGrow: 0, flexShrink: 1 }}",
+   "replace": "testID=\"open-register-scroll\" style={{ flexGrow: 0, flexShrink: 0 }}"
+  },
+  {
+   "name": "lc-grow",
+   "file": "apps/expo/components/register.tsx",
+   "find": "testID=\"open-register-scroll\" style={{ flexGrow: 0, flexShrink: 1 }}",
+   "replace": "testID=\"open-register-scroll\" style={{ flexGrow: 1, flexShrink: 1 }}"
+  }
+ ]
+}

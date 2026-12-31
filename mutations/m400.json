@@ -1,0 +1,46 @@
+{
+ "kind": "app",
+ "sha": "a8d6cb786ffd7e6ca0e1e0aa84e3693d451401d9",
+ "tests": [
+  "apps/expo/lib/coupons.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cw-transient",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": "{ refusal: COUPON_CHECK_FAILED, transient: true };",
+   "replace": "{ refusal: COUPON_CHECK_FAILED } as { refusal: string; transient: true };"
+  },
+  {
+   "name": "cw-server",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": "response.status >= 500 || ",
+   "replace": ""
+  },
+  {
+   "name": "cw-401",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": "response.status === 401 || ",
+   "replace": ""
+  },
+  {
+   "name": "cw-403",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": " || response.status === 403",
+   "replace": ""
+  },
+  {
+   "name": "cw-timer",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": "if (controller.signal.aborted) return CHECK_UNANSWERED;",
+   "replace": ""
+  },
+  {
+   "name": "cw-any",
+   "file": "apps/expo/lib/coupons.ts",
+   "find": "if (controller.signal.aborted) return CHECK_UNANSWERED;",
+   "replace": "return CHECK_UNANSWERED;"
+  }
+ ]
+}
