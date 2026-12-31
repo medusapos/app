@@ -31,6 +31,7 @@ import { stripeFor } from '../tally-order-create/terminal-legs'
 import { possibleRepayment } from './money-not-sent'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
+import { paymentsOfSale, soldWithOrder } from './sold-with'
 
 type Raw = { value: string }
 export type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
@@ -72,6 +73,9 @@ export interface RefundOrder {
   linesMoneyExactMajor: string | null
   chargeCount: number
   payments: RefundPayment[]; terminalTenderIds: string[]
+  /** The payments that paid the sale: the money a refund is priced against and paid from. `payments` is every live one. */
+  salePayments: RefundPayment[]
+  shippingAddedLater: boolean
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -82,8 +86,8 @@ const alreadyRefunded = (id: string, clientRefundId: string, refundId: string) =
 export async function loadRefundOrder(container: MedusaContainer, orderId: string): Promise<RefundOrder | null> {
   const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', fields: [
     'id', 'sales_channel_id', 'status', 'is_draft_order', 'currency_code', 'metadata', 'total', 'items.id', 'items.quantity', 'items.raw_total',
-    'items.raw_tax_total', 'items.metadata', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
-    'payment_collections.payments.id', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
+    'items.raw_tax_total', 'items.metadata', 'shipping_methods.id', 'shipping_methods.created_at', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
+    'payment_collections.payments.id', 'payment_collections.payments.created_at', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
     'payment_collections.payments.payment_session_id', 'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
     'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.detail.fulfilled_quantity', 'items.raw_unit_price',
     'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
@@ -105,19 +109,35 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     }
   }
   const tenders = tillId && Array.isArray(metadata.tally_payments) ? metadata.tally_payments as Record<string, unknown>[] : []
-  const rows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
-    .where({ order_id: orderId, state: 'recorded' }).whereNull('deleted_at').select('client_payment_id', 'payment_session_id') : []
   const live = (order.payment_collections ?? []).flatMap(collection => collection?.payments ?? []).filter((payment): payment is NonNullable<typeof payment> => !!payment && payment.canceled_at == null)
-  const payments: RefundPayment[] = live.map(payment => ({
-    id: payment.id, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
+  // The payment session tells which payments the card reader took. Only a row recorded for this order gives its payment a tender to refund.
+  const readerRows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
+    .where(row => row.where({ order_id: orderId, state: 'recorded' }).orWhereIn('payment_session_id', live.map(payment => payment.payment_session_id)))
+    .whereNull('deleted_at').select('client_payment_id', 'payment_session_id', 'order_id', 'state') : []
+  const rows = readerRows.filter(row => row.order_id === orderId && row.state === 'recorded')
+  const payments = live.map(payment => ({
+    id: payment.id, createdAt: payment.created_at as Date | string, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
     amountMinor: medusaSumMinor(decimals, [(payment.raw_amount as unknown as Raw).value]),
     capturedMinor: medusaSumMinor(decimals, (payment.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value)),
     refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)),
   }))
-  const payment = (tillId ? payments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : payments[0]) ?? null
+  const terminalTenderIds: string[] = rows.map(row => row.client_payment_id)
+  const cashRoundings = tillId ? storedCashRoundings(metadata) : []
+  const salePayments = paymentsOfSale(payments, { atTill: !!tillId, roundingMinor: cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
+    reader: readerRows.map(row => ({ tenderId: row.client_payment_id, paymentId: live.find(payment => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.id })),
+    tenders: Array.isArray(metadata.tally_payments) ? tenders.map(tender => ({ id: tender.clientPaymentId ?? tender.id, amountMinor: tender.amountMinor })) : null })
+  const payment = (tillId ? salePayments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : salePayments[0]) ?? null
+  // Medusa copies a shipping method's row to each new order version, so its lowest version is the one that added it.
+  const methods = (order.shipping_methods ?? []).filter(method => method !== null)
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const versions: { shipping_method_id: string; first: number; ofReturn: boolean }[] = methods.length ? await knex('order_shipping').where({ order_id: order.id })
+    .whereIn('shipping_method_id', methods.map(method => method.id)).whereNull('deleted_at').groupBy('shipping_method_id')
+    .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"')).min('version as first') : []
+  const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
+    versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
-    cashRoundings: tillId ? storedCashRoundings(metadata) : [],
+    cashRoundings,
     state: order.is_draft_order ? 'draft' : order.status === 'draft' || order.status === 'canceled' ? order.status : undefined,
     locationId, otherChannel,
     // The till's own payment id is clientPaymentId (order.create's payload).
@@ -131,10 +151,10 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
         fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
         grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals) }
     }),
-    ...refundMoneyMinor(decimals, payments.length ? minorToMajor(tillId ? payments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
-      (order.shipping_methods ?? []).map(method => (method?.raw_total as unknown as Raw).value),
+    ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
+      soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
-    payment, payments, terminalTenderIds: rows.map(row => row.client_payment_id),
+    payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length,
   }
 }
 
@@ -237,12 +257,13 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     if (options.writeBaselines && baselines.length) await knex('order').where({ id: order.id }).update({ metadata: knex.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb),
       '{tally_refund_baselines}', coalesce(metadata->'tally_refund_baselines', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify(baselines)]) })
   }
-  const funding = current.tillId ? current.payments : current.payments.slice(0, 1)
+  const funding = current.salePayments
   const base = funding.reduce((sum, part) => sum + (current.tillId && part.providerId === SYSTEM_PROVIDER_ID ? part.amountMinor : part.capturedMinor), 0)
   const pending = earlier.flatMap(entry => rowPlan(entry, current)).filter(entry => !entry.refundId)
   let outsideRefundsMinor = 0
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
+    shippingAddedLater: current.shippingAddedLater,
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,
     decimals: current.decimals,
@@ -280,7 +301,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
   if (current.tillId) {
     const system = current.payment
-    if (payload.destination === 'cash' && current.payments.some(part => part.terminalClientPaymentId) && price.totalMinor > (system ? system.amountMinor - system.refundedMinor : 0)
+    if (payload.destination === 'cash' && current.salePayments.some(part => part.terminalClientPaymentId) && price.totalMinor > (system ? system.amountMinor - system.refundedMinor : 0)
       - pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)) return { ok: false, code: 'order_state', message: 'Refund the card part to the card.', data: { reason: 'card_part_to_card' } }
     const tenders = current.tenders.map(tender => {
       if (tender.capMinor === undefined) return tender
@@ -293,7 +314,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })
     if (placement.ok === false) return { ok: false, code: placement.error.code, message: placement.error.message, data: placement.error.data }
     if (!terminalEntriesUnchanged(split.refunds, placement.refunds, current.terminalTenderIds)) return { ok: false, code: 'order_state', message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } }
-    try { medusa_refunds = planMoney({ ...current, split: split.refunds, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }
+    try { medusa_refunds = planMoney({ ...current, payments: current.salePayments, split: split.refunds, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }
     catch (error) { return { ok: false, code: 'order_state', message: error.message, data: { reason: 'card_payment_missing' } } }
     refunds = placement.refunds
     byMethod = placement.byMethod
@@ -404,7 +425,7 @@ export const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row
 const resumePayments = (row: RefundRow, order: RefundOrder) => row.status === 'applied' ? [] :
   order.payments.filter(payment => payment.terminalClientPaymentId &&
     rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId))
-const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
+const refusedPayment = (order: RefundOrder) => order.salePayments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
   (order.tillId || !isStripeFamilyProvider(part.providerId)))
 
 // Never tell an operator to pay again in Admin if the refund was paid or its money step started.
