@@ -8,10 +8,12 @@ import { billingAddress, billingChanged, billingCountryValid, billingFields, has
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_LOAD_FORBIDDEN, BILLING_NOT_SAVED, BILLING_SAVE_FORBIDDEN, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { EMAIL_SHAPE } from '../lib/email-shape';
+import { LIMIT_MESSAGE } from '../lib/limited-fetch';
 import { foldText as fold } from '../lib/search-words';
 import { useNetworkOnline } from '../lib/use-network-online';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
+export const CUSTOMER_SAVE_UNANSWERED = "The store didn't answer in time, so this may already be saved. Save again to check.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
 /** TallyUI's own words for a refused customer search (`customers.error_forbidden`). */
 export const CUSTOMER_SAVE_FORBIDDEN = "Your account isn't allowed to do this on this store. Ask the store owner.";
@@ -25,6 +27,7 @@ export function isCustomerEmailTaken(error: unknown): boolean {
 
 /** A 403: the session is good, but the account's role doesn't allow it, so trying again can't work. */
 const isForbidden = (error: unknown) => error instanceof ConnectorUnauthorizedError && error.code === 'forbidden';
+const isUnanswered = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' && error.message === LIMIT_MESSAGE;
 
 type Addresses = { billing?: CustomerAddress; shipping?: CustomerAddress };
 /** Shipping starts as "Same as billing" when there is none stored or its six fields match billing's. */
@@ -46,7 +49,8 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   defaultCountry?: string;
   taxIds?: CustomerFormProps['taxIds'];
   customer: Customer | null;
-  save: (values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined) => Promise<void>;
+  /** `unanswered`: the values of this form's earlier Saves that the store may hold, as nobody knows how they ended. Left out when none. */
+  save: (values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined, unanswered?: CustomerFormValues[]) => Promise<void>;
   onUnauthorized: () => void;
   /** Reads the stored billing and shipping addresses of `customer`; used only when `customer` is not null. */
   loadAddresses?: () => Promise<Addresses>;
@@ -125,6 +129,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     wasOnline.current = online;
     if (returned && billingStatus === 'failed' && !addressesRefused.current) setAddressAttempt((previous) => previous + 1);
   }, [online]);
+  const unanswered = useRef<({ values: CustomerFormValues } & Addresses)[]>([]);
   async function submit() {
     if (saving || !countryValid || !shippingCountryValid) return;
     if (!EMAIL_SHAPE.test(values.email.trim())) {
@@ -133,25 +138,32 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     }
     setSaving(true);
     setMessage(null);
+    const sent: typeof unanswered.current[number] = { values };
     try {
       const namesBase = { ...(values.firstName.trim() ? { firstName: values.firstName.trim() } : {}),
         ...(values.lastName.trim() ? { lastName: values.lastName.trim() } : {}) };
       const billingWrite = customer ? billingStatus === 'ready' && billingChanged(fields, stored) : hasBilling(fields);
       const billingValue = billingAddress(fields, stored ?? namesBase);
       // Same as billing: with no stored shipping the billing address stands for both; otherwise shipping follows billing.
-      const shipping = billingStatus !== 'ready' ? undefined
+      sent.shipping = billingStatus !== 'ready' ? undefined
+        : unanswered.current.some((earlier) => earlier.shipping) && (storedShipping || hasBilling(sameAsBilling ? fields : shippingFields))
+          ? sameAsBilling ? billingValue : billingAddress(shippingFields, storedShipping ?? namesBase)
         : sameAsBilling ? (storedShipping && (billingWrite || billingChanged(fields, storedShipping)) ? billingValue : undefined)
           : (customer ? billingChanged(shippingFields, storedShipping) : hasBilling(shippingFields))
             ? billingAddress(shippingFields, storedShipping ?? namesBase) : undefined;
-      await save(values, billingWrite ? billingValue : undefined, shipping);
+      sent.billing = billingWrite || (unanswered.current.some((earlier) => earlier.billing) && (stored || hasBilling(fields))) ? billingValue : undefined;
+      await save(values, sent.billing, sent.shipping, ...(unanswered.current.length ? [unanswered.current.map((earlier) => earlier.values)] : []));
     } catch (error) {
+      const cause = error instanceof BillingNotSavedError ? error.cause : error;
+      if (cause instanceof CustomerServiceError && cause.code === 'network') unanswered.current.push(sent);
       if (error instanceof BillingNotSavedError) {
-        setMessage(isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
+        setMessage(isUnanswered(error.cause) ? CUSTOMER_SAVE_UNANSWERED : isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
         if (error.cause instanceof ConnectorUnauthorizedError && error.cause.code === 'unauthorized') onUnauthorized();
       } else if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
       else if (isForbidden(error)) setMessage(CUSTOMER_SAVE_FORBIDDEN);
       else if (isCustomerEmailTaken(error)) setEmailError(CUSTOMER_EMAIL_TAKEN);
       else if (error instanceof CustomerServiceError && error.code === 'invalid') setMessage(error.message);
+      else if (isUnanswered(error)) setMessage(CUSTOMER_SAVE_UNANSWERED);
       else if (error instanceof CustomerServiceError && error.code === 'network') setMessage(NETWORK_ERROR_TEXT);
       else setMessage(CUSTOMER_SAVE_FAILED);
     } finally {

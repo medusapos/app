@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { limitFetch, READ_LIMIT_MS, readFetch } from './limited-fetch';
+import { LIMIT_MESSAGE, limitFetch, READ_LIMIT_MS, readFetch } from './limited-fetch';
 
 const url = 'https://store.test/admin/orders';
-const lateText = 'The store did not answer in time.';
 const unhandled = vi.fn();
 beforeEach(() => { vi.useFakeTimers(); process.on('unhandledRejection', unhandled); });
 afterEach(() => {
@@ -32,7 +31,7 @@ it('L1: a fetch that never settles and ignores its signal rejects at 30 seconds,
   await vi.advanceTimersByTimeAsync(29_900);
   expect(seen.value).toBe('waiting');
   await vi.advanceTimersByTimeAsync(100);
-  expect(seen.value).toEqual(new Error(lateText));
+  expect(seen.value).toEqual(new Error(LIMIT_MESSAGE));
 });
 
 it("L2: the limit aborts the request's signal and leaves the caller's alone", async () => {
@@ -54,7 +53,7 @@ it('L3: a body that never ends rejects at 30 seconds from the call', async () =>
   await vi.advanceTimersByTimeAsync(29_900);
   expect(seen.value).toBe('waiting');
   await vi.advanceTimersByTimeAsync(100);
-  expect(seen.value).toEqual(new Error(lateText));
+  expect(seen.value).toEqual(new Error(LIMIT_MESSAGE));
 });
 
 it.each(['before the call', 'before the headers', 'after the headers'])("L4: the caller's abort %s ends the request at once", async (when) => {
