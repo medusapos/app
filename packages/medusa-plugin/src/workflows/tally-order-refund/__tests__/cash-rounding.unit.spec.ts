@@ -1,4 +1,5 @@
-import { placeRounding, refundRoundingRefusal, storedCashRoundings } from '../cash-rounding'
+import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders } from '../cash-rounding'
+import { terminalEntriesUnchanged } from '../money-plan'
 import type { SplitEntry } from '../split'
 
 describe('storedCashRoundings', () => {
@@ -71,12 +72,12 @@ describe('placeRounding', () => {
 
   it.each([{ refunds: [], minor: -2 }, { refunds: [cash(2)], minor: -3 }])('refuses unpayable $minor on $refunds', ({ refunds, minor }) => {
     expect(place(refunds, minor)).toEqual({ ok: false, error: { code: 'order_state',
-      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+      message: ROUNDING_UNPAYABLE_MESSAGE, data: { reason: 'cash_rounding_unpayable' } } })
   })
 
   it('refuses when the whole split is one minor unit short', () => {
     expect(place([{ ...card, totalMinor: 5 }, cash(4, 'o:cash')], -10)).toEqual({ ok: false, error: { code: 'order_state',
-      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+      message: ROUNDING_UNPAYABLE_MESSAGE, data: { reason: 'cash_rounding_unpayable' } } })
   })
 
   it('keeps the original placement when a later rounding covers the earlier shortfall', () => {
@@ -123,14 +124,14 @@ describe('placeRounding', () => {
   it('refuses mixed-sign roundings when the whole split is smaller than the net (#772)', () => {
     const refunds = [{ ...card, totalMinor: 3 }, cash(3, 'o:cash')]
     expect(placeRounding({ orderId: 'o', refunds, roundings: [negative, positive], roundingMinor: -7 }))
-      .toEqual({ ok: false, error: { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
+      .toEqual({ ok: false, error: { code: 'order_state', message: ROUNDING_UNPAYABLE_MESSAGE,
         data: { reason: 'cash_rounding_unpayable' } } })
   })
 
   it('the spread takes nothing from an entry at or below zero (#773)', () => {
     const refunds = [{ ...card, totalMinor: 3 }, { paymentId: 'gift1', method: 'gift', totalMinor: 3 }, cash(-1, 'x')]
     expect(placeRounding({ orderId: 'o', refunds, roundings: [{ paymentId: 'missing', minor: -4 }], roundingMinor: -4 }))
-      .toEqual({ ok: false, error: { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
+      .toEqual({ ok: false, error: { code: 'order_state', message: ROUNDING_UNPAYABLE_MESSAGE,
         data: { reason: 'cash_rounding_unpayable' } } })
   })
 
@@ -173,7 +174,7 @@ describe('placeRounding', () => {
     { name: 'M9: too little beside the reader entry', refunds: [reader(998), cash(2, 'o:cash')] },
   ])('refuses a negative rounding that only a reader entry could carry - $name', ({ refunds }) => {
     expect(placeWithReaders(refunds, [onReader])).toEqual({ ok: false, error: { code: 'order_state',
-      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+      message: ROUNDING_UNPAYABLE_MESSAGE, data: { reason: 'cash_rounding_unpayable' } } })
   })
 
   it('places zero by copying every entry unchanged and summing the methods', () => {
@@ -184,5 +185,49 @@ describe('placeRounding', () => {
       expect(result.refunds).not.toBe(refunds)
       result.refunds.forEach((entry, index) => expect(entry).not.toBe(refunds[index]))
     }
+  })
+})
+
+describe('takeRoundingFromReaders', () => {
+  const readers = ['reader1', 'reader2']
+  const reader = (totalMinor: number, paymentId = 'reader1') => ({ paymentId, method: 'external', totalMinor })
+  const rest = (totalMinor: number) => ({ paymentId: 'o:cash', method: 'cash', totalMinor })
+  const take = (refunds: SplitEntry[], roundingMinor = -4, systemLeftMinor = 4) =>
+    takeRoundingFromReaders({ orderId: 'o', refunds, roundingMinor, terminalTenderIds: readers, systemLeftMinor })
+
+  it('says what the cashier can do when the rounding cannot be settled', () => {
+    expect(ROUNDING_UNPAYABLE_MESSAGE).toBe("The till can't settle this sale's cash rounding with this refund. Refund it in Medusa Admin.")
+  })
+
+  it.each([
+    { name: 'A1: shipping kept', refunds: [reader(2000)], taken: [reader(1996), rest(4)], placed: [reader(1996)], external: 1996 },
+    { name: 'A2: an amount deducted', refunds: [reader(1904)], taken: [reader(1900), rest(4)], placed: [reader(1900)], external: 1900 },
+    { name: 'A4: half of the rest is reached', refunds: [reader(998), rest(2)], taken: [reader(996), rest(4)], placed: [reader(996)], external: 996 },
+    { name: 'A8: two readers', refunds: [reader(1500), reader(404, 'reader2')], taken: [reader(1500), reader(400, 'reader2'), rest(4)],
+      placed: [reader(1500), reader(400, 'reader2')], external: 1900 },
+    { name: 'A9: the last reader entry holds less', refunds: [reader(1500), reader(3, 'reader2')], taken: [reader(1499), rest(4)], placed: [reader(1499)], external: 1499 },
+  ])('takes what is missing off the readers - $name', ({ refunds, taken, placed, external }) => {
+    const before = refunds.map(entry => ({ ...entry })), sum = (entries: SplitEntry[]) => entries.reduce((total, entry) => total + entry.totalMinor, 0)
+    const result = take(refunds)!
+    expect(result).toEqual(taken)
+    expect(sum(result)).toBe(sum(before))
+    expect(refunds).toEqual(before)
+    const placement = placeRounding({ orderId: 'o', refunds: result, roundings: [{ paymentId: 'reader1', minor: -4 }], roundingMinor: -4, terminalTenderIds: readers })
+    expect(placement).toEqual({ ok: true, refunds: placed, byMethod: { external } })
+    expect(placement.ok && terminalEntriesUnchanged(result, placement.refunds, readers)).toBe(true)
+  })
+
+  it.each([
+    { name: 'A5: cash took part of the rest', refunds: [reader(1000), rest(2)], minor: -4, left: 2 },
+    { name: 'A6: cash took all of the rest', refunds: [reader(2000)], minor: -4, left: 0 },
+    { name: 'A7: the rest carries it', refunds: [reader(2000), rest(4)], minor: -4, left: 4 },
+    { name: 'A10: a hand-typed card carries it', refunds: [reader(1000), { paymentId: 'typed1', method: 'card', totalMinor: 4 }], minor: -4, left: 4 },
+    { name: 'A11: a positive rounding', refunds: [reader(2000)], minor: 4, left: 4 },
+    { name: 'A12: no rounding', refunds: [reader(2000)], minor: 0, left: 4 },
+    { name: 'A13: a pending refund holds 1 of the rest', refunds: [reader(2000)], minor: -4, left: 3 },
+    { name: 'A14: no system payment', refunds: [reader(2000)], minor: -4, left: 0 },
+    { name: 'the readers hold less than is missing', refunds: [reader(1), reader(2, 'reader2')], minor: -4, left: 4 },
+  ])('does not apply - $name', ({ refunds, minor, left }) => {
+    expect(take(refunds, minor, left)).toBeNull()
   })
 })

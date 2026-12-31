@@ -6,6 +6,7 @@ import type { SplitEntry } from './split'
 export type CashRounding = { paymentId: string; minor: number }
 // Local payload type until TallyUI#1530 adds the field.
 export type RefundPayloadWithRounding = OrderRefundPayload & { cashRoundingMinor?: number }
+export const ROUNDING_UNPAYABLE_MESSAGE = "The till can't settle this sale's cash rounding with this refund. Refund it in Medusa Admin."
 
 /** Reads a complete list of sale roundings so malformed metadata cannot authorize a partial handback. */
 export function storedCashRoundings(metadata: unknown): CashRounding[] {
@@ -46,7 +47,7 @@ export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; r
     if (input.roundingMinor === 0) break
     const fallback = attempt !== 'preferred'
     if (fallback) refunds = input.refunds.map(entry => ({ ...entry }))
-    const error: RefundRefusal = { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
+    const error: RefundRefusal = { code: 'order_state', message: ROUNDING_UNPAYABLE_MESSAGE,
       data: { reason: 'cash_rounding_unpayable' } }
     const roundings = attempt === 'nonnegative-first'
       ? [...input.roundings.filter(entry => entry.minor >= 0), ...input.roundings.filter(entry => entry.minor < 0)]
@@ -84,4 +85,26 @@ export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; r
   const byMethod: Record<string, number> = Object.create(null)
   for (const entry of refunds) byMethod[entry.method] = (byMethod[entry.method] ?? 0) + entry.totalMinor
   return { ok: true, refunds, byMethod: { ...byMethod } }
+}
+
+/** Moves the cents only a card reader could carry to the order's own payment, the last reader first. Null when it doesn't apply.
+ * The system payment holds the written-off cents, so the reader gives that much less. */
+export function takeRoundingFromReaders(input: { orderId: string; refunds: SplitEntry[]; roundingMinor: number; terminalTenderIds: string[]; systemLeftMinor: number }): SplitEntry[] | null {
+  const { roundingMinor, systemLeftMinor } = input
+  const refunds = input.refunds.map(entry => ({ ...entry }))
+  const readers = refunds.filter(entry => input.terminalTenderIds.includes(entry.paymentId))
+  const sum = (entries: SplitEntry[]) => entries.reduce((total, entry) => total + entry.totalMinor, 0)
+  const need = -roundingMinor - (sum(refunds) - sum(readers))
+  if (roundingMinor >= 0 || need <= 0 || systemLeftMinor < -roundingMinor || sum(readers) < need) return null
+  let rest = need
+  for (const entry of readers.reverse()) {
+    const take = Math.min(entry.totalMinor, rest)
+    entry.totalMinor -= take
+    rest -= take
+  }
+  const paymentId = `${input.orderId}:cash`
+  const cash = refunds.find(entry => entry.paymentId === paymentId && entry.method === 'cash')
+  if (cash) cash.totalMinor += need
+  else refunds.push({ paymentId, method: 'cash', totalMinor: need })
+  return refunds.filter(entry => entry.totalMinor !== 0)
 }
