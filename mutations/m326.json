@@ -1,0 +1,66 @@
+{
+ "kind": "app",
+ "sha": "a1b621546554b016c323bd332a3aec2402b41302",
+ "tests": [
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/tests/earlier-closures.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sv-answer-dropped",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (saved?.corrections?.length) void 0;"
+  },
+  {
+   "name": "sv-nothing-merged",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);\n        else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1));",
+   "replace": ""
+  },
+  {
+   "name": "sv-no-raise",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1));",
+   "replace": ""
+  },
+  {
+   "name": "sv-raise-zero",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1));",
+   "replace": "else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 0));"
+  },
+  {
+   "name": "sv-raise-two",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1));",
+   "replace": "else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 2));"
+  },
+  {
+   "name": "sv-always-raise",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (Math.random() > 2) mergeClosure(saved!);"
+  },
+  {
+   "name": "sv-count-only",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (saved?.corrections?.length) mergeClosure({ ...saved, corrections: undefined });"
+  },
+  {
+   "name": "sv-no-refetch",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "return state.refetch();\n      }}",
+   "replace": "return Promise.resolve();\n      }}"
+  },
+  {
+   "name": "sv-read-not-merged",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "useEffect(() => mergeClosure(state.closure), [state.closure, mergeClosure]);",
+   "replace": ""
+  }
+ ]
+}

@@ -1,0 +1,147 @@
+{
+ "kind": "app",
+ "sha": "a1b621546554b016c323bd332a3aec2402b41302",
+ "tests": [
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/lib/closure-stats.test.ts",
+  "apps/expo/lib/closure-history.test.ts",
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/closures-stats.test.tsx",
+  "apps/expo/tests/earlier-closures.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rf-filed-everywhere",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "const settled = corrections?.length ? settledOf(",
+   "replace": "const settled = corrections && corrections.length > 99 ? settledOf("
+  },
+  {
+   "name": "rf-shorter-list",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "return b.length > a.length ? b : a;",
+   "replace": "return b.length > 0 ? b : a;"
+  },
+  {
+   "name": "rf-csv-filed",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "return { ...row, ...settledFigures(row, corrections) };",
+   "replace": "return { ...row };"
+  },
+  {
+   "name": "rf-uncounted-expected",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "const expectedMinor = Object.keys(counted).reduce(",
+   "replace": "const expectedMinor = Object.keys(expected).reduce("
+  },
+  {
+   "name": "rf-till-basis",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "expected: entry.expected ?? entry.tillExpected }, entry.corrections",
+   "replace": "expected: entry.tillExpected ?? entry.expected }, entry.corrections"
+  },
+  {
+   "name": "rf-no-basis",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "expected: entry.expected ?? entry.tillExpected }, entry.corrections",
+   "replace": "expected: entry.expected }, entry.corrections"
+  },
+  {
+   "name": "rf-csv-store-filed",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "const closure = settledClosure(found.closure, entry.corrections);",
+   "replace": "const closure = found.closure;"
+  },
+  {
+   "name": "rf-own-row-filed",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "const tableRow = closureTableRow(row, registerNames, cashierNames, ownCorrections(row));",
+   "replace": "const tableRow = closureTableRow(row, registerNames, cashierNames);"
+  },
+  {
+   "name": "rf-own-csv-filed",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "({ ...settledClosure(row, ownCorrections(row)), corrections_count",
+   "replace": "({ ...row, corrections_count"
+  },
+  {
+   "name": "rf-cards-own-filed",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "local: closures, ownCorrections });",
+   "replace": "local: closures });"
+  },
+  {
+   "name": "rf-late-answer",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[id, newerCorrections(current[id], list)]",
+   "replace": "[id, list]"
+  },
+  {
+   "name": "rf-panel-silent",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "closure.corrections ? { [closure.id]: closure.corrections } : {}",
+   "replace": "{}"
+  },
+  {
+   "name": "rf-cards-store-panel",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "row.corrections, corrections[row.closureId]) })) : [];",
+   "replace": "row.corrections) })) : [];"
+  },
+  {
+   "name": "rf-row-store-panel",
+   "file": "apps/expo/components/earlier-closures.tsx",
+   "find": "entry.corrections,\n          corrections?.[entry.closureId]) }",
+   "replace": "entry.corrections) }"
+  },
+  {
+   "name": "rf-hidden-silent",
+   "file": "apps/expo/components/earlier-closures.tsx",
+   "find": "row.corrections ? [[row.closureId, row.corrections]] : []",
+   "replace": "row.corrections && row.corrections.length > 99 ? [[row.closureId, row.corrections]] : []"
+  },
+  {
+   "name": "rf-cash-own-filed",
+   "file": "apps/expo/lib/closure-stats.ts",
+   "find": "(settledFigures(row, corrections) ?? row).expected.cash",
+   "replace": "row.expected.cash"
+  },
+  {
+   "name": "rf-cash-store-filed",
+   "file": "apps/expo/lib/closure-stats.ts",
+   "find": "const expected = settledHistoryFigures(entry)?.expected ?? entry.expected",
+   "replace": "const expected = entry.expected"
+  },
+  {
+   "name": "rf-unreadable-throws",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "catch { /* Unreadable: as if the store sent none. */ }",
+   "replace": "catch (error) { throw error; }"
+  },
+  {
+   "name": "rf-incomplete-applied",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "return counts.some((count) => count !== undefined && count > list.length) ? [] : list;",
+   "replace": "return list;"
+  },
+  {
+   "name": "rf-cards-count-ignored",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[row.correctionsCount, correctionCounts[row.closureId]], row.corrections",
+   "replace": "[], row.corrections"
+  },
+  {
+   "name": "rf-own-count-ignored",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[row.corrections_count, correctionCounts[storeId]], corrections[storeId]",
+   "replace": "[], corrections[storeId]"
+  },
+  {
+   "name": "rf-row-count-ignored",
+   "file": "apps/expo/components/earlier-closures.tsx",
+   "find": "completeCorrections([entry.correctionsCount, count], entry.corrections",
+   "replace": "completeCorrections([], entry.corrections"
+  }
+ ]
+}
