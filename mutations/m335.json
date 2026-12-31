@@ -1,0 +1,22 @@
+{
+ "kind": "app",
+ "sha": "d3a01da28d15eaeac64fdc77b0a4afcb5b32a8cd",
+ "tests": [
+  "apps/expo/tests/closures-tabs.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "oe-list-drops",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;",
+   "replace": "return Object.fromEntries(Object.entries(answers).flatMap(([id, f]) => f.expected && f.counted ? [[id, f]] : []));"
+  },
+  {
+   "name": "oe-half-kept",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "expected && counted\n      && JSON",
+   "replace": "JSON"
+  }
+ ]
+}
