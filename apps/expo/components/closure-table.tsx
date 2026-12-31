@@ -102,9 +102,10 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
       </TableCell> : null}
     </>;
     const recount = onRecount && recountable?.(row.id) ? onRecount : undefined;
-    if (recountColumn || recount) return <TableRow key={row.id} testID={id} className="items-center">
+    // As v2: on a phone (no recount column) the whole row opens the closure, and Recount is in its panel.
+    if (recountColumn) return <TableRow key={row.id} testID={id} className="items-center">
       {pressable(row, cells, 'min-w-0 flex-1 flex-row items-center')}
-      <TableCell className={phone ? 'flex-none' : columns.recount}>
+      <TableCell className={columns.recount}>
         {recount ? <Pressable testID={`${id}-recount`} accessibilityRole="button" accessibilityLabel={`Recount closure #${row.number}`}
           className="min-h-11 justify-center" onPress={() => recount(row.id)}><Text className="text-foreground">Recount…</Text></Pressable> : null}
       </TableCell>
