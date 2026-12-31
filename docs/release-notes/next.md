@@ -47,6 +47,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Adding an address to a customer puts the cursor in its first line.** A delivery address that starts as "Same as billing" has no fields yet, so the cursor stays where it was.
 - **A saved button can keep the order the products are in.** Save as button has a row for it, off by default; pressing the button then sorts the grid that way.
 - **A coupon whose campaign has ended is refused with "This coupon has expired."** Before, it said the coupon isn't active right now. Needs the plugin version after 0.9.0.
+- **The register list says which register is open.** Before a till has a register, each row now shows whether it is open, being counted or closed, with the number of its last closure. Without a connection it still says "Not opened".
 - **The register strip in Reports names a pay-in and a pay-out by their reason** when there are one or two, and shows late refunds in their own part.
 - **The customer filter in Orders opens with Guest and your customers.** On a till whose orders name no customer yet, it said "No results found." until something was typed.
 - **Quick discount keys stand from the smallest to the largest**, and a percentage that is already on another key is refused with a message.

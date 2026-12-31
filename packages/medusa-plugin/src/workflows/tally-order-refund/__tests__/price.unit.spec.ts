@@ -130,6 +130,8 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
     const failed = { ...base, lines: [{ ...line, quantity: 1, netMinor: 840, taxMinor: 160 }], linesMoneyMinor: 1000, shippingMinor: 0,
       paidMinor: 0, refundableMoneyMinor: 0, paidLater: true, cardPaymentsFailed: true }
     const free = { orderLineId: 'ordli_free', quantity: 1, restock: true }
+    const oneUnitQuote = request({ lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true }], totalMinor: 0 })
+    const inAdmin = refused('This order was paid in Medusa Admin after the sale. Refund it there.')
 
     it.each<[string, Partial<PriceRefundInput>, PriceRefundInput['request'], unknown]>([
       ['F1: one unit', {}, oneUnit, cardFailed],
@@ -148,6 +150,16 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
         request({ lines: [free] }), { ok: true, totalMinor: 0, lines: [{ ...free, netMinor: 0, taxMinor: 0 }] }],
     ])('%s', (_name, input, asked, answer) => {
       expect(priceRefund({ ...failed, ...input, request: asked })).toEqual(answer)
+    })
+
+    // #2253: a cancelled payment is not one of the sale's own any more, so the money figures are null.
+    it.each<[string, Partial<PriceRefundInput>, unknown]>([
+      ['K1: the failed card payment was cancelled', { cardPaymentsFailed: true }, cardFailed],
+      ['K2: no card payment failed', { cardPaymentsFailed: false }, inAdmin],
+      ['K2b: nothing is known about card payments', {}, inAdmin],
+      ['K3: the failed card payment was cancelled, no later money', { cardPaymentsFailed: true, paidLater: false }, today],
+    ])('no own payment, %s', (_name, input, answer) => {
+      for (const asked of [oneUnitQuote, oneUnit]) expect(priceRefund({ ...unpaid, paidLater: true, ...input, request: asked })).toEqual(answer)
     })
   })
 })
