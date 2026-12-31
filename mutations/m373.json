@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "a2bd8edc455ef349d927b02192d8a88dbff1eb6a",
+ "tests": [
+  "apps/expo/lib/use-wedge-scan.test.ts",
+  "apps/expo/tests/settings-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "kc-handled",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "Math.max(Math.min(gap, handled - last.handled), gap - KEY_TIME_STEP_MS)",
+   "replace": "Math.max(gap, handled - last.handled < 0 ? 0 : gap)"
+  },
+  {
+   "name": "kc-floor",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "Math.max(Math.min(gap, handled - last.handled), gap - KEY_TIME_STEP_MS)",
+   "replace": "Math.min(gap, handled - last.handled)"
+  },
+  {
+   "name": "kc-back",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "const given = gap >= WEDGE_END_OF_SCAN_MS ? made : last.given + counted;",
+   "replace": "const given = gap === Infinity ? made : last.given + counted;"
+  },
+  {
+   "name": "kc-listener",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "const timeMs = keyClock(event);",
+   "replace": "const timeMs = keyTimeMs(event);"
+  },
+  {
+   "name": "kc-field",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "timeMs: keyClock.current(event.nativeEvent)",
+   "replace": "timeMs: keyTimeMs(event.nativeEvent)"
+  },
+  {
+   "name": "kc-settings",
+   "file": "apps/expo/components/settings-screen.tsx",
+   "find": "if (!event.repeat) recordKey(event.key, keyClock(event));",
+   "replace": "if (!event.repeat) recordKey(event.key, event.timeStamp + Date.now() - performance.now());"
+  },
+  {
+   "name": "kc-long",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "Math.min(gap, handled - last.handled)",
+   "replace": "Math.max(gap, handled - last.handled)"
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+{
+ "kind": "app",
+ "sha": "ee287ab39b3eb8cd772cb0b410277117a01cb2bf",
+ "tests": [
+  "apps/expo/tests/last-closure-waiting.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "lw-always",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": "return lastRetryReason ? 'Waiting",
+   "replace": "return lastRetryReason !== null ? 'Waiting"
+  },
+  {
+   "name": "lw-act",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": "if (rejected > 0 || authRequired || refused) return",
+   "replace": "if (rejected > 1e9) return"
+  },
+  {
+   "name": "lw-taken",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": ": null, 'pending');",
+   "replace": ": null);"
+  },
+  {
+   "name": "lw-other",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": "!pendingIds?.has(lastClosure.id)",
+   "replace": "!pendingIds?.size"
+  },
+  {
+   "name": "lw-card",
+   "file": "apps/expo/components/register.tsx",
+   "find": "onOpenChange={setLastClosureOpen} waiting={waiting} />",
+   "replace": "onOpenChange={setLastClosureOpen} />"
+  },
+  {
+   "name": "lw-panel",
+   "file": "apps/expo/components/register.tsx",
+   "find": "notice={notice ?? undefined} waiting={waiting} />",
+   "replace": "notice={notice ?? undefined} />"
+  },
+  {
+   "name": "lw-auth",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": "rejected > 0 || authRequired || refused",
+   "replace": "rejected > 0 || refused"
+  },
+  {
+   "name": "lw-refused",
+   "file": "apps/expo/lib/use-applied-closures.ts",
+   "find": "rejected > 0 || authRequired || refused",
+   "replace": "rejected > 0 || authRequired"
+  }
+ ]
+}
