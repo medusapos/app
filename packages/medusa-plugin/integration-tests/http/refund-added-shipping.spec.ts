@@ -387,7 +387,7 @@ medusaIntegrationTestRunner({
     it('P16: a sale is refunded when the customer paid more than the order now costs', async () => {
       const sale = await sell(), { product: { lines: [{ orderLineId: id }] } } = await addProduct(sale)
       await admin('order-edits', { order_id: sale.orderId })
-      await admin(`order-edits/${sale.orderId}/items/item/${id}`, { quantity: 1, unit_price: 5 })
+      await admin(`order-edits/${sale.orderId}/items/item/${id}`, { quantity: 1, unit_price: 3 }) // it was added at 5
       await admin(`order-edits/${sale.orderId}/confirm`)
       const over = await owes(sale)
       expect(over).toBeLessThan(-1)
