@@ -555,6 +555,24 @@ describe('SettingsScreen', () => {
     });
   });
 
+  it('C3 the scanner test counts a scan whose key times come in steps of 17 ms', async () => {
+    params.section = 'scanner';
+    await mount();
+    vi.useFakeTimers();
+    const code = '2000000000011';
+    vi.advanceTimersByTime(27 - performance.now() % 17); // starts inside a step, so one gap reads 34 ms
+    act(() => {
+      for (const key of code) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true });
+        Object.defineProperty(event, 'timeStamp', { value: Math.floor(performance.now() / 17) * 17 });
+        document.body.dispatchEvent(event);
+        vi.advanceTimersByTime(18);
+      }
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId<HTMLInputElement>('settings-scanner-test-code').value).toBe(code);
+  });
+
   it('B2 a two-character prefix is refused and not saved', async () => {
     params.section = 'scanner';
     await mount();

@@ -19,6 +19,7 @@ const cardFailed = "This sale's card payment failed. If the customer paid anothe
 const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
 const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
 const overMoney = 'The refund is more than the money the order has left to refund.'
+const unpayable = "The till can't settle this sale's cash rounding with this refund. Refund it in Medusa Admin."
 const overShipping = 'The shipping refunded is more than the order has left to refund.'
 type Row = Record<string, any>
 
@@ -63,7 +64,7 @@ medusaIntegrationTestRunner({
       return session
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
-     * shipping and a rounding of its first tender. */
+     * shipping and a rounding of its last tender. */
     async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
@@ -80,7 +81,7 @@ medusaIntegrationTestRunner({
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
         lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
-        ...(roundingMinor && { cashRoundings: [{ paymentId: cardMinor ? cardId : cashId, minor: roundingMinor }] }),
+        ...(roundingMinor && { cashRoundings: [{ paymentId: payments.at(-1)!.clientPaymentId, minor: roundingMinor }] }),
         display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: [{ clientLineId, amountMinor: linesMinor, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
@@ -383,6 +384,33 @@ medusaIntegrationTestRunner({
       expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: {}, units: 0, rows: [] }, 0])
     })
 
+    // Half a minor unit is the limit: 0.005 EUR, 0.5 JPY, 0.0005 KWD.
+    it.each([
+      ['eur', 0.0045, 1000], ['eur', 0.0055, drift], ['jpy', 0.4, 10], ['jpy', 0.6, drift], ['kwd', 0.0004, 10000], ['kwd', 0.0006, drift],
+    ])('P15: %s with %d still owed for the added product', async (currency, open, expected) => {
+      const sale = await sell()
+      await edit(sale, 'items')
+      await payInAdmin(sale.orderId, Number((await owes(sale) - open).toFixed(4)))
+      expect(Number(await orderPendingDifference(db(), sale.orderId))).toBeCloseTo(open, 8)
+      // The amounts stay as they are; only the number of decimals of the order's currency changes.
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: currency })
+      await ask({ ...sale, unitMinor: currency === 'jpy' ? 10 : currency === 'kwd' ? 10000 : 1000 }, 1, 0, expected)
+      const refunded = typeof expected === 'number'
+      expect(await state(sale.orderId)).toEqual({ paid: refunded ? { [sale.own]: 10 } : {}, units: refunded ? 1 : 0, rows: refunded ? ['applied'] : [] })
+    })
+
+    it('P16: a sale is refunded when the customer paid more than the order now costs', async () => {
+      const sale = await sell(), { product: { lines: [{ orderLineId: id }] } } = await addProduct(sale)
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/items/item/${id}`, { quantity: 1, unit_price: 3 }) // it was added at 5
+      await admin(`order-edits/${sale.orderId}/confirm`)
+      const over = await owes(sale)
+      expect(over).toBeLessThan(-1)
+      await ask(sale, 1, 0, 1000)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] }, 0])
+      expect(await owes(sale)).toBeCloseTo(over, 6)
+    })
+
     it('P2: the added product is refunded in Medusa Admin, also beside a sold unit', async () => {
       const sale = await sell(), { product } = await addProduct(sale)
       const refused = { code: 'order_state', data: { reason: 'product_added_later' } }
@@ -444,10 +472,10 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
     })
 
-    /** 2 × 10.02 EUR with 20.00 on the card reader; cash rounding writes off the last 0.04. */
-    async function sellWithRest() {
+    /** 2 × 10.02 EUR with 20.00 on the card reader (or as given); cash rounding writes off the last 0.04. */
+    async function sellWithRest(cardMinor = 2000, shippingMinor = 0, unitMinor = 1002) {
       await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
-      return sell(2000, 0, 1002, 2, -4)
+      return sell(cardMinor, shippingMinor, unitMinor, 2, -4)
     }
     /** The exact total and the cash rounding of each stored refund. */
     const stored = async (sale: Sale) => (await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at'))
@@ -476,6 +504,94 @@ medusaIntegrationTestRunner({
       const { error } = await ask(sale, 1, 0, 'Refund the card part to the card.', { totalMinor: 998, cashRoundingMinor: -4, destination: 'cash' })
       expect(error).toMatchObject({ code: 'order_state', data: { reason: 'card_part_to_card' } })
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10.02 })
+    })
+
+    /** The order's credit lines in whole cents; an amount under half a cent, left over from the tax sums, is nothing. */
+    const creditLineCents = async (sale: Sale) => (await db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at'))
+      .map(row => Math.round(Number(row.amount) * 100)).filter(minor => minor !== 0)
+    /** Takes back `units` with the cash rounding, less `deducted`; the reader must refund all the customer gets. */
+    async function takeBackLast(sale: Sale, units: number, readerMinor: number, deducted = 0) {
+      const { refund } = await ask(sale, units, 0, readerMinor, { totalMinor: readerMinor, cashRoundingMinor: -4, adjustmentMinor: 0 - deducted })
+      expect([refund.byMethod, refund.refunds.map((entry: Row) => entry.totalMinor)]).toEqual([{ external: readerMinor }, [readerMinor]])
+      expect(await creditLineCents(sale)).toEqual([])
+    }
+    /** The refund that takes the last units is refused and records nothing. */
+    async function refusedLast(sale: Sale, units: number, totalMinor: number, deducted = 0) {
+      const before = [await stored(sale), await state(sale.orderId)]
+      const { error } = await ask(sale, units, 0, unpayable, { totalMinor, cashRoundingMinor: -4, adjustmentMinor: 0 - deducted })
+      expect(error).toMatchObject({ code: 'order_state', data: { reason: 'cash_rounding_unpayable' } })
+      expect([await stored(sale), await state(sale.orderId)]).toEqual(before)
+    }
+
+    it('A1, A1b: every unit without the shipping, then the shipping, gives the card back what it paid', async () => {
+      const sale = await sellWithRest(2500, 504, 1000)
+      await takeBackLast(sale, 2, 1996)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 19.96, [sale.own]: 0.04 })
+      expect((await ask(sale, 0, 504, 504)).refund.byMethod).toEqual({ external: 504 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 25, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[2000, -4], [504, 0]])
+      // As for every refund of only the shipping (ADR 0026, "Medusa credit lines").
+      expect(await creditLineCents(sale)).toEqual([504])
+    })
+
+    it('A2: every unit less an amount deducted', async () => {
+      const sale = await sellWithRest()
+      await takeBackLast(sale, 2, 1900, 100)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 19, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[1904, -4]])
+    })
+
+    it('A3: one unit less an amount deducted, then the other', async () => {
+      const sale = await sellWithRest()
+      expect((await ask(sale, 1, 0, 902, { totalMinor: 902, adjustmentMinor: -100 })).refund.byMethod).toEqual({ external: 902 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 9.02 })
+      await takeBackLast(sale, 1, 998)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 19, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[902, 0], [1002, -4]])
+    })
+
+    it('A4: one unit, then the other less 2 cents, which reaches half of the rest', async () => {
+      const sale = await sellWithRest()
+      await ask(sale, 1, 0, 1002)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10.02 })
+      await takeBackLast(sale, 1, 996, 2)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 19.98, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[1002, 0], [1000, -4]])
+    })
+
+    it('A5: a unit refunded in cash took part of the rest, so the last one is refused', async () => {
+      const sale = await sellWithRest(1000)
+      await ask(sale, 1, 0, 1002, { destination: 'cash' })
+      await refusedLast(sale, 1, 998)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.02 })
+      expect(await stored(sale)).toEqual([[1002, 0]])
+    })
+
+    it('A6: goodwill in cash took the rest, so the refund of every unit is refused', async () => {
+      const sale = await sellWithRest()
+      await ask(sale, 0, 0, 4, { adjustmentMinor: 4, totalMinor: 4, destination: 'cash' })
+      // The goodwill comes off the 20.04 the units cost.
+      await refusedLast(sale, 2, 1996)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[4, 0]])
+    })
+
+    it('S1: a refund stopped before its money holds the rest, so the refund of every unit less that amount is refused', async () => {
+      const sale = await sellWithRest(), steps = require('../../.medusa/server/src/workflows/tally-order-refund/workflow')
+      const stopped = jest.spyOn(steps, 'moneyStep').mockRejectedValueOnce(new Error('interrupted'))
+      expect((await send('order.refund', { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 4,
+        lines: [], totalMinor: 4, destination: 'cash', reason: 'Goodwill', createdAt: openedAt }))).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      expect(stopped).toHaveBeenCalledTimes(1)
+      stopped.mockRestore()
+      await refusedLast(sale, 2, 1996, 4)
+      expect((await state(sale.orderId)).paid).toEqual({})
+    })
+
+    it('A7: every unit at full price takes the rounding off the rest, as before', async () => {
+      const sale = await sellWithRest()
+      await takeBackLast(sale, 2, 2000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[2004, -4]])
     })
 
     /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */
@@ -540,12 +656,14 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
     })
 
-    it('P12: an exchange begun and cancelled in Admin before the product was added keeps the refusal', async () => {
-      const sale = await sell(), { exchange } = await admin('exchanges', { order_id: sale.orderId })
-      await admin(`exchanges/${exchange.id}/inbound/items`, { items: [{ id: sale.lineId, quantity: 1 }], location_id: data.berlinId })
-      await api.delete(`/admin/exchanges/${exchange.id}/request`, { headers })
-      // Medusa keeps the row of the cancelled exchange, marked as deleted.
-      expect(await db()('order_exchange').where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
+    it.each(['exchange', 'claim'])('P12: an %s begun and cancelled in Admin before the product was added keeps the refusal', async kind => {
+      const sale = await sell(), items = [{ id: sale.lineId, quantity: 1 }]
+      const { id } = (await admin(`${kind}s`, { order_id: sale.orderId, ...(kind === 'claim' && { type: 'replace' }) }))[kind]
+      if (kind === 'claim') await admin(`claims/${id}/claim-items`, { items })
+      else await admin(`exchanges/${id}/inbound/items`, { items, location_id: data.berlinId })
+      await api.delete(`/admin/${kind}s/${id}/request`, { headers })
+      // Medusa keeps the row of the cancelled exchange or claim, marked as deleted.
+      expect(await db()(`order_${kind}`).where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
       await addProduct(sale)
       await ask(sale, 1, 0, drift)
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })

@@ -17,7 +17,7 @@ import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payloa
 import { clientTimeStageErrors } from '../client-time'
 import { refundPayloadErrors } from './payload-shape'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
-import { placeRounding, refundRoundingRefusal, storedCashRoundings, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
+import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
@@ -320,20 +320,30 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
   if (current.tillId) {
     const system = current.payment
-    if (payload.destination === 'cash' && current.salePayments.some(part => part.terminalClientPaymentId) && price.totalMinor > (system ? system.amountMinor - system.refundedMinor : 0)
-      - pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)) return { ok: false, code: 'order_state', message: 'Refund the card part to the card.', data: { reason: 'card_part_to_card' } }
+    // The system payment holds the cents cash rounding wrote off, so a reader can give that much less when they are all still there.
+    const systemLeftMinor = (system ? system.amountMinor - system.refundedMinor : 0)
+      - pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)
+    if (payload.destination === 'cash' && current.salePayments.some(part => part.terminalClientPaymentId) && price.totalMinor > systemLeftMinor) return { ok: false, code: 'order_state', message: 'Refund the card part to the card.', data: { reason: 'card_part_to_card' } }
     const tenders = current.tenders.map(tender => {
       if (tender.capMinor === undefined) return tender
       const payment = current.payments.find(part => part.terminalClientPaymentId === tender.id)
       const held = pending.reduce((sum, entry) => sum + (entry.paymentId === payment?.id ? entry.totalMinor : 0), 0)
       return { ...tender, capMinor: Math.max(0, tender.capMinor - held) }
     })
-    const split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
-      totalMinor: price.totalMinor, destination: payload.destination })
-    const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor, terminalTenderIds: current.terminalTenderIds })
+    let split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
+      totalMinor: price.totalMinor, destination: payload.destination }).refunds
+    const place = () => placeRounding({ orderId: order.id, refunds: split, roundings: current.cashRoundings, roundingMinor, terminalTenderIds: current.terminalTenderIds })
+    let placement = place()
+    if (placement.ok === false && placement.error.data?.reason === 'cash_rounding_unpayable') {
+      const taken = takeRoundingFromReaders({ orderId: order.id, refunds: split, roundingMinor, terminalTenderIds: current.terminalTenderIds, systemLeftMinor })
+      if (taken) {
+        split = taken
+        placement = place()
+      }
+    }
     if (placement.ok === false) return { ok: false, code: placement.error.code, message: placement.error.message, data: placement.error.data }
-    if (!terminalEntriesUnchanged(split.refunds, placement.refunds, current.terminalTenderIds)) return { ok: false, code: 'order_state', message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } }
-    try { medusa_refunds = planMoney({ ...current, payments: current.salePayments, split: split.refunds, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }
+    if (!terminalEntriesUnchanged(split, placement.refunds, current.terminalTenderIds)) return { ok: false, code: 'order_state', message: ROUNDING_UNPAYABLE_MESSAGE, data: { reason: 'cash_rounding_unpayable' } }
+    try { medusa_refunds = planMoney({ ...current, payments: current.salePayments, split, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }
     catch (error) { return { ok: false, code: 'order_state', message: error.message, data: { reason: 'card_payment_missing' } } }
     refunds = placement.refunds
     byMethod = placement.byMethod
