@@ -22,7 +22,7 @@ import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type Pri
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
-import { CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
+import { advisedRow, CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
 import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
@@ -599,6 +599,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
       return
     }
+    const advised = advisedRow(row, outside), stays = advised !== row
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.status === 'fulfillment') return `Fulfillment ${r.id} with units of this refund's lines was cancelled.`
@@ -609,13 +610,13 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       let message = `${kind} ${r.id} is ${status}.` + (r.partial ? " It holds only part of this refund's units." : '')
       if (kind === 'Return' && (r.deleted || r.status !== 'received') && r.hasReceipts) {
         if (!r.short) message += ' Enough units for this refund were already received on it. Do not receive them again.'
-        else if (!r.deleted && !r.partial) message += ` Receive only those still missing in Medusa. If they did not come back, do not use same: ${settleInAdmin(row, id, CHECK_PAID)}`
+        else if (!r.deleted && !r.partial) message += ` Receive only those still missing in Medusa. If they did not come back, do not use same: ${settleInAdmin(advised, id, CHECK_PAID)}`
       }
       return message
     })
     for (const line of noRoom) messages.push(`Order line ${line.orderLineId} has ${line.left} ${line.left === 1 ? 'unit' : 'units'} left.`)
     messages.push('This run moved no money and no stock.')
-    const end = `tally-ledger-resolve ${id} end <who> <reason>`, settleRest = settleInAdmin(row, id, '', true)
+    const end = stays ? 'leave this refund parked' : `run tally-ledger-resolve ${id} end <who> <reason>`, settleRest = settleInAdmin(advised, id, '', true)
     if (own && !own.deleted_at && !canceled) messages.push(`Leave this refund's return ${row.return_id} open and do not receive it.`)
     // `same` takes a return that still misses units only once they are received.
     const missing = (r: typeof outside[number]) => r.short && !r.deleted && !r.partial && r.hasReceipts
@@ -636,7 +637,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
       let alternative = false
       for (const r of outside) {
         if (r.owner) {
-          messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}.`)
+          messages.push(`If that refund already covers this refund's goods, never run resume for this one: ${end}.`)
           alternative = true
         } else if (keepOut(r)) {
           messages.push(keepOut(r))
@@ -656,7 +657,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         const command = `tally-ledger-resolve ${id} return ${r.id}`
         if (r.status === 'edit') messages.push(`If those are the goods the customer brought back, never run resume for this refund: ${settleRest} If not, use ${command} other.`)
         else if (r.status === 'fulfillment') messages.push(...(r === putBack[0] ? [`If all of this refund's units are part of another fulfillment that still stands, use ${putBack.map(({ id: other }) => `tally-ledger-resolve ${id} return ${other} other`).join(' and ')}. If not, ${settleStanding}`] : []))
-        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: run ${end}. If this refund is for different units, use ${command} other.`)
+        else if (r.owner) messages.push(`If that refund already covers this refund's goods, never run resume for this one: ${end}. If this refund is for different units, use ${command} other.`)
         else if (r.partial) messages.push(`If none of them are this refund's goods, use ${command} other. If some are, use neither command and never run resume: ${settleRest}`)
         else if (keepOut(r)) messages.push(`${keepOut(r)} If it stays and holds different units, use ${command} other.`)
         else {
