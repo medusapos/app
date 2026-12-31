@@ -154,6 +154,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
 - **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
+- **While the drawer is being counted, the register's controls take you to the count.** The register line in Reports, **Register ›** at the top of the POS and "back to the count" in your name's sheet now open the count. Before, they opened the register panel, where Close register could only fail. Closing the register from Reports goes to the count too.
 
 ## Register figures
 
