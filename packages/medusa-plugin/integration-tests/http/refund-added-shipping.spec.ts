@@ -596,6 +596,15 @@ medusaIntegrationTestRunner({
       expect(await stored(sale)).toEqual([[2004, -4]])
     })
 
+    it.each([[0, 2000, 20], [100, 1900, 19]])('A8: every unit the till sold, less %d deducted, beside a product added and paid in Admin', async (deducted, readerMinor, paid) => {
+      const sale = await sellWithRest()
+      await addProduct(sale)
+      await takeBackLast(sale, 2, readerMinor, deducted)
+      // The added product's own payment is untouched.
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: paid, [sale.own]: 0.04 })
+      expect(await stored(sale)).toEqual([[2004 - deducted, -4]])
+    })
+
     it('L1: a unit refunded in cash used up the typed card, so the other unit goes back on the reader', async () => {
       const sale = await sell(1000, 0, 1000, 2, 0, 1000)
       await ask(sale, 1, 0, 1000, { destination: 'cash' })
