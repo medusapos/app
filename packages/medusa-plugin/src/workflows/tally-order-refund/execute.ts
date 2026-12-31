@@ -600,10 +600,14 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     const keepOut = (r: typeof outside[number]) => !outside.some(other => other.status === 'fulfillment') || r.owner || r.partial || r.hasReceipts || r.exchange_id || r.claim_id || ['edit', 'fulfillment', 'received', 'partially_received'].includes(r.status) ? ''
       : `Do not receive ${r.id} in Medusa unless all its units are part of another fulfillment that still stands; if they are not, cancel it${noOther ? `, run tally-ledger-resolve ${id} resume and follow its directions instead of these` : ' before you follow the directions above'}. If it stays and holds this refund's goods, receive it, then use tally-ledger-resolve ${id} return ${r.id} same.`
     const putBack = outside.filter(r => r.status === 'fulfillment')
-    const open = [...(own && !own.deleted_at && !canceled ? [row.return_id!] : []), ...outside.filter(r => r.tag === row.id && !r.deleted).map(r => r.id)]
+    const open = [...(own && !own.deleted_at && !canceled ? [row.return_id!] : []), ...outside.filter(r => r.tag === row.id && !r.deleted && !r.hasReceipts).map(r => r.id)]
+    // An own return that already received units holds them, and Medusa refuses to cancel it (#2239).
+    const received = outside.filter(r => r.tag === row.id && r.hasReceipts).map(r => r.id).join(' and ')
+    const holds = received && !open.length ? `another return already holds them, or this refund's own return ${received} already received them`
+      : `a return other than this refund's own${ownReturns(open)} already holds them${received && `, and unless this refund's own return ${received} already received them`}`
     const capital = (text: string) => text[0].toUpperCase() + text.slice(1)
     // Units of a fulfillment that still stands are not back in stock, whatever else is listed (#2239).
-    const settleStanding = `never run resume or receive for this refund: Medusa already put the units of the cancelled ${putBack.length > 1 ? 'ones' : 'one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own${ownReturns(open)} already holds them.${open.length ? ` If Medusa refuses, cancel this refund's own return${ownReturns(open)} there first.` : ''} ${REQUESTED_ONLY} ${capital(settleRest)}`
+    const settleStanding = `never run resume or receive for this refund: Medusa already put the units of the cancelled ${putBack.length > 1 ? 'ones' : 'one'} back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless ${holds}.${open.length ? ` If Medusa refuses, cancel this refund's own return${ownReturns(open)} there first.` : ''} ${REQUESTED_ONLY} ${capital(settleRest)}`
     if (noOther) {
       let alternative = false
       for (const r of outside) {
