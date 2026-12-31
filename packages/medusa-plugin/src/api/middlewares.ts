@@ -53,6 +53,7 @@ const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
 // product, a variant, their images or a product file, and the routes that run a workflow. A POS role's product:update
 // grants only a product's title, status and categories: other fields, image links, batch and import need it from another role.
 // The POS roles only read orders and draft orders; `*` right after the name also covers the list's own address.
+// The till reads neither an order's list of changes nor its line items at Medusa's own addresses.
 // Always `middlewares`, never `policies`: a `policies` entry would bind every role in the store.
 const posRoleRoute = (method: Verb, matcher: string, ...permissions: string[]): MiddlewareRoute => ({
   matcher, methods: [method],
@@ -71,6 +72,8 @@ const posRoleRoutes: MiddlewareRoute[] = [
   posRoleRoute('DELETE', '/admin/tax-rates/:id', 'tax_rate:delete'),
   posRoleRoute('POST', '/admin/draft-orders*', 'order:update'),
   posRoleRoute('DELETE', '/admin/draft-orders*', 'order:update'),
+  posRoleRoute('GET', '/admin/orders/:id/changes', 'order_change:read'),
+  posRoleRoute('GET', '/admin/orders/:id/line-items', 'order_item:read'),
   productUpdateRoute('/admin/products/:id', 'title', 'status', 'categories'),
   productUpdateRoute('/admin/products/:id/images/:image_id/variants/batch'),
   productUpdateRoute('/admin/products/:id/variants/:variant_id/images/batch'),

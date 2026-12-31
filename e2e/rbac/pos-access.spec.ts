@@ -105,6 +105,11 @@ for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) 
         expect(await read(token)).toEqual(process.env.MEDUSA_FF_RBAC_FILTER_FIELDS === 'true' ? order : { ...order, payment_collections });
       }
     }
+    // The till asks for neither address.
+    for (const path of ['changes', 'line-items'].flatMap(route => [route, `${route}?fields=id`])) {
+      const { status } = await fetch(`${backend}/admin/orders/${id}/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+      expect([path, status]).toEqual([path, 403]);
+    }
   });
 }
 

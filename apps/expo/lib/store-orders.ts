@@ -298,7 +298,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         unauthorized.current();
         return;
       }
-      if (page > 1) {
+      if (page > 1 && !(error instanceof ConnectorUnauthorizedError)) {
         setMoreFailed(true);
         resumePass();
         return;

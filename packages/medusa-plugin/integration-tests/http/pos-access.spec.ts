@@ -635,6 +635,22 @@ medusaIntegrationTestRunner({
         expect([refund.status, refund.error?.code]).toEqual(name === 'POS manager' ? ['applied', undefined] : ['rejected', 'forbidden'])
       })
 
+      it("reads an order's changes and line items only with another role that grants them", async () => {
+        const id = await createOrder({ items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })
+        const both = await loginWithRoles([await posRole(name), await merchantRole(['order_change:read', 'order_item:read'])])
+        const merchant = await loginWithRoles([await merchantRole(['order:read'])])
+        for (const [route, key] of [['changes', 'order_change:read'], ['line-items', 'order_item:read']]) {
+          const url = `/admin/orders/${id}/${route}`
+          for (const address of [url, `${url}/`, url.replace('orders', 'Orders'), `/admin/orders/${id}/${route.toUpperCase()}`,
+            url.replace('_', '%5F'), `${url}?fields=id`]) {
+            const { status, data } = await api.get(address, { headers, ...any })
+            expect([address, status, data.message]).toEqual([address, 403, `A POS role may not do this. Required permission: ${key}`])
+            expect([address, (await api.head(address, { headers, ...any })).status]).not.toEqual([address, 200])
+          }
+          for (const as of [both, merchant]) expect([url, (await api.get(url, { headers: as, ...any })).status]).toEqual([url, 200])
+        }
+      })
+
       it('order:read opens the reads of orders and draft orders, and no other', async () => {
         const keys = name === 'POS manager' ? POS_MANAGER_POLICIES : POS_CASHIER_POLICIES
         const without = await loginWithRoles([await merchantRole(keys.filter(key => key !== 'order:read'))])
@@ -648,9 +664,10 @@ medusaIntegrationTestRunner({
           if (after === 403) refused.push(url)
           if ((before === 403) !== (after === 403)) opened.push(url)
         }
-        expect(opened.sort()).toEqual(reads.filter(url => /^\/admin\/(draft-)?orders(\/|$)/.test(url)).sort())
+        const guarded = ['/admin/orders/x/changes', '/admin/orders/x/line-items']
+        expect(opened.sort()).toEqual(reads.filter(url => /^\/admin\/(draft-)?orders(\/|$)/.test(url) && !guarded.includes(url)).sort())
         expect(refused).toEqual(expect.arrayContaining(['payments', 'payments/x', 'returns', 'returns/x', 'claims', 'claims/x',
-          'exchanges', 'exchanges/x'].map(route => `/admin/${route}`)))
+          'exchanges', 'exchanges/x'].map(route => `/admin/${route}`).concat(guarded)))
       })
 
       it('is refused 403 on every order write of the installed Medusa except the export', async () => {
