@@ -428,7 +428,7 @@ it('starts the opened line with the time when the register has no name', async (
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · since ${signedInAt} · 1 h 28 m`);
 });
 
-it.each(['open', 'counting'] as const)('shows expected cash while %s and opens the register panel', async (status) => {
+it.each(['open', 'counting'] as const)('shows expected cash while %s and opens the register panel only while open', async (status) => {
   const register = useRegister().register;
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, status }, expected: { cash: 12345 } } });
   await mount(); open();
@@ -437,7 +437,7 @@ it.each(['open', 'counting'] as const)('shows expected cash while %s and opens t
   expect(drawer.getByText('€123.45')).toBeTruthy();
   fireEvent.click(screen.getByTestId('cashier-sheet-drawer'));
   expect(screen.queryByTestId('cashier-sheet')).toBeNull();
-  expect(screen.getByTestId('register-panel')).toBeTruthy();
+  expect(screen.queryByTestId('register-panel') !== null).toBe(status === 'open');
 });
 
 it('shows zero expected cash for an open session with empty expected totals', async () => {
