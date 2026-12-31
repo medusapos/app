@@ -770,7 +770,7 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual({ stock: start + 1, returns: [], money: [], stripe: [] })
       for (const action of ['resume', 'receive', 'resume'] as const) {
         expect(await parks(sale, item, action, { reason: 'goods_returned', step: 'receive' }))
-          .toBe(`Return ${own} of this refund was deleted in Medusa after 1 of its 2 units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin. The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money already given back for it. If other goods were given instead of those units, or a fee was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing.`)
+          .toBe(`Return ${own} of this refund was deleted in Medusa after 1 of its 2 units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin. The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money or store credit already given back for it. If other goods were given instead of those units, or a fee or delivery charge was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing.`)
         expect(await db()('return').where({ order_id: sale.orderId }).select('id', 'status', 'deleted_at'))
           .toEqual([{ id: own, status: 'partially_received', deleted_at: expect.any(Date) }])
       }
@@ -920,7 +920,7 @@ medusaIntegrationTestRunner({
         await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Return ${id} has too few received units of ${sale.lineId}`)
         return
       }
-      const end = `check that the customer was not already paid, settle this refund in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
+      const end = `check that the customer was not already paid, settle this refund in Medusa Admin, only for the units that came back and any shipping or adjustment in it, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
       expect(message).toContain(`Receive only those still missing in Medusa. If they did not come back, do not use same: ${end}`)
       await refused(sale, () => resolve(item.id, 'return', id, 'same'), `Receive only those still missing in Medusa. If they did not come back, ${end} Nothing written.`)
       await adminReceive(id, sale.lineId, 1)
@@ -944,7 +944,7 @@ medusaIntegrationTestRunner({
       const sale = await cashSale(), first = await stop(sale), second = await stop(sale), id = await adminReturn(sale)
       await askAgain(sale, id)
       await resolve(first.id, 'return', id, 'same')
-      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `Receive return ${id} in Medusa first, and receive only those still missing. If they did not come back, check that the customer was not already paid, settle this refund in Medusa Admin, then run tally-ledger-resolve ${second.id} end <who> <reason>. Nothing written.`)
+      await refused(sale, () => resolve(second.id, 'return', id, 'same'), `Receive return ${id} in Medusa first, and receive only those still missing. If they did not come back, check that the customer was not already paid, settle this refund in Medusa Admin, only for the units that came back and any shipping or adjustment in it, then run tally-ledger-resolve ${second.id} end <who> <reason>. Nothing written.`)
       await deleteReturn(id)
       const message = await parks(sale, second, 'receive', { reason: 'goods_returned' })
       expect(message).toContain(`Return ${id} belongs to till refund ${(await row(first.id)).id} (command ${first.id}).`)
@@ -1177,8 +1177,8 @@ medusaIntegrationTestRunner({
     }
     const ENOUGH = 'Enough units for this refund were already received on it. Do not receive them again.'
     const checkPaid = (item: Item) =>
-      `check that the customer was not already paid, settle this refund in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
-    const LEAVE = 'leave this refund parked and settle it in Medusa Admin.'
+      `check that the customer was not already paid, settle this refund in Medusa Admin, only for the units that came back and any shipping or adjustment in it, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
+    const LEAVE = 'leave this refund parked and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.'
     /** `resume` sends the manager for the missing units only, and `same` waits for them. */
     async function waits(sale: Sale, item: Item, id: string, { status = 'requested', advice = checkPaid(item) } = {}) {
       const message = await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'return' })
@@ -1557,7 +1557,7 @@ medusaIntegrationTestRunner({
       const id = await adminReturn(sale)
       await askAgain(sale, id)
       await deleteReturn(id)
-      const advice = kind === 'plain' ? `settle this refund in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.` : LEAVE
+      const advice = kind === 'plain' ? checkPaid(item) : LEAVE
       await refused(sale, () => resolve(item.id, 'return', id, 'same'),
         `Do not use other for it if some of its units are this refund's goods. If the rest did not come back, ${advice}`)
     })
