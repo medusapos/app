@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'reac
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
 import { Card, ChevronLeftIcon, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
-import type { Correction, SyncContext } from '@tallyui/core';
+import type { Correction, StoreClosure, SyncContext } from '@tallyui/core';
 import { exportCsv, presetRange, selectClosureRows, useClosureRecount, useStoreClosure, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
 import { AreaAccountButton, useFrameMenu } from './app-frame';
 import { ClosureFiltersBar, ClosureRegisterSelect } from './closure-filters';
@@ -37,6 +37,7 @@ const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" />
 
 // Below this height (a phone on its side) the standing header would leave no room for the list, so both scroll together.
 const STANDING_HEADER_MIN_HEIGHT = 480;
+const correctionCountOf = (closure?: StoreClosure | null) => closure?.correctionsCount ?? closure?.corrections?.length;
 
 /** v2's Closures view, opened from the Reports strip's ›: back arrow and store · register, the filter row, the list. */
 export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack, closureId, onClearClosure }: {
@@ -66,11 +67,10 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     setCorrections((current) => ({ ...current,
       ...Object.fromEntries(Object.entries(lists).map(([id, list]) => [id, newerCorrections(current[id], list)])) }));
   }, []);
-  useEffect(() => {
-    const closure = state.closure;
-    const count = closure?.correctionsCount ?? closure?.corrections?.length;
+  const mergeClosure = useCallback((closure: StoreClosure | null, count = correctionCountOf(closure)) => {
     if (closure && count !== undefined) mergeCorrections({ [closure.id]: count }, closure.corrections ? { [closure.id]: closure.corrections } : {});
-  }, [state.closure, mergeCorrections]);
+  }, [mergeCorrections]);
+  useEffect(() => mergeClosure(state.closure), [state.closure, mergeClosure]);
   const [localRows, setClosures] = useState<Closure[] | null>(null);
   const closures = localRows ?? [];
   const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
@@ -280,7 +280,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onRecount={recount ? () => setSheetOpen(true) : undefined}
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
-      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={() => state.refetch()}
+      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={(saved) => {
+        if (saved?.corrections?.length) mergeClosure(saved);
+        else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)); // Recorded, but not readable.
+        return state.refetch();
+      }}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
     {opened ? <ClosureSheet currency={currency} onDone={() => { setOpened(null); onClearClosure?.(); }}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}

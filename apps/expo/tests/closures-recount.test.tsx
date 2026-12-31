@@ -96,6 +96,24 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   return { fetchImpl, rerender: () => view.rerender(tree()) };
 }
 
+/** Two recounts of a closure filed at €10.00: €11.25, then €12.00. */
+const recounts = [1125, 1200].map((cash, index) => ({ id: index + 1, correctionId: `count-${index}`, type: 'recount',
+  createdAt: `2026-11-10T13:0${index}:00.000Z`, actor: { id: 'admin', name: 'Admin' }, approver: null, reason: 'Again', figures: { counted: { cash } } }));
+
+/** What the page says of one closure: its row, the discrepancy card and its line in the file. */
+function shown(row: string) {
+  fireEvent.click(screen.getByTestId('closures-export'));
+  const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+  return {
+    row: ['expected', 'counted', 'variance'].map((cell) => screen.getByTestId(`${row}-${cell}`).textContent),
+    chip: screen.queryByTestId(`${row}-corrected`)?.textContent,
+    card: screen.getByTestId('closures-stat-discrepancy-value').textContent,
+    // Only this closure is corrected, so its line is the one with that Status.
+    file: lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected')
+      .map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])),
+  };
+}
+
 it('V1: contract 15 offers no row recounts', async () => {
   await mount(15);
   expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
@@ -291,8 +309,6 @@ it.each([
   { kind: 'earlier closure both hold', row: 'earlier-closure-past-store', storeId: 'past-store' },
 ])('contract 40: a list that counts more corrections than the panel brought gives the filed figures back ($kind)', async ({ row, storeId }) => {
   const { fetchImpl } = await mount(40);
-  const recounts = [1125, 1200].map((cash, index) => ({ id: index + 1, correctionId: `count-${index}`, type: 'recount',
-    createdAt: `2026-11-10T13:0${index}:00.000Z`, actor: { id: 'admin', name: 'Admin' }, approver: null, reason: 'Again', figures: { counted: { cash } } }));
   let held = 1;
   const answer = fetchImpl.getMockImplementation()!;
   fetchImpl.mockImplementation(async (url, init) => {
@@ -304,25 +320,13 @@ it.each([
     const listed = body.closures.find((entry: { closureId: string }) => entry.closureId === storeId) ?? { ...body.closures[0], closureId: storeId };
     return Response.json({ closures: [{ ...listed, correctionsCount: held }, ...others], more: false });
   });
-  const shown = () => {
-    fireEvent.click(screen.getByTestId('closures-export'));
-    const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
-    return {
-      row: ['expected', 'counted', 'variance'].map((cell) => screen.getByTestId(`${row}-${cell}`).textContent),
-      chip: screen.queryByTestId(`${row}-corrected`)?.textContent,
-      card: screen.getByTestId('closures-stat-discrepancy-value').textContent,
-      // Only this closure is corrected, so its line is the one with that Status.
-      file: lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected')
-        .map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])),
-    };
-  };
   const readPanel = async () => {
     fireEvent.click(screen.getByTestId(`${row}-open`));
     await screen.findByTestId(`closure-panel-correction-${held}`);
     fireEvent.click(screen.getByTestId('closure-panel-close'));
   };
   await readPanel();
-  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€11.25', '+€1.25'], chip: 'Corrected', card: '+€1.25', file: [['10.00', '11.25', '1.25 over']] }));
+  await waitFor(() => expect(shown(row)).toEqual({ row: ['€10.00', '€11.25', '+€1.25'], chip: 'Corrected', card: '+€1.25', file: [['10.00', '11.25', '1.25 over']] }));
 
   held = 2; // Another till recounts it. The list is read again, and says how many there are but not which.
   for (const period of ['yesterday', 'today']) {
@@ -333,10 +337,63 @@ it.each([
     await screen.findByTestId('earlier-closure-past-store');
   }
   await screen.findByTestId(row);
-  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€10.00', '€0.00'], chip: 'Corrected', card: '—', file: [['10.00', '10.00', '0.00 Exact']] }));
+  await waitFor(() => expect(shown(row)).toEqual({ row: ['€10.00', '€10.00', '€0.00'], chip: 'Corrected', card: '—', file: [['10.00', '10.00', '0.00 Exact']] }));
 
   await readPanel();
-  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€12.00', '+€2.00'], chip: 'Corrected', card: '+€2.00', file: [['10.00', '12.00', '2.00 over']] }));
+  await waitFor(() => expect(shown(row)).toEqual({ row: ['€10.00', '€12.00', '+€2.00'], chip: 'Corrected', card: '+€2.00', file: [['10.00', '12.00', '2.00 over']] }));
+});
+
+const filedFigures = { row: ['€10.00', '€10.00', '€0.00'], chip: 'Corrected', card: '—', file: [['10.00', '10.00', '0.00 Exact']] };
+const firstCount = { row: ['€10.00', '€11.25', '+€1.25'], chip: 'Corrected', card: '+€1.25', file: [['10.00', '11.25', '1.25 over']] };
+const secondCount = { row: ['€10.00', '€12.00', '+€2.00'], chip: 'Corrected', card: '+€2.00', file: [['10.00', '12.00', '2.00 over']] };
+it.each([
+  { kind: 'own', row: 'closure-row-local', storeId: 'stored' },
+  { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier' },
+].flatMap((closure) => [
+  { ...closure, before: 1, answer: 'both corrections', readable: true, opened: firstCount, saved: secondCount, readAgain: secondCount },
+  { ...closure, before: 1, answer: 'no closure', readable: false, opened: firstCount, saved: filedFigures, readAgain: secondCount },
+  { ...closure, before: 0, answer: 'no closure', readable: false, opened: { ...filedFigures, chip: undefined, file: [] }, saved: filedFigures, readAgain: firstCount },
+]))('a saved recount counts when the closure cannot be read again ($kind row, $before before, the save answers $answer)', async ({ row, storeId, before, readable, opened, saved, readAgain }) => {
+  const { fetchImpl } = await mount(16);
+  let held = before, readFails = false;
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementation(async (url, init) => {
+    const response = await answer(url, init);
+    if (!String(url).includes(`/tally/v1/closures/${storeId}`)) return response;
+    const { closure } = await response.json();
+    if (init?.method === 'POST') {
+      held += 1;
+      readFails = true; // The one read right after the save.
+      if (!readable) return Response.json({});
+    } else if (readFails) {
+      readFails = false;
+      return Response.json({}, { status: 500 });
+    }
+    return Response.json({ closure: { ...closure, correctionsCount: held, corrections: recounts.slice(0, held) } });
+  });
+  const openPanel = async () => {
+    fireEvent.click(screen.getByTestId(`${row}-open`));
+    await screen.findByTestId('closure-panel-figures');
+  };
+  await openPanel();
+  await waitFor(() => expect(shown(row)).toEqual(opened));
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('closure-panel-recount'));
+    expect(screen.getByTestId('recount-sheet')).toBeTruthy();
+  });
+  fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: (recounts[before].figures.counted.cash / 100).toFixed(2) } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('recount-save'));
+    expect(held).toBe(before + 1);
+  });
+  await screen.findByTestId('closure-panel-error');
+  await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
+  await waitFor(() => expect(shown(row)).toEqual(saved));
+
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  await openPanel();
+  await waitFor(() => expect(shown(row)).toEqual(readAgain));
 });
 
 it('V7: a pending close command offers no recount', async () => {
