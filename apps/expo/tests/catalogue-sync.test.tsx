@@ -91,6 +91,17 @@ it('syncNow with a till-fixable notice resumes the held pull, as resumePull does
   expect(result.current.pullNotice).toBeUndefined();
 });
 
+it.each([
+  'Medusa API error: 500: An unknown error occurred.',
+  'Medusa store API error: 400: region not found',
+])('a store that answers with an error and a message is not called offline: %s', async (message) => {
+  handler.mockRejectedValueOnce(new Error(message));
+  const { result } = renderHook(() => useReplicatedProducts(connector, context, onUnauthorized));
+  await waitFor(() => expect(result.current.error).toBe(message));
+  expect(result.current.state).toBe('error');
+  expect(onUnauthorized).not.toHaveBeenCalled();
+});
+
 it('clearAndRefresh removes the database, empties the products at once and refills them from an empty checkpoint', async () => {
   // Removing documents instead of the database would go through one of these.
   const removals = [
