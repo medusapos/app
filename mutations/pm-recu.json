@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "3467ae2a6acc74e437cdc2419d51b4aac6e3080e",
+ "suite": "unit",
+ "tests": [
+  "closure-history"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "rpu-not-sent",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closure-history.ts",
+   "find": "...(stored.corrections?.length ? {",
+   "replace": "...(stored.corrections && stored.corrections.length > 99 ? {"
+  },
+  {
+   "name": "rpu-empty-field",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closure-history.ts",
+   "find": "...(stored.corrections?.length ? {",
+   "replace": "...(stored.corrections ? {"
+  }
+ ]
+}
