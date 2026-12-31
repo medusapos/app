@@ -89,7 +89,7 @@ export interface PriceRefundInput {
   earlier: { lines: PricedLine[]; shippingMinor: number; medusaRefundId: string | null
     /** The row's total; 0 is a stock-only return. */
     totalMinor?: number }[]
-  /** The payment's amount; null when the order has no payment. */
+  /** What the sale's own payments took: a till sale's reader payments count only captured money, any other payment its amount. Null without a payment of its own. */
   paidMinor: number | null
   /** Medusa's refunds beyond what the tally rows and baselines record (made outside the till); 0 when there is no payment. */
   outsideRefundsMinor: number
@@ -124,7 +124,8 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     data: { reason: 'refunded_outside_till', outsideMinor: input.outsideRefundsMinor } } }
   const nothing = { ok: false as const, error: { code: 'nothing_to_refund' as const, message: 'There is nothing to refund on this order.' } }
   const emptyRequest = request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0
-  if (input.refundableMoneyMinor === null && input.paidLater && !emptyRequest) {
+  // #2238: a card payment that failed can stay open on the order with nothing captured; the sale then holds 0, not null.
+  if ((input.refundableMoneyMinor === null || input.paidMinor === 0) && input.paidLater && !emptyRequest) {
     return { ok: false, error: { code: 'nothing_to_refund', message: 'This order was paid in Medusa Admin after the sale. Refund it there.' } }
   }
   if (input.refundableMoneyMinor === null || input.linesMoneyMinor === null) return nothing

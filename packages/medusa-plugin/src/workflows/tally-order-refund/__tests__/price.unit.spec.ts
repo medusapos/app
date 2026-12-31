@@ -120,6 +120,32 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
     expect(priceRefund({ ...unpaid, paidLater: true, outsideRefundsMinor: 1, request: asks }))
       .toMatchObject({ ok: false, error: { code: 'order_state', data: { reason: 'refunded_outside_till' } } })
   })
+
+  describe('a sale whose card payment failed and stayed open (#2238)', () => {
+    const oneUnit = request({ lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true }], totalMinor: 1000 })
+    const inAdmin = refused('This order was paid in Medusa Admin after the sale. Refund it there.')
+    const tooMuch = (serverMinor: number) => ({ ok: false, error: { code: 'amount_mismatch',
+      message: 'The refund is more than the money the order has left to refund.', data: { expectedMinor: 1000, serverMinor } } })
+    // linesMoneyMinor counts the failed payment's amount; the money figures count only what was captured.
+    const failed = { ...base, lines: [{ ...line, quantity: 1, netMinor: 840, taxMinor: 160 }], linesMoneyMinor: 1000, shippingMinor: 0,
+      paidMinor: 0, refundableMoneyMinor: 0, paidLater: true }
+
+    it.each<[string, Partial<PriceRefundInput>, PriceRefundInput['request'], unknown]>([
+      ['F1: one unit', {}, oneUnit, inAdmin],
+      ['F2: an adjustment only', {}, asks, inAdmin],
+      ['F3: an empty request', {}, request({}), today],
+      ['F4: no later money', { paidLater: false }, oneUnit, tooMuch(0)],
+      ['F5: another part of the sale was paid', { paidMinor: 400, refundableMoneyMinor: 400 }, oneUnit, tooMuch(400)],
+      ['F5b: that part was refunded since', { paidMinor: 400, refundableMoneyMinor: 0 }, oneUnit, tooMuch(0)],
+      ['F6: the card payment was captured', { paidMinor: 1000, refundableMoneyMinor: 1000 }, oneUnit,
+        { ok: true, totalMinor: 1000, lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true, netMinor: 840, taxMinor: 160 }] }],
+      ['F7: a refund made outside the till', { outsideRefundsMinor: 1 }, oneUnit, { ok: false, error: { code: 'order_state',
+        message: 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.',
+        data: { reason: 'refunded_outside_till', outsideMinor: 1 } } }],
+    ])('%s', (_name, input, asked, answer) => {
+      expect(priceRefund({ ...failed, ...input, request: asked })).toEqual(answer)
+    })
+  })
 })
 
 // The remainder rule (ADR 0026 decision 5, desk ruling 2026-11-23): three one-unit lines at 0.99 ex 19% (gross 1.1781 each),

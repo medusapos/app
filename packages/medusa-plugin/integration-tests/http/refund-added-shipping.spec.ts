@@ -225,6 +225,26 @@ medusaIntegrationTestRunner({
       await ask(await sell(0, 0, 0), 0, 0, nothing, { adjustmentMinor: 476, totalMinor: 476 })
     })
 
+    it('R3d: a till sale whose card payment failed and stayed open, then paid in Admin, is refunded there', async () => {
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      fakeStripe.failNextIntentCancel()
+      const sale = await sell(1000, 0, 1000, 1)
+      const money = async () => {
+        const ids = (await read(sale.orderId)).payments.map((part: Row) => part.id)
+        const captures = await db()('capture').whereIn('payment_id', ids).whereNull('deleted_at')
+        return (await db()('payment').whereIn('id', ids).orderBy('id')).map(({ id, amount, canceled_at }) => ({ id, amount: Number(amount), canceled_at,
+          captured: captures.filter(capture => capture.payment_id === id).reduce((sum, capture) => sum + Number(capture.amount), 0) }))
+      }
+      const failed = { id: sale.card, amount: 10, canceled_at: null, captured: 0 }
+      expect(await money()).toEqual([failed])
+      const later = await payInAdmin(sale.orderId, 10), before = await money()
+      expect(before).toHaveLength(2)
+      expect(before).toEqual(expect.arrayContaining([failed, { id: later, amount: 10, canceled_at: null, captured: 10 }]))
+      expect((await ask(sale, 1, 0, paidLater)).error.code).toBe('nothing_to_refund')
+      expect(await money()).toEqual(before)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
     it('T1: till sale, shipping added by a return in Admin', async () => {
       const sale = await sell()
       await returnInAdmin(sale, true)
