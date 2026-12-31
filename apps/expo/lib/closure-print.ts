@@ -15,6 +15,7 @@ export const PRINT_FRAME_ID = 'closure-print-frame';
 // Lets the frame lay out before the dialog.
 const PRINT_SETTLE_MS = 50;
 // Black on white, readable on 80 mm paper and as a centred column on A4.
+// A row's one value breaks when it is too long for the paper; its min-width keeps an amount beside a long label whole.
 const STYLE = `
 @page { margin: 6mm }
 body { margin: 0; font: 11pt/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #000; background: #fff }
@@ -24,6 +25,7 @@ table { width: 100%; border-collapse: collapse }
 th { text-align: left; font-weight: normal }
 .tax-rates thead th:not(:first-child) { text-align: right }
 td { text-align: right; font-variant-numeric: tabular-nums }
+th + td:last-child, td:only-child { overflow-wrap: anywhere; min-width: 6.5em }
 section { border-top: 1px solid #000; padding-top: 2mm }
 .warning { font-weight: bold }
 header p:not(:last-child) { margin-bottom: 0 } header p + p { margin-top: 0 }
@@ -41,11 +43,12 @@ function storeHeader(store: ClosureContext['store']): string {
   return `<header><h1>${escapeHtml(store.name)}</h1>${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</header>`;
 }
 
-/** The cash paid in and out of the drawer, the same on the Z, the X-report and the hand-over slip; nothing without a movement. */
+/** The cash paid in and out of the drawer, oldest first, the same on the Z, the X-report and the hand-over slip; nothing without a movement. */
 function movementsSection(movements: ClosureDocument['closure']['breakdowns']['movements']): string {
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
+  const time = (movement: (typeof movements)[number]) => Date.parse(String((movement as { created_at_gmt?: unknown }).created_at_gmt)) || 0;
   return movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
-    ${movements.map((movement) => row(
+    ${[...movements].sort((a, b) => time(a) - time(b)).map((movement) => row(
       movement.created_at.time ? `${movement.created_at.time} · ${movement.type_label}` : movement.type_label,
       `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
   </tbody></table></section>` : '';

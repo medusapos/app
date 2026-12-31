@@ -745,6 +745,36 @@ describe('cash paid in and out during the session', () => {
     });
   });
 
+  describe('in the order they were entered', () => {
+    const at = (reason: string, created_at_gmt?: string) => movement({ id: reason, reason, created_at_gmt });
+    const oldest = at('oldest', '2026-09-11T09:00:00.100Z');
+    const middle = at('middle', '2026-09-11T09:00:00.900Z');
+    const newest = at('newest', '2026-09-11T12:00:00.000Z');
+    const closure = async (movements: CashMovement[]) => parse(closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, movements } })));
+    const reasons = (page: Document) => rows(page).map(([, value]) => value!.split(' · ')[1]);
+
+    it.each([['X-report', xReport], ['hand-over slip', slip], ['closure', closure]] as const)('prints the oldest first on the %s', async (_name, print) => {
+      const given = [newest, oldest, middle];
+      expect(reasons(await print(given))).toEqual(['oldest', 'middle', 'newest']);
+      expect(given).toEqual([newest, oldest, middle]);
+      const [b, a] = [at('b', oldest.created_at_gmt), at('a', oldest.created_at_gmt)];
+      expect(reasons(await print([middle, b, a, at('no time')]))).toEqual(['no time', 'b', 'a', 'middle']);
+    });
+
+    it("leaves the document's own movements as they were", () => {
+      const doc = makeDocument({ breakdowns: { ...breakdowns, movements: [newest, oldest, middle] } });
+      closureReportHtml(doc);
+      expect(doc.closure.breakdowns.movements.map(({ id }) => id)).toEqual(['newest', 'oldest', 'middle']);
+    });
+  });
+
+  it('breaks a long value without spaces, and keeps room for an amount', async () => {
+    const rule = /th \+ td:last-child, td:only-child \{ overflow-wrap: anywhere; min-width: 6\.5em \}/;
+    for (const page of [await xReport([]), await slip([]), parse(closureReportHtml(makeDocument()))]) {
+      expect(page.querySelector('style')!.textContent).toMatch(rule);
+    }
+  });
+
   it('stays off a blind hand-over slip', async () => {
     expect(section(await slip([movement(), paidOut], context, true))).toBeNull();
   });
