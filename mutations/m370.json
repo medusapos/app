@@ -1,0 +1,42 @@
+{
+ "kind": "plugin",
+ "sha": "73714965fad0da239ec18939479d873826b5d0cd",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "testName": "E.: ",
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "st-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const last = putBack.length && !outside.some(r => keepOut(r)) ? settleStanding : settleRest",
+   "replace": "const last = settleRest"
+  },
+  {
+   "name": "st-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const last = putBack.length && !outside.some(r => keepOut(r)) ? settleStanding : settleRest",
+   "replace": "const last = !outside.some(r => keepOut(r)) ? settleStanding : settleRest"
+  },
+  {
+   "name": "st-too-soon",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const last = putBack.length && !outside.some(r => keepOut(r)) ? settleStanding : settleRest",
+   "replace": "const last = putBack.length ? settleStanding : settleRest"
+  },
+  {
+   "name": "st-exchange-only",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const last = putBack.length && !outside.some(r => keepOut(r)) ? settleStanding : settleRest",
+   "replace": "const last = putBack.length && outside.some(r => r.exchange_id || r.claim_id) && !outside.some(r => keepOut(r)) ? settleStanding : settleRest"
+  },
+  {
+   "name": "st-small-letter",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ": capital(last)) + restIncludes(row)",
+   "replace": ": last) + restIncludes(row)"
+  }
+ ]
+}
