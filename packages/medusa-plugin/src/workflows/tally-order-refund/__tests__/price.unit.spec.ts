@@ -123,7 +123,7 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
 
   describe('a sale whose card payment failed and stayed open (#2238)', () => {
     const oneUnit = request({ lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true }], totalMinor: 1000 })
-    const inAdmin = refused('This order was paid in Medusa Admin after the sale. Refund it there.')
+    const cardFailed = refused("This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back.")
     const tooMuch = (serverMinor: number) => ({ ok: false, error: { code: 'amount_mismatch',
       message: 'The refund is more than the money the order has left to refund.', data: { expectedMinor: 1000, serverMinor } } })
     // linesMoneyMinor counts the failed payment's amount; the money figures count only what was captured.
@@ -132,8 +132,8 @@ describe('an order paid in Medusa Admin after the sale (#2228)', () => {
     const free = { orderLineId: 'ordli_free', quantity: 1, restock: true }
 
     it.each<[string, Partial<PriceRefundInput>, PriceRefundInput['request'], unknown]>([
-      ['F1: one unit', {}, oneUnit, inAdmin],
-      ['F2: an adjustment only', {}, asks, inAdmin],
+      ['F1: one unit', {}, oneUnit, cardFailed],
+      ['F2: an adjustment only', {}, asks, cardFailed],
       ['F3: an empty request', {}, request({}), today],
       ['F4: no later money', { paidLater: false }, oneUnit, tooMuch(0)],
       ['F5: another part of the sale was paid', { paidMinor: 400, refundableMoneyMinor: 400 }, oneUnit, tooMuch(400)],

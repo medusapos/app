@@ -13,6 +13,7 @@ const openedAt = '2026-01-01T08:00:00.000Z'
 const inAdmin = 'This shipping was added in Medusa Admin. Refund it there.'
 const outside = 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.'
 const nothing = 'There is nothing to refund on this order.', paidLater = 'This order was paid in Medusa Admin after the sale. Refund it there.'
+const cardFailed = "This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back."
 const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
 const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
 const overMoney = 'The refund is more than the money the order has left to refund.'
@@ -234,7 +235,7 @@ medusaIntegrationTestRunner({
     })
 
     it.each([
-      ['R3d: failed and stayed open, is refunded there', [1000], ['failed'], paidLater, paidLater],
+      ['R3d: failed and stayed open, may have been paid another way', [1000], ['failed'], cardFailed, cardFailed],
       ['R3e: is still being checked, is not sent to Admin', [1000], ['uncertain'], overMoney, "The refund total differs from the store's."],
       ['R3f: failed next to one still being checked, is not sent to Admin', [600, 400], ['failed', 'uncertain'], overMoney, "The refund total differs from the store's."],
     ])('a till sale paid in Admin whose card payment %s', async (_name, cards, states, expected, quoted) => {
@@ -254,7 +255,7 @@ medusaIntegrationTestRunner({
       const later = await payInAdmin(sale.orderId, 10), before = await money()
       expect(before).toHaveLength(cards.length + 1)
       expect(before).toEqual(expect.arrayContaining([...own, { id: later, amount: 10, canceled_at: null, captured: 10 }]))
-      expect((await ask(sale, 1, 0, expected, {}, quoted)).error.code).toBe(expected === paidLater ? 'nothing_to_refund' : 'amount_mismatch')
+      expect((await ask(sale, 1, 0, expected, {}, quoted)).error.code).toBe(expected === cardFailed ? 'nothing_to_refund' : 'amount_mismatch')
       expect(await money()).toEqual(before)
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
