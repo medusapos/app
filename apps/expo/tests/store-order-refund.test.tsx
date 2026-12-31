@@ -695,7 +695,9 @@ describe("Another till's cash sale is refunded in cash", () => {
     const form = await openModal();
     expectCash(form);
     plus(form, 'line_1');
-    expect(form.getByTestId('refund-submit').textContent).toBe(`Refund ${money(1200)} in cash`);
+    // The button names the amount and the method once a reason is given.
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+    await waitFor(() => expect(form.getByTestId('refund-submit').textContent).toBe(`Refund ${money(1200)} in cash`));
     await submit(form);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'cash' });
