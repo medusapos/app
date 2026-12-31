@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "58e53452809d1c876a9da8e87841433e7aba1bb2",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "sl-unused",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "otherLeftMinor: Math.max(0, systemLeftMinor)",
+   "replace": "otherLeftMinor: undefined"
+  },
+  {
+   "name": "sl-full",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "otherLeftMinor: Math.max(0, systemLeftMinor)",
+   "replace": "otherLeftMinor: system.amountMinor"
+  }
+ ]
+}
