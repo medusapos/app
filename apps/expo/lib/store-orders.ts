@@ -96,7 +96,7 @@ export function storeOrderDetailFigures(order: StoreOrder, thumbnails?: Readonly
   return figures;
 }
 
-export type StoreOrdersFailure = 'network' | 'other';
+export type StoreOrdersFailure = 'network' | 'forbidden' | 'other';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_ADDRESSES: ReadonlyMap<string, OrderRowAddresses> = new Map();
 const NO_EDITABLE: ReadonlyMap<string, { billing: boolean; shipping: boolean }> = new Map();
@@ -301,6 +301,12 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       if (page > 1) {
         setMoreFailed(true);
         resumePass();
+        return;
+      }
+      // The login lacks the right. Retry cannot help, so the screen's own refresh asks for the first page again.
+      if (error instanceof ConnectorUnauthorizedError) {
+        setFailure('forbidden');
+        pass.current = () => setPaging((before) => ({ ...before, page: 1, attempt: before.attempt + 1 }));
         return;
       }
       setFailure(error instanceof CustomerServiceError && error.code === 'network' ? 'network' : 'other');

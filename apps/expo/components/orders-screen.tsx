@@ -61,6 +61,7 @@ export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
 export const ORDERS_OFFLINE_TEXT = "Can't reach the store. Showing this till's sales.";
 export const ORDERS_OFFLINE_MARK = OFFLINE_MARK;
 export const ORDERS_FAILED_TEXT = "Couldn't load the store's orders. Showing this till's sales.";
+export const ORDERS_FORBIDDEN_TEXT = "Your account isn't allowed to read the store's orders. Ask the store owner to update the POS roles. Showing this till's sales.";
 
 export default function OrdersScreen() {
   const { session, reportUnauthorized } = useSession();
@@ -471,9 +472,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
-          {store.failure === 'network' ? ORDERS_OFFLINE_TEXT : ORDERS_FAILED_TEXT}</Text>
-        <Button size="sm" variant="outline" testID="orders-retry" accessibilityLabel="Retry loading the store's orders"
-          disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
+          {store.failure === 'network' ? ORDERS_OFFLINE_TEXT : store.failure === 'forbidden' ? ORDERS_FORBIDDEN_TEXT : ORDERS_FAILED_TEXT}</Text>
+        {store.failure !== 'forbidden' ? <Button size="sm" variant="outline" testID="orders-retry" accessibilityLabel="Retry loading the store's orders"
+          disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button> : null}
       </View> : null}
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
       <View testID="orders-table-frame" className={`${width >= PHONE_BREAKPOINT ? 'grow' : ''}${searching ? ' opacity-60' : ''}`}>

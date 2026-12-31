@@ -116,6 +116,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 
 ## Before you update
 
+- **Run the plugin's role script again if your staff sign in with the "POS cashier" or "POS manager" role.** Those logins can then read every order of the store in Orders, web orders with the customer's name and address included, and draft orders and Medusa's order export; until then the till shows only its own sales and says so.
 - **The first opening may ask about old refunds.** After the update, the first time a register opens, it asks about every older cash refund that is on no closure. Have the person who knows those refunds open the register.
 - **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. If an earlier version opens again on that device, its Orders screen shows none of the orders kept on the device, not even those from before the update. Printers you added are missing there, and refunds and an open register can be missing too. A sale still waiting to be sent can't be sent from there. Nothing is lost: they are all back once the new version opens again. Before you update, send all waiting sales and refunds to the store.
 

@@ -108,15 +108,21 @@ for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) 
   });
 }
 
-test('a POS cashier sees an order this till did not make, and the store refuses no order read', async ({ page }) => {
+test('a POS cashier sees an order this till did not make, opens it and its receipt, and the store refuses no order read', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const { id } = await placeWebOrder(await adminToken(), 'E2E-3');
   const refused: string[] = [];
   page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
   await signIn(page, 'Europe', true, cashier);
   await openArea(page, 'Orders');
-  await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${id}`)).toBeVisible();
+  const row = page.getByTestId('orders-table').getByTestId(`orders-row-${id}`);
+  await expect(row).toBeVisible();
   await expect(page.getByRole('main', { name: 'Orders' }).getByRole('alert')).toHaveCount(0);
+  await row.getByRole('button', { name: /^Open order / }).click();
+  const sheet = page.getByTestId('store-order-detail-sheet');
+  await expect(sheet.getByTestId('store-order-detail')).toContainText('Nyhavn 1');
+  await sheet.getByTestId('order-detail-receipt').click();
+  await expect(sheet.getByTestId('store-order-receipt-view')).toBeVisible();
   expect(refused.filter(request => request.includes('/admin/orders')), 'order reads the store refused with 403').toEqual([]);
 });
 

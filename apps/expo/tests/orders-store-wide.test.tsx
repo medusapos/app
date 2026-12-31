@@ -28,8 +28,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
+import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_FORBIDDEN_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT, ORDERS_SEARCHING_TEXT }
   from '../components/orders-screen';
+import { STORE_ORDERS_REFRESH_MS } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
 
 const { listOrders, searchCustomersPage, sessionState, connector, emailReceipt } = vi.hoisted(() => ({
@@ -2893,6 +2894,62 @@ describe('Orders states', () => {
     expect(screen.queryByTestId('orders-retry')).toBeNull();
     expect(screen.queryByTestId('orders-empty')).toBeNull();
     expect(screen.queryByText(ORDERS_EMPTY_TEXT)).toBeNull();
+  });
+
+  describe('a login that may not read the orders', () => {
+    const forbidden = () => new ConnectorUnauthorizedError('forbidden', 403);
+    const till = sale('Blue shirt', 'applied');
+    async function refusedList() {
+      withSales(till);
+      listOrders.mockRejectedValueOnce(forbidden()).mockResolvedValue(page([storeOrder(1)]));
+      const view = await mount();
+      expect(screen.getByRole('alert').textContent).toBe(ORDERS_FORBIDDEN_TEXT);
+      return view;
+    }
+    const showsTheOrders = () => {
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(openButtons()).toEqual(['Open order #1001']);
+    };
+
+    it("is told who can change that, with this till's sales and no Retry", async () => {
+      await refusedList();
+      expect(ORDERS_FORBIDDEN_TEXT).toBe("Your account isn't allowed to read the store's orders. Ask the store owner to update the POS roles. Showing this till's sales.");
+      expect(screen.queryByTestId('orders-retry')).toBeNull();
+      expect(screen.getByTestId(`orders-row-${till.id}`)).toBeTruthy();
+      expect(sessionState.reportUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it("sees the orders after the screen's own refresh, which keeps asking until then", async () => {
+      withSales(till);
+      listOrders.mockRejectedValue(forbidden());
+      await mount();
+      const refresh = () => act(async () => { await vi.advanceTimersByTimeAsync(STORE_ORDERS_REFRESH_MS); });
+      await refresh();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert').textContent).toBe(ORDERS_FORBIDDEN_TEXT);
+      listOrders.mockResolvedValue(page([storeOrder(1)]));
+      await refresh();
+      expect(listOrders).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(openButtons()).toEqual(['Open order #1001']);
+    });
+
+    it('sees the orders when the connection returns', async () => {
+      const view = await refusedList();
+      for (const online of [false, true]) {
+        vi.mocked(useNetworkOnline).mockReturnValue(online);
+        view.rerender(<><OrdersScreen /><PortalHost /></>);
+        await settle();
+      }
+      showsTheOrders();
+    });
+
+    it('sees the orders when the area is opened again', async () => {
+      (await refusedList()).unmount();
+      await mount();
+      showsTheOrders();
+    });
   });
 
   it('counts the orders the store could not read', async () => {

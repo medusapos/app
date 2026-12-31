@@ -679,6 +679,25 @@ medusaIntegrationTestRunner({
           expect(await read()).toEqual(before)
         }
       })
+
+      it.each([
+        ['the POS role with a merchant role that grants the order update', true], ['a merchant role without the POS role', false],
+      ])('%s deletes a draft order', async (_who, pos) => {
+        const merchant = await merchantRole(['order:read', 'order:update'])
+        const as = await loginWithRoles(pos ? [await posRole(name), merchant] : [merchant])
+        const url = `/admin/draft-orders/${await createOrder({ status: 'draft', is_draft_order: true })}`
+        expect((await api.delete(url, { headers: as, ...any })).status).toBe(200)
+        expect((await api.get(url, { headers: admin, ...any })).status).toBe(404)
+      })
+
+      it('only a login with the POS role needs the order update for a new draft order', async () => {
+        const merchant = await merchantRole(['order:read', 'order:create'])
+        // The empty body is refused as incomplete (400) once the login itself is accepted.
+        for (const [roles, status] of [[[merchant], 400], [[await posRole(name), merchant], 403]] as const) {
+          const response = await api.post('/admin/draft-orders', {}, { headers: await loginWithRoles([...roles]), ...any })
+          expect(response.status).toBe(status)
+        }
+      })
     })
 
     it('a role without tally_pos:use is refused 403 with the policy named', async () => {
