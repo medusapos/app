@@ -143,8 +143,10 @@ function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
  * The register panel (movements with Undo, Close register), opened from the control as v2's side sheet; between sessions, the last
  * closure's figures, unless the store refused a closure's approval: then the panel, whose card asks a manager again.
  */
-export function RegisterPanelSheet({ currency, store, online, open, onOpenChange }: {
+export function RegisterPanelSheet({ currency, store, online, open, onOpenChange, onCounting }: {
   currency: string; store: { name: string; address?: string }; online: boolean; open: boolean; onOpenChange: (open: boolean) => void;
+  /** Close register started the count, which stands only in the till's cart (RegisterGate). Not called when it was refused. */
+  onCounting?: () => void;
 }) {
   const { register, registerName } = useRegister();
   const { session: signedIn } = useSession();
@@ -164,6 +166,11 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   }, [open, empty, onOpenChange]);
   // Toast the recorded movement, then open the drawer if this cashier's settings ask, without waiting. No sale opens it from its own sheet.
   const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions, voidMovement,
+    startCounting: async () => {
+      const row = await register.actions.startCounting();
+      onCounting?.();
+      return row;
+    },
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
       const row = await register.actions.recordMovement(input);
       const text = movementToastText(input.type, input.amountMinor, currency, register.blind);
@@ -173,7 +180,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
         void openDrawer(row.id, text, (onStart) => openCashDrawerOrThrow(orders, onStart));
       }
       return row;
-    } } }), [register, currency, show, openDrawer, voidMovement, signedIn, orders]);
+    } } }), [register, currency, show, openDrawer, voidMovement, signedIn, orders, onCounting]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
     return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} waiting={waiting} />;
   }

@@ -5,7 +5,7 @@ import {
 } from '@tallyui/pos';
 import { paymentLabel } from './order-detail';
 import { storePaymentLabel } from './orders-table';
-import { CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, REFUND_QUOTE_PLUGIN_CONTRACT } from './plugin-contract';
+import { CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT, REFUND_QUOTE_PLUGIN_CONTRACT } from './plugin-contract';
 
 /** The plugin refuses a longer reason (packages/medusa-plugin/src/workflows/tally-order-refund/payload-shape.ts). */
 export const REFUND_REASON_MAX = 500;
@@ -47,12 +47,19 @@ export function storeOrderTenders(order: StoreOrder, tillKinds?: readonly Paymen
     method: payment.kind ?? (tillCash ? 'cash' : 'external'), amountMinor: payment.amountMinor }));
 }
 
-/** A web order's own payment, named as the order sheet's payment row names it. */
-export const ownPaymentTitle = (order: StoreOrder): string =>
-  [...new Set(order.payments.map((payment) => storePaymentLabel(payment)))].join(', ') || 'its payment';
+/**
+ * The payment a web order's refund goes to, named as the order sheet's payment row names it: the oldest, or every payment
+ * when the plugin or the ids don't tell which. Medusa's ids are `pay_` + a ULID, so the smallest id is the oldest payment.
+ */
+export function ownPaymentTitle(order: StoreOrder, pluginContract = 0): string {
+  const ordered = pluginContract >= OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT && order.payments.every(({ id }) => id?.startsWith('pay_'));
+  const payments = ordered && order.payments.length > 1
+    ? [order.payments.reduce((oldest, payment) => payment.id! < oldest.id! ? payment : oldest)] : order.payments;
+  return [...new Set(payments.map((payment) => storePaymentLabel(payment)))].join(', ') || 'its payment';
+}
 
 export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments'],
-  options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings']; roundingUnknown?: boolean; ownPayment?: boolean; quote?: boolean }): RefundFormInput {
+  options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings']; roundingUnknown?: boolean; ownPayment?: boolean; quote?: boolean; pluginContract?: number }): RefundFormInput {
   // A web order on the till's channel (ae13): Medusa's item lines, its own fees, no till rounding, its own payment only.
   const ownPayment = options?.ownPayment === true;
   const quote = options?.quote === true;
@@ -110,7 +117,7 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
   return {
     offered: true, lines, refunds, tillRefunded, refundVersion: version, saleRoundingMinor, refundedMinor, refundableShippingMinor, remainderShareMinor,
     orderTotalMinor: paidMinor + Math.max(0, saleRoundingMinor), ownPayment, quote,
-    ...(ownPayment ? { originalMethod: { title: ownPaymentTitle(order), available: true as const, only: true as const } }
+    ...(ownPayment ? { originalMethod: { title: ownPaymentTitle(order, options?.pluginContract), available: true as const, only: true as const } }
       : labels.length ? { originalMethod: { title: labels.join(', '), available: true as const } } : {}),
   };
 }
