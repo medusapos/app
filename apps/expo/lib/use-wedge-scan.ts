@@ -15,6 +15,22 @@ export function keyTimeMs(event: { key: string; timeStamp?: number }): number {
   return Date.now() - (age >= 0 && age <= 1000 ? age : 0);
 }
 
+// Firefox on Windows gives key times in steps of up to about 17 ms (a 60 Hz frame), so a gap can read that much too long.
+const KEY_TIME_STEP_MS = 17;
+
+// Gives each key the time to judge it by. The gap since the last printable key is the smaller of made and handled, as
+// in WCPOS v2, but shorter than the made gap by one step at most: a busy page handles slow typing all at once.
+export function createKeyClock(): (event: { key: string; timeStamp?: number }) => number {
+  let last = { made: -Infinity, handled: -Infinity, given: -Infinity };
+  return event => {
+    const made = keyTimeMs(event), handled = Date.now(), gap = made - last.made;
+    const counted = gap > 0 ? Math.max(Math.min(gap, handled - last.handled), gap - KEY_TIME_STEP_MS) : gap;
+    const given = gap >= WEDGE_END_OF_SCAN_MS ? made : last.given + counted;
+    if (event.key.length === 1) last = { made, handled, given };
+    return given;
+  };
+}
+
 export function brokenScanGap(gaps: readonly number[], threshold: number): number | null {
   const start = gaps.findLastIndex(gap => gap >= threshold);
   return start >= 1 && gaps[start] < WEDGE_END_OF_SCAN_MS ? gaps[start] : null;
@@ -38,6 +54,7 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
     let lastKeyMs = -Infinity, broken = false; // broken: the current burst is only the rest of a scan
+    const keyClock = createKeyClock();
     const detector = createWedgeDetector({
       getSettings: () => {
         const { avgKeyMs: threshold, prefix, suffix } = settingsRef.current;
@@ -59,7 +76,7 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditable(event.target) || event.metaKey || event.repeat) return;
       if ((event.ctrlKey || event.altKey) && !event.getModifierState?.('AltGraph')) return;
-      const timeMs = keyTimeMs(event);
+      const timeMs = keyClock(event);
       let brokenNext = broken;
       if (event.key.length === 1) {
         const gap = timeMs - lastKeyMs, threshold = settingsRef.current.avgKeyMs;
@@ -93,6 +110,7 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
   const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const trace = useRef<TraceKey[]>([]);
+  const keyClock = useRef(createKeyClock());
   return useCallback((event: { nativeEvent: { key: string; timeStamp?: number } }) => {
     const key = event.nativeEvent.key;
     if (MODIFIER_KEYS.has(key)) return;
@@ -111,6 +129,6 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
       return onTooShortRef.current(code);
     }
     if (key.length !== 1) { trace.current = []; return; }
-    trace.current.push({ key, timeMs: keyTimeMs(event.nativeEvent) });
+    trace.current.push({ key, timeMs: keyClock.current(event.nativeEvent) });
   }, []);
 }

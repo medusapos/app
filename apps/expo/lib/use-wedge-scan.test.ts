@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeSyntheticEvent, TextInputKeyPressEventData } from 'react-native';
 import { wedgeRule } from '@tallyui/pos';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, type ScannerSettings } from './scanner-settings';
-import { stripScanAffixes, useWedgeScan, useWedgeScanField } from './use-wedge-scan';
+import { createKeyClock, stripScanAffixes, useWedgeScan, useWedgeScanField } from './use-wedge-scan';
 
 function keydown(key: string, target: EventTarget = document.body, init?: KeyboardEventInit): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -423,6 +423,92 @@ describe('useWedgeScan on window, with the TallyUI wedge rule', () => {
     expect(wedgeRule()).toEqual(rule);
     unmount();
     expect(wedgeRule()).toEqual({ threshold: 24, gapRule: undefined, minChars: 8 });
+  });
+});
+
+// Firefox on Windows rounds a key's own time down to a step of about 17 ms.
+describe('key times in steps of 17 ms', () => {
+  const CODE = '2000000000011', STEP = 17;
+  // Sends one key per char, made `gaps(index)` after the one before and handled `late(index)` after it was made.
+  const send = (code: string, { gaps, step = 1, late = () => 0 }: { gaps: (index: number) => number; step?: number; late?: (index: number) => number },
+    dispatch: (event: KeyboardEvent) => void = event => { document.body.dispatchEvent(event); }) => {
+    let made = Math.ceil(performance.now() / STEP) * STEP + 10; // starts inside a step, so one gap reads 34 ms
+    Array.from(code).forEach((key, index) => {
+      if (index) made += gaps(index);
+      vi.advanceTimersByTime(Math.max(0, made + late(index) - performance.now()));
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: Math.floor(made / step) * step });
+      dispatch(event);
+    });
+  };
+  const mount = (onTimedScan?: (code: string, startedAtMs: number) => void) => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan, undefined, onTimedScan));
+    return onScan;
+  };
+  const settle = () => vi.advanceTimersByTime(300);
+  beforeEach(() => { vi.advanceTimersByTime(2_000); });
+
+  it('C1: the listener hears a scanner that sends a key every 18 ms', () => {
+    const onScan = mount();
+    send(CODE, { gaps: () => 18, step: STEP });
+    settle();
+    expect(onScan.mock.calls).toEqual([[CODE]]);
+  });
+
+  it('C2: the text field hears it with Enter', () => {
+    const onScan = vi.fn();
+    const { result } = renderHook(() => useWedgeScanField(DEFAULT_SCANNER_SETTINGS, onScan));
+    send(CODE, { gaps: () => 18, step: STEP }, nativeEvent => result.current({ nativeEvent }));
+    result.current({ nativeEvent: new KeyboardEvent('keydown', { key: 'Enter' }) });
+    expect(onScan.mock.calls).toEqual([[CODE]]);
+  });
+
+  it.each([['C4', 120], ['C5', 60]])('%s: keys typed %i ms apart and handled all at once are no scan', (_, gapMs) => {
+    const onScan = mount();
+    send('12345678', { gaps: () => gapMs, late: index => (7 - index) * gapMs });
+    settle();
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('C6: hears a scan with exact times handled late and unevenly', () => {
+    const onScan = mount();
+    send(CODE, { gaps: () => 18, late: index => [0, 45, 3, 60, 20][index % 5] });
+    settle();
+    expect(onScan.mock.calls).toEqual([[CODE]]);
+  });
+
+  it('C7: a real 45 ms hiccup still breaks the scan', () => {
+    const onScan = mount();
+    send(CODE, { gaps: index => (index === 6 ? 45 : 18), step: STEP });
+    settle();
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('C8: hears two scans 200 ms apart, each whole', () => {
+    const onScan = mount();
+    send(CODE + '87654321', { gaps: index => (index === CODE.length ? 200 : 18), step: STEP });
+    settle();
+    expect(onScan.mock.calls).toEqual([[CODE], ['87654321']]);
+  });
+
+  it('gives a key the made time again after 150 ms, whatever the burst before took off', () => {
+    const keyClock = createKeyClock(), times: number[] = [];
+    send('abcd', { gaps: index => (index === 3 ? 150 : 40), late: index => [80, 40, 0, 0][index] },
+      event => { times.push(keyClock(event) - (Date.now() - performance.now()) - event.timeStamp); });
+    expect(times.map(Math.round)).toEqual([0, -17, -34, 0]);
+  });
+
+  it('C9: tells onTimedScan when the first key was handled', () => {
+    const onTimedScan = vi.fn();
+    let firstMs = 0;
+    mount(onTimedScan);
+    send(CODE, { gaps: () => 18, step: STEP }, event => { firstMs ||= Date.now(); document.body.dispatchEvent(event); });
+    settle();
+    expect(onTimedScan).toHaveBeenCalledExactlyOnceWith(CODE, expect.any(Number));
+    const startedAtMs = onTimedScan.mock.calls[0][1];
+    expect(startedAtMs).toBeLessThanOrEqual(firstMs);
+    expect(startedAtMs).toBeGreaterThanOrEqual(firstMs - 20);
   });
 });
 
