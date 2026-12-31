@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "cd076bd3c179aea2da5e3f2061b62dad4b438705",
+ "suite": "http",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "perJob": 2,
+ "mutations": [
+  {
+   "name": "ue-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "earlier: givenBack(earlier, current.payments)",
+   "replace": "earlier: earlier.flatMap(row => row.refunds)"
+  },
+  {
+   "name": "ue-none",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "earlier: givenBack(earlier, current.payments)",
+   "replace": "earlier: []"
+  }
+ ]
+}
