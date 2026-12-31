@@ -284,10 +284,11 @@ medusaIntegrationTestRunner({
       return sale
     }
     /** The order's own 5.95 shipping: refused while the order owes nothing, refundable once it owes the customer money. */
-    async function ownWebShipping(sale: Sale) {
+    async function ownWebShipping(sale: Sale, moreAdded = false) {
       await ask(sale, 0, 595, storeCredit)
       await returnInAdmin(sale, false)
-      expect((await ask(sale, 0, 596, overShipping)).error).toMatchObject({ code: 'amount_mismatch', data: { expectedMinor: 596, serverMinor: 595 } })
+      if (moreAdded) await ask(sale, 0, 596, inAdmin)
+      else expect((await ask(sale, 0, 596, overShipping)).error).toMatchObject({ code: 'amount_mismatch', data: { expectedMinor: 596, serverMinor: 595 } })
       await ask(sale, 0, 595, 595)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 5.95 })
     }
@@ -333,7 +334,7 @@ medusaIntegrationTestRunner({
       await returnInStore(sale)
       const own = await payInAdmin(sale.orderId, 29.75)
       await ask(sale, 0, 995, inAdmin)
-      await ownWebShipping({ ...sale, own })
+      await ownWebShipping({ ...sale, own }, true)
     })
   },
 })
