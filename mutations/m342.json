@@ -1,0 +1,46 @@
+{
+ "kind": "plugin",
+ "sha": "183ccb4e0ac4c3cb924cef23ef4f22f5ea0195a9",
+ "suite": "unit",
+ "tests": [
+  "sold-with"
+ ],
+ "mutations": [
+  {
+   "name": "rr-no-rounding",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "- sale.roundingMinor <= 0",
+   "replace": "- 0 * sale.roundingMinor <= 0"
+  },
+  {
+   "name": "rr-added",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "- sale.roundingMinor <= 0",
+   "replace": "+ sale.roundingMinor <= 0"
+  },
+  {
+   "name": "rr-below",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "- sale.roundingMinor <= 0",
+   "replace": "- sale.roundingMinor < 0"
+  },
+  {
+   "name": "rr-reader-too",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "filter(tender => !sale.reader.some(entry => entry.tenderId === tender.id))",
+   "replace": "filter(() => true)"
+  },
+  {
+   "name": "rr-no-integer",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "amounts?.every(Number.isSafeInteger) &&",
+   "replace": "amounts?.every(() => true) &&"
+  },
+  {
+   "name": "rr-any-order",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "const readerOnly = sale.atTill && amounts",
+   "replace": "const readerOnly = amounts"
+  }
+ ]
+}

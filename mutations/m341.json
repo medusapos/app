@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "8e1e1c0844e12889c1ce93900aca9ec0df87be51",
+ "tests": [
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/earlier-closures.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "cl-panel-only",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[id]: Math.max(current[id] ?? 0, known) + 1",
+   "replace": "[id]: known + 1"
+  },
+  {
+   "name": "cl-list-only",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[id]: Math.max(current[id] ?? 0, known) + 1",
+   "replace": "[id]: (current[id] ?? 0) + 1"
+  },
+  {
+   "name": "cl-no-plus",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "[id]: Math.max(current[id] ?? 0, known) + 1",
+   "replace": "[id]: Math.max(current[id] ?? 0, known)"
+  },
+  {
+   "name": "cl-empty-zero",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.correctionsCount !== undefined) mergeClosure(state.closure, Math.max(saved.correctionsCount, known + 1));",
+   "replace": "if (correctionCountOf(saved) !== undefined) mergeClosure(state.closure, Math.max(correctionCountOf(saved)!, known + 1));"
+  },
+  {
+   "name": "cl-answer-count",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "Math.max(saved.correctionsCount, known + 1)",
+   "replace": "known + 1"
+  },
+  {
+   "name": "cl-drops-others",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "({ ...current, [id]: Math.max(",
+   "replace": "({ [id]: Math.max("
+  },
+  {
+   "name": "cl-no-count",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "else setCorrectionCounts((current) => ({ ...current, [id]: Math.max(current[id] ?? 0, known) + 1 }));",
+   "replace": ""
+  }
+ ]
+}
