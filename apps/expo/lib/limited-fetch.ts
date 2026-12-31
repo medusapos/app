@@ -3,7 +3,7 @@ export const READ_LIMIT_MS = 30_000;
 export const LIMIT_MESSAGE = 'The store did not answer in time.'; // All that the connector's error keeps of the limit's.
 
 // A fetch that ends 30 seconds after the call, answer body included, as a lost connection does.
-// A write that ends this way may still have been done: use it only where the screen says so and a repeat is safe.
+// A write that ends this way may still have been done: use it only where the screen says so and a repeat with the same values is safe.
 export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
   return async (input, init) => {
     // By hand: Hermes has no AbortSignal.any or AbortSignal.timeout.
