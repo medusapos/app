@@ -104,7 +104,7 @@ export default function ReportsScreen() {
   const refundsWindow = useMemo(() => ({ from: windowFrom, to: filters.range.to }), [windowFrom, filters.range.to]);
   const networkOnline = useNetworkOnline();
   const inFront = usePathname() === '/reports';
-  const refundsRead = useReportStoreRefunds(session, refundsWindow, sales, { period: filters.range, active: inFront, online: networkOnline });
+  const refundsRead = useReportStoreRefunds(session, refundsWindow, sales, orders, { period: filters.range, active: inFront, online: networkOnline });
   const wasOnline = useRef(networkOnline);
   // When the network comes back, press Try again for refunds and web orders that couldn't be read.
   useEffect(() => {
@@ -136,12 +136,13 @@ export default function ReportsScreen() {
   useEscapeBack(canGoBack, closeCard);
   if (!session) return <Redirect href="/login" />;
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
-  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders) : null;
+  const olderSales = refundsRead.state === 'ready' ? refundsRead.olderSales : undefined;
+  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders, olderSales) : null;
   const otherCurrencies = currency ? otherCurrencyFigures(sales, filters, currency, join) : [];
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
   const category = categories.find(({ id }) => id === productCategory);
   if (productCategory !== null && !category) setProductCategory(null);
-  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders, refundsRead.webOrders);
+  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders, refundsRead.webOrders, olderSales);
   const periodLeftOut = summary?.periodOrders.filter((order) => leftOutOrders.has(order.id)).length ?? 0;
   const leftOutChip = periodLeftOut > 0 ? <View className="min-h-11 flex-row rounded-md border border-border">
     <Pressable testID="reports-orders-left-out" accessibilityRole="button" className="justify-center px-3"
