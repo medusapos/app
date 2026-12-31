@@ -1,0 +1,46 @@
+{
+ "kind": "app",
+ "sha": "574df150f24a26d373d7929b03fb94700e997c81",
+ "tests": [
+  "apps/expo/tests/closures-recount.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rc-any-closure",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (saved) mergeClosure(saved);"
+  },
+  {
+   "name": "rc-empty-list",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (saved?.corrections) mergeClosure(saved);"
+  },
+  {
+   "name": "rc-never-saved",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (saved?.corrections?.length) mergeClosure(saved);",
+   "replace": "if (saved?.corrections?.length && Math.random() > 2) mergeClosure(saved);"
+  },
+  {
+   "name": "rc-panel-count",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)",
+   "replace": "(correctionCountOf(state.closure) ?? 0) + 1"
+  },
+  {
+   "name": "rc-answer-count",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)",
+   "replace": "correctionCountOf(saved) ?? 0"
+  },
+  {
+   "name": "rc-no-plus-one",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)",
+   "replace": "Math.max(correctionCountOf(saved) ?? 0, correctionCountOf(state.closure) ?? 0)"
+  }
+ ]
+}
