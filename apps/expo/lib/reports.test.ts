@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { Correction, StoreOrder } from '@tallyui/core';
 import { buildClosureDocument, createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, completeCorrections, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import { closureReportHtml } from './closure-print';
 import { fetchClosureHistory, type ClosureHistoryEntry } from './closure-history';
@@ -313,7 +313,7 @@ describe('a corrected closure', () => {
     ['6 a recount, then a failed card refund', both, [recount(10000), cardRefund(2)], 16000, 15000, -1000],
     ['6 a failed card refund, then a recount', both, [cardRefund(), recount(10000, 2)], 16000, 15000, -1000],
     ['7 a recount, card never counted', cashOnly, [recount(10000)], 10000, 10000, 0],
-    ['8 a failed card refund, card never counted', cashOnly, [cardRefund()], 10000, 9800, -200],
+    ['8 a failed card refund, card never counted (pins what happens today)', cashOnly, [cardRefund()], 10000, 9800, -200],
   ];
   // The till's own estimate differs, so a figure on the wrong basis shows.
   const figures = (counted: Record<string, number>) => ({ expected: filed, counted,
@@ -326,6 +326,32 @@ describe('a corrected closure', () => {
   it.each(rows)("the store's row %s", (_, counted, corrections, expectedMinor, countedMinor, varianceMinor) => {
     expect(historyTableRow({ ...base, ...figures(counted), tillExpected: { cash: 1, card: 1 }, corrections }, '', {}))
       .toMatchObject({ expectedMinor, countedMinor, varianceMinor, salesMinor: 1000 });
+  });
+  it('completeCorrections gives the longer list, or none while a count says the store holds more', () => {
+    const one = [recount(9900)], two = [recount(9900), recount(10000, 2)];
+    expect(completeCorrections([1], one)).toEqual(one);
+    expect(completeCorrections([2], one)).toEqual([]);
+    expect(completeCorrections([1], two)).toEqual(two);
+    expect(completeCorrections([1])).toEqual([]);
+    expect(completeCorrections([undefined], one)).toEqual(one);
+    // The highest count and the longer list decide, whichever side each comes from.
+    for (const counts of [[1, 2], [2, 1], [undefined, 2], [2, undefined]]) {
+      expect(completeCorrections(counts, one, one)).toEqual([]);
+      expect(completeCorrections(counts, one, two)).toEqual(two);
+      expect(completeCorrections(counts, two, one)).toEqual(two);
+    }
+  });
+  it.each<[string, string, Record<string, number>, Record<string, number>, Correction[], number, number, number, string]>([
+    ['two recounts listed last one first', 'EUR', { cash: 10000 }, { cash: 9800 }, [recount(10100, 2), recount(9900)], 10000, 10100, 100, '€1.00 over'],
+    ['a recount with a card nobody had counted', 'EUR', filed, cashOnly, [correction(1, 'recount', { counted: { cash: 10000, card: 5000 } })], 15000, 15000, 0, 'Exact'],
+    ['a recount in yen', 'JPY', { cash: 10000 }, { cash: 9900 }, [recount(9950)], 10000, 9950, -50, 'JP¥50 short'],
+    ['a recount of rounded cash', 'EUR', { cash: 9998 }, { cash: 10000 }, [recount(9995)], 9998, 9995, -3, '€0.03 short'],
+  ])('%s', (_, currency, expected, counted, corrections, expectedMinor, countedMinor, varianceMinor, label) => {
+    const variance = { cash: counted.cash - expected.cash };
+    for (const row of [closureTableRow(closure({ expected, counted, variance }), {}, {}, corrections),
+      historyTableRow({ ...base, expected, counted, variance, corrections }, '', {})])
+      expect(row).toMatchObject({ expectedMinor, countedMinor, varianceMinor });
+    expect(varianceLabel(varianceMinor, closureContext(currency, { name: 'Shop' }))).toBe(label);
   });
   it("row 9: without the store's expected, the till's is the basis", () => {
     expect(historyTableRow({ ...base, tillExpected: filed, counted: both, corrections: [recount(10000)] }, '', {}))

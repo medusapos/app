@@ -250,6 +250,12 @@ export function newerCorrections(a: Correction[] = [], b: Correction[] = []): Co
   return b.length > a.length ? b : a;
 }
 
+/** The corrections to apply to a closure: the longer list, or none while a count says the store holds more than that. */
+export function completeCorrections(counts: (number | undefined)[], a?: Correction[], b?: Correction[]): Correction[] {
+  const list = newerCorrections(a, b);
+  return counts.some((count) => count !== undefined && count > list.length) ? [] : list;
+}
+
 /** A closure's figures per tender with its corrections applied; null without corrections, or when the store withheld a side. */
 export function settledFigures({ expected, counted, variance }: Partial<Figures>, corrections: Correction[] | undefined): Figures | null {
   const settled = corrections?.length ? settledOf({ expected, counted, variance, corrections } as StoreClosure) : null;

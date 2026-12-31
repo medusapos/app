@@ -36,6 +36,10 @@ function panelLine(who: string) {
 async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true, ownsEarlier = false, storeTill?: Record<string, number>) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
+  // Closing a store keeps its rows in memory: without this, a row an earlier test wrote shows up in the next one.
+  const { closures, commands } = registerCollections(store.orders);
+  await closures.find().remove();
+  await commands.find().remove();
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
   vi.mocked(useNetworkOnline).mockReturnValue(online);
   const today = localDay(new Date()), timestamp = new Date().toISOString();
@@ -279,6 +283,60 @@ it.each([
   await screen.findByTestId('earlier-closure-newer');
   rerender(); // The answer's corrections arrive in an effect: this lets it run.
   expect(figures()).toEqual(corrected);
+});
+
+it.each([
+  { kind: 'own closure of today', row: 'closure-row-local', storeId: 'stored' },
+  { kind: 'closure only the store holds', row: 'earlier-closure-earlier', storeId: 'earlier' },
+  { kind: 'earlier closure both hold', row: 'earlier-closure-past-store', storeId: 'past-store' },
+])('contract 40: a list that counts more corrections than the panel brought gives the filed figures back ($kind)', async ({ row, storeId }) => {
+  const { fetchImpl } = await mount(40);
+  const recounts = [1125, 1200].map((cash, index) => ({ id: index + 1, correctionId: `count-${index}`, type: 'recount',
+    createdAt: `2026-11-10T13:0${index}:00.000Z`, actor: { id: 'admin', name: 'Admin' }, approver: null, reason: 'Again', figures: { counted: { cash } } }));
+  let held = 1;
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementation(async (url, init) => {
+    const response = await answer(url, init);
+    if (!response.ok) return response;
+    const body = await response.json();
+    if (body.closure) return Response.json({ closure: { ...body.closure, correctionsCount: held, corrections: recounts.slice(0, held) } });
+    const others = body.closures.filter((entry: { closureId: string }) => entry.closureId !== storeId);
+    const listed = body.closures.find((entry: { closureId: string }) => entry.closureId === storeId) ?? { ...body.closures[0], closureId: storeId };
+    return Response.json({ closures: [{ ...listed, correctionsCount: held }, ...others], more: false });
+  });
+  const shown = () => {
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+    return {
+      row: ['expected', 'counted', 'variance'].map((cell) => screen.getByTestId(`${row}-${cell}`).textContent),
+      chip: screen.queryByTestId(`${row}-corrected`)?.textContent,
+      card: screen.getByTestId('closures-stat-discrepancy-value').textContent,
+      // Only this closure is corrected, so its line is the one with that Status.
+      file: lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected')
+        .map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])),
+    };
+  };
+  const readPanel = async () => {
+    fireEvent.click(screen.getByTestId(`${row}-open`));
+    await screen.findByTestId(`closure-panel-correction-${held}`);
+    fireEvent.click(screen.getByTestId('closure-panel-close'));
+  };
+  await readPanel();
+  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€11.25', '+€1.25'], chip: 'Corrected', card: '+€1.25', file: [['10.00', '11.25', '1.25 over']] }));
+
+  held = 2; // Another till recounts it. The list is read again, and says how many there are but not which.
+  for (const period of ['yesterday', 'today']) {
+    const reads = fetchImpl.mock.calls.length;
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId(`closures-period-${period}`));
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThan(reads));
+    await screen.findByTestId('earlier-closure-past-store');
+  }
+  await screen.findByTestId(row);
+  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€10.00', '€0.00'], chip: 'Corrected', card: '—', file: [['10.00', '10.00', '0.00 Exact']] }));
+
+  await readPanel();
+  await waitFor(() => expect(shown()).toEqual({ row: ['€10.00', '€12.00', '+€2.00'], chip: 'Corrected', card: '+€2.00', file: [['10.00', '12.00', '2.00 over']] }));
 });
 
 it('V7: a pending close command offers no recount', async () => {

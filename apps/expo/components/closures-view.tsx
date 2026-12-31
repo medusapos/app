@@ -28,7 +28,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, newerCorrections, settledClosure, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, completeCorrections, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, newerCorrections, settledClosure, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -160,12 +160,14 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
   const listedOwn = tab === 'open' || !showsToday ? [] : shownRows;
-  const listedEarlier = showsEarlier ? earlierRows.map((row) => ({ ...row, corrections: newerCorrections(row.corrections, corrections[row.closureId]) })) : [];
+  const listedEarlier = showsEarlier ? earlierRows.map((row) => ({ ...row, corrections: completeCorrections(
+    [row.correctionsCount, correctionCounts[row.closureId]], row.corrections, corrections[row.closureId]) })) : [];
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
     closures: listedOwn, earlier: listedEarlier, local: closures, ownCorrections });
   function ownCorrections(row: Closure) {
-    return corrections[storeIdOf(row) ?? ''];
+    const storeId = storeIdOf(row) ?? '';
+    return completeCorrections([row.corrections_count, correctionCounts[storeId]], corrections[storeId]);
   }
   function ownTableRow(row: Closure) {
     const tableRow = closureTableRow(row, registerNames, cashierNames, ownCorrections(row));

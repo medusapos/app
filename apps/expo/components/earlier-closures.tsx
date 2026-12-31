@@ -4,7 +4,7 @@ import { AppText as Text } from './app-text';
 import type { Correction } from '@tallyui/core';
 import type { Closure, ClosureContext } from '@tallyui/pos';
 import { ClosureHistoryError, dayBefore, fetchClosureHistory, type ClosureHistoryEntry } from '../lib/closure-history';
-import { historyClosure, historyTableRow, newerCorrections } from '../lib/reports';
+import { completeCorrections, historyClosure, historyTableRow } from '../lib/reports';
 import type { Session } from '../lib/session';
 import { ClosureTable } from './closure-table';
 
@@ -120,8 +120,9 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {online && loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
     <ClosureTable testID="earlier-closures-table" rowTestID={(id) => `earlier-closure-${id}`} ctx={ctx} today={today}
       rows={rows.map((entry) => {
-        const row = historyTableRow({ ...entry, corrections: newerCorrections(entry.corrections, corrections?.[entry.closureId]) }, registerName, cashierNames);
         const count = correctionCounts?.[entry.closureId];
+        const row = historyTableRow({ ...entry, corrections: completeCorrections([entry.correctionsCount, count], entry.corrections,
+          corrections?.[entry.closureId]) }, registerName, cashierNames);
         if (count !== undefined) row.correctionsCount = Math.max(row.correctionsCount ?? 0, count);
         return row;
       })}
