@@ -1,0 +1,116 @@
+{
+  "kind": "app",
+  "sha": "23a783bc2603659c7fa37af210d683d1b4974f56",
+  "tests": [
+    "apps/expo/lib/reports.test.ts",
+    "apps/expo/tests/closures-recount.test.tsx",
+    "apps/expo/tests/closures-stats.test.tsx",
+    "apps/expo/tests/closures-tabs.test.tsx",
+    "apps/expo/tests/earlier-closures.test.tsx"
+  ],
+  "perJob": 8,
+  "mutations": [
+    {
+      "name": "oe-no-overlay",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "return expected && counted ? { ...own,",
+      "replace": "return expected && counted && Math.random() > 2 ? { ...own,"
+    },
+    {
+      "name": "oe-no-count-needed",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "return expected && counted ? { ...own, expected, counted, variance: variance ?? closureVariance(counted, expected) } : own;",
+      "replace": "return expected ? { ...own, expected, counted: counted ?? own.counted, variance: variance ?? closureVariance(counted ?? own.counted, expected) } : own;"
+    },
+    {
+      "name": "oe-variance-own",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "variance: variance ?? closureVariance(counted, expected) } : own;",
+      "replace": "variance: variance ?? own.variance } : own;"
+    },
+    {
+      "name": "oe-till-too",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "{ ...own, expected, counted, variance: variance ??",
+      "replace": "{ ...own, till_expected: expected, expected, counted, variance: variance ??"
+    },
+    {
+      "name": "oe-file-own",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "found.frozen ? withStoreFigures(found.closure, entry) : found.closure",
+      "replace": "found.closure"
+    },
+    {
+      "name": "oe-row-variance-till",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "entry.counted && expected ? closureVariance(entry.counted, expected)",
+      "replace": "entry.counted && entry.tillExpected ? closureVariance(entry.counted, entry.tillExpected)"
+    },
+    {
+      "name": "oe-file-variance-till",
+      "file": "apps/expo/lib/reports.ts",
+      "find": "closureVariance(entry.counted, entry.expected ?? entry.tillExpected)",
+      "replace": "closureVariance(entry.counted, entry.tillExpected)"
+    },
+    {
+      "name": "oe-today-own",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "shownRows.map((row) => withStoreFigures(row, storeFigures[storeIdOf(row) ?? '']))",
+      "replace": "shownRows"
+    },
+    {
+      "name": "oe-table-own",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "rows={listedOwn.map(ownTableRow)}",
+      "replace": "rows={shownRows.map(ownTableRow)}"
+    },
+    {
+      "name": "oe-list-ignored",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": " onFigures={keepFigures}",
+      "replace": ""
+    },
+    {
+      "name": "oe-shown-only",
+      "file": "apps/expo/components/earlier-closures.tsx",
+      "find": "onFigures?.(Object.fromEntries(fetchedRows.map(",
+      "replace": "onFigures?.(Object.fromEntries(fetchedRows.filter((row) => !hideIds?.includes(row.closureId)).map("
+    },
+    {
+      "name": "oe-opened-ignored",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "useEffect(() => keepClosureFigures(state.closure), [state.closure, keepClosureFigures]);",
+      "replace": ""
+    },
+    {
+      "name": "oe-saved-ignored",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "        keepClosureFigures(saved);\n",
+      "replace": ""
+    },
+    {
+      "name": "oe-estimate-kept",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "if (closure && closure.expected !== closure.tillExpected) keepFigures(",
+      "replace": "if (closure) keepFigures("
+    },
+    {
+      "name": "oe-list-drops",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;",
+      "replace": "return Object.fromEntries(Object.entries(answers).flatMap(([id, f]) => f.expected && f.counted ? [[id, f]] : []));"
+    },
+    {
+      "name": "oe-half-kept",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "expected && counted\n      && JSON",
+      "replace": "JSON"
+    },
+    {
+      "name": "oe-opens-laid",
+      "file": "apps/expo/components/closures-view.tsx",
+      "find": "const closure = rows.find((row) => row.id === id);\n          if (closure) openClosure(closure);",
+      "replace": "const closure = listedOwn.find((row) => row.id === id);\n          if (closure) openClosure(closure);"
+    }
+  ]
+}
