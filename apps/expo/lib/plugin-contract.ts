@@ -59,6 +59,9 @@ export const ORDER_NOTE_PLUGIN_CONTRACT = 35;
 export const PRODUCT_DETAILS_PLUGIN_CONTRACT = 36;
 // POST /tally/v1/release-approvals checks a manager for a refund or card payment release.
 export const RELEASE_APPROVAL_PLUGIN_CONTRACT = 37;
+// A web order's refund goes to its oldest live payment (#2190), so the till names that one alone (#2263). Not in the list
+// below: an older plugin only makes the till name every payment, which is no reason to call it out of date.
+export const OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT = 41;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
