@@ -151,7 +151,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **The store is still working on it:** wait two minutes, then retry on the same till. If the message stays, a manager signs in on that till and retries it there.
   - **The store didn't answer:** retry to check the same refund. If there is still no answer, a manager checks the order in the store admin. If they find no refund there, retry on the same till again. If the order was canceled there meanwhile, a manager retries on the same till after two minutes; the refund then waits for the store to settle it.
   - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
-- **A cash sale of another till is refunded in cash.** The refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
+- **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
 
 ## Register figures
