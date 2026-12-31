@@ -581,12 +581,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const clearScanToast = scanToast.clear;
   // The scan toast belongs to its stage: any stage change hides it, so a paid warning never follows New sale into the next cart.
   useEffect(() => { clearScanToast(); }, [sale.stage.kind, clearScanToast]);
-  // v2's "<name> saved" after the cart's Add Customer, the Customers screen's own message; it too belongs to the cart stage.
+  // v2's "<name> saved" after the cart's Add Customer and its map pin's address sheet, the Customers screen's own message; it too belongs to the cart stage.
   const customerSaved = useCustomerSavedToast();
   const saleDone = useSaleDoneToast(recent);
   const failedPrint = useFailedPrint();
   const clearCustomerSaved = customerSaved.clear;
-  useEffect(() => { if (sale.stage.kind !== 'cart') clearCustomerSaved(); }, [sale.stage.kind, clearCustomerSaved]);
+  const cartExits = useRef(0), exitsSeen = cartExits.current; // an address save from before the sale left the cart says nothing
+  useEffect(() => { if (sale.stage.kind !== 'cart') { cartExits.current++; clearCustomerSaved(); } }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
   // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale and in tender.
   // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
@@ -1369,7 +1370,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         taxIds={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {
           value: sale.order.customer?.taxIds ?? [], onChange: (next) => sale.setTaxIds(next), types: MEDUSA_TAX_ID_TYPES,
         } : undefined}
-        onSaved={(c) => { customerGeneration.current++; sale.setCustomer(withSaleTaxIds(saleCustomer(c), currentCustomer.current)); }}
+        onSaved={(c) => { customerGeneration.current++; sale.setCustomer(withSaleTaxIds(saleCustomer(c), currentCustomer.current));
+          if (exitsSeen === cartExits.current) customerSaved.show(c.name); }}
         onUnauthorized={onUnauthorized} cartSide={cartSettings.settings.cartSide} phone={phone} />}
       <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={(open) => { setMetaRefused(false); setNoteOpen(open); }} value={sale.order.note ?? ''}
         customFields={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ConnectorUnauthorizedError, type Customer, type TallyConnector } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type TallyConnector } from '@tallyui/core';
 import type { useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -418,6 +418,68 @@ it('the address pin is offered in the cart, not while a tender is open', async (
   expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
 });
 
+async function openAddress() {
+  await mount(); await pick();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  fireEvent.click(button('Edit Customer Address'));
+  await screen.findByTestId('customer-save');
+}
+const savedToast = () => screen.queryByTestId('customer-saved-toast')?.textContent ?? null;
+const grace: Customer = { ...stored, firstName: 'Grace', name: 'Grace Lovelace' };
+const saveAddress = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+
+it('an address save says "<name> saved" with the name the store answered', async () => {
+  updateCustomer.mockResolvedValue(grace);
+  await openAddress();
+  fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'grace' } });
+  await saveAddress();
+  expect(savedToast()).toBe('Grace Lovelace saved');
+  expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+});
+
+it('a refused address save keeps the sheet open and says nothing was saved', async () => {
+  updateCustomer.mockRejectedValue(new CustomerServiceError('network', 'down'));
+  await openAddress();
+  fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Grace' } });
+  await saveAddress();
+  expect(updateCustomer).toHaveBeenCalledOnce();
+  expect(screen.getByTestId('customer-address-dialog')).toBeTruthy();
+  expect(savedToast()).toBeNull();
+});
+
+it.each(['nothing', 'only a tax id'])('saving the address sheet with %s changed shows no saved message', async (changed) => {
+  capabilities.mockResolvedValue({ orderCreate: 99, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
+  await openAddress();
+  if (changed === 'only a tax id') {
+    fireEvent.click(screen.getByTestId('customer-form-tax-ids-add'));
+    fireEvent.click(screen.getByTestId('customer-form-tax-ids-0-type'));
+    fireEvent.click(await screen.findByTestId('customer-form-tax-ids-0-type-eu_vat'));
+    const field = screen.getByTestId('customer-form-tax-ids-0-value');
+    fireEvent.change(field, { target: { value: 'FR40303265045' } });
+    fireEvent.blur(field);
+    expect(observed.sale!.order.customer?.taxIds).toEqual([{ type: 'eu_vat', value: 'FR40303265045' }]);
+  }
+  await saveAddress();
+  expect(updateCustomer).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+  expect(savedToast()).toBeNull();
+});
+
+it('an address save from before a tender says nothing when it answers with the sheet open again', async () => {
+  await openAddress();
+  fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Grace' } });
+  let resolveUpdate!: (customer: Customer) => void;
+  updateCustomer.mockReturnValue(new Promise((resolve) => { resolveUpdate = resolve; }));
+  await saveAddress();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  await act(async () => { observed.sale!.cancelTender(); });
+  fireEvent.click(button('Edit Customer Address'));
+  await screen.findByTestId('customer-save');
+  await act(async () => { resolveUpdate(grace); });
+  expect(observed.sale!.order.customer?.name).toBe('Grace Lovelace'); // as before: the record did change
+  expect(savedToast()).toBeNull();
+});
+
 it('an address save in flight when a tender starts does not change the sale customer', async () => {
   await mount(); await pick();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -433,9 +495,11 @@ it('an address save in flight when a tender starts does not change the sale cust
   expect(observed.sale!.order.customer).toEqual(summary);
   expect(observed.sale!.stage.kind).toBe('tender');
   expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+  expect(savedToast()).toBeNull();
   await act(async () => { observed.sale!.cancelTender(); });
   expect(button('Edit Customer Address')).toBeTruthy();
   expect(screen.queryByTestId('customer-address-dialog')).toBeNull();
+  expect(savedToast()).toBeNull();
 });
 
 it('the address sheet opens over the products, away from the cart', async () => {
