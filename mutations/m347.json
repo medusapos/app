@@ -1,0 +1,52 @@
+{
+ "kind": "plugin",
+ "sha": "66e5fd51561c14810c6316f1661658367be34248",
+ "suite": "unit",
+ "tests": [
+  "cash-rounding"
+ ],
+ "mutations": [
+  {
+   "name": "ro-no-filter",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "const open = minor < 0 ?",
+   "replace": "const open = minor < -99999 ?"
+  },
+  {
+   "name": "ro-positive",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "const open = minor < 0 ?",
+   "replace": "const open = minor < 99999 ?"
+  },
+  {
+   "name": "ro-own-entry",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "let target = open.find(",
+   "replace": "let target = refunds.find("
+  },
+  {
+   "name": "ro-fallback",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "target = [...open].reverse()",
+   "replace": "target = [...refunds].reverse()"
+  },
+  {
+   "name": "ro-spread",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "const entry = open[index]",
+   "replace": "const entry = refunds[index]"
+  },
+  {
+   "name": "ro-first-reader",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "!input.terminalTenderIds?.includes(entry.paymentId)",
+   "replace": "input.terminalTenderIds?.[0] !== entry.paymentId"
+  },
+  {
+   "name": "ro-no-cash-first",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/cash-rounding.ts",
+   "find": "?? [...open].reverse().find(entry => entry.method === 'cash')",
+   "replace": "?? [...open].reverse().find(entry => entry.method === 'no-such')"
+  }
+ ]
+}

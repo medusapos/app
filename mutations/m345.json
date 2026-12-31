@@ -1,0 +1,52 @@
+{
+ "kind": "plugin",
+ "sha": "bc0b32ca392fa986948516796eff93bef999eddc",
+ "suite": "unit",
+ "tests": [
+  "price"
+ ],
+ "mutations": [
+  {
+   "name": "na-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.paidLater && !emptyRequest",
+   "replace": "!emptyRequest"
+  },
+  {
+   "name": "na-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.paidLater && !emptyRequest",
+   "replace": "input.paidLater && emptyRequest && !emptyRequest"
+  },
+  {
+   "name": "na-empty",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.paidLater && !emptyRequest",
+   "replace": "input.paidLater"
+  },
+  {
+   "name": "na-own-money",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.refundableMoneyMinor === null && input.paidLater",
+   "replace": "input.paidLater"
+  },
+  {
+   "name": "na-empty-lines",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const emptyRequest = request.lines.length === 0 && request",
+   "replace": "const emptyRequest = request"
+  },
+  {
+   "name": "na-empty-shipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "request.lines.length === 0 && request.shippingMinor === 0 && request.adjustmentMinor === 0",
+   "replace": "request.lines.length === 0 && request.adjustmentMinor === 0"
+  },
+  {
+   "name": "na-empty-extra",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "request.shippingMinor === 0 && request.adjustmentMinor === 0",
+   "replace": "request.shippingMinor === 0"
+  }
+ ]
+}

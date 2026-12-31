@@ -1,0 +1,16 @@
+{
+ "kind": "plugin",
+ "sha": "66e5fd51561c14810c6316f1661658367be34248",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "ro-not-told",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "roundingMinor, terminalTenderIds: current.terminalTenderIds })",
+   "replace": "roundingMinor, terminalTenderIds: [] })"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "bc0b32ca392fa986948516796eff93bef999eddc",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "na-refunded",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "&& part.capturedMinor > part.refundedMinor)",
+   "replace": "&& part.capturedMinor > 0)"
+  },
+  {
+   "name": "na-not-told",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "paidLater: current.payments.some(",
+   "replace": "paidLater: current.salePayments.some("
+  }
+ ],
+ "perJob": 2
+}
