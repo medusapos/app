@@ -2,12 +2,12 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
-import { BehaviorSubject, NEVER } from 'rxjs';
+import { BehaviorSubject, filter, map, NEVER } from 'rxjs';
 import { formatStockSyncTime, orderReference, SyncStatus, type ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
-import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useSale, useStoreSettings, PRINTER_PROFILES_COLLECTION, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -40,7 +40,7 @@ import { runShortcut, useAvailableShortcuts, type ShortcutId } from '../lib/shor
 import ProductsScreen from '../components/sale-screen';
 import { AppFrame } from '../components/app-frame';
 import OrdersScreen from '../components/orders-screen';
-import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
+import { OutboxProvider, useOutboxContext, useOutboxOrders } from '../lib/outbox-context';
 import { useOutstandingSales } from '../lib/outstanding-sales';
 import { OutboxStrip, StoreRefused } from '../components/store-refused';
 import { useRegister } from '../lib/register-context';
@@ -117,7 +117,7 @@ const realOutbox = vi.hoisted(() => ({} as { useOutboxContext: typeof import('..
 vi.mock('../lib/outbox-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/outbox-context')>();
   realOutbox.useOutboxContext = actual.useOutboxContext;
-  return { ...actual, useOutboxContext: vi.fn() };
+  return { ...actual, useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(actual.useOutboxOrders) };
 });
 vi.mock('../lib/outstanding-sales', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/outstanding-sales')>(), useOutstandingSales: vi.fn(),
@@ -1766,6 +1766,58 @@ describe('ProductsScreen cart settings', () => {
     act(() => setWindowWidth(1280));
   });
 
+  describe('the drawer for Paid in and Paid out', () => {
+    let profiles: BehaviorSubject<object[] | null>;
+    beforeEach(() => {
+      profiles = new BehaviorSubject<object[] | null>([]);
+      const $ = profiles.pipe(filter((list) => list !== null), map((list) => list.map((profile) => ({ toJSON: () => profile }))));
+      vi.mocked(useOutboxOrders).mockReturnValue({ database: { collections: { [PRINTER_PROFILES_COLLECTION]: { find: () => ({ $ }) } } } } as never);
+    });
+    afterEach(() => { vi.mocked(useOutboxOrders).mockReset().mockReturnValue(null); });
+    const printer = (id: string, autoOpenDrawer: boolean, isDefault = false) => ({ id, name: id, connectionType: 'network', vendor: 'epson',
+      address: '10.0.0.5', port: 9100, language: 'esc-pos', autoOpenDrawer, isDefault });
+    async function openSettings(on = true) {
+      saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, openDrawerOnMovement: on }, 'admin@store.test');
+      await mount();
+      fireEvent.click(screen.getByTestId('cart-settings-button'));
+    }
+    const noRow = () => {
+      for (const id of ['drawer-printer', 'drawer-none', 'drawer-setup']) expect(screen.queryByTestId(`cart-settings-${id}`)).toBeNull();
+    };
+
+    it('shows no printer row while off, and saves the switch for this cashier', async () => {
+      await openSettings(false);
+      expect(screen.getByTestId('cart-settings-open-drawer-hint').textContent).toBe('The drawer opens when the cashier confirms.');
+      noRow();
+      fireEvent.click(screen.getByTestId('cart-settings-open-drawer-on-movement'));
+      expect(loadCartSettings(localStorage, 'https://store.test', 'admin@store.test').openDrawerOnMovement).toBe(true);
+      expect(screen.getByTestId('cart-settings-drawer-none')).toBeTruthy();
+    });
+
+    it('names the printer the kick asks, once the printers are read', async () => {
+      profiles.next(null);
+      await openSettings();
+      noRow();
+      act(() => { profiles.next([printer('Bar', true), printer('Counter', true, true), printer('Kitchen', false)]); });
+      expect(screen.getByTestId('cart-settings-drawer-printer').textContent).toBe('DrawerCounter');
+    });
+
+    it.each([['Change', true], ['Set up', false]])('%s closes the sheet and goes to Settings › Printing', async (label, opens) => {
+      profiles.next([printer('Counter', opens)]);
+      await openSettings();
+      const none = screen.queryByTestId('cart-settings-drawer-none');
+      expect(none?.textContent).toBe(opens ? undefined : 'Nothing opens until a printer opens the drawer');
+      expect(screen.getByTestId('cart-settings-drawer-setup').textContent).toBe(label);
+      vi.mocked(router.push).mockClear();
+      await waitFor(() => {
+        const button = screen.queryByTestId('cart-settings-drawer-setup');
+        if (button) fireEvent.click(button);
+        expect(router.push).toHaveBeenCalledWith({ pathname: '/settings', params: { section: 'printing' } });
+      });
+      expect(screen.queryByTestId('cart-settings-open-drawer-on-movement')).toBeNull();
+    });
+  });
+
   // v2's Divider (au3, AUDIT 2): drag to give the products or the cart more room, remembered on this device.
   describe('divider between products and cart', () => {
     const handle = () => screen.getByTestId('till-panels-handle');
@@ -2076,6 +2128,28 @@ describe('ProductsScreen cart settings', () => {
       expect(texts()).toEqual(['−10%', '−12%', '−15%']);
       expect(saved()).toEqual([10, 12, 15]);
     });
+
+    it.each([['a double', ['1', '0'], DOUBLE], ['101', ['1', '0', '1'], 'Enter a whole percentage above 0 and up to 100']])(
+      'shows the refusal of %s above the open keypad, then under the row once the key is left', async (_, digits, text) => {
+        await openSettings();
+        mouse(key(1)); pad(...digits);
+        const keypad = screen.getByTestId('cart-settings-discount-keypad');
+        const popover = keypad.closest('[role="dialog"]')!;
+        expect(popover.contains(screen.getByTestId('cart-settings-discounts'))).toBe(false);
+        pad('done');
+        // getByRole fails on a second alert.
+        const inside = screen.getByRole('alert');
+        expect(inside.textContent).toBe(text);
+        expect(popover.contains(inside)).toBe(true);
+        expect(inside.nextElementSibling).toBe(keypad);
+        expect(screen.getByTestId('cart-settings-discount-keypad')).toBe(keypad);
+        expect(document.activeElement).toBe(field(1));
+        mouse(screen.getByTestId('cart-settings-discounts-help'));
+        expect(screen.queryByTestId('cart-settings-discount-keypad')).toBeNull();
+        const under = screen.getByRole('alert');
+        expect(under.textContent).toBe(text);
+        expect(under.previousElementSibling).toBe(screen.getByTestId('cart-settings-discounts-help'));
+      });
 
     it('keeps the key open and focused after Enter with a double', async () => {
       const setItem = await openSettings();
