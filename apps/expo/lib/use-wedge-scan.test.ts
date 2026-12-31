@@ -551,3 +551,83 @@ describe('useWedgeScanField', () => {
     expect(onScan).not.toHaveBeenCalled();
   });
 });
+
+// In a browser a key's own time has a fraction and lies before its handler's, so no two clocks ever read the same.
+describe('useWedgeScan: the rest of a scan broken by a slow key', () => {
+  const FIRST = '200000', REST = '000012', CLEAN = '87654321', LATE = 3.4, VERY_LATE = 20.4;
+  let made = 0;
+  // Keys made 10 ms apart, the first `gapMs` after the key before; the last one's handler can run later than the rest.
+  const send = (code: string, gapMs: number, lastLate = LATE) => Array.from(code).forEach((key, index, all) => {
+    made += index ? 10 : gapMs;
+    vi.advanceTimersByTime(Math.round(made + (index === all.length - 1 ? lastLate : LATE) - performance.now()));
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'timeStamp', { value: made });
+    document.body.dispatchEvent(event);
+  });
+  const broken = (gapMs: number, rest = REST, lastLate = LATE) => { send(FIRST, gapMs); send(rest, 40, lastLate); };
+  const mount = (onTooShort?: (code: string) => void, onTimedScan?: (code: string, startedAtMs: number) => void) => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan, onTooShort, onTimedScan));
+    return onScan;
+  };
+  beforeEach(() => { made = performance.now() + 0.6; });
+
+  it('T1: reports nothing', () => {
+    const onScan = mount();
+    broken(200);
+    vi.advanceTimersByTime(300);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('T2: reports only the clean scan 200 ms later', () => {
+    const onScan = mount();
+    broken(200);
+    send(CLEAN, 200);
+    vi.advanceTimersByTime(300);
+    expect(onScan.mock.calls).toEqual([[CLEAN]]);
+  });
+
+  it('T3: reports a clean scan once when the first key of a broken one ends it', () => {
+    const onScan = mount();
+    send(CLEAN, 200, VERY_LATE);
+    expect(onScan).not.toHaveBeenCalled();
+    send(FIRST[0], 160);
+    expect(onScan.mock.calls).toEqual([[CLEAN]]);
+    send(FIRST.slice(1), 10);
+    send(REST, 40);
+    vi.advanceTimersByTime(300);
+    expect(onScan.mock.calls).toEqual([[CLEAN]]);
+  });
+
+  it('T4: reports only the clean scan whose first key ends a broken one', () => {
+    const onScan = mount();
+    broken(200, REST, VERY_LATE);
+    send(CLEAN, 160);
+    vi.advanceTimersByTime(300);
+    expect(onScan.mock.calls).toEqual([[CLEAN]]);
+  });
+
+  it('T5: tells onTimedScan nothing, and the start of the next clean scan by the handler clock', () => {
+    const onTimedScan = vi.fn(), onScan = mount(undefined, onTimedScan);
+    broken(200);
+    vi.advanceTimersByTime(300);
+    expect(onTimedScan).not.toHaveBeenCalled();
+    send(CLEAN[0], 500);
+    const startedAtMs = Date.now();
+    send(CLEAN.slice(1), 10);
+    vi.advanceTimersByTime(300);
+    expect(onTimedScan.mock.calls).toEqual([[CLEAN, startedAtMs]]);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('T5: a rest of 2 digits is not called too short and starts no wait', () => {
+    const onTooShort = vi.fn(), onScan = mount(onTooShort);
+    broken(31_000, '12'); // past the wait an earlier test may have started
+    vi.advanceTimersByTime(300);
+    expect(onTooShort).not.toHaveBeenCalled();
+    send('34', 500);
+    vi.advanceTimersByTime(300);
+    expect(onTooShort.mock.calls).toEqual([['34']]);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+});
