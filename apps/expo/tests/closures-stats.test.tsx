@@ -473,6 +473,42 @@ describe('Closures stat cards', () => {
       expect(exported().rows).toMatchObject([{ Closure: '1', Status: 'Corrected' }]);
     });
 
+    const both = { cash: 9800, card: 5000 }, cashOnly = { cash: 9800 };
+    const recounted = { type: 'recount', figures: { counted: { cash: 10000 } } };
+    const refunded = { type: 'late_refund', figures: { expected_delta: { card: 1000 }, refunds_delta: 1000 } };
+    const exactCash = { 'Expected (cash)': '100.00', 'Counted (cash)': '100.00', 'Variance (cash)': '0.00 Exact' };
+    describe.each(['own', 'store'])('a corrected closure, %s row', (kind) => {
+      it.each([
+        { row: 'row 2', counted: both, fix: recounted, cells: ['150.00', '150.00', '0.00'], cards: ['—', '1 exact', '150.00'],
+          file: { ...exactCash, 'Expected (card)': '50.00', 'Counted (card)': '50.00', 'Variance (card)': '0.00 Exact' } },
+        { row: 'row 5', counted: both, fix: refunded, cells: ['160.00', '148.00', '−12.00'], cards: ['−12.00', '1 short', '148.00'],
+          file: { 'Expected (cash)': '100.00', 'Counted (cash)': '98.00', 'Variance (cash)': '2.00 short',
+            'Expected (card)': '60.00', 'Counted (card)': '50.00', 'Variance (card)': '10.00 short' } },
+        // A tender nobody counted is written as 0.00 counted, as the file of the filed closure does.
+        { row: 'row 7', counted: cashOnly, fix: recounted, cells: ['100.00', '100.00', '0.00'], cards: ['—', '1 exact', '100.00'],
+          file: { ...exactCash, 'Expected (card)': '50.00', 'Counted (card)': '0.00' } },
+      ])('$row: the row, the cards and the file carry the corrected figures', async ({ counted, fix, cells, cards, file }) => {
+        openRegister(null);
+        const expected = { cash: 10000, card: 5000 }, variance = Object.fromEntries(Object.keys(counted).map((key) => [key, key === 'cash' ? -200 : 0]));
+        const { closures } = registerCollections(store.orders);
+        if (kind === 'own') await closures.insert(closure({ server_closure_id: 'h1', till_expected: expected, expected, counted, variance,
+          breakdowns: { opening_float: { expected_minor: 1000, counted_minor: 1000 } } }));
+        const filed = (await closures.findOne('c1').exec())?.toJSON();
+        serve([stored(1, { businessDay: today, tillExpected: expected, expected, counted, variance, openingFloatMinor: 1000, correctionsCount: 1,
+          corrections: [{ id: 1, correctionId: 'k1', createdAt: `${today}T18:00:00.000Z`, actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again', ...fix }] })]);
+        await mountClosures();
+        const id = kind === 'own' ? 'closure-row-c1' : 'earlier-closure-h1';
+        await screen.findByTestId(`${id}-corrected`);
+        const money = (text: string) => text.replace(/[\d.]+/, (amount) => formatMoney(amount));
+        expect(['expected', 'counted', 'variance'].map((cell) => screen.getByTestId(`${id}-${cell}`).textContent)).toEqual(cells.map(money));
+        await waitFor(() => expect([value('discrepancy').textContent, detail('discrepancy'), value('cash-close').textContent])
+          .toEqual([money(cards[0]), cards[1], money(cards[2])]));
+        expect([value('activity').textContent, value('cash-open').textContent, detail('sessions')]).toEqual([money('+90.00'), money('10.00'), '0 open · 1 closed']);
+        expect(exported().rows).toMatchObject([{ Closure: '1', Status: 'Corrected', ...file }]);
+        expect((await closures.findOne('c1').exec())?.toJSON()).toEqual(filed);
+      });
+    });
+
     it('offline writes what is still listed and asks the store nothing', async () => {
       serve([stored(8)]);
       await mountClosures();

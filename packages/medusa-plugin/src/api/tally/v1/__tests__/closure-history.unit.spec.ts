@@ -1,4 +1,5 @@
-import type { StoredClosure } from '../../../../modules/tally-register/types'
+import type { StoredClosure, StoredClosureCorrection } from '../../../../modules/tally-register/types'
+import { toClosureDetail } from '../closures/recount'
 import { parseClosuresQuery, toClosureHistoryRow } from '../closure-history'
 
 describe('parseClosuresQuery', () => {
@@ -87,6 +88,24 @@ describe('toClosureHistoryRow', () => {
 
   it.each([0, 1, 2])('carries the stored corrections count %i', (count) => {
     expect(toClosureHistoryRow({ ...stored, corrections_count: count }).correctionsCount).toBe(count)
+  })
+
+  it("a corrected row carries the detail's corrections, in its shape and order", () => {
+    const corrections: StoredClosureCorrection[] = [
+      { sequence: 1, correction_id: 'rc-1', type: 'recount', actor_id: 'user_1', actor_name: 'Ada', approver_id: null, approver_name: null,
+        reason: 'Again', created_at: '2026-01-01T11:00:00.000Z', figures: { counted: { cash: 1050 }, variance: { cash: -50 } } },
+      { sequence: 2, correction_id: 'rc-2', type: 'recount', actor_id: 'user_2', actor_name: 'Grace', approver_id: 'user_1', approver_name: 'Ada',
+        reason: 'And again', created_at: '2026-01-01T12:00:00.000Z', figures: { counted: { cash: 1100 }, variance: { cash: 0 } } },
+    ]
+    const row = toClosureHistoryRow({ ...stored, corrections_count: 2, corrections })
+    expect(row.corrections).toStrictEqual(toClosureDetail({ ...stored, corrections }).corrections)
+    expect(row.corrections).toHaveLength(2)
+    expect(row).toStrictEqual({ ...toClosureHistoryRow({ ...stored, corrections_count: 2 }), corrections: row.corrections })
+  })
+
+  it('a row without corrections has no such field', () => {
+    expect(toClosureHistoryRow({ ...stored, corrections: [] })).toStrictEqual(toClosureHistoryRow(stored))
+    expect(toClosureHistoryRow(stored)).not.toHaveProperty('corrections')
   })
 
   it('maps every stored field to its wire name, with approvalVerified true when an approval id is stored', () => {

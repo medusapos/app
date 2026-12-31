@@ -106,10 +106,30 @@ it('reports counts for hidden rows and shows the larger of the list and panel co
   const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, hideIds: ['hidden'], onCorrections };
   const view = render(<EarlierClosures {...props} />);
   await screen.findByTestId('earlier-closure-c12-corrected');
-  await waitFor(() => expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, c11: 0, hidden: 2 }));
+  await waitFor(() => expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, c11: 0, hidden: 2 }, {}));
   for (const id of ['c11', 'c10']) expect(screen.queryByTestId(`earlier-closure-${id}-corrected`)).toBeNull();
   view.rerender(<EarlierClosures {...props} correctionCounts={{ c12: 0, c11: 1 }} />);
   for (const id of ['c12', 'c11']) expect(screen.getByTestId(`earlier-closure-${id}-corrected`).textContent).toBe('Corrected');
+});
+
+it('reports the corrections of hidden rows too and shows the longer of the list and panel corrections', async () => {
+  const wire = (id: number, cash: number) => ({ id, correctionId: `k${id}`, type: 'recount', createdAt: `2026-11-09T19:0${id}:00.000Z`,
+    actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again', figures: { counted: { cash } } });
+  const parsed = (id: number, cash: number) => ({ id, type: 'recount' as const, created_at: `2026-11-09T19:0${id}:00.000Z`,
+    actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again', figures: { counted: { cash } } });
+  fetchImpl.mockResolvedValueOnce(response({ closures: [{ ...first, correctionsCount: 1, corrections: [wire(1, 4450)] }, second,
+    { ...first, closureId: 'hidden', correctionsCount: 1, corrections: [wire(1, 4300)] }], more: false }));
+  const onCorrections = vi.fn();
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, hideIds: ['hidden'], onCorrections };
+  const view = render(<EarlierClosures {...props} />);
+  await screen.findByTestId('earlier-closure-c12-corrected');
+  const figures = () => ['counted', 'variance'].map((cell) => screen.getByTestId(`earlier-closure-c12-${cell}`).textContent);
+  expect(figures()).toEqual([ctx.formatMoney('44.50'), `−${ctx.formatMoney('0.50')}`]);
+  await waitFor(() => expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, hidden: 1 }, { c12: [parsed(1, 4450)], hidden: [parsed(1, 4300)] }));
+  view.rerender(<EarlierClosures {...props} corrections={{ c12: [parsed(1, 4450), parsed(2, 4500)] }} />);
+  expect(figures()).toEqual([ctx.formatMoney('45.00'), ctx.formatMoney('0.00')]);
+  view.rerender(<EarlierClosures {...props} corrections={{ c12: [] }} />);
+  expect(figures()).toEqual([ctx.formatMoney('44.50'), `−${ctx.formatMoney('0.50')}`]);
 });
 
 it('T1: recounts any fetched store id without opening the closure', async () => {

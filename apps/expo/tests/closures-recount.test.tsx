@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
@@ -229,6 +229,56 @@ it('marks today’s local row on the first saved recount without refetching the 
   fireEvent.click(screen.getByTestId('recount-save'));
   expect((await table.findByTestId('closure-row-local-corrected')).textContent).toBe('Corrected');
   expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?'))).toHaveLength(1);
+});
+
+it.each([
+  { kind: 'own', row: 'closure-row-local', storeId: 'stored', localId: 'local' },
+  { kind: 'store', row: 'earlier-closure-earlier', storeId: 'earlier', localId: 'local-earlier' },
+])('a recount in the panel corrects the $kind row, the cards and the file at once, and an older answer does not undo it', async ({ row, storeId, localId }) => {
+  const { fetchImpl, rerender } = await mount(16, true, undefined, 0, true, true);
+  const filed = async () => (await registerCollections(useOutboxContext().orders!).closures.findOne(localId).exec())!.toJSON();
+  const before = await filed();
+  const texts = (...ids: string[]) => ids.map((id) => screen.getByTestId(id).textContent);
+  const figures = () => texts(`${row}-expected`, `${row}-counted`, `${row}-variance`, 'closures-stat-discrepancy-value');
+  expect(figures()).toEqual(['€10.00', '€10.00', '€0.00', '—']);
+  const cashAtClose = () => Number(screen.getByTestId('closures-stat-cash-close-value').textContent!.slice(1));
+  const cashBefore = cashAtClose();
+  fireEvent.click(screen.getByTestId(`${row}-recount`));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: '11.25' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Second count' } });
+  fireEvent.click(screen.getByTestId('recount-save'));
+  const corrected = ['€10.00', '€11.25', '+€1.25', '+€1.25'];
+  await waitFor(() => expect(figures()).toEqual(corrected));
+  expect(cashAtClose() - cashBefore).toBeCloseTo(1.25);
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?'))).toHaveLength(1);
+
+  fireEvent.click(screen.getByTestId('closures-export'));
+  const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+  const inFile = lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected');
+  expect(inFile.map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])))
+    .toEqual([['10.00', '11.25', '1.25 over']]);
+  fireEvent.click(screen.getByTestId('closure-panel-print'));
+  expect(vi.mocked(printClosure).mock.lastCall![0]).toMatchObject({ id: localId, expected: { cash: 1000 }, counted: { cash: 1000 }, variance: { cash: 0 } });
+  expect(await filed()).toEqual(before);
+
+  // The list is read again after reconnecting, and its answer knows the first correction only.
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementation(async (url, init) => {
+    const response = await answer(url, init);
+    if (!String(url).includes('/registers/reg/closures?')) return response;
+    const { closures } = await response.json(), [earlier] = closures;
+    const first = { id: 1, correctionId: 'first', type: 'recount', createdAt: earlier.closedAt, actor: { id: 'admin', name: 'Admin' },
+      approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } };
+    const stale = { ...earlier, closureId: storeId, correctionsCount: 1, corrections: [first] };
+    return Response.json({ closures: [{ ...earlier, closureId: 'newer', number: 9 }, stale, ...closures.filter((entry: { closureId: string }) => entry.closureId !== storeId)], more: false });
+  });
+  for (const online of [false, true]) { vi.mocked(useNetworkOnline).mockReturnValue(online); rerender(); }
+  await screen.findByTestId('earlier-closure-newer');
+  rerender(); // The answer's corrections arrive in an effect: this lets it run.
+  expect(figures()).toEqual(corrected);
 });
 
 it('V7: a pending close command offers no recount', async () => {

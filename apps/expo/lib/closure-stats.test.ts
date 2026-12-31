@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Correction } from '@tallyui/core';
 import type { Closure } from '@tallyui/pos';
 import type { ClosureHistoryEntry } from './closure-history';
 import { closureStats } from './closure-stats';
@@ -96,6 +97,23 @@ describe('closureStats', () => {
       corrections_count: 1, till_expected: { cash: 10500 } };
     expect(closureStats({ open: null, closures: [], earlier: [earlier], local: [] }).activityMinor).toBe(100);
     expect(closureStats({ open: null, closures: [row], earlier: [], local: [] }).activityMinor).toBe(300);
+  });
+
+  const correction = (type: Correction['type'], figures: Correction['figures']): Correction[] => [{ id: 1, type,
+    created_at: '2026-09-11T18:00:00.000Z', actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again', figures }];
+  const both = { cash: 9800, card: 5000 };
+  it.each([
+    ['row 2, a recount', both, correction('recount', { counted: { cash: 10000 } }), { countedMinor: 15000, varianceMinor: 0, short: 0, exact: 1, activityMinor: 9000 }],
+    ['row 5, a failed card refund', both, correction('late_refund', { expected_delta: { card: 1000 } }), { countedMinor: 14800, varianceMinor: -1200, short: 1, exact: 0, activityMinor: 9000 }],
+    ['row 7, a recount with card never counted', { cash: 9800 }, correction('recount', { counted: { cash: 10000 } }), { countedMinor: 10000, varianceMinor: 0, short: 0, exact: 1, activityMinor: 9000 }],
+    ['a late cash refund lowers cash activity', both, correction('late_refund', { expected_delta: { cash: -500 } }), { countedMinor: 14800, varianceMinor: 300, short: 0, over: 1, exact: 0, activityMinor: 8500 }],
+  ])("%s: the till's own closure and the store's give the same cards", (_, counted, corrections, cards) => {
+    const expected = { cash: 10000, card: 5000 }, variance = { cash: -200 };
+    const all = { over: 0, sessions: 1, closed: 1, floatsMinor: 1000, floatsKnown: 1, activityKnown: 1, counts: 1, ...cards };
+    const own = { ...closure('own', 1000, { expected: 0, counted: 0, variance: 0 }), expected, counted, variance };
+    expect(closureStats({ open: null, closures: [own], earlier: [], local: [own], ownCorrections: () => corrections })).toMatchObject(all);
+    const stored = entry({ openingFloatMinor: 1000, expected, counted, variance, corrections });
+    expect(closureStats({ open: null, closures: [], earlier: [stored], local: [] })).toMatchObject(all);
   });
 
   it('an earlier closure that counted cash only is exact, not short by its uncounted card takings', () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SalesFilters } from '@tallyui/components';
-import type { StoreOrder } from '@tallyui/core';
+import type { Correction, StoreOrder } from '@tallyui/core';
 import { buildClosureDocument, createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
 import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
@@ -295,6 +295,55 @@ describe('historyCsvClosure', () => {
       async () => new Response(JSON.stringify({ closures: rows, more: false })));
     expect(page.closures).toStrictEqual([rows[0], rows[1], base, base, base]);
   });
+});
+
+describe('a corrected closure', () => {
+  const filed = { cash: 10000, card: 5000 }, both = { cash: 9800, card: 5000 }, cashOnly = { cash: 9800 };
+  const correction = (id: number, type: Correction['type'], figures: Correction['figures']): Correction => ({ id, type,
+    created_at: `2026-11-10T13:0${id}:00.000Z`, actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again', figures });
+  const recount = (cash: number, id = 1) => correction(id, 'recount', { counted: { cash } });
+  const cardRefund = (id = 1) => correction(id, 'late_refund', { expected_delta: { card: 1000 }, refunds_delta: 1000 });
+  const base = { closureId: 'c1', number: 1, openedAt: '2026-11-09T09:00:00Z', closedAt: '2026-11-09T18:00:00Z', periodSalesTotalMinor: 1000 };
+  const rows: [string, Record<string, number>, Correction[] | undefined, number, number, number][] = [
+    ['1 no correction', both, undefined, 15000, 14800, -200],
+    ['2 a recount', both, [recount(10000)], 15000, 15000, 0],
+    ['3 two recounts, the last one counts', both, [recount(9900), recount(10000, 2)], 15000, 15000, 0],
+    ['4 a recount over', both, [recount(10100)], 15000, 15100, 100],
+    ['5 a failed card refund', both, [cardRefund()], 16000, 14800, -1200],
+    ['6 a recount, then a failed card refund', both, [recount(10000), cardRefund(2)], 16000, 15000, -1000],
+    ['6 a failed card refund, then a recount', both, [cardRefund(), recount(10000, 2)], 16000, 15000, -1000],
+    ['7 a recount, card never counted', cashOnly, [recount(10000)], 10000, 10000, 0],
+    ['8 a failed card refund, card never counted', cashOnly, [cardRefund()], 10000, 9800, -200],
+  ];
+  // The till's own estimate differs, so a figure on the wrong basis shows.
+  const figures = (counted: Record<string, number>) => ({ expected: filed, counted,
+    variance: Object.fromEntries(Object.keys(counted).map((key) => [key, key === 'cash' ? -200 : 0])) });
+
+  it.each(rows)("the till's own row %s", (_, counted, corrections, expectedMinor, countedMinor, varianceMinor) => {
+    expect(closureTableRow(closure({ ...figures(counted), till_expected: { cash: 1, card: 1 } }), {}, {}, corrections))
+      .toMatchObject({ expectedMinor, countedMinor, varianceMinor, salesMinor: 1000 });
+  });
+  it.each(rows)("the store's row %s", (_, counted, corrections, expectedMinor, countedMinor, varianceMinor) => {
+    expect(historyTableRow({ ...base, ...figures(counted), tillExpected: { cash: 1, card: 1 }, corrections }, '', {}))
+      .toMatchObject({ expectedMinor, countedMinor, varianceMinor, salesMinor: 1000 });
+  });
+  it("row 9: without the store's expected, the till's is the basis", () => {
+    expect(historyTableRow({ ...base, tillExpected: filed, counted: both, corrections: [recount(10000)] }, '', {}))
+      .toMatchObject({ expectedMinor: 15000, countedMinor: 15000, varianceMinor: 0 });
+  });
+  it.each([['recount', recount(10000)], ['late refund', cardRefund()]])('row 10: a withheld count stays unknown after a %s', (_, own) => {
+    const entry = { ...base, expected: filed, tillExpected: filed, corrections: [own] };
+    expect(historyTableRow(entry, '', {})).toMatchObject({ expectedMinor: null, countedMinor: null, varianceMinor: null });
+    expect(historyCsvClosure(entry, [], '', {})).toBeNull();
+  });
+  it.each([['11 not sent', {}], ['12 unreadable', { corrections: [{ id: 1, type: 'recount', figures: { counted: { cash: 10000 } } }] }]])(
+    'row %s: the corrections leave the filed figures and the count for the chip', async (_, sent) => {
+      const row = { ...base, ...figures(both), tillExpected: filed, correctionsCount: 1, ...sent };
+      const page = await fetchClosureHistory({ baseUrl: storeKey, email: 'a@b.c', token: 't' }, 'register-1', { to: today },
+        async () => new Response(JSON.stringify({ closures: [row], more: false })));
+      expect(historyTableRow(page.closures[0], '', {}))
+        .toMatchObject({ expectedMinor: 15000, countedMinor: 14800, varianceMinor: -200, correctionsCount: 1 });
+    });
 });
 
 describe('varianceLabel', () => {
