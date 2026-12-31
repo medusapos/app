@@ -1850,6 +1850,17 @@ medusaIntegrationTestRunner({
       await applied(sale, item, 1, 0)
     })
 
+    it.each(['cancelled', 'deleted'])('L2: an own return that was %s is not named as one that holds units', async how => {
+      const sale = await cashSale(), item = await stop(sale, unit(sale), 'receive'), own = (await row(item.id)).return_id, [id] = await fulfillments(sale)
+      if (how === 'cancelled') await post(`/admin/returns/${own}/cancel`)
+      else await db()('return').where({ id: own }).update({ deleted_at: new Date() })
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 3)
+      const message = await parked(sale, item)
+      cancelledDirections(message, item, [id])
+      expect(message).not.toContain(own!)
+    })
+
     it('L3: receive without an own return stops the same way', async () => {
       const sale = await cashSale(), item = await stop(sale), [id] = await fulfillments(sale)
       await cancelFulfillment(sale, id)
