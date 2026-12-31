@@ -16,6 +16,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
+import { REFUND_QUOTE_DEBOUNCE_MS } from '../lib/refund-quote';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { passConfirmGuard } from './refund-confirm-guard';
 import { openRegisterFixture } from './register-fixture';
@@ -74,7 +75,7 @@ const applied = (batch: OrderRefundEnvelope[]): TransportOutcome => {
 const OWN_PAYMENT = { orderRefund: 2, pluginContract: 20 } as ServerCapabilities;
 const { clientOrderId: _till, ...webSale } = sale;
 const web: StoreOrder = { ...webSale, lines: webSale.lines.map(({ clientLineId: _line, ...line }) => line),
-  payments: [{ id: 'pay_1', method: 'pp_stripe', amountMinor: 1200 }] };
+  payments: [{ id: 'pay_1', method: 'pp_stripe_stripe', amountMinor: 1200 }] };
 // The plugin's own fixture (price.unit.spec.ts:94-98): three one-unit lines at 0.99 ex 19%, net 99 + tax 19 each, paid 3.53.
 const webLine = (id: string, netMinor = 99, taxMinor = 19): StoreOrder['lines'][number] => ({ id, name: `Item ${id}`, quantity: 1,
   subtotalMinor: netMinor, subtotalTaxMinor: taxMinor, totalMinor: netMinor, taxMinor, soldTotalMinor: netMinor, soldTaxMinor: taxMinor });
@@ -370,7 +371,7 @@ describe('A same-channel web order refunds to its own payment (ae13, contract 20
   it('a web order refunds in full to its own payment only', async () => {
     await openStoreSheet(web);
     const form = await openModal();
-    expect(form.getByTestId('refund-destination-only').textContent).toBe('Refund to Card terminal');
+    expect(form.getByTestId('refund-destination-only').textContent).toBe('Refund to Stripe');
     expect(form.queryByTestId('refund-destination-cash')).toBeNull();
     expect(form.queryByTestId('refund-destination-original_method')).toBeNull();
     plus(form, 'line_1');
@@ -648,5 +649,165 @@ describe('An open refund form whose order leaves page 1 (#647)', () => {
     await waitFor(() => expect(getOrders.mock.calls.length).toBeGreaterThan(reads));
     await settled();
     expect(screen.getByTestId('order-detail-total').textContent).toContain(money(900));
+  });
+});
+
+describe("Another till's cash sale is refunded in cash", () => {
+  // The store sends no kind on the payment; the till's own record of it arrives with the orders screen's row read.
+  const kindless: StoreOrder = { ...sale, payments: [{ id: 'pay_1', method: 'pp_system_default', amountMinor: 1200 }] };
+  const rowRead = (methods?: string[]) => ({ ok: true, status: 200, json: async () => ({ orders: [{ id: 'order_1',
+    ...(methods ? { metadata: { tally_payments: methods.map((method) => ({ method })) } } : {}),
+    payment_collections: [{ payments: [{ id: 'pay_1' }] }] }] }) });
+  const quoted = { ok: true, status: 200, json: async () => ({ ok: true, totalMinor: 1200,
+    lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 1200, taxMinor: 0, stockOnly: false }] }) };
+  let rows: () => Promise<unknown>;
+  let quotes: number;
+  beforeEach(() => {
+    rows = async () => rowRead(['cash']);
+    quotes = 0;
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.includes('/refund-quote')) { quotes++; return Promise.resolve(quoted); }
+      if (url.includes('/admin/orders?')) return rows();
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ orders: [] }) });
+    }));
+  });
+  const paymentRow = (label: string) => waitFor(() =>
+    expect(screen.getByTestId('store-order-detail-payment-pay_1').textContent).toContain(label));
+  const expectCash = (form: Awaited<ReturnType<typeof modal>>) => {
+    expect(form.queryByTestId('refund-destination-original_method')).toBeNull();
+    expect(form.queryByTestId('refund-destination-cash')).toBeNull();
+  };
+  const expectPicker = (form: Awaited<ReturnType<typeof modal>>) => {
+    const option = form.getByTestId('refund-destination-original_method');
+    expect(option.textContent).toBe('Refund to Card terminal');
+    expect(option.getAttribute('aria-pressed')).toBe('true');
+  };
+  const holdKinds = () => {
+    let land = () => {};
+    const answer = new Promise((resolve) => { land = () => resolve(rowRead(['cash'])); });
+    rows = () => answer;
+    return async () => { land(); await paymentRow('Cash'); };
+  };
+
+  it('S1: known as cash, the form has no picker and sends cash', async () => {
+    await openStoreSheet(kindless);
+    await paymentRow('Cash');
+    const form = await openModal();
+    expectCash(form);
+    plus(form, 'line_1');
+    // The button names the amount and the method once a reason is given.
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+    await waitFor(() => expect(form.getByTestId('refund-submit').textContent).toBe(`Refund ${money(1200)} in cash`));
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'cash' });
+  });
+
+  it('S2: when the read of the kinds fails, the picker stays', async () => {
+    rows = async () => { throw new Error('offline'); };
+    await openStoreSheet(kindless);
+    const form = await openModal();
+    expectPicker(form);
+    plus(form, 'line_1');
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'original_method' });
+  });
+
+  it('S3: kinds that arrive under an open form change neither its choice nor its quote', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { orderRefund: 2, pluginContract: 28 } as ServerCapabilities };
+    const land = holdKinds();
+    await openStoreSheet(kindless);
+    const form = await openModal();
+    plus(form, 'line_1');
+    await waitFor(() => expect(quotes).toBe(1));
+    await land();
+    await new Promise((resolve) => setTimeout(resolve, REFUND_QUOTE_DEBOUNCE_MS + 100));
+    expectPicker(form);
+    expect(quotes).toBe(1);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'original_method' });
+  });
+
+  it('S4: the form opened again uses the kinds that arrived', async () => {
+    const land = holdKinds();
+    await openStoreSheet(kindless);
+    const form = await openModal();
+    await land();
+    expectPicker(form);
+    fireEvent.click(form.getByTestId('refund-modal-dismiss'));
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expectCash(await openModal());
+  });
+
+  it.each(['the order leaves page 1', 'the next read has none'])('S5: kinds that go away leave an open form on cash (%s)', async (how) => {
+    await openStoreSheet(kindless);
+    await paymentRow('Cash');
+    const form = await openModal();
+    plus(form, 'line_1');
+    rows = async () => rowRead();
+    if (how === 'the order leaves page 1') listOrders.mockResolvedValue({ orders: [], hasMore: false, total: 0 });
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    if (how === 'the order leaves page 1') await waitFor(() => expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 0'));
+    else await paymentRow('Manual payment');
+    expectCash(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload.destination).toBe('cash');
+  });
+
+  const unsent = (order: StoreOrder) => {
+    const base = record('unsent', [{ orderLineId: 'line_1', quantity: 1, restock: true }], 1200);
+    return { ...base, envelope: { ...base.envelope, payload: { ...base.envelope.payload, clientOrderId: order.clientOrderId,
+      destination: 'original_method' as const } } } as PosRefund;
+  };
+
+  it('S6: an unsent refund to the original method of a cash sale says Cash and sends what it stored', async () => {
+    const stored = unsent(kindless);
+    await refunds.insert(stored);
+    await openStoreSheet(kindless);
+    const dialog = within(await screen.findByTestId('order-refund-dialog'));
+    await waitFor(() => expect(dialog.getByTestId('order-refund-destination').textContent).toBe('To Cash'));
+    fireEvent.click(dialog.getByTestId('order-refund-confirm'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toEqual(stored.envelope.payload);
+  });
+
+  it('S7: the last units of a rounded cash sale hand its rounding back in cash', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: ROUNDING_V2 };
+    roundsCash('0.05');
+    await openStoreSheet({ ...kindless, cashRoundingMinor: 2, totalMinor: 1198, payments: [{ ...kindless.payments[0], amountMinor: 1198 }],
+      lines: [{ ...sale.lines[0], subtotalMinor: 1198, totalMinor: 1198, soldTotalMinor: 1198 }] });
+    await paymentRow('Cash');
+    const form = await openModal();
+    expectCash(form);
+    plus(form, 'line_1');
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ totalMinor: 1200, cashRoundingMinor: 2, destination: 'cash' });
+  });
+
+  it('S8: the last of two units refunds the rest in cash', async () => {
+    await openStoreSheet({ ...kindless, totalMinor: 2400, payments: [{ ...kindless.payments[0], amountMinor: 2400 }],
+      lines: [{ ...sale.lines[0], quantity: 2, subtotalMinor: 2400, totalMinor: 2400, soldTotalMinor: 2400 }],
+      refunds: [{ id: 'ref_1', amountMinor: 1200, lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 1200, taxMinor: 0 }] }] });
+    await paymentRow('Cash');
+    const form = await openModal();
+    expectCash(form);
+    plus(form, 'line_1');
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ lines: [{ orderLineId: 'line_1', quantity: 1 }], totalMinor: 1200, destination: 'cash' });
+  });
+
+  it("S9: a web order's refund names the payment as the sheet's payment row does", async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: OWN_PAYMENT };
+    expect((await openStoreSheet(web)).getByText('Stripe')).toBeTruthy();
+    expect((await openModal()).getByTestId('refund-destination-only').textContent).toBe('Refund to Stripe');
+    cleanup();
+    await refunds.insert(unsent(web));
+    await openStoreSheet(web);
+    expect((await screen.findByTestId('order-refund-destination')).textContent).toBe('To Stripe');
   });
 });

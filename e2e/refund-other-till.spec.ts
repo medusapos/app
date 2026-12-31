@@ -27,7 +27,11 @@ test("Another till's cash sale refunds in full from the store order's sheet; no 
     await expect(sheet.getByTestId('store-order-detail')).toBeVisible();
     await expect(tillB.getByTestId('order-detail-sheet')).toHaveCount(0);
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+    // The form offers what the till knows when it opens, so the read that says the sale was cash comes first.
+    await expect(sheet.locator('[data-testid^="store-order-detail-payment-"]').first()).toContainText('Cash', { timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();
+    await expect(tillB.getByTestId('refund-modal')).toBeVisible();
+    await expect(tillB.getByTestId('refund-destination-original_method')).toHaveCount(0);
     const refunded = await refundInModal(tillB, { reason: "e2e refund another till's sale" });
     expect(refunded).toBe(totalMinor);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity);

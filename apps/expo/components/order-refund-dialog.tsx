@@ -6,7 +6,7 @@ import {
   RefundAnswerPendingError, releaseRefund, submitOrderRefund, type OrderRefundOutcome, type PosOrder, type PosRefund, type PosRefundCollection,
 } from '@tallyui/pos';
 import { paymentLabel } from '../lib/order-detail';
-import { REFUND_REASON_MAX } from '../lib/refund';
+import { ownPaymentTitle, REFUND_REASON_MAX } from '../lib/refund';
 import { useRegister } from '../lib/register-context';
 import { useStoreOffline } from './offline-mark';
 import { useReleaseApproval } from './release-approval';
@@ -54,9 +54,10 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
 /**
  * Resume an unanswered refund (ADR 0026) on its original envelope. A rejection ends this attempt.
  */
-export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, onClose, notice }: {
+export function OrderRefundDialog({ order, tenders, refunds, resume, ownPayment, onApplied, onClose, notice }: {
   order: StoreOrder; tenders: PosOrder['payments']; refunds: PosRefundCollection; resume: PosRefund; onClose: () => void;
   onApplied: (record: PosRefund) => void;
+  ownPayment?: boolean; // a web order's refund, which goes to the order's own payment
   /** Shown as the first error message: why a refund form handed this refund over unanswered. */
   notice?: string;
 }) {
@@ -74,8 +75,8 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, 
   });
   const [rejected, setRejected] = useState(false);
   const inFlight = useRef(false);
-  const label = destination === 'cash' ? 'Cash'
-    : [...new Set(tenders.filter((tender) => tender.method !== 'cash').map((tender) => paymentLabel(tender.method)))].join(', ');
+  const label = destination === 'cash' ? 'Cash' : ownPayment ? ownPaymentTitle(order)
+    : [...new Set(tenders.filter((tender) => tender.method !== 'cash').map((tender) => paymentLabel(tender.method)))].join(', ') || 'Cash';
   const money = (amount: number) => formatMoney({ amount, currency: order.currency }) ?? '';
 
   async function confirm() {
