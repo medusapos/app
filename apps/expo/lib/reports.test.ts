@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { Correction, StoreOrder } from '@tallyui/core';
 import { buildClosureDocument, createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, completeCorrections, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, completeCorrections, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders, withStoreFigures } from './reports';
 import { closureContext } from '../components/register-close';
 import { closureReportHtml } from './closure-print';
 import { fetchClosureHistory, type ClosureHistoryEntry } from './closure-history';
@@ -133,7 +133,8 @@ describe('historyTableRow', () => {
   it('historyTableRow falls back to tillExpected when the stored figures are absent', () => {
     const till = { ...entry, counted: { cash: 1100 }, tillExpected: { cash: 1500 } };
     expect(historyTableRow(till, '', {})).toMatchObject({ expectedMinor: 1500, varianceMinor: -400 });
-    expect(historyTableRow({ ...till, expected: { cash: 1100 } }, '', {})).toMatchObject({ expectedMinor: 1100, varianceMinor: -400 });
+    // The store's own expected is the basis (#2217, row 13).
+    expect(historyTableRow({ ...till, expected: { cash: 1100 } }, '', {})).toMatchObject({ expectedMinor: 1100, varianceMinor: 0 });
     expect(historyTableRow({ ...till, variance: { cash: 0 } }, '', {})).toMatchObject({ expectedMinor: 1500, varianceMinor: 0 });
   });
   it('Earlier closures and Reports › Closures give the same Difference for a server-judged closure', () => {
@@ -1155,5 +1156,48 @@ describe('salesRoomFigures with the store\'s web orders (ar2)', () => {
     expect(unread).toEqual({ ...where(undefined), onlineUnread: true });
     expect(unread.figures.whereSold.channel).toEqual([{ key: 'store', amountMinor: 1200, orders: 1, share: 1 }]);
     expect(where([]).onlineUnread).toBe(false);
+  });
+});
+
+describe('one expected amount per closure (#2217)', () => {
+  const at = { created_at: '2026-11-10T13:01:00.000Z', actor: { id: 'user-1', name: 'Ana' }, approver: null, reason: 'Again' };
+  const recount: Correction = { id: 1, type: 'recount', figures: { counted: { cash: 9900 } }, ...at };
+  const lateRefund: Correction = { id: 1, type: 'late_refund', figures: { expected_delta: { cash: -400 }, refunds_delta: 400 }, ...at };
+  const own = () => closure({ id: 'own', server_closure_id: 'c1', till_expected: { cash: 10000 }, expected: { cash: 10000 }, counted: { cash: 9800 },
+    variance: { cash: -200 }, breakdowns: { variance_note: 'Mine' }, unsynced_count: 1 });
+  const entry: ClosureHistoryEntry = { closureId: 'c1', number: 1, openedAt: '2026-11-09T09:00:00Z', closedAt: '2026-11-09T18:00:00Z',
+    periodSalesTotalMinor: 1000, tillExpected: { cash: 10000 }, counted: { cash: 9800 } };
+  const judged = { expected: { cash: 10500 }, variance: { cash: -700 } };
+
+  it.each<[string, Partial<ClosureHistoryEntry>, [number, number, number]]>([
+    ['row 1, the store expects the same', { expected: { cash: 10000 }, variance: { cash: -200 } }, [10000, 9800, -200]],
+    ['row 2, the store expects more', judged, [10500, 9800, -700]],
+    ['row 3, the store expects less', { expected: { cash: 9500 }, variance: { cash: 300 } }, [9500, 9800, 300]],
+    ['row 4, row 2 recounted', { ...judged, corrections: [recount] }, [10500, 9900, -600]],
+    ['row 5, row 2 with a late refund', { ...judged, corrections: [lateRefund] }, [10100, 9800, -300]],
+    ['row 13, the store sent no variance', { expected: { cash: 10500 } }, [10500, 9800, -700]],
+    ['row 13 recounted', { expected: { cash: 10500 }, corrections: [recount] }, [10500, 9900, -600]],
+  ])("%s: the row and the file's line agree, with and without the till's own copy", (_, sent, [expectedMinor, countedMinor, varianceMinor]) => {
+    const listed = { ...entry, ...sent };
+    expect(historyTableRow(listed, '', {})).toMatchObject({ expectedMinor, countedMinor, varianceMinor });
+    for (const local of [[own()], []]) expect(historyCsvClosure(listed, local, '', {}))
+      .toMatchObject({ till_expected: { cash: 10000 }, expected: { cash: expectedMinor }, counted: { cash: countedMinor }, variance: { cash: varianceMinor } });
+  });
+  it("row 12: a withheld count leaves the till's own figures in the file", () => {
+    expect(historyCsvClosure({ ...entry, ...judged, counted: undefined }, [own()], '', {})).toEqual(own());
+    expect(withStoreFigures(own(), { ...judged, counted: undefined })).toEqual(own());
+  });
+  it('row 14: a card nobody counted adds nothing to the difference, and the cash is as in row 2', () => {
+    const card = { ...own(), till_expected: { cash: 10000, card: 3000 }, expected: { cash: 10000, card: 3000 } };
+    const listed = { ...entry, tillExpected: card.till_expected, expected: { cash: 10500, card: 3000 }, variance: { cash: -700 } };
+    expect(historyTableRow(listed, '', {})).toMatchObject({ expectedMinor: 10500, countedMinor: 9800, varianceMinor: -700 });
+    const file = historyCsvClosure(listed, [card], '', {})!;
+    expect([file.expected, file.counted, file.variance]).toEqual([{ cash: 10500, card: 3000 }, { cash: 9800 }, { cash: -700 }]);
+  });
+  it("lays the store's figures over a copy: the rest, and the till's own closure, stay as filed", () => {
+    const filed = own();
+    expect(withStoreFigures(filed, { ...judged, counted: { cash: 9800 } })).toEqual({ ...own(), expected: { cash: 10500 }, variance: { cash: -700 } });
+    expect(filed).toEqual(own());
+    for (const nothing of [undefined, {}, { counted: { cash: 1 } }, { expected: { cash: 1 } }]) expect(withStoreFigures(filed, nothing)).toBe(filed);
   });
 });
