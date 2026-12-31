@@ -7,16 +7,21 @@ import CustomersScreen from '../components/customers-screen';
 import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNotSavedError, SHIPPING_COUNTRY_HINT } from '../lib/customer-billing';
 import { CUSTOMER_SAVE_FAILED, CustomerEditor } from './customer-editor';
 
-const { createCustomer, updateCustomer } = vi.hoisted(() => ({ createCustomer: vi.fn(), updateCustomer: vi.fn() }));
+const { createCustomer, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
+  createCustomer: vi.fn(), updateCustomer: vi.fn(), reportUnauthorized: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
   useLocalSearchParams: () => ({}), usePathname: () => '/customers', router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers: vi.fn(), createCustomer, updateCustomer }) }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({
-  session: { baseUrl: 'https://store.test', token: 't' }, reportUnauthorized: vi.fn(),
+  session: { baseUrl: 'https://store.test', token: 't' }, reportUnauthorized,
 }) }));
 
+const forbidden = () => new ConnectorUnauthorizedError('refused', 403);
+const SAVE_FORBIDDEN = "Your account isn't allowed to do this on this store. Ask the store owner.";
+const ADDRESS_FORBIDDEN = "The customer was saved, but not the address. Your account isn't allowed to change addresses on this store. Ask the store owner.";
+const ADDRESSES_UNREADABLE = "Your account isn't allowed to read the stored addresses on this store. The other details can still be saved.";
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
 const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' };
 // RN-web re-enables a Pressable in a passive effect, so a press right after waitFor can hit a still-disabled control.
@@ -75,6 +80,42 @@ it('disables Save and shows Saving… until the save finishes', async () => {
   expect(button.textContent).toBe('Add Customer');
 });
 
+describe('a save the account is not allowed to do', () => {
+  it('says so on an edit, keeps the values and the session, and a later save closes the editor', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ customer: { id: 'ada', addresses: [] } }));
+    createCustomer.mockResolvedValueOnce(ada);
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeForm('email@example.com', ada.email);
+    await submit();
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-row-ada')); });
+    changeForm('Phone number', '123');
+    updateCustomer.mockRejectedValueOnce(forbidden());
+    await submit();
+    expect(screen.getByRole('alert').textContent).toBe(SAVE_FORBIDDEN);
+    expect(screen.queryByText(CUSTOMER_SAVE_FAILED)).toBeNull();
+    expect(screen.getByDisplayValue('123')).toBeTruthy();
+    expect(reportUnauthorized).not.toHaveBeenCalled();
+    const saved = Promise.withResolvers<typeof ada>();
+    updateCustomer.mockReturnValueOnce(saved.promise);
+    await submit();
+    expect(screen.queryByText(SAVE_FORBIDDEN)).toBeNull();
+    await act(async () => { saved.resolve({ ...ada }); });
+    expect(updateCustomer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+  });
+
+  it('says so for a new customer', async () => {
+    const onUnauthorized = vi.fn();
+    render(<CustomerEditor customer={null} save={vi.fn().mockRejectedValue(forbidden())} onUnauthorized={onUnauthorized} />);
+    changeForm('email@example.com', 'nia@example.com');
+    await submit();
+    expect(screen.getByRole('alert').textContent).toBe(SAVE_FORBIDDEN);
+    expect(screen.getByDisplayValue('nia@example.com')).toBeTruthy();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
 describe('CustomerEditor billing', () => {
   it.each([{ mode: 'Add', customer: null, email: '\u00a0' }, { mode: 'Edit', customer: ada, email: '' }])(
     'shows the email error for a blank address on $mode', async ({ customer, email }) => {
@@ -127,13 +168,13 @@ describe('CustomerEditor billing', () => {
   describe('when the network returns', () => {
     const network = (state: 'online' | 'offline') => act(async () => { window.dispatchEvent(new Event(state)); });
     /** Opens Ada online and drops the connection before the addresses answer with `error`. */
-    async function failOffline(error: Error) {
+    async function failOffline(error: Error, text = BILLING_LOAD_FAILED, onUnauthorized = vi.fn()) {
       const read = Promise.withResolvers<{ billing?: CustomerAddress }>();
       const load = vi.fn(() => read.promise);
-      render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={vi.fn()} />);
+      render(<CustomerEditor customer={ada} loadAddresses={load} save={vi.fn()} onUnauthorized={onUnauthorized} />);
       await network('offline');
       await act(async () => { read.reject(error); });
-      expect(screen.getByText(BILLING_LOAD_FAILED)).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe(text);
       return load;
     }
 
@@ -160,6 +201,24 @@ describe('CustomerEditor billing', () => {
       const load = await failOffline(new ConnectorUnauthorizedError('expired', 401));
       await network('online');
       expect(load).toHaveBeenCalledOnce();
+    });
+
+    it('offers no Retry and reads nothing again when the account may not read addresses', async () => {
+      const onUnauthorized = vi.fn();
+      const load = await failOffline(forbidden(), ADDRESSES_UNREADABLE, onUnauthorized);
+      expect(screen.queryByTestId('customer-addresses-retry')).toBeNull();
+      expect(input('City').readOnly).toBe(true);
+      await network('online');
+      expect(load).toHaveBeenCalledOnce();
+      expect(screen.getByText(ADDRESSES_UNREADABLE)).toBeTruthy();
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('offers Retry and reads again after a server error', async () => {
+      const load = await failOffline(new CustomerServiceError('server', 'HTTP 500', { status: 500 }));
+      expect(screen.getByTestId('customer-addresses-retry')).toBeTruthy();
+      await network('online');
+      expect(load).toHaveBeenCalledTimes(2);
     });
 
     it.each(['loaded', 'loading'])('reads nothing for addresses that are %s', async (state) => {
@@ -363,15 +422,17 @@ describe('CustomerEditor billing', () => {
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, undefined);
   });
-  it.each([new Error('offline'), new ConnectorUnauthorizedError('expired', 401)])('shows a partial save error: %s', async (cause) => {
+  it.each([[new Error('offline'), BILLING_NOT_SAVED, 0], [new CustomerServiceError('network', 'offline'), BILLING_NOT_SAVED, 0],
+    [new ConnectorUnauthorizedError('expired', 401), BILLING_NOT_SAVED, 1], [forbidden(), ADDRESS_FORBIDDEN, 0],
+  ] as const)('shows a partial save error: %s', async (cause, text, signedOut) => {
     const onUnauthorized = vi.fn();
     const error = new BillingNotSavedError(ada, cause);
     render(<CustomerEditor customer={ada} save={vi.fn().mockRejectedValue(error)} onUnauthorized={onUnauthorized} />);
     await submit();
-    expect(screen.getByText(BILLING_NOT_SAVED)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(text);
     expect(error.customer).toBe(ada);
     expect(error.cause).toBe(cause);
-    expect(onUnauthorized).toHaveBeenCalledTimes(cause instanceof ConnectorUnauthorizedError ? 1 : 0);
+    expect(onUnauthorized).toHaveBeenCalledTimes(signedOut);
   });
 });
 

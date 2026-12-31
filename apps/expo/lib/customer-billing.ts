@@ -5,6 +5,8 @@ export const EMPTY_BILLING: BillingFields = { address1: '', address2: '', city: 
 const keys = Object.keys(EMPTY_BILLING) as (keyof BillingFields)[];
 export const BILLING_NOT_SAVED = 'The customer was saved, but not the address. Save again to try the address again.';
 export const BILLING_LOAD_FAILED = "Couldn't load the stored addresses, so they can't be changed now. The other details can still be saved.";
+export const BILLING_SAVE_FORBIDDEN = "The customer was saved, but not the address. Your account isn't allowed to change addresses on this store. Ask the store owner.";
+export const BILLING_LOAD_FORBIDDEN = "Your account isn't allowed to read the stored addresses on this store. The other details can still be saved.";
 export const BILLING_COUNTRY_HINT = "The stored country isn't a two-letter code. Choose a country from the list.";
 export const SHIPPING_COUNTRY_HINT = "The stored shipping country isn't a two-letter code. Choose a country from the list.";
 

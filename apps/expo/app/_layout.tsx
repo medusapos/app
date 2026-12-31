@@ -27,6 +27,7 @@ import { defaultStorage } from '../lib/session';
 import { loadThemeChoice, subscribeThemeChoice } from '../lib/theme-choice';
 import { startLaterScreens } from '../lib/later-screens';
 import { SessionProvider, useSession } from '../lib/session-context';
+import { useLinkEnter } from '../lib/use-link-enter';
 import { OutboxProvider } from '../lib/outbox-context';
 import { CustomerDisplayProvider } from '../lib/customer-display-context';
 import { OutboxStrip } from '../components/store-refused';
@@ -72,6 +73,7 @@ export default function RootLayout() {
   // Runs after the first screen shows, so the till, printing, payments and refunds are in memory before anyone needs
   // them, also when the network goes.
   useEffect(startLaterScreens, []);
+  useLinkEnter();
   // The display device has no login, so it renders outside the till's session and gates.
   // It faces the customer, so its crash cards leave the reason out.
   if (usePathname() === '/display') return (

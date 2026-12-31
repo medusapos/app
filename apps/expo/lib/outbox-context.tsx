@@ -98,7 +98,9 @@ export function useOutboxState(): UseOrderOutboxResult['state'] | null {
   return useContext(OutboxContext)?.state ?? null;
 }
 
-/** The outbox's order collection, or null outside an OutboxProvider (a settings test mounts none); never throws. */
+/** The outbox's order collection, or null outside an OutboxProvider (a settings test mounts none); never throws.
+ * What a dialog or sheet draws sits at the root PortalHost, outside the provider, and gets null: its owner reads this
+ * outside the dialog and hands it down. */
 export function useOutboxOrders(): RxCollection<PosOrder> | null {
   return useContext(OutboxContext)?.orders ?? null;
 }

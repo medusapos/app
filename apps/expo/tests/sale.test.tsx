@@ -39,7 +39,7 @@ vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, ro
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({
-  useOutboxContext: vi.fn(),
+  useOutboxContext: vi.fn(), useOutboxOrders: () => null,
 }));
 // The register (ADR 0017): bound and open (register-fixture.ts); register-screen.test.tsx covers the gate itself.
 vi.mock('../lib/outstanding-sales', async (importOriginal) => ({

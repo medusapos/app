@@ -25,7 +25,7 @@ beforeEach(async () => {
   });
   const baseUrl = 'https://store.test';
   saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></SessionProvider>);
+  render(<SessionProvider><ReceiptReprintView orders={null} receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></SessionProvider>);
   fireEvent.click(await screen.findByTestId('receipt-template-select'));
   fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
 });
@@ -39,7 +39,7 @@ it('reprints with a picked Gift Receipt in the web frame', async () => {
 it('opens a fresh reprint on Standard after picking Gift', async () => {
   expect(screen.getByTestId('receipt-template-select').textContent).toBe('Gift Receipt');
   cleanup();
-  render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /></SessionProvider>);
+  render(<SessionProvider><ReceiptReprintView orders={null} receipt={receipt} onBack={vi.fn()} testID="reprint" /></SessionProvider>);
   expect((await screen.findByTestId('receipt-template-select')).textContent).toBe('Standard Receipt');
   expect(screen.queryByTestId('receipt-thermal-frame')?.getAttribute('srcdoc') ?? '').not.toContain('Gift Receipt');
 });

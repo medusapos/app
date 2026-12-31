@@ -1,10 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
+import type { RxCollection } from 'rxdb';
 import { Receipt } from '@tallyui/components';
 import type { PosOrder, ReceiptData } from '@tallyui/pos';
 import { taxLabelFor } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
-import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
@@ -45,13 +45,14 @@ export function injectReceiptPrintStyle() {
 
 // A stored order's receipt printed again in its Orders sheet: the till's own sale (with `posOrder`) or a store order.
 // As in WCPOS v2's receipt/print-sheet.tsx, the footer follows the scrolling body.
-export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, notice, testID }: {
-  receipt: ReceiptData; posOrder?: PosOrder; onBack: () => void; emailReceipt?: ReactNode; notice?: ReactNode; testID: string;
+// `orders` comes from the sheet's owner: this view is drawn in a dialog, where useOutboxOrders gives null.
+export function ReceiptReprintView({ orders, receipt, posOrder, onBack, emailReceipt, notice, testID }: {
+  orders: RxCollection<PosOrder> | null; receipt: ReceiptData; posOrder?: PosOrder; onBack: () => void; emailReceipt?: ReactNode; notice?: ReactNode; testID: string;
 }) {
   const { session } = useSession();
   useEffect(() => { injectReceiptPrintStyle(); }, []);
   const { templateId, setPick: setTemplatePick } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '', receipt.header.orderNumber);
-  const printers = usePrinterProfiles(useOutboxOrders());
+  const printers = usePrinterProfiles(orders);
   const { autoId, pick, printerId, setPick } = useReceiptPrinterPick(defaultStorage(), session?.baseUrl ?? '', templateId, receipt.header.orderNumber);
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;

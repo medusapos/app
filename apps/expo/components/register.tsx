@@ -312,7 +312,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     closed.current = null;
     if (!closure) return;
     try {
-      await printClosure(closure, currency, printStore);
+      await printClosure(closure, currency, printStore, register.blind);
     } catch (error) {
       console.warn('Could not print the Z report after the close:', error);
     }
@@ -384,5 +384,5 @@ export function RegisterClosedSheet({ currency, store }: { currency: string; sto
   if (!close.shown || register.lastClosure?.id !== close.shown) return null;
   const closure = register.lastClosure;
   return <ClosureSheet presentation="side" register={register} currency={currency} onDone={close.dismiss}
-    onPrint={canPrintHtml() ? () => printClosure(closure, currency, store) : undefined} />;
+    onPrint={canPrintHtml() ? () => printClosure(closure, currency, store, register.blind) : undefined} />;
 }

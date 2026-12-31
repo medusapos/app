@@ -134,8 +134,9 @@ describe('reportPanel', () => {
       { method: 'cash', label: 'Cash', amountMinor: 800, orders: 1 }, { method: 'unpaid', label: '', amountMinor: 400, orders: 1 },
     ] } }));
     expect(result.title).toBe('Sales by payment method');
-    expect(result.columns.map((column) => column.label)).toEqual(['Method', 'Orders', 'Amount']);
-    expect(result.rows).toEqual([['Cash', '1', '€8.00'], ['Unpaid', '1', '€4.00']]);
+    expect(result.columns.map((column) => column.label)).toEqual(['Method', 'Orders', 'Amount', 'Share']);
+    expect(result.rows).toEqual([['Cash', '1', '€8.00', '66.7%'], ['Unpaid', '1', '€4.00', '33.3%']]);
+    expect(result.table.total).toEqual(['Total', '2', '€12.00', '100.0%']);
     expect(result.filename).toBe('payment-methods-2026-11-18-2026-11-18.csv');
   });
 
@@ -256,10 +257,11 @@ describe('reportPanel', () => {
   });
 
   it('gives the report table decimal major units for money and \'\' for an unknown cell, never minor units', () => {
-    const payments = panel('payments', figures({ payments: { takenMinor: 1234, rows: [{ method: 'cash', label: 'Cash', amountMinor: 1234, orders: 1 }] } }));
-    expect(payments.table).toMatchObject({ keys: ['method', 'orders', 'amount'], types: ['text', 'number', 'money'],
-      align: ['left', 'right', 'right'], total: ['Total', '2', '€12.00'], totalRaw: ['Total', 2, 12] });
-    expect(payments.table.rows[0]).toEqual({ key: 0, cells: ['Cash', '1', '€12.34'], raw: ['Cash', 1, 12.34] });
+    const payments = panel('payments', figures({ payments: { takenMinor: 1234, rows: [{ method: 'cash', label: 'Cash', amountMinor: 1234, orders: 1 }] },
+      totals: { ...figures().totals, grossMinor: 1234 } }));
+    expect(payments.table).toMatchObject({ keys: ['method', 'orders', 'amount', 'share'], types: ['text', 'number', 'money', 'number'],
+      align: ['left', 'right', 'right', 'right'], total: ['Total', '2', '€12.34', '100.0%'], totalRaw: ['Total', 2, 12.34, 100] });
+    expect(payments.table.rows[0]).toEqual({ key: 0, cells: ['Cash', '1', '€12.34', '100.0%'], raw: ['Cash', 1, 12.34, 100] });
     const cashiers = panel('cashiers', figures({ cashiers: [{ key: '', amountMinor: 0, orders: 0, share: 0 }] }));
     expect(cashiers.table.rows[0].raw).toEqual(['Unknown', 0, '', 0]);
     expect(cashiers.table.total).toEqual(['Total', '2', '€6.00', '€12.00']);
@@ -299,6 +301,57 @@ describe('reportPanel', () => {
   });
 });
 
+describe('the store\'s number format', () => {
+  const big = figures({
+    payments: { takenMinor: 800, rows: [
+      { method: 'cash', label: 'Cash', amountMinor: 800, orders: 1234 }, { method: 'unpaid', label: '', amountMinor: 400, orders: 1 },
+    ] },
+    whereSold: { channel: [{ key: 'store', amountMinor: 900, orders: 1234, share: 0.75 }, { key: 'online', amountMinor: 300, orders: 1, share: 0.25 }] },
+    products: [row('tea', 'Tea', 1234, 1200, { ...noCost, costedNetMinor: 1200, costMinor: 300, profitMinor: 900, marginPct: 0.75 })],
+  });
+  big.totals = { ...big.totals, orderCount: 1235, items: 5678,
+    margin: { ...noCost, costedNetMinor: 1200, costMinor: 300, profitMinor: 900, marginPct: 0.75, missingQuantity: 1234 } };
+  const localised = (card: Parameters<typeof reportPanel>[0], locale: string, category?: { id: string; name: string }) =>
+    reportPanel(card, { figures: big, orders: [], ctx: { ...ctx, locale }, today, category });
+
+  it.each([
+    { locale: 'de-DE', count: '1.234', total: '1.235', items: '5.678', pct: (value: string) => `${value.replace('.', ',')}\u00a0%` },
+    { locale: 'en-GB', count: '1,234', total: '1,235', items: '5,678', pct: (value: string) => `${value}%` },
+    // A locale the runtime rejects keeps the plain text.
+    { locale: 'not a locale', count: '1234', total: '1235', items: '5678', pct: (value: string) => `${value}%` },
+  ])('formats counts and percentages for $locale, and keeps counts plain in the CSV and the raw values', ({ locale, count, total, items, pct }) => {
+    const payments = localised('payments', locale);
+    expect(payments.rows).toEqual([['Cash', count, '€8.00', pct('66.7')], ['Unpaid', '1', '€4.00', pct('33.3')]]);
+    expect(payments.table.total).toEqual(['Total', total, '€12.00', pct('100.0')]);
+    expect(payments.table.rows[0].raw).toEqual(['Cash', 1234, 8, (800 / 1200) * 100]);
+    expect(payments.table.totalRaw).toEqual(['Total', 1235, 12, 100]);
+    expect(payments.status).toBe(`${total} orders · €12.00`);
+    expect(reportPanelCsv(payments).split('\r\n')).toEqual(['"Method","Orders","Amount","Share"', `"Cash","1234","€8.00","${pct('66.7')}"`,
+      `"Unpaid","1","€4.00","${pct('33.3')}"`, `"Total","1235","€12.00","${pct('100.0')}"`]);
+
+    const channels = localised('where-sold', locale);
+    expect(channels.rows).toEqual([['In store', count, '€9.00', pct('75.0')], ['Online', '1', '€3.00', pct('25.0')]]);
+    expect(channels.table.total).toEqual(['Total', total, '€12.00', pct('100.0')]);
+    expect(channels.status).toBe(`${total} orders · €12.00`);
+
+    const products = localised('products', locale);
+    expect(products.rows).toEqual([['Tea', count, '€12.00', '€3.00', '€9.00', pct('75.0')]]);
+    expect(products.status).toBe(`${total} orders · €12.00 · cost missing on ${count} of ${items} items`);
+    expect(reportPanelCsv(products)).toContain(`"Tea","1234","€12.00","€3.00","€9.00","${pct('75.0')}"`);
+    expect(localised('products', locale, { id: 'c', name: 'Tea' }).status).toMatch(/^1 product · /);
+  });
+
+  it('shows a zero share for each method and no total share when the gross is 0', () => {
+    const zero = figures({ payments: { takenMinor: 0, rows: [{ method: 'cash', label: 'Cash', amountMinor: 0, orders: 1 }] } });
+    zero.totals = { ...zero.totals, grossMinor: 0, orderCount: 1 };
+    const result = panel('payments', zero);
+    expect(result.rows).toEqual([['Cash', '1', '€0.00', '0.0%']]);
+    expect(result.table.total).toEqual(['Total', '1', '€0.00', '']);
+    expect(result.table.totalRaw).toEqual(['Total', 1, 0, '']);
+    expect(result.status).toBe('1 order · €0.00');
+  });
+});
+
 describe('reportPanelCsv and reportPanelHtml', () => {
   const products = panel('products', figures({ products: [row('x', '<b>x</b>', 1, 400), row('hat', 'Hat', 2, 800)] }));
   it('starts the CSV with the column labels', () => {
@@ -330,9 +383,9 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     ] } }));
     const doc = page(reportPanelHtml(payments, htmlInput));
     const texts = (cells: ArrayLike<Element>) => Array.from(cells, (cell) => cell.textContent);
-    expect(texts(doc.querySelectorAll('table thead th'))).toEqual(['Method', 'Orders', 'Amount']);
+    expect(texts(doc.querySelectorAll('table thead th'))).toEqual(['Method', 'Orders', 'Amount', 'Share']);
     expect(Array.from(doc.querySelectorAll('tbody tr'), (tr) => texts(tr.querySelectorAll('td')))).toEqual(payments.rows);
-    expect(texts(doc.querySelectorAll('tfoot td'))).toEqual(['Total', '2', '€12.00']);
+    expect(texts(doc.querySelectorAll('tfoot td'))).toEqual(['Total', '2', '€12.00', '100.0%']);
   });
 
   it('an unread Refunds panel prints and exports the couldn\'t-be-read note, not an empty table', () => {

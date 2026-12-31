@@ -274,7 +274,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     </ScrollView>
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
       onPrint={canPrintHtml() && panelTarget.closure
-        ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }) : undefined}
+        ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }, register.blind) : undefined}
       onRecount={recount ? () => setSheetOpen(true) : undefined}
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
@@ -283,6 +283,6 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {opened ? <ClosureSheet currency={currency} onDone={() => { setOpened(null); onClearClosure?.(); }}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
       onPrint={canPrintHtml() && opened.frozen
-        ? () => printClosure(opened.closure, currency, { name: storeName, address: storeAddress }) : undefined} /> : null}
+        ? () => printClosure(opened.closure, currency, { name: storeName, address: storeAddress }, register.blind) : undefined} /> : null}
   </View>;
 }
