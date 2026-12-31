@@ -37,14 +37,14 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
   useWedgeRule({ threshold: settings.avgKeyMs, gapRule: 'every', minChars: settings.minChars });
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
-    let lastKeyMs = -Infinity, brokenStartMs: number | undefined;
+    let lastKeyMs = -Infinity, broken = false; // broken: the current burst is only the rest of a scan
     const detector = createWedgeDetector({
       getSettings: () => {
         const { avgKeyMs: threshold, prefix, suffix } = settingsRef.current;
         return { threshold, prefix, suffix, gapRule: 'every' };
       },
       onScan: (code, meta) => {
-        if (meta.startedAtMs === brokenStartMs) return;
+        if (broken) return;
         if (code.length >= settingsRef.current.minChars) {
           if (onTimedScanRef.current) return onTimedScanRef.current(code, meta.startedAtMs);
           return onScanRef.current(code);
@@ -60,12 +60,16 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
       if (isEditable(event.target) || event.metaKey || event.repeat) return;
       if ((event.ctrlKey || event.altKey) && !event.getModifierState?.('AltGraph')) return;
       const timeMs = keyTimeMs(event);
+      let brokenNext = broken;
       if (event.key.length === 1) {
         const gap = timeMs - lastKeyMs, threshold = settingsRef.current.avgKeyMs;
-        if (gap >= threshold && gap < WEDGE_END_OF_SCAN_MS) brokenStartMs = timeMs;
+        if (gap >= WEDGE_END_OF_SCAN_MS) brokenNext = false;
+        else if (gap >= threshold) brokenNext = true;
         lastKeyMs = timeMs;
       }
-      if (detector.handleKey(event.key, timeMs)) {
+      const inBurst = detector.handleKey(event.key, timeMs); // may first report the burst before this key
+      broken = brokenNext;
+      if (inBurst) {
         // A tapped Pressable keeps focus and activates on Enter. Stop swallowed keys during capture, before the
         // target's handler runs, so the scan's Enter cannot also press the button.
         event.preventDefault();

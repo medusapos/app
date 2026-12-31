@@ -223,10 +223,11 @@ it('shows the figures and badges in the title cell on a phone', () => {
   expect(counted.parentElement?.parentElement).toBe(screen.getByTestId('row-c12-title').closest('[role="cell"]'));
 });
 
-it('shows a short closure with its figures and both actions at 767 px', () => {
+it('shows a short closure with its figures and one press over the whole row, without Recount, at 767 px', () => {
   viewport.width = 767;
+  const onRecount = vi.fn();
   render(<ClosureTable rows={[rows[1]]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
-    onOpen={onOpen} onRecount={vi.fn()} recountable={() => true} />);
+    onOpen={onOpen} onRecount={onRecount} recountable={() => true} />);
   expect(screen.queryByTestId('closures-header')).toBeNull();
   const row = within(screen.getByTestId('row-c11'));
   const figures = row.getByTestId('row-c11-expected').parentElement!;
@@ -234,8 +235,13 @@ it('shows a short closure with its figures and both actions at 767 px', () => {
   expect(row.getByTestId('row-c11-detail').nextElementSibling).toBe(figures);
   expect(figures.nextElementSibling?.firstElementChild).toBe(row.getByTestId('row-c11-result'));
   expect(row.getByTestId('row-c11-result').textContent).toBe('Short');
-  expect(row.getByTestId('row-c11-open').textContent).toContain('›');
-  expect(row.getByRole('button', { name: 'Recount closure #11' }).textContent).toBe('Recount…');
+  expect(screen.queryByTestId('row-c11-recount')).toBeNull();
+  const open = screen.getByTestId('row-c11-open');
+  expect(open.textContent).toContain('›');
+  expect(open.contains(screen.getByTestId('row-c11'))).toBe(true);
+  fireEvent.click(open);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('c11');
+  expect(onRecount).not.toHaveBeenCalled();
 });
 
 it.each([768, 1023])('aligns the compact column heads and cells at %i px', (width) => {

@@ -14,6 +14,12 @@ import { SessionProvider } from '../lib/session-context';
 import { useNetworkOnline } from '../lib/use-network-online';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+// jsdom leaves the window width at 0, a phone; a row's Recount button needs a wide window.
+const viewport = vi.hoisted(() => ({ width: 1024 }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
+  useWindowDimensions: () => ({ width: viewport.width, height: 768, scale: 1, fontScale: 1 }),
+}));
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, usePathname: () => '/reports' }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
@@ -25,7 +31,7 @@ vi.mock('../components/register-close', async () => ({
   printClosure: vi.fn().mockResolvedValue(undefined),
 }));
 
-afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); viewport.width = 1024; });
 
 /** The panel's line for a closure of today, 08:05 to 17:30 on this till's clock. */
 function panelLine(who: string) {
@@ -125,6 +131,16 @@ it('V2: contract 16 offers recount only for closures held by the store', async (
   expect(screen.getByTestId('earlier-closure-earlier-recount')).toBeTruthy();
   expect(screen.queryByTestId('closure-row-pending-recount')).toBeNull();
   expect(screen.getAllByTestId(/^closure-row-.*-unsynced$/).map((badge) => badge.getAttribute('data-testid'))).toEqual(['closure-row-pending-unsynced']);
+});
+
+it.each(['closure-row-local', 'earlier-closure-earlier'])('on a phone %s has no Recount: its press opens the panel, which has it', async (row) => {
+  viewport.width = 390;
+  await mount(16);
+  expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
+  fireEvent.click(screen.getByTestId(`${row}-open`));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  expect(await screen.findByTestId('recount-sheet')).toBeTruthy();
 });
 
 it('opens the same stored row in the local sheet on contract 15 and the printable store panel on contract 16', async () => {
