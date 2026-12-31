@@ -156,6 +156,8 @@ describe('placeRounding', () => {
       expected: [reader(1000), cash(996), cash(4, 'o:cash')], byMethod: { external: 1000, cash: 1000 } },
     { name: 'M7: the rounding of a reader tender', refunds: [reader(1000), cash(1004)], roundings: [onReader], expected: [reader(1000), cash(1000)], byMethod: { external: 1000, cash: 1000 } },
     { name: 'M10: a hand-typed card entry and no cash', refunds: [reader(998), typed(10)], roundings: [onReader], expected: [reader(998), typed(6)], byMethod: { external: 998, card: 6 } },
+    { name: 'a cash entry goes before a hand-typed card entry', refunds: [reader(998), cash(10), typed(10)], roundings: [onReader],
+      expected: [reader(998), cash(6), typed(10)], byMethod: { external: 998, cash: 6, card: 10 } },
     { name: 'M11: a positive rounding of a cash tender', refunds: [reader(1000), cash(998)], roundings: [{ paymentId: 'cash1', minor: 2 }],
       expected: [reader(1000), cash(1000)], byMethod: { external: 1000, cash: 1000 } },
     { name: 'a positive rounding of a reader tender stays on it', refunds: [reader(998), cash(4)], roundings: [{ paymentId: 'reader1', minor: 2 }],
