@@ -13,7 +13,7 @@ const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((ro
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
   online = true,
-  hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts, corrections,
+  hideIds, quietWhenEmpty, onRecount, onCorrections, onFigures, correctionCounts, corrections,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
@@ -23,6 +23,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry, closure?: Closure) => void;
   /** Told what the loaded rows, hidden ones too, say about corrections: how many each has, and which. */
   onCorrections?: (counts: Record<string, number>, corrections: Record<string, Correction[]>) => void;
+  /** Told the figures the store filed for each loaded row, hidden ones too. */
+  onFigures?: (rows: Record<string, ClosureHistoryEntry>) => void;
   correctionCounts?: Record<string, number>;
   /** The corrections known from elsewhere, such as a recount in the panel. */
   corrections?: Record<string, Correction[]>;
@@ -102,6 +104,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])),
       Object.fromEntries(fetchedRows.flatMap((row) => row.corrections ? [[row.closureId, row.corrections]] : [])));
   }, [fetchedRows, onCorrections]);
+  useEffect(() => { onFigures?.(Object.fromEntries(fetchedRows.map((row) => [row.closureId, row]))); }, [fetchedRows, onFigures]);
   const filtered = online && cashierId !== null;
   useEffect(() => {
     if (!onCashiers || !filtered || listedFor.current === inputs) return;
