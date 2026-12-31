@@ -38,6 +38,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A refund this till couldn't save says what to do in plain words:** try again there before you refund it any other way.
 - **The list of what was sold uses the full width of the paid screen,** so long names are cut less often.
 - **An opened closure says its store, register, times and cashier** instead of its number twice.
+- **The Open register card scrolls on a low screen,** such as a phone held sideways, so its button can always be reached.
 - **Coupon codes, surnames and dates stay in one piece on a tablet.**
 - **All, Open and Closed above the closures look like the app's other tabs.**
 - **A closed register shows its last drawer count in Reports:** expected, counted and the drawer result. A register that counts blind shows no figures. On a phone the button has its own row.
