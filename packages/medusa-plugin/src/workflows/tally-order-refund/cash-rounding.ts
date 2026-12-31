@@ -37,8 +37,9 @@ export function refundRoundingRefusal(input: { requestedMinor: number; storedMin
   return null
 }
 
-/** Front desk, 30 Nov: a v2 till cannot see the split. Prefer a single payable entry; otherwise spread a negative rounding from the end. */
-export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number }):
+/** Front desk, 30 Nov: a v2 till cannot see the split. Prefer a single payable entry; otherwise spread a negative rounding from the end.
+ * A negative rounding never comes off an entry of `terminalTenderIds`: the card reader refunds that amount to the card (#2219). */
+export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number; terminalTenderIds?: string[] }):
   { ok: true; refunds: SplitEntry[]; byMethod: Record<string, number> } | { ok: false; error: RefundRefusal } {
   let refunds = input.refunds.map(entry => ({ ...entry }))
   placement: for (const attempt of ['preferred', 'stored', 'nonnegative-first']) {
@@ -51,17 +52,18 @@ export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; r
       ? [...input.roundings.filter(entry => entry.minor >= 0), ...input.roundings.filter(entry => entry.minor < 0)]
       : input.roundings
     for (const { paymentId, minor } of roundings) {
-      let target = refunds.find(entry => entry.paymentId === paymentId) ?? [...refunds].reverse().find(entry => entry.method === 'cash')
+      const open = minor < 0 ? refunds.filter(entry => !input.terminalTenderIds?.includes(entry.paymentId)) : refunds
+      let target = open.find(entry => entry.paymentId === paymentId) ?? [...open].reverse().find(entry => entry.method === 'cash')
       if (fallback && minor < 0 && (!target || target.totalMinor + minor < 0)) {
-        target = [...refunds].reverse().find(entry => entry.totalMinor + minor >= 0)
+        target = [...open].reverse().find(entry => entry.totalMinor + minor >= 0)
       }
       if (target) target.totalMinor += minor
       else if (minor > 0 || (fallback && minor === 0)) refunds.push({ paymentId: `${input.orderId}:cash`, method: 'cash', totalMinor: minor })
       else if (minor < 0 && !fallback) continue placement
       else if (minor < 0) {
         let remaining = -minor
-        for (let index = refunds.length - 1; index >= 0 && remaining > 0; index--) {
-          const entry = refunds[index]
+        for (let index = open.length - 1; index >= 0 && remaining > 0; index--) {
+          const entry = open[index]
           const take = Math.min(Math.max(0, entry.totalMinor), remaining)
           entry.totalMinor -= take
           remaining -= take
