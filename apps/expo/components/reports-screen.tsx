@@ -124,7 +124,7 @@ export default function ReportsScreen() {
   const ctx = currency ? closureContext(currency, { name: storeName, address: storeAddress }) : null;
   // Read only while the strip is on screen, so each return to it reads again.
   const lastFigures = useLastClosureFigures(session, register.lastClosure,
-    view === 'sales' && inFront && networkOnline && !!ctx && !!boundRegisterId);
+    view === 'sales' && inFront && networkOnline && !!ctx && !!boundRegisterId, orders);
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   const account = useFrameAccount();

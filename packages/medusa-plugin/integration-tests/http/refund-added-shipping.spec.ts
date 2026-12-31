@@ -15,8 +15,10 @@ const inAdmin = 'This shipping was added in Medusa Admin. Refund it there.'
 const outside = 'This order has a refund made outside the till (Medusa shows more refunded than the till recorded). Finish it in Medusa Admin.'
 const nothing = 'There is nothing to refund on this order.', paidLater = 'This order was paid in Medusa Admin after the sale. Refund it there.'
 const productInAdmin = 'This product was added in Medusa Admin. Refund it there.'
+const cardFailed = "This sale's card payment failed. If the customer paid another way after that, refund it in Medusa Admin. If not, there is no money to give back."
 const drift = "The order's money and its lines differ by more than rounding; an admin must look at this order."
 const storeCredit = 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.'
+const overMoney = 'The refund is more than the money the order has left to refund.'
 const overShipping = 'The shipping refunded is more than the order has left to refund.'
 type Row = Record<string, any>
 
@@ -60,17 +62,19 @@ medusaIntegrationTestRunner({
       expect((await send('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })).results[0].status).toBe('applied')
       return session
     }
-    /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader, the rest in cash, and optionally its own
+    /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
      * shipping and a rounding of its first tender. */
-    async function sell(cardMinor = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
+    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
+      const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
       const linesMinor = quantity * unitMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
-      if (cardMinor) {
-        const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
+      for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
+        const clientPaymentId = index ? randomUUID() : cardId
+        const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
         fakeStripe.present('tmr_A', '4242424242424242')
-        const query = new URLSearchParams({ clientPaymentId: cardId, paymentIntentId: collect.paymentIntentId })
+        const query = new URLSearchParams({ clientPaymentId, paymentIntentId: collect.paymentIntentId })
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
-        payments.push({ clientPaymentId: cardId, method: 'external', amountMinor: cardMinor, reference: collect.paymentIntentId })
+        payments.push({ clientPaymentId, method: 'external', amountMinor, reference: collect.paymentIntentId })
       }
       if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: totalMinor - cardMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
@@ -230,6 +234,32 @@ medusaIntegrationTestRunner({
 
     it('R3c: a till sale of total 0 without a later payment has nothing to refund', async () => {
       await ask(await sell(0, 0, 0), 0, 0, nothing, { adjustmentMinor: 476, totalMinor: 476 })
+    })
+
+    it.each([
+      ['R3d: failed and stayed open, may have been paid another way', [1000], ['failed'], cardFailed, cardFailed],
+      ['R3e: is still being checked, is not sent to Admin', [1000], ['uncertain'], overMoney, "The refund total differs from the store's."],
+      ['R3f: failed next to one still being checked, is not sent to Admin', [600, 400], ['failed', 'uncertain'], overMoney, "The refund total differs from the store's."],
+    ])('a till sale paid in Admin whose card payment %s', async (_name, cards, states, expected, quoted) => {
+      for (const outcome of states) fakeStripe.failNextCapture(outcome === 'failed' ? { kind: 'refused', intentStatus: 'requires_payment_method' } : { kind: 'network' })
+      if (states.includes('failed')) fakeStripe.failNextIntentCancel()
+      const sale = await sell(cards, 0, 1000, 1)
+      expect(await db()('tally_terminal_payment').where({ order_id: sale.orderId }).orderBy('capture_state').pluck('capture_state')).toEqual(states)
+      const money = async () => {
+        const ids = (await read(sale.orderId)).payments.map((part: Row) => part.id)
+        const captures = await db()('capture').whereIn('payment_id', ids).whereNull('deleted_at')
+        return (await db()('payment').whereIn('id', ids).orderBy('id')).map(({ id, amount, canceled_at }) => ({ id, amount: Number(amount), canceled_at,
+          captured: captures.filter(capture => capture.payment_id === id).reduce((sum, capture) => sum + Number(capture.amount), 0) }))
+      }
+      const own = await money()
+      expect(own.map(part => part.amount).sort()).toEqual(cards.map(minor => minor / 100).sort())
+      expect(own.every(part => part.canceled_at === null && part.captured === 0)).toBe(true)
+      const later = await payInAdmin(sale.orderId, 10), before = await money()
+      expect(before).toHaveLength(cards.length + 1)
+      expect(before).toEqual(expect.arrayContaining([...own, { id: later, amount: 10, canceled_at: null, captured: 10 }]))
+      expect((await ask(sale, 1, 0, expected, {}, quoted)).error.code).toBe(expected === cardFailed ? 'nothing_to_refund' : 'amount_mismatch')
+      expect(await money()).toEqual(before)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
     it('T1: till sale, shipping added by a return in Admin', async () => {
