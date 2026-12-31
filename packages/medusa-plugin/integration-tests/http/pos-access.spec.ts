@@ -635,14 +635,14 @@ medusaIntegrationTestRunner({
         expect([refund.status, refund.error?.code]).toEqual(name === 'POS manager' ? ['applied', undefined] : ['rejected', 'forbidden'])
       })
 
-      it("reads an order's changes and line items only with another role that grants them", async () => {
-        const id = await createOrder({ items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })
-        const both = await loginWithRoles([await posRole(name), await merchantRole(['order_change:read', 'order_item:read'])])
+      it("reads an order's changes, line items and shipping options only with another role that grants them", async () => {
+        const id = await createOrder({ sales_channel_id: (await seed(container)).channelId, region_id: 'x', items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })
+        const both = await loginWithRoles([await posRole(name), await merchantRole(['order_change:read', 'order_item:read', 'shipping_option:read'])])
         const merchant = await loginWithRoles([await merchantRole(['order:read'])])
-        for (const [route, key] of [['changes', 'order_change:read'], ['line-items', 'order_item:read']]) {
+        for (const [route, key] of [['changes', 'order_change:read'], ['line-items', 'order_item:read'], ['shipping-options', 'shipping_option:read']]) {
           const url = `/admin/orders/${id}/${route}`
           for (const address of [url, `${url}/`, url.replace('orders', 'Orders'), `/admin/orders/${id}/${route.toUpperCase()}`,
-            url.replace('_', '%5F'), `${url}?fields=id`]) {
+            url.replace('_', '%5F'), ...(route === 'shipping-options' ? [] : [`${url}?fields=id`])]) {
             const { status, data } = await api.get(address, { headers, ...any })
             expect([address, status, data.message]).toEqual([address, 403, `A POS role may not do this. Required permission: ${key}`])
             expect([address, (await api.head(address, { headers, ...any })).status]).not.toEqual([address, 200])
@@ -654,8 +654,9 @@ medusaIntegrationTestRunner({
       it('order:read opens the reads of orders and draft orders, and no other', async () => {
         const keys = name === 'POS manager' ? POS_MANAGER_POLICIES : POS_CASHIER_POLICIES
         const without = await loginWithRoles([await merchantRole(keys.filter(key => key !== 'order:read'))])
+        // A `subscribe` address is an event stream: its answer never ends.
         const reads = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
-          .filter(file => /(^|\/)route\.js$/.test(file) && require(path.join(adminRoutes, file)).GET)
+          .filter(file => /(^|\/)route\.js$/.test(file) && !file.includes('/subscribe/') && require(path.join(adminRoutes, file)).GET)
           .map(file => `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}`)
         expect(reads.length).toBeGreaterThanOrEqual(100)
         const opened: string[] = [], refused: string[] = []
@@ -664,8 +665,9 @@ medusaIntegrationTestRunner({
           if (after === 403) refused.push(url)
           if ((before === 403) !== (after === 403)) opened.push(url)
         }
-        const guarded = ['/admin/orders/x/changes', '/admin/orders/x/line-items']
-        expect(opened.sort()).toEqual(reads.filter(url => /^\/admin\/(draft-)?orders(\/|$)/.test(url) && !guarded.includes(url)).sort())
+        const guarded = ['/admin/orders/x/changes', '/admin/orders/x/line-items', '/admin/orders/x/shipping-options']
+        // Spelled out, so a read a later Medusa adds below orders shows here first.
+        expect(opened.sort()).toEqual(['draft-orders', 'draft-orders/x', 'orders', 'orders/x', 'orders/x/preview'].map(route => `/admin/${route}`))
         expect(refused).toEqual(expect.arrayContaining(['payments', 'payments/x', 'returns', 'returns/x', 'claims', 'claims/x',
           'exchanges', 'exchanges/x'].map(route => `/admin/${route}`).concat(guarded)))
       })
