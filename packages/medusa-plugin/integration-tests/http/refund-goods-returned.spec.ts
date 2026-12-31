@@ -2120,5 +2120,70 @@ medusaIntegrationTestRunner({
       const id = await adminReturn(sale)
       expect(await effects(sale)).toMatchObject({ stock: start + 1, returns: expect.arrayContaining([[own, 'canceled'], [id, 'received']]), money: [] })
     })
+
+    // medusapos/app#2239: units of a fulfillment that still stands are not in stock yet, also when an exchange or claim is listed or the order has too few units left.
+    const standing = (item: Item) => `ever run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless a return other than this refund's own already holds them. ${REQUESTED} Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`
+    const advice = (message: string) => message.split('This run moved no money and no stock. ')[1]
+    /** 4 units sold, `x` holds 2 and `y` 2. A refund stops, `y` is cancelled, then an exchange or claim asks for a unit of `x`. */
+    async function besideExchange(kind: 'exchange' | 'claim', quantity: number, cancel = true) {
+      const sale = await sell(4, 1000, 0), [sold] = await fulfillments(sale)
+      await cancelFulfillment(sale, sold)
+      await cancelledEarlier(sold, 10)
+      await fulfill(sale, 2)
+      const y = await fulfill(sale, 2), item = await stop(sale, refund(sale, quantity, quantity * 1000)), before = await stock()
+      if (cancel) await cancelFulfillment(sale, y)
+      const start = await stock()
+      expect(start).toBe(before + (cancel ? 2 : 0))
+      const created = await post(`/admin/${kind}s`, { order_id: sale.orderId, ...(kind === 'claim' && { type: 'replace' }) }), base = `/admin/${kind}s/${created[kind].id}`
+      await post(`${base}/inbound/items`, { ...items(sale.lineId, 1), location_id: location })
+      if (kind === 'exchange') await post(`${base}/outbound/items`, { items: [{ variant_id: (await db()('product_variant').where({ sku: 'B' }).first()).id, quantity: 1 }] })
+      await post(`${base}/request`)
+      const { id } = await returns(sale).where({ [`${kind}_id`]: created[kind].id }).first(), message = await parked(sale, item)
+      expect(message).toContain(`${kind === 'exchange' ? 'Exchange' : 'Claim'} return ${id} is requested.`)
+      expect(message.includes(`Fulfillment ${y} with units of this refund's lines was cancelled.`)).toBe(cancel)
+      return { sale, item, start, id: id as string, message }
+    }
+
+    it('E1: beside an exchange, the unit that still stands is returned once and the money paid once', async () => {
+      const { sale, item, start, id, message } = await besideExchange('exchange', 2)
+      expect(advice(message)).toBe(`N${standing(item)}`)
+      const back = await adminReturn(sale) // The unit of x. The unit of y came back when y was cancelled.
+      expect(await stock()).toBe(start + 1)
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
+      // `end` first asks whose money that is.
+      expect((await resolve(item.id, 'end', 'Dana', 'settled').then(() => undefined, (error: Error) => error))?.message).toContain('end <who> other-money <reason>')
+      await resolve(item.id, 'end', 'Dana', 'other-money', 'settled')
+      expect(await row(item.id)).toBeUndefined()
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[id, 'requested'], [back, 'received']].sort(), money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    it('E2: beside a claim', async () => {
+      const { item, message } = await besideExchange('claim', 2)
+      expect(advice(message)).toBe(`N${standing(item)}`)
+    })
+
+    it('E3: a return to keep out of stock comes first, a received one can still hold the goods', async () => {
+      const { sale, item } = await besideExchange('exchange', 1), id = await adminReturn(sale, 1, 0)
+      expect(advice(await parked(sale, item))).toBe(`${keepOut(item, id, false)} If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+      await post(`/admin/returns/${id}/cancel`)
+      expect(advice(await parked(sale, item))).toBe(`N${standing(item)}`)
+      const back = await adminReturn(sale)
+      expect(advice(await parked(sale, item))).toBe(`If return ${back} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${back} same. If not, n${standing(item)}`)
+    })
+
+    it('E4: too few units left and no return', async () => {
+      const sale = await cashSale(), item = await stop(sale, refund(sale, 2, 2000)), [id] = await fulfillments(sale)
+      await cancelFulfillment(sale, id)
+      await fulfill(sale, 1)
+      await editOrder(sale, `items/item/${sale.lineId}`, { quantity: 1 })
+      const message = await parked(sale, item)
+      expect(message).toContain(`Order line ${sale.lineId} has 1 unit left.`)
+      expect(advice(message)).toBe(`N${standing(item)}`)
+    })
+
+    it('E5: an exchange without a cancelled fulfillment keeps its words', async () => {
+      const { item, message } = await besideExchange('exchange', 2, false)
+      expect(advice(message)).toBe(`Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+    })
   },
 })
