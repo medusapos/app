@@ -46,6 +46,9 @@ describe('the payments of the sale', () => {
     expect(paymentsOfSale([], till(['cash'], [], 0))).toEqual([])
     expect(ids(paymentsOfSale([cash, later], till(['cash'], [], undefined)))).toEqual(['cash'])
   })
+  it('takes only the oldest payment of another order, also with a reader row', () => {
+    expect(ids(paymentsOfSale([system('first', 1), card('x', 2)], { ...web, reader: [{ paymentId: 'x', tenderId: 'tender_x' }] }))).toEqual(['first'])
+  })
   it('takes none when there is none', () => expect(paymentsOfSale([], web)).toEqual([]))
 })
 

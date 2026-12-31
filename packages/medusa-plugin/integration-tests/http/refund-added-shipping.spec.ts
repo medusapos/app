@@ -311,15 +311,29 @@ medusaIntegrationTestRunner({
       await ask(sale, 0, 400, inAdmin)
     })
 
-    it('W4: a draft order refunds the shipping it had when it was paid', async () => {
+    /** An order of 2 × 10.00 + tax with 5.00 + tax shipping, made in Medusa Admin and not paid. */
+    async function draftOrder(): Promise<string> {
       const { draft_order: { id } } = await admin('draft-orders', { email: 'draft@example.com', region_id: data.regionId, sales_channel_id: data.channelId,
         shipping_address: address, items: [{ variant_id: data.variantA, quantity: 2 }] })
       await admin(`draft-orders/${id}/edit`)
       await admin(`draft-orders/${id}/edit/shipping-methods`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 5 })
       await admin(`draft-orders/${id}/edit/confirm`)
       await admin(`draft-orders/${id}/convert-to-order`)
+      return id
+    }
+
+    it('W4: a draft order refunds the shipping it had when it was paid', async () => {
+      const id = await draftOrder()
       await payInAdmin(id, 29.75)
       await ownWebShipping(await handedOver(id))
+    })
+
+    it('R4: an order paid after a storefront return refunds its own shipping, not the shipping of that return', async () => {
+      const sale = await handedOver(await draftOrder())
+      await returnInStore(sale)
+      const own = await payInAdmin(sale.orderId, 29.75)
+      await ask(sale, 0, 995, inAdmin)
+      await ownWebShipping({ ...sale, own })
     })
   },
 })
