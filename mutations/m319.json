@@ -1,0 +1,55 @@
+{
+ "kind": "app",
+ "sha": "0dc0ef14b8085ddf3ea1df942a736fe3d3915fc9",
+ "tests": [
+  "apps/expo/tests/orders-store-wide.test.tsx",
+  "apps/expo/lib/order-billing.test.ts",
+  "apps/expo/tests/store-order-payments.test.tsx",
+  "apps/expo/tests/store-order-receipt.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "po-old-text",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "store.failure === 'forbidden' ? ORDERS_FORBIDDEN_TEXT : ORDERS_FAILED_TEXT",
+   "replace": "ORDERS_FAILED_TEXT"
+  },
+  {
+   "name": "po-retry-stays",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "{store.failure !== 'forbidden' ? <Button size=\"sm\" variant=\"outline\" testID=\"orders-retry\"",
+   "replace": "{Math.random() < 2 ? <Button size=\"sm\" variant=\"outline\" testID=\"orders-retry\""
+  },
+  {
+   "name": "po-as-other",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "setFailure('forbidden')",
+   "replace": "setFailure('other')"
+  },
+  {
+   "name": "po-no-refresh",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "page: 1, attempt: before.attempt + 1 }));\n        return;",
+   "replace": "page: 1, attempt: before.attempt }));\n        return;"
+  },
+  {
+   "name": "po-paid-unread",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "if ('payment_collections' in order) paid",
+   "replace": "paid"
+  },
+  {
+   "name": "po-page-two",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "if (page > 1 && !(error instanceof ConnectorUnauthorizedError)) {",
+   "replace": "if (page > 1) {"
+  },
+  {
+   "name": "po-none-unread",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "owing && capturedAt !== undefined && order",
+   "replace": "owing && order"
+  }
+ ]
+}

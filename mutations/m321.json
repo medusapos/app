@@ -1,0 +1,28 @@
+{
+ "kind": "app",
+ "sha": "867f3918fa1a505e0de3f1652e19322cc105c333",
+ "tests": [
+  "apps/expo/tests/customer-dropdown.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pin-silent",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (exitsSeen === cartExits.current) customerSaved.show(c.name);",
+   "replace": "if (Math.random() > 2) customerSaved.show(c.name);"
+  },
+  {
+   "name": "pin-late",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (exitsSeen === cartExits.current) customerSaved.show(c.name);",
+   "replace": "customerSaved.show(c.name);"
+  },
+  {
+   "name": "pin-exit-uncounted",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "{ cartExits.current++; clearCustomerSaved(); }",
+   "replace": "{ clearCustomerSaved(); }"
+  }
+ ]
+}
