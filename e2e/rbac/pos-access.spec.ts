@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, expectSalesSynced, inventoryLevel, openArea, sellBySku, setInventoryLevel, signIn, submitSignIn, test, variantIdBySku } from '../helpers';
+import { adminToken, backend, captureCommands, expectSalesSynced, inventoryLevel, openArea, placeWebOrder, sellBySku, setInventoryLevel, signIn, submitSignIn, test, variantIdBySku } from '../helpers';
 
 // ADR 0023, "Who may use the POS", on a store with RBAC on: the users come from seed-e2e-rbac and the
 // roles from the plugin's tally-pos-roles, as a store owner would create them.
@@ -55,9 +55,15 @@ test('a super admin still signs in and sells', async ({ page }) => {
   await signInAndSell(page);
 });
 
+// What the till asks of an order: the connector's ORDER_FIELDS, and the addresses and payment times of order-billing.ts.
+const orderFields = [
+  'id,display_id,status,created_at,currency_code,email,customer_id,metadata,total,subtotal,tax_total,discount_total,discount_tax_total,credit_line_total,*customer,*items,*items.tax_lines,*shipping_methods,*shipping_methods.tax_lines,*payment_collections,*payment_collections.payments,*payment_collections.payments.refunds,*billing_address,*shipping_address,*items.adjustments,*shipping_methods.adjustments',
+  'id,billing_address.first_name,billing_address.address_1,billing_address.phone,shipping_address.first_name,shipping_address.address_1,metadata,payment_collections.payments.id,payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail',
+];
+
 // Medusa's field filter leaves out what a role can't read and still answers 200, so compare with the owner's answer.
 for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) {
-  test(`a POS ${name} reads every product, tax and customer address field the owner reads`, async () => {
+  test(`a POS ${name} reads every product, tax, customer address and order field the owner reads, payments apart`, async () => {
     const login = await fetch(`${backend}/auth/user/emailpass`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(as),
     });
@@ -84,8 +90,35 @@ for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) 
       };
       expect(await read(token)).toEqual(await read(owner));
     }
+    const { id } = await placeWebOrder(owner, 'E2E-3');
+    for (const fields of orderFields) {
+      for (const path of [`/admin/orders?id[]=${id}&fields=${fields}`, `/admin/orders/${id}?fields=${fields}`]) {
+        const read = async (bearer: string) => {
+          const response = await fetch(`${backend}${path}`, { headers: { Authorization: `Bearer ${bearer}` } });
+          expect(response.status).toBe(200);
+          const body = await response.json();
+          return body.order ?? body.orders[0];
+        };
+        const { payment_collections, ...order } = await read(owner);
+        expect(payment_collections[0].payments).toHaveLength(1);
+        // With the filter on, payments need payment_collection:read and payment:read, which the POS roles don't have.
+        expect(await read(token)).toEqual(process.env.MEDUSA_FF_RBAC_FILTER_FIELDS === 'true' ? order : { ...order, payment_collections });
+      }
+    }
   });
 }
+
+test('a POS cashier sees an order this till did not make, and the store refuses no order read', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { id } = await placeWebOrder(await adminToken(), 'E2E-3');
+  const refused: string[] = [];
+  page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
+  await signIn(page, 'Europe', true, cashier);
+  await openArea(page, 'Orders');
+  await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${id}`)).toBeVisible();
+  await expect(page.getByRole('main', { name: 'Orders' }).getByRole('alert')).toHaveCount(0);
+  expect(refused.filter(request => request.includes('/admin/orders')), 'order reads the store refused with 403').toEqual([]);
+});
 
 // Row 78: the store says a POS cashier may not edit prices (nor orders), so the Regular price stays plain text.
 test('a POS cashier sees the Regular price and the barcode as plain text, not inputs', async ({ page }) => {

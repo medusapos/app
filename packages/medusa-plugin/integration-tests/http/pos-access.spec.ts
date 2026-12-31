@@ -6,6 +6,7 @@ import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/frame
 import { createProductsWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles, { POS_CASHIER_POLICIES, POS_MANAGER_POLICIES } from '../../src/scripts/tally-pos-roles'
+import { seed } from './seed'
 
 jest.setTimeout(180000)
 
@@ -145,19 +146,17 @@ medusaIntegrationTestRunner({
       expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product:update', 'product_variant:update'])
     })
 
-    it('a POS cashier may use /tally/v1 and read products, and is refused /admin/orders', async () => {
+    it('a POS cashier may use /tally/v1 and read products and orders', async () => {
       await tallyPosRoles({ container, args: [] })
       const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
       const headers = await loginWithRoles([role.id])
       for (const url of [
         '/tally/v1/info', '/tally/v1/changes/tick', '/admin/products?limit=1', '/admin/product-types?limit=1',
-        '/admin/users/me',
+        '/admin/users/me', '/admin/orders?limit=1',
       ]) {
-        const response = await api.get(url, { headers })
-        expect(response.status).toBe(200)
+        const response = await api.get(url, { headers, validateStatus: () => true })
+        expect([url, response.status]).toEqual([url, 200])
       }
-      const response = await api.get('/admin/orders?limit=1', { headers, validateStatus: () => true })
-      expect(response.status).toBe(403)
       // tally_pos:pair_display is customer_display.pair: the cashier registers a till device for a customer display.
       const device = await api.post('/tally/v1/display-devices', { deviceId: `till-${randomUUID()}` }, { headers })
       expect(device.status).toBe(201)
@@ -569,6 +568,115 @@ medusaIntegrationTestRunner({
         for (const [action, body, operation] of [['run', {}, 'create'], ['steps/success', step, 'update'], ['steps/failure', step, 'update']] as const) {
           const { status, data } = await api.post(`/admin/workflows-executions/import-products/${action}`, body, { headers, ...any })
           expect([action, status, data.message]).toEqual([action, 403, refusal(`workflow_execution:${operation}`)])
+        }
+      })
+    })
+
+    describe.each(['POS cashier', 'POS manager'])('orders with the role %s alone', name => {
+      const any = { validateStatus: () => true }
+      const families = ['orders', 'draft-orders', 'order-changes', 'order-edits', 'returns', 'claims', 'exchanges', 'payments', 'payment-collections', 'fulfillments']
+      const adminRoutes = path.join(path.dirname(require.resolve('@medusajs/medusa/package.json')), 'dist/api/admin')
+      let admin: Record<string, string>
+      let headers: Record<string, string>
+      beforeEach(async () => {
+        await tallyPosRoles({ container, args: [] })
+        admin = await loginWithRoles(['role_super_admin'])
+        headers = await loginWithRoles([await posRole(name)])
+      })
+      const createOrder = async (extra: object = {}) =>
+        (await container.resolve(Modules.ORDER).createOrders({ currency_code: 'eur', email: 'web@example.com', ...extra } as CreateOrderDTO)).id
+
+      it('reads the list and one order by id', async () => {
+        const id = await createOrder()
+        const answers: number[] = []
+        for (const url of ['/admin/orders?limit=1', `/admin/orders/${id}`]) answers.push((await api.get(url, { headers, ...any })).status)
+        expect(answers).toEqual([200, 200])
+      })
+
+      it("reads another login's till sale and an order no till made, changes neither, and refunds only as a manager", async () => {
+        const { channelId, variantA } = await seed(container)
+        const createdAt = '2026-01-01T08:00:00.000Z', clientLineId = randomUUID()
+        const send = async (type: string, payload: object, version = 1, as = admin) => (await api.post('/tally/v1/commands', { commands: [
+          { id: randomUUID(), type, version, payload, createdAt, deviceId: 'pos-access', attempt: 1 }] }, { headers: as, ...any })).data.results[0]
+        const openSession = async (as: Record<string, string>) => {
+          const session = { sessionId: randomUUID(), registerId: randomUUID() }
+          expect((await send('register.session.open', { ...session, openedAt: createdAt, countedFloatMinor: 1000 }, 1, as)).status).toBe('applied')
+          return session
+        }
+        const sale = await send('order.create', {
+          clientOrderId: randomUUID(), createdAt, currency: 'EUR', pricesIncludeTax: true, sessionId: (await openSession(admin)).sessionId,
+          lines: [{ clientLineId, variantId: variantA, quantity: 1, unitPriceMinor: 1000 }], subtotalMinor: 840, taxMinor: 160, totalMinor: 1000,
+          payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1000, tenderedMinor: 1000, changeMinor: 0 }],
+          display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 1000, discountMinor: 0, taxMinor: 160, totalMinor: 1000,
+            orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 1000, discounts: [] }] },
+          taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 840, taxMinor: 160, grossMinor: 1000 }],
+        }, 3)
+        expect(sale.status).toBe('applied')
+        const till: string = sale.serverRefs.orderId
+        const ids = [till, await createOrder({ sales_channel_id: channelId, items: [{ title: 'Web', quantity: 1, unit_price: 5 }] })].sort()
+
+        for (const url of ['/admin/orders?fields=id', `/tally/v1/orders?ids=${ids}`]) {
+          const { status, data } = await api.get(url, { headers, ...any })
+          expect([url, status, data.orders?.map(({ id }: { id: string }) => id).sort()]).toEqual([url, 200, ids])
+        }
+        const read = async (id: string, as = admin) => (await api.get(`/admin/orders/${id}`, { headers: as, ...any })).data.order
+        for (const id of ids) {
+          const before = await read(id)
+          expect(await read(id, headers)).toEqual(before)
+          for (const write of ['', '/cancel', '/complete', '/archive', '/fulfillments', '/credit-lines']) {
+            expect([write, (await api.post(`/admin/orders/${id}${write}`, {}, { headers, ...any })).status]).toEqual([write, 403])
+          }
+          expect(await read(id)).toEqual(before)
+        }
+
+        const refund = await send('order.refund', { clientRefundId: randomUUID(), orderId: till, ...await openSession(headers),
+          lines: [{ orderLineId: (await read(till)).items[0].id, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0,
+          totalMinor: 1000, destination: 'original_method', reason: 'Wrong size', createdAt }, 1, headers)
+        expect([refund.status, refund.error?.code]).toEqual(name === 'POS manager' ? ['applied', undefined] : ['rejected', 'forbidden'])
+      })
+
+      it('order:read opens the reads of orders and draft orders, and no other', async () => {
+        const keys = name === 'POS manager' ? POS_MANAGER_POLICIES : POS_CASHIER_POLICIES
+        const without = await loginWithRoles([await merchantRole(keys.filter(key => key !== 'order:read'))])
+        const reads = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
+          .filter(file => /(^|\/)route\.js$/.test(file) && require(path.join(adminRoutes, file)).GET)
+          .map(file => `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}`)
+        expect(reads.length).toBeGreaterThanOrEqual(100)
+        const opened: string[] = [], refused: string[] = []
+        for (const url of reads) {
+          const [before, after] = [(await api.get(url, { headers: without, ...any })).status, (await api.get(url, { headers, ...any })).status]
+          if (after === 403) refused.push(url)
+          if ((before === 403) !== (after === 403)) opened.push(url)
+        }
+        expect(opened.sort()).toEqual(reads.filter(url => /^\/admin\/(draft-)?orders(\/|$)/.test(url)).sort())
+        expect(refused).toEqual(expect.arrayContaining(['payments', 'payments/x', 'returns', 'returns/x', 'claims', 'claims/x',
+          'exchanges', 'exchanges/x'].map(route => `/admin/${route}`)))
+      })
+
+      it('is refused 403 on every order write of the installed Medusa except the export', async () => {
+        const writes = families.flatMap(family => readdirSync(path.join(adminRoutes, family), { recursive: true, encoding: 'utf8' })
+          .filter(file => /(^|\/)route\.js$/.test(file)).map(file => path.join(family, file)))
+          .flatMap(file => ['POST', 'PUT', 'PATCH', 'DELETE'].filter(method => require(path.join(adminRoutes, file))[method])
+            .map(method => ({ method, url: `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}` })))
+        expect(writes.length).toBeGreaterThanOrEqual(100)
+        const answers: [string, number][] = []
+        for (const { method, url } of writes) {
+          const { status } = await api.request({ method, url, data: {}, headers, ...any })
+          answers.push([`${method} ${url}`, status])
+        }
+        expect(answers.filter(([, status]) => status !== 403).map(([write]) => write).sort()).toEqual(['POST /admin/orders/export'])
+      })
+
+      it('changes no draft order', async () => {
+        const id = await createOrder({ status: 'draft', is_draft_order: true })
+        const url = `/admin/draft-orders/${id}`
+        const read = async () => (await api.get(url, { headers: admin, ...any })).data
+        const before = await read()
+        expect(before.draft_order.id).toBe(id)
+        for (const [method, address] of [['post', '/admin/draft-orders'], ['post', url], ['post', `${url}/convert-to-order`], ['delete', url]] as const) {
+          const { status } = await api.request({ method, url: address, data: {}, headers, ...any })
+          expect([method, address, status]).toEqual([method, address, 403])
+          expect(await read()).toEqual(before)
         }
       })
     })
