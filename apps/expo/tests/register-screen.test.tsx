@@ -338,6 +338,118 @@ describe('the register on the sale screen', () => {
     }
   });
 
+  describe("the registers' states on the picker", () => {
+    type Answer = () => Response | Promise<Response>;
+    const state = (status: string, lastClosureNumber = 0): Answer => () => Response.json({ counters: { lastClosureNumber }, session: { id: 's1', status } });
+    /** The store's answers by register id; returns the ids asked for, in order. */
+    function stubStates(answers: Record<string, Answer>) {
+      const asked: string[] = [];
+      vi.stubGlobal('fetch', async (url: string | URL | Request) => {
+        const id = String(url).split(`${baseUrl}/tally/v1/registers/`)[1];
+        if (id) asked.push(id);
+        return answers[id]?.() ?? Response.json({}, { status: 404 });
+      });
+      return asked;
+    }
+    const row = (id = 'register-1') => screen.getByTestId(`register-picker-row-${id}-status`).textContent;
+    const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    const hold = () => {
+      let answer!: (response: Response) => void;
+      const response = new Promise<Response>((resolve) => { answer = resolve; });
+      return { ask: () => response, answer: (from: Answer) => act(async () => { answer(await from()); }) };
+    };
+
+    it('R1, R5: says "Not opened" until the store says open; an open register can still be picked', async () => {
+      const held = hold();
+      const asked = stubStates({ 'register-1': held.ask });
+      await mount();
+      await screen.findByTestId('register-picker');
+      expect(row()).toBe('Not opened');
+      await held.answer(state('open', 12));
+      await waitFor(() => expect(row()).toBe('Open'));
+      expect(asked).toEqual(['register-1']);
+      await act(async () => { tapRegister(); });
+      expect(await screen.findByTestId('open-register-card')).toBeTruthy();
+    });
+
+    it('R2: names the last closure of a closed register', async () => {
+      stubStates({ 'register-1': state('closed', 12) });
+      await mount();
+      await screen.findByTestId('register-picker');
+      await waitFor(() => expect(row()).toBe('Closed · Last closure #12'));
+    });
+
+    it('R3: keeps "Not opened" without a connection, and a pick binds', async () => {
+      const asked = stubStates({ 'register-1': () => { throw new TypeError('Failed to fetch'); } });
+      await mount();
+      await screen.findByTestId('register-picker');
+      await settle();
+      expect([asked, row()]).toEqual([['register-1'], 'Not opened']);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(async () => { tapRegister(); });
+      expect(await screen.findByTestId('open-register-card')).toBeTruthy();
+    });
+
+    it('R4: shows the one state the store gave when the other register fails', async () => {
+      DEFAULT_REGISTERS.push({ id: 'register-2', name: 'Register 2' });
+      try {
+        const asked = stubStates({ 'register-1': () => Response.json({}, { status: 500 }), 'register-2': state('counting') });
+        await mount();
+        await waitFor(() => expect(row('register-2')).toBe('Counting'));
+        expect([asked, row()]).toEqual([['register-1', 'register-2'], 'Not opened']);
+      } finally {
+        DEFAULT_REGISTERS.pop();
+      }
+    });
+
+    it('R6: asks nothing while a register is bound', async () => {
+      const asked = stubStates({ 'register-1': state('open') });
+      await bindRegister(sessions(), baseUrl, DEFAULT_REGISTERS[0]);
+      await mount();
+      await screen.findByTestId('open-register-card');
+      await settle();
+      expect(asked).toEqual([]);
+    });
+
+    it('R7: asks again when the picker comes back, and an answer to the earlier one changes nothing', async () => {
+      const first = hold(), second = hold(), asks = [first.ask, second.ask];
+      const asked = stubStates({ 'register-1': () => asks.shift()!() });
+      await mount();
+      await screen.findByTestId('register-picker');
+      await act(async () => { tapRegister(); });
+      await screen.findByTestId('open-register-card');
+      await letGo();
+      expect(asked).toEqual(['register-1', 'register-1']);
+      await first.answer(state('open'));
+      await settle();
+      expect(row()).toBe('Not opened');
+      await second.answer(state('closed', 12));
+      await waitFor(() => expect(row()).toBe('Closed · Last closure #12'));
+    });
+
+    it('shows no state of one store for another: signed out and in elsewhere, the late answer changes nothing', async () => {
+      const held = hold(), other = `https://register-${++sequence}.test`;
+      saveCachedSettings(localStorage, other, settings);
+      const asked: string[] = [];
+      vi.stubGlobal('fetch', async (url: string | URL | Request) => {
+        const { origin, pathname } = new URL(String(url));
+        if (pathname === '/auth/user/emailpass') return Response.json({ token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature` });
+        if (pathname === '/admin/users/me') return Response.json({ user: { id: 'u1', email: 'admin@store.test' } });
+        if (pathname === '/tally/v1/info') return Response.json({ contracts: {}, pluginContract: 1 });
+        if (pathname === '/tally/v1/registers/register-1') asked.push(origin);
+        return origin === baseUrl && pathname === '/tally/v1/registers/register-1' ? held.ask() : Response.json({}, { status: 404 });
+      });
+      await mount();
+      await screen.findByTestId('register-picker');
+      await act(async () => { signedIn.signOut(); });
+      await act(async () => { await signedIn.signIn(other, 'admin@store.test', 'secret'); });
+      await screen.findByTestId('register-picker');
+      await held.answer(state('open'));
+      await settle();
+      expect([asked, row()]).toEqual([[baseUrl, other], 'Not opened']);
+    });
+  });
+
   it.each([['unbound', 'register-picker'], ['bound, not open', 'open-register-card']])(
     'while %s, taps and scans still add to the cart, and Checkout refuses above it without starting the tender',
     async (state, gate) => {
