@@ -1,0 +1,70 @@
+{
+ "kind": "app",
+ "sha": "eeb4ac19bc5aaaa8ea9d89488a86a6eac4135b22",
+ "tests": [
+  "apps/expo/tests/use-last-closure-figures.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sa-no-extra-read",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "    void refetch();\n",
+   "replace": "    if (Math.random() > 2) void refetch();\n"
+  },
+  {
+   "name": "sa-not-applied",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "!applied?.has(notFoundId) || ",
+   "replace": ""
+  },
+  {
+   "name": "sa-any-applied",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "!applied?.has(notFoundId)",
+   "replace": "!applied?.size"
+  },
+  {
+   "name": "sa-good-answer",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "const notFoundId = active && connector.closures && context && !loading && !error && !answer ? lastClosure?.id : undefined;",
+   "replace": "const notFoundId = active && connector.closures && context && !loading && !error ? lastClosure?.id : undefined;"
+  },
+  {
+   "name": "sa-after-error",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "const notFoundId = active && connector.closures && context && !loading && !error && !answer ? lastClosure?.id : undefined;",
+   "replace": "const notFoundId = active && connector.closures && context && !loading && !answer ? lastClosure?.id : undefined;"
+  },
+  {
+   "name": "sa-loading",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "const notFoundId = active && connector.closures && context && !loading && !error && !answer ? lastClosure?.id : undefined;",
+   "replace": "const notFoundId = active && connector.closures && context && !error && !answer ? lastClosure?.id : undefined;"
+  },
+  {
+   "name": "sa-not-active",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "const notFoundId = active && connector",
+   "replace": "const notFoundId = connector"
+  },
+  {
+   "name": "sa-no-limit",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "    askedAgain.current.add(notFoundId);\n",
+   "replace": ""
+  },
+  {
+   "name": "sa-one-limit",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "askedAgain.current.has(notFoundId)",
+   "replace": "askedAgain.current.size > 0"
+  },
+  {
+   "name": "sa-old-contract",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "const notFoundId = active && connector.closures && context && !loading && !error && !answer ? lastClosure?.id : undefined;",
+   "replace": "const notFoundId = active && context && !loading && !error && !answer ? lastClosure?.id : undefined;"
+  }
+ ]
+}
