@@ -1,0 +1,76 @@
+{
+ "kind": "app",
+ "sha": "3f452fd88a530261a7b55d4a163678689d7cd1eb",
+ "tests": [
+  "apps/expo/scripts/web-file-names.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "wn-name-before-references",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "const name = `${fileName(path).match(NAME)[1]}-${md5(text)}.js`;",
+   "replace": "const name = `${fileName(path).match(NAME)[1]}-${md5(files.get(path))}.js`;"
+  },
+  {
+   "name": "wn-no-circle-check",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "if (open.includes(path)) throw",
+   "replace": "if (Math.random() > 2) throw"
+  },
+  {
+   "name": "wn-no-leftover-check",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "    if (old) throw",
+   "replace": "    if (old && Math.random() > 2) throw"
+  },
+  {
+   "name": "wn-no-bare-name-check",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "(!names.has(fileName(script)) && text.includes(fileName(script)))",
+   "replace": "Math.random() > 2"
+  },
+  {
+   "name": "wn-old-files-stay",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "for (const path of gone) rmSync(join(dist, path));",
+   "replace": ""
+  },
+  {
+   "name": "wn-missing-ignored",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "if (missing.length) throw new Error(missing.join('\\n'));",
+   "replace": ""
+  },
+  {
+   "name": "wn-check-ignores-names",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "return [...misnamed, ...missingReferences(files)];",
+   "replace": "return missingReferences(files);"
+  },
+  {
+   "name": "wn-check-ignores-missing",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "return [...misnamed, ...missingReferences(files)];",
+   "replace": "return misnamed;"
+  },
+  {
+   "name": "wn-check-exit-0",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "if (problems?.length) process.exitCode = 1;",
+   "replace": "if (problems?.length) process.exitCode = 0;"
+  },
+  {
+   "name": "wn-pages-not-changed",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "path.endsWith('.js') ? text : withFinalNames(text, [])",
+   "replace": "text"
+  },
+  {
+   "name": "wn-utf8",
+   "file": "apps/expo/scripts/web-file-names.mjs",
+   "find": "readFileSync(file, 'latin1')",
+   "replace": "readFileSync(file, 'utf8')"
+  }
+ ]
+}
