@@ -139,7 +139,7 @@ export function productsAdminNote({ prices, stock, barcodes, details = false }: 
 }
 
 export const PRODUCTS_LOADING = 'Loading the catalogue…';
-// Shown when the catalogue read failed without a message of its own.
+// Shown when the catalogue read failed; the read's own message goes to the console.
 export const PRODUCTS_LOAD_FAILED = 'The catalogue could not load.';
 export const PRODUCTS_EMPTY = 'No products yet';
 export const PRODUCTS_EMPTY_DESCRIPTION = 'Products you add to the store will appear here.';

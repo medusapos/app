@@ -64,11 +64,12 @@ medusaIntegrationTestRunner({
       return session
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
-     * shipping and a rounding of its last tender. */
-    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0) {
+     * shipping, a rounding of its last tender and `typedMinor` on a card typed by hand, taken first. */
+    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
       const linesMinor = quantity * unitMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
+      if (typedMinor) payments.push({ clientPaymentId: randomUUID(), method: 'external', amountMinor: typedMinor })
       for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
         const clientPaymentId = index ? randomUUID() : cardId
         const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
@@ -77,7 +78,8 @@ medusaIntegrationTestRunner({
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
         payments.push({ clientPaymentId, method: 'external', amountMinor, reference: collect.paymentIntentId })
       }
-      if (totalMinor > cardMinor || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: totalMinor - cardMinor })
+      const restMinor = totalMinor - cardMinor - typedMinor
+      if (restMinor > 0 || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: restMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
         lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
@@ -601,6 +603,18 @@ medusaIntegrationTestRunner({
       // The added product's own payment is untouched.
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: paid, [sale.own]: 0.04 })
       expect(await stored(sale)).toEqual([[2004 - deducted, -4]])
+    })
+
+    it('L1: a unit refunded in cash used up the typed card, so the other unit goes back on the reader', async () => {
+      const sale = await sell(1000, 0, 1000, 2, 0, 1000)
+      await ask(sale, 1, 0, 1000, { destination: 'cash' })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+      const { refund } = await ask(sale, 1, 0, 1000)
+      expect(refund.byMethod).toEqual({ external: 1000 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10, [sale.card]: 10 })
+      const [reader] = await db()('tally_terminal_payment').where({ order_id: sale.orderId }).pluck('client_payment_id')
+      const [, last] = await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at')
+      expect(last.refunds).toEqual([{ paymentId: reader, method: 'external', totalMinor: 1000 }])
     })
 
     /** A storefront order of 2 × 10.00 + tax with 5.00 + tax shipping at checkout, captured and handed over. */

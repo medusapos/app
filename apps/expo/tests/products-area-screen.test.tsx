@@ -15,7 +15,7 @@ import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type Catalog
 import { formatRecordAge } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
-  PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EDIT_DENIED, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
+  PRODUCTS_ADMIN_NOTE, productsAdminNote, PRODUCTS_EDIT_DENIED, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, saveCachedPricing, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -602,12 +602,70 @@ describe('ProductsAreaScreen', () => {
       return failed;
     });
     await mountRead();
-    expect(screen.getByTestId('products-error').textContent).toBe('Medusa API error: 500');
+    expect(screen.getByTestId('products-error').textContent).toBe(PRODUCTS_LOAD_FAILED);
     expect(screen.getByTestId('products-error').getAttribute('role')).toBe('alert');
     expect(reads.size).toBe(1);
     await act(async () => { fireEvent.click(screen.getByTestId('products-retry')); });
     expect(reads.size).toBe(2);
     expect(screen.getByTestId('products-error')).toBeTruthy();
+  });
+
+  describe('the Sale\'s failed read', () => {
+    const rawError = 'Medusa API error: 500';
+    const failedSale = (over: Partial<CatalogueSnapshot> = {}) => sale({ products: [], status: 'error', error: rawError, ...over });
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      sessionState.session = session;
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => { warn.mockRestore(); });
+    const warnings = () => warn.mock.calls.filter(([text]: unknown[]) => text === 'Could not load the catalogue:');
+
+    it('shows the plain sentence, and its Retry syncs; both go once the products are there', () => {
+      const sync = vi.fn();
+      publishCatalogue(failedSale({ sync }));
+      mount();
+      expect(screen.getByTestId('products-error').textContent).toBe(PRODUCTS_LOAD_FAILED);
+      expect(document.body.textContent).not.toContain('Medusa API error');
+      press('products-retry');
+      expect(sync).toHaveBeenCalledTimes(1);
+      act(() => publishCatalogue(sale({ sync })));
+      expect(screen.queryByTestId('products-error')).toBeNull();
+      expect(screen.queryByTestId('products-retry')).toBeNull();
+      expect(screen.getByTestId('products-table')).toBeTruthy();
+    });
+
+    it('prefers the read\'s own retry over its sync', () => {
+      const sync = vi.fn();
+      const retry = vi.fn();
+      publishCatalogue(failedSale({ sync, retry }));
+      mount();
+      press('products-retry');
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(sync).not.toHaveBeenCalled();
+    });
+
+    it('disables Retry while the catalogue syncs', () => {
+      const sync = vi.fn();
+      publishCatalogue(failedSale({ sync, syncing: true }));
+      mount();
+      expect((screen.getByTestId('products-retry') as HTMLButtonElement).disabled).toBe(true);
+      press('products-retry');
+      expect(sync).not.toHaveBeenCalled();
+    });
+
+    it('gives the raw error to the console once per different error, and nothing without one', () => {
+      publishCatalogue(failedSale({ error: undefined }));
+      mount();
+      expect(warnings()).toEqual([]);
+      act(() => publishCatalogue(failedSale()));
+      act(() => publishCatalogue(failedSale({ sync: vi.fn() })));
+      act(() => publishCatalogue(failedSale({ status: 'loading' })));
+      act(() => publishCatalogue(failedSale()));
+      expect(warnings()).toEqual([['Could not load the catalogue:', rawError]]);
+      act(() => publishCatalogue(failedSale({ error: 'Failed to fetch' })));
+      expect(warnings()).toHaveLength(2);
+    });
   });
 
   it('does not start a second read under the Sale\'s catalogue', async () => {
