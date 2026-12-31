@@ -28,7 +28,7 @@ import { openerName, openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, completeCorrections, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, newerCorrections, settledClosure, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, completeCorrections, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, newerCorrections, settledClosure, showsTodayClosures, withStoreFigures, type ClosureFilters, type StoreFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -71,6 +71,18 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     if (closure && count !== undefined) mergeCorrections({ [closure.id]: count }, closure.corrections ? { [closure.id]: closure.corrections } : {});
   }, [mergeCorrections]);
   useEffect(() => mergeClosure(state.closure), [state.closure, mergeClosure]);
+  // What the store filed per closure id. An answer without its own expected or without the count takes nothing away.
+  const [storeFigures, setStoreFigures] = useState<Record<string, StoreFigures>>({});
+  const keepFigures = useCallback((answers: Record<string, StoreFigures>) => setStoreFigures((current) => {
+    const changed = Object.entries(answers).flatMap(([id, { expected, counted, variance }]) => expected && counted
+      && JSON.stringify(current[id]) !== JSON.stringify({ expected, counted, variance }) ? [[id, { expected, counted, variance }]] : []);
+    return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
+  }), []);
+  // `toStoreClosure` puts the till's own estimate, the same object, in `expected` when the store sent none of its own.
+  const keepClosureFigures = useCallback((closure?: StoreClosure | null) => {
+    if (closure && closure.expected !== closure.tillExpected) keepFigures({ [closure.id]: closure });
+  }, [keepFigures]);
+  useEffect(() => keepClosureFigures(state.closure), [state.closure, keepClosureFigures]);
   const [localRows, setClosures] = useState<Closure[] | null>(null);
   const closures = localRows ?? [];
   const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
@@ -160,7 +172,8 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, movements: register.movements, context: ctx,
       openedByName: openerName(openSession.openedBy, session.email, session.name || session.email, cashierNames) }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
-  const listedOwn = tab === 'open' || !showsToday ? [] : shownRows;
+  // For the table, the cards and the file. Opening, recounting and printing take the closure as filed, from `rows`.
+  const listedOwn = tab === 'open' || !showsToday ? [] : shownRows.map((row) => withStoreFigures(row, storeFigures[storeIdOf(row) ?? '']));
   const listedEarlier = showsEarlier ? earlierRows.map((row) => ({ ...row, corrections: completeCorrections(
     [row.correctionsCount, correctionCounts[row.closureId]], row.corrections, corrections[row.closureId]) })) : [];
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
@@ -238,7 +251,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           const storeId = storeIdOf(row);
           if (storeId !== null) openStorePanel(row, storeId);
         } : undefined}
-        rows={shownRows.map(ownTableRow)} onOpen={(id) => {
+        rows={listedOwn.map(ownTableRow)} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
           if (closure) openClosure(closure);
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
@@ -249,7 +262,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
         scope: earlierLine(row) }) : undefined}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore}
-      onCorrections={mergeCorrections} correctionCounts={correctionCounts} corrections={corrections}
+      onCorrections={mergeCorrections} onFigures={keepFigures} correctionCounts={correctionCounts} corrections={corrections}
       onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
         setPanelTarget({ id, closure, scope: earlierLine(row) });
@@ -282,6 +295,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
       cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={(saved) => {
+        keepClosureFigures(saved);
         if (saved?.corrections?.length) mergeClosure(saved);
         else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)); // Recorded, but not readable.
         return state.refetch();

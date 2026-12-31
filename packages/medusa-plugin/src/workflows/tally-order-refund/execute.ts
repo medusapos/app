@@ -264,6 +264,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
     shippingAddedLater: current.shippingAddedLater,
+    paidLater: current.payments.some(part => !funding.some(own => own.id === part.id) && part.capturedMinor > part.refundedMinor),
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,
     decimals: current.decimals,
@@ -311,7 +312,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     })
     const split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
       totalMinor: price.totalMinor, destination: payload.destination })
-    const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })
+    const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor, terminalTenderIds: current.terminalTenderIds })
     if (placement.ok === false) return { ok: false, code: placement.error.code, message: placement.error.message, data: placement.error.data }
     if (!terminalEntriesUnchanged(split.refunds, placement.refunds, current.terminalTenderIds)) return { ok: false, code: 'order_state', message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } }
     try { medusa_refunds = planMoney({ ...current, payments: current.salePayments, split: split.refunds, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }

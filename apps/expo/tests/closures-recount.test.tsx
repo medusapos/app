@@ -517,3 +517,138 @@ it('V10: Recount on an earlier row this device closed prints its frozen local cl
   expect(printClosure).toHaveBeenCalledTimes(1);
   expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local-earlier' }), 'EUR', { name: 'Shop', address: undefined }, true);
 });
+
+/** #2217. Own closure of today: the till expected €100.00, the store €105.00. `past` is an earlier one both hold, `unsent` is not at the store yet. */
+async function mountJudged({ list = {}, answer = {}, online = true }: { list?: object; answer?: object; online?: boolean } = {}) {
+  const session = { baseUrl: 'https://judged.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract: 40, orderCreate: 1 } };
+  const store = await openOrderStore(session.baseUrl), { closures } = registerCollections(store.orders);
+  await closures.find().remove();
+  vi.mocked(printClosure).mockClear();
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
+  vi.mocked(useNetworkOnline).mockReturnValue(online);
+  const today = localDay(new Date()), yesterday = dayBefore(today);
+  const filed = (id: string, number: number, day: string, expected: number, counted: number, fields: Partial<Closure> = {}): Closure => ({ id, number,
+    session_id: id, register_id: 'reg', store_key: session.baseUrl, business_day: day, opened_at: new Date(`${day}T08:05:00`).toISOString(),
+    closed_at: new Date(`${day}T17:30:00`).toISOString(), till_expected: { cash: expected }, expected: { cash: expected }, counted: { cash: counted },
+    variance: { cash: counted - expected }, period_sales_total_minor: 0, period_refunds_total_minor: 0, perpetual_sales_total_minor: 0,
+    perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0, software_version: 'test', breakdowns: {}, order_ids: [],
+    movement_ids: [], print_count: 0, ...fields });
+  const own = filed('own', 2, today, 10000, 9800, { server_closure_id: 'store-own', breakdowns: { opening_float: { expected_minor: 1000, counted_minor: 1000 } } });
+  const past = filed('past', 1, yesterday, 20000, 19900, { server_closure_id: 'store-past' });
+  await closures.bulkUpsert([own, past, filed('unsent', 3, today, 5000, 5080)]);
+  const sent = (row: Closure, fields: object) => ({ closureId: row.server_closure_id, sessionId: row.id, registerId: 'reg', number: row.number,
+    openedAt: row.opened_at, closedAt: row.closed_at, businessDay: row.business_day, periodSalesTotalMinor: 0, tillExpected: row.till_expected,
+    counted: row.counted, unsyncedCount: 0, correctionsCount: 0, corrections: [], ...fields });
+  /** What the store answers about `own`: in the list, when opened, and to a saved recount. */
+  const says: { list: object; opened: object | null; saved: object } = { list, opened: answer, saved: {} };
+  // A second read of the list has one more closure, without figures, so a test can see that it arrived.
+  let newest = false;
+  const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).includes('/registers/reg/closures?')) return Response.json({ more: false,
+      closures: [...(newest ? [sent(past, { closureId: 'store-newest', number: 9, tillExpected: undefined, counted: undefined })] : []), sent(own, says.list), sent(past, { expected: { cash: 20230 }, variance: { cash: -330 } })] });
+    if (init?.method === 'POST') return Response.json({ closure: sent(own, says.saved) });
+    if (String(url).endsWith('/store-past')) return Response.json({ closure: sent(past, { expected: { cash: 20230 }, variance: { cash: -330 } }) });
+    return says.opened ? Response.json({ closure: sent(own, says.opened) }) : Response.json({}, { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetchImpl);
+  const register = { session: null, expected: {}, salesCount: 0, blind: true } as RegisterContextValue['register'];
+  const tree = () => <SessionProvider><ClosuresView session={session} registers={[{ id: 'reg', name: 'Till' }]} register={register}
+    boundRegisterId="reg" ctx={closureContext('EUR', { name: 'Shop' })} currency="EUR" storeName="Shop" today={today} onBack={vi.fn()} />
+    <PortalHost /></SessionProvider>;
+  const view = render(tree());
+  await screen.findByTestId('closure-row-unsent');
+  await screen.findByTestId(online ? 'earlier-closure-store-past' : 'earlier-closures-offline');
+  const texts = (...ids: string[]) => ids.map((id) => screen.getByTestId(id).textContent);
+  const cells = (row: string) => texts(`${row}-expected`, `${row}-counted`, `${row}-variance`);
+  const line = (number: string) => {
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((text) => text.slice(1, -1).split('","'));
+    const found = lines.find((values) => values[head.indexOf('Closure')] === number)!;
+    return ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => found[head.indexOf(name)]);
+  };
+  return { says, cells, line, own, past,
+    page: () => ({ row: cells('closure-row-own'), day: texts(`closures-table-day-${today}-total`)[0],
+      cards: texts('closures-stat-discrepancy-value', 'closures-stat-activity-value'), file: line('2') }),
+    stored: async (id: string) => (await closures.findOne(id).exec())!.toJSON(),
+    saves: () => fetchImpl.mock.calls.filter(([, init]) => init?.method === 'POST').length,
+    open: async (row: string) => {
+      await waitFor(() => { fireEvent.click(screen.getByTestId(`${row}-open`)); expect(screen.getByTestId('closure-panel')).toBeTruthy(); });
+      await screen.findByTestId('closure-panel-figures');
+    },
+    readListAgain: async () => {
+      const lists = () => fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?')).length, before = lists();
+      newest = true;
+      for (const connected of [false, true]) { vi.mocked(useNetworkOnline).mockReturnValue(connected); view.rerender(tree()); }
+      await waitFor(() => expect(lists()).toBe(before + 1));
+      await screen.findByTestId('earlier-closure-store-newest');
+    } };
+}
+const judged = { expected: { cash: 10500 }, variance: { cash: -700 } };
+const recountedTo99 = { ...judged, correctionsCount: 1, corrections: [{ ...recounts[0], figures: { counted: { cash: 9900 } } }] };
+const tillsFigures = { row: ['€100.00', '€98.00', '−€2.00'], day: '€148.80 counted · €1.20 short', cards: ['−€4.50', '+€90.00'], file: ['100.00', '98.00', '2.00 short'] };
+const storesFigures = { row: ['€105.00', '€98.00', '−€7.00'], day: '€148.80 counted · €6.20 short', cards: ['−€9.50', '+€95.00'], file: ['105.00', '98.00', '7.00 short'] };
+const recountedFigures = { row: ['€105.00', '€99.00', '−€6.00'], day: '€149.80 counted · €5.20 short', cards: ['−€8.50', '+€95.00'], file: ['105.00', '99.00', '6.00 short'] };
+
+it("rows 2, 6 and 11: the store's expected amount from the list counts everywhere, and a closure it does not hold keeps the till's", async () => {
+  const { page, cells, line } = await mountJudged({ list: judged });
+  await waitFor(() => expect(page()).toEqual(storesFigures));
+  expect([cells('earlier-closure-store-past'), line('1')]).toEqual([['€202.30', '€199.00', '−€3.30'], ['202.30', '199.00', '3.30 short']]);
+  expect([cells('closure-row-unsent'), line('3')]).toEqual([['€50.00', '€50.80', '+€0.80'], ['50.00', '50.80', '0.80 over']]);
+});
+
+it("row 7: a recount comes on top of the store's figures", async () => {
+  const { page } = await mountJudged({ list: recountedTo99 });
+  await waitFor(() => expect(page()).toEqual(recountedFigures));
+});
+
+it("rows 8, 9 and 10: without it in the list the till's figures stand until the closure is opened, and a later list does not bring them back", async () => {
+  const { page, open, says, readListAgain } = await mountJudged({ answer: judged });
+  await waitFor(() => expect(page()).toEqual(tillsFigures));
+  await open('closure-row-own');
+  await waitFor(() => expect(page()).toEqual(storesFigures));
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  await readListAgain();
+  // The newest closure has no figures, so each Export draws its note again. `waitFor` tries again on every change of
+  // the page and would never end on a wrong figure; `vi.waitFor` tries by the clock.
+  await vi.waitFor(() => expect(page()).toEqual(storesFigures));
+});
+
+it("an opened closure without the store's own expected amount does not undo the list's", async () => {
+  const { page, open } = await mountJudged({ list: judged });
+  await waitFor(() => expect(page()).toEqual(storesFigures));
+  await open('closure-row-own');
+  await waitFor(() => expect(page()).toEqual(storesFigures));
+});
+
+it("the answer to a saved recount brings the store's figures too", async () => {
+  const { page, open, says, saves } = await mountJudged();
+  await open('closure-row-own');
+  Object.assign(says, { saved: recountedTo99, opened: null });
+  await waitFor(() => { fireEvent.click(screen.getByTestId('closure-panel-recount')); expect(screen.getByTestId('recount-sheet')).toBeTruthy(); });
+  fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: '99.00' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+  await waitFor(() => { fireEvent.click(screen.getByTestId('recount-save')); expect(saves()).toBe(1); });
+  await screen.findByTestId('closure-panel-error');
+  await waitFor(() => expect(page()).toEqual(recountedFigures));
+});
+
+it("row 11: offline the till's own figures stand", async () => {
+  const { page } = await mountJudged({ list: judged, online: false });
+  // Without the store's list the cards show no sum, as before.
+  await waitFor(() => expect(page()).toEqual({ ...tillsFigures, cards: ['—', '—'] }));
+});
+
+it('row 15: the printed report of rows 2 and 6 is the closure as filed', async () => {
+  const { page, open, own, past, stored } = await mountJudged({ list: judged, answer: judged });
+  await waitFor(() => expect(page()).toEqual(storesFigures));
+  for (const [row, filed] of [['closure-row-own', own], ['earlier-closure-store-past', past]] as const) {
+    await open(row);
+    const { id, till_expected, expected, counted, variance } = filed;
+    await waitFor(() => {
+      fireEvent.click(screen.getByTestId('closure-panel-print'));
+      expect(vi.mocked(printClosure).mock.lastCall![0]).toMatchObject({ id, till_expected, expected, counted, variance });
+    });
+    expect(await stored(id)).toMatchObject(filed);
+    fireEvent.click(screen.getByTestId('closure-panel-close'));
+  }
+});
