@@ -909,6 +909,37 @@ describe('salesSummaryHtml', () => {
   });
 });
 
+describe('the tables of three and four columns on 80 mm paper', () => {
+  const closing = parse(closureReportHtml(makeDocument()));
+  const sales = parse(salesSummaryHtml({ figures: figures(), context, period: 'Today', scope: 'All registers · All orders', notSentCount: 0 }));
+  /** The style's rules that set `property` on the element, by their selector and value. */
+  const rulesFor = (element: Element, property: string) => Array.from(element.ownerDocument.querySelector('style')!.textContent!
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g)).filter(([, selector]) => !selector.includes('@') && element.matches(selector.trim()))
+    .flatMap(([, , body]) => body.split(';').map((rule) => rule.trim().split(/:\s*/)))
+    .filter(([name]) => name === property).map(([, value]) => value);
+
+  it('sets the tax-rate table at 9pt and leaves the other tables as they were', () => {
+    expect(rulesFor(closing.querySelector('.tax-rates table')!, 'font-size')).toEqual(['9pt']);
+    for (const table of [closing.querySelector('.tender table')!, sales.querySelector('table')!]) expect(rulesFor(table, 'font-size')).toEqual([]);
+  });
+
+  it('breaks a long name, also in the line of the register and the cashier, but no head', () => {
+    const names = [...Array.from(closing.querySelectorAll('.tax-rates tbody th')), ...Array.from(sales.querySelectorAll('th, .scope'))];
+    expect(names.length).toBeGreaterThan(10);
+    for (const name of names) expect(rulesFor(name, 'overflow-wrap')).toEqual(['anywhere']);
+    for (const head of Array.from(closing.querySelectorAll('.tax-rates thead th'))) expect(rulesFor(head, 'overflow-wrap')).toEqual([]);
+  });
+
+  it('never breaks an amount', () => {
+    const amounts = [...Array.from(closing.querySelectorAll('.tax-rates td')), ...Array.from(sales.querySelectorAll('td'))];
+    expect(amounts.length).toBeGreaterThan(10);
+    for (const amount of amounts) {
+      expect(rulesFor(amount, 'white-space')).toEqual(['nowrap']);
+      for (const property of ['overflow-wrap', 'word-break', 'line-break']) expect(rulesFor(amount, property)).toEqual([]);
+    }
+  });
+});
+
 describe('printSalesSummary', () => {
   afterEach(() => {
     document.getElementById(PRINT_FRAME_ID)?.remove();
