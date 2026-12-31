@@ -1,0 +1,58 @@
+{
+ "kind": "app",
+ "sha": "e5cf5c9bb09669a03aa64f3d40848effc5cf6596",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "tw-size",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates table { font-size: 9pt }\n",
+   "replace": ""
+  },
+  {
+   "name": "tw-all-small",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates table { font-size: 9pt }",
+   "replace": "table { font-size: 9pt }"
+  },
+  {
+   "name": "tw-tax-name",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates th[scope=\"row\"], .sales-summary th",
+   "replace": ".sales-summary th"
+  },
+  {
+   "name": "tw-sales-name",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".sales-summary th, .sales-summary .scope",
+   "replace": ".sales-summary .scope"
+  },
+  {
+   "name": "tw-scope",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".sales-summary th, .sales-summary .scope {",
+   "replace": ".sales-summary th {"
+  },
+  {
+   "name": "tw-heads",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates th[scope=\"row\"],",
+   "replace": ".tax-rates th,"
+  },
+  {
+   "name": "tw-tax-amount",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates td, .sales-summary td { white-space: nowrap }",
+   "replace": ".sales-summary td { white-space: nowrap }"
+  },
+  {
+   "name": "tw-sales-amount",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": ".tax-rates td, .sales-summary td { white-space: nowrap }",
+   "replace": ".tax-rates td { white-space: nowrap }"
+  }
+ ]
+}
