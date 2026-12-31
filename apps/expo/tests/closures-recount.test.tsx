@@ -81,7 +81,7 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
       correctionsCount: corrections.length, corrections } });
   });
   vi.stubGlobal('fetch', fetchImpl);
-  const register = { session: null, expected: {}, salesCount: 0 } as RegisterContextValue['register'];
+  const register = { session: null, expected: {}, salesCount: 0, blind: true } as RegisterContextValue['register'];
   const tree = () => <SessionProvider><ClosuresView session={session} registers={[{ id: 'reg', name: 'Till' }]} register={register}
     boundRegisterId="reg" ctx={closureContext('EUR', { name: 'Shop' })} currency="EUR" storeName="Shop" today={today} onBack={vi.fn()} />
     <PortalHost /></SessionProvider>;
@@ -119,7 +119,7 @@ it('opens the same stored row in the local sheet on contract 15 and the printabl
   await screen.findByTestId('closure-panel-figures');
   fireEvent.click(screen.getByTestId('closure-panel-print'));
   expect(printClosure).toHaveBeenCalledTimes(1);
-  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local' }), 'EUR', { name: 'Shop', address: undefined });
+  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local' }), 'EUR', { name: 'Shop', address: undefined }, true);
 });
 
 it("offline, a held row opens the till's own sheet", async () => {
@@ -142,7 +142,7 @@ it('opens an earlier row by its store id and offers Print only for a locally hel
   fireEvent.click(screen.getByTestId('earlier-closure-past-store-open'));
   await screen.findByTestId('closure-panel-figures');
   fireEvent.click(screen.getByTestId('closure-panel-print'));
-  expect(printClosure).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'past-local' }), 'EUR', { name: 'Shop', address: undefined });
+  expect(printClosure).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'past-local' }), 'EUR', { name: 'Shop', address: undefined }, true);
 });
 
 it('an uncounted card tender in a store closure reads Not counted, with no shortfall', async () => {
@@ -270,5 +270,5 @@ it('V10: Recount on an earlier row this device closed prints its frozen local cl
   await screen.findByTestId('closure-panel-figures');
   fireEvent.click(await screen.findByTestId('closure-panel-print'));
   expect(printClosure).toHaveBeenCalledTimes(1);
-  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local-earlier' }), 'EUR', { name: 'Shop', address: undefined });
+  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local-earlier' }), 'EUR', { name: 'Shop', address: undefined }, true);
 });
