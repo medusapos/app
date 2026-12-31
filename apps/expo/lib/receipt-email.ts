@@ -7,7 +7,7 @@ export const emailReceipt: NonNullable<TallyConnector['emailReceipt']> = async (
   let response: Response;
   try {
     // A write, yet with the 30-second limit: the store may have sent the receipt already,
-    // and one that arrives twice is better than none, as in WCPOS v2.
+    // and one that arrives more than once is better than none, as in WCPOS v2.
     response = await limitFetch()(`${context.baseUrl.replace(/\/+$/, '')}/tally/v1/orders/${encodeURIComponent(orderId)}/receipt-email`, {
       method: 'POST',
       headers: { ...context.headers, 'Content-Type': 'application/json' },
