@@ -1,0 +1,40 @@
+{
+ "kind": "plugin",
+ "sha": "fe6c3ff7c1ee5c1b04e9b3f191fbff9025d1c152",
+ "suite": "unit",
+ "tests": [
+  "price"
+ ],
+ "mutations": [
+  {
+   "name": "fc-zero-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || input.paidMinor === 0) && input.paidLater && !emptyRequest",
+   "replace": "input.refundableMoneyMinor === null && input.paidLater && !emptyRequest"
+  },
+  {
+   "name": "fc-some-paid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.paidMinor === 0)",
+   "replace": "(input.paidMinor ?? 0) < 1000)"
+  },
+  {
+   "name": "fc-nothing-left",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.paidMinor === 0)",
+   "replace": "input.refundableMoneyMinor === 0)"
+  },
+  {
+   "name": "fc-not-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || input.paidMinor === 0) && input.paidLater && !emptyRequest",
+   "replace": "(input.refundableMoneyMinor === null && input.paidLater || input.paidMinor === 0) && !emptyRequest"
+  },
+  {
+   "name": "fc-empty",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(input.refundableMoneyMinor === null || input.paidMinor === 0) && input.paidLater && !emptyRequest",
+   "replace": "(input.refundableMoneyMinor === null && !emptyRequest || input.paidMinor === 0) && input.paidLater"
+  }
+ ]
+}

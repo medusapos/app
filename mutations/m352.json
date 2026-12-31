@@ -1,0 +1,59 @@
+{
+ "kind": "app",
+ "sha": "1aeebd66054ef6ef30e73d10bab6bb59f40f9494",
+ "tests": [
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/earlier-closures.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ra-list-never",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "setListReads((reads) => reads + 1);",
+   "replace": ""
+  },
+  {
+   "name": "ra-list-always",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "keepClosureFigures(saved);",
+   "replace": "keepClosureFigures(saved); setListReads((reads) => reads + 1);"
+  },
+  {
+   "name": "ra-prop-ignored",
+   "file": "apps/expo/components/earlier-closures.tsx",
+   "find": "cashierId, online, readAgain]);",
+   "replace": "cashierId, online]);"
+  },
+  {
+   "name": "ra-first-value-reads",
+   "file": "apps/expo/components/earlier-closures.tsx",
+   "find": "if (!online) { setLoading(false); return; }\n    void load();",
+   "replace": "if (!online) { setLoading(false); return; }\n    if (readAgain !== undefined) void load();\n    void load();"
+  },
+  {
+   "name": "ra-no-refetch",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (openPanelId.current === panelTarget?.id) void state.refetch();",
+   "replace": ""
+  },
+  {
+   "name": "ra-error-swallowed",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "throw cause;",
+   "replace": "return {} as never;"
+  },
+  {
+   "name": "ra-refusal-reads",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": ".catch((cause) => {",
+   "replace": ".then((answer) => { if (\"refused\" in answer) void state.refetch(); return answer; }).catch((cause) => {"
+  },
+  {
+   "name": "ra-any-panel",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if (openPanelId.current === panelTarget?.id) void state.refetch();",
+   "replace": "void state.refetch();"
+  }
+ ]
+}

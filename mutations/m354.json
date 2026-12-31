@@ -1,0 +1,47 @@
+{
+ "kind": "plugin",
+ "sha": "5bdceaf6a8399ab3c8e2d7342cb9329af61a0893",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "mutations": [
+  {
+   "name": "pl-exchange",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".whereNotExists(knex('order_exchange').where({ order_id: order.id }))",
+   "replace": ""
+  },
+  {
+   "name": "pl-claim",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".whereNotExists(knex('order_claim').where({ order_id: order.id }))",
+   "replace": ""
+  },
+  {
+   "name": "pl-web",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedLater: string[] = tillId ? await knex('order_item')",
+   "replace": "const addedLater: string[] = order.id ? await knex('order_item')"
+  },
+  {
+   "name": "pl-max",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "havingRaw('min(version) > 1')",
+   "replace": "havingRaw('max(version) > 1')"
+  },
+  {
+   "name": "pl-round-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused",
+   "replace": "if (refused) return refused"
+  },
+  {
+   "name": "pl-round-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused",
+   "replace": ""
+  }
+ ],
+ "perJob": 3
+}
