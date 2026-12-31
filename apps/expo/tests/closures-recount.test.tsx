@@ -247,8 +247,9 @@ it('V5: saves counted minor units and refetches the new correction', async () =>
   expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ counted: { cash: 1125 }, reason: 'Second count', correctionId: expect.any(String) });
 });
 
-it('V5a: a recount the store never answers is still waiting after a minute', async () => {
+it('V5a: a recount the store never answers fails after 30 seconds, and Save again sends the same id', async () => {
   const { fetchImpl } = await mount(16);
+  const answer = fetchImpl.getMockImplementation()!;
   fireEvent.click(screen.getByTestId('closure-row-local-recount'));
   await screen.findByTestId('closure-panel-correction-1');
   fireEvent.click(screen.getByTestId('closure-panel-recount'));
@@ -259,13 +260,26 @@ it('V5a: a recount the store never answers is still waiting after a minute', asy
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     fireEvent.click(screen.getByTestId('recount-save'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    const [, init] = fetchImpl.mock.lastCall!;
-    expect(init!.method).toBe('POST');
-    expect(init!.signal?.aborted ?? false).toBe(false);
-    expect(screen.getByTestId('recount-save')).toBeTruthy();
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const sheet = () => [...['recount-tender-cash', 'recount-reason'].map((id) => screen.getByTestId<HTMLInputElement>(id).value),
+      screen.getByTestId<HTMLButtonElement>('recount-save').disabled];
+    await wait(29_999);
     expect(screen.queryByTestId('recount-error')).toBeNull();
+    expect(sheet()).toEqual(['11.25', 'Second count', true]);
+    await wait(1);
+    expect(screen.getByTestId('recount-error').textContent).toBe('Recount failed. Try again.');
+    expect(sheet()).toEqual(['11.25', 'Second count', false]);
+    expect(screen.queryByTestId('closure-panel-error')).toBeNull();
+    await wait(30_000); // The read after the failed save ends too.
+    expect(screen.getByTestId('closure-panel-error')).toBeTruthy();
+    expect(sheet()).toEqual(['11.25', 'Second count', false]);
   } finally { vi.useRealTimers(); }
+  fetchImpl.mockImplementation(answer);
+  fireEvent.click(screen.getByTestId('recount-save'));
+  expect((await screen.findByTestId('closure-panel-correction-2')).textContent).toContain('Second count');
+  await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
+  const ids = fetchImpl.mock.calls.flatMap(([, init]) => init?.method === 'POST' ? [JSON.parse(String(init.body)).correctionId] : []);
+  expect(ids).toEqual([expect.any(String), ids[0]]);
 });
 
 it('V6: an applied close command opens the store panel with the local closure id', async () => {
