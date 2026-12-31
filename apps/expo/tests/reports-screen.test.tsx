@@ -1102,6 +1102,10 @@ describe('ReportsScreen', () => {
       await waitFor(() => expect(print).toHaveBeenCalledOnce());
       const printed = Array.from(frame.contentDocument!.querySelectorAll('header p'));
       expect(printed.map((line) => line.textContent)).toEqual(lines);
+      // jsdom can't compute any style beside an @page rule, the sheet's first.
+      const sheet = frame.contentDocument!.styleSheets[0]!;
+      expect(sheet.cssRules[0]!.cssText).toContain('@page');
+      sheet.deleteRule(0);
       // No gap between the lines; the gaps before the first and after the last stay.
       const gaps = printed.map((line) => frame.contentWindow!.getComputedStyle(line))
         .map(({ marginTop, marginBottom }) => [marginTop !== '0px', marginBottom !== '0px']);
