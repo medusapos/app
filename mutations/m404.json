@@ -1,0 +1,27 @@
+{
+ "kind": "app",
+ "sha": "e21a8c8ad2b836aa7c00e8347eea5f234078ad32",
+ "tests": [
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/lib/changed-orders.test.ts",
+  "apps/expo/lib/report-panels.test.ts",
+  "apps/expo/tests/closures-tabs.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rd-window",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "from !== null && sale.createdAt < from",
+   "replace": "from !== null"
+  },
+  {
+   "name": "rd-counted",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "countedSales(older?.found?.sales ?? [])",
+   "replace": "[...(older?.found?.sales ?? [])]"
+  }
+ ]
+}

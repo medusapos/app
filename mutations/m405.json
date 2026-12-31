@@ -1,0 +1,25 @@
+{
+ "kind": "app",
+ "sha": "0ac30b4c5b818ee42a580271da00bd5a21836ab9",
+ "tests": [
+  "apps/expo/lib/receipt-email.test.ts",
+  "apps/expo/lib/receipt-email-queue.test.ts",
+  "apps/expo/tests/email-receipt.test.tsx",
+  "apps/expo/tests/receipt-email-queue-drain.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "re-limit",
+   "file": "apps/expo/lib/receipt-email.ts",
+   "find": "await limitFetch()(",
+   "replace": "await globalThis.fetch("
+  },
+  {
+   "name": "re-abort",
+   "file": "apps/expo/lib/receipt-email.ts",
+   "find": "if (error instanceof Error && error.name === 'AbortError') throw error;",
+   "replace": ""
+  }
+ ]
+}
