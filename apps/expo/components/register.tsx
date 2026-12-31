@@ -19,6 +19,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
+import { useLastClosureWaiting } from '../lib/use-applied-closures';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { useRefusedRegisterNotice } from './refused-register-chip';
@@ -154,6 +155,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const { orders } = useOutboxContext();
   const { toast, show, openDrawer, voidMovement, undo, close } = useMovementToast();
   const { notice, movementIds } = useRefusedRegisterNotice(currency);
+  const waiting = useLastClosureWaiting();
   const empty = !register.session && !register.lastClosure && !notice;
   // TU's RegisterPanel draws nothing without a session, closure or notices; close it so the Sale's panelOpen can't pop it later unasked (#1302).
   useEffect(() => {
@@ -172,7 +174,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
       return row;
     } } }), [register, currency, show, openDrawer, voidMovement, signedIn, orders]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
-    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} />;
+    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} waiting={waiting} />;
   }
   // ADR 0023: the store's new proof for the refused closure's session and variance; not live at the store, offline.
   const reapprove = async (needed: ApprovalNeeded) => {
@@ -324,6 +326,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const openCarts = openCartsWarning(openSaleCount);
   const partPaid = partlyPaidWarning(partlyPaid);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
+  const waiting = useLastClosureWaiting();
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
   useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
@@ -337,7 +340,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
       openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
     }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
-    {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
+    {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} waiting={waiting} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}
