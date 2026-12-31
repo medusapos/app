@@ -2021,7 +2021,7 @@ medusaIntegrationTestRunner({
       const item = await stop(sale, refund(sale, 2, 2000 + adjustment, 'original_method', adjustment))
       if (kind === 'shipping') await db()('tally_refund').where({ command_id: item.id }).update({ shipping_minor: 100 })
       const limit = 'only for the units that came back and any shipping or adjustment in it'
-      const advice = kind !== 'plain' ? `leave this refund parked and settle it in Medusa Admin, ${limit}.`
+      const advice = kind !== 'plain' ? `leave this refund parked, check that the customer was not already paid, and settle it in Medusa Admin, ${limit}.`
         : `check that the customer was not already paid, settle this refund in Medusa Admin, ${limit}, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
       const id = await adminReturn(sale, 2, 1)
       expect(await parked(sale, item)).toContain(`Receive only those still missing in Medusa. If they did not come back, do not use same: ${advice}`)
@@ -2245,8 +2245,25 @@ medusaIntegrationTestRunner({
       const message = await parked(sale, item)
       expect(message).toContain("If that refund already covers this refund's goods, never run resume for this one: leave this refund parked.")
       expect(message).toContain(asked === 1 ? 'eave this refund parked and settle the rest in Medusa Admin.'
-        : 'If they did not come back, do not use same: leave this refund parked and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.')
+        : 'If they did not come back, do not use same: leave this refund parked, check that the customer was not already paid, and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.')
       await staysParked(sale, item, own, message)
+    })
+
+    // The run stopped before it recorded the refund's own return, and one of its two units came back.
+    it.each([['E9', 'same', 2], ['E10', 'other', 1]] as const)("%s: return <own> %s, with one unit received of %i asked, names no end", async (_test, goods, asked) => {
+      const sale = await sell(5, 1000, 0), item = await stop(sale, refund(sale, 2, 2000)), own = await beginOwn(sale, item)
+      await post(`/admin/returns/${own}/request-items`, items(sale.lineId, asked))
+      await post(`/admin/returns/${own}/request`)
+      await receive(own, sale.lineId, 1)
+      let printed: string
+      if (goods === 'same') {
+        printed = `Return ${own} has too few received units of ${sale.lineId}. Receive only those still missing in Medusa. If they did not come back, leave this refund parked, check that the customer was not already paid, and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it. Nothing written.`
+        await refused(sale, item.id, new RegExp(`^${printed.replace(/\./g, '\\.')}$`), own, goods)
+      } else {
+        printed = await mark(sale, item, own, goods)
+        expect(printed).toContain(`If some of its units are this refund's goods, don't resume: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      }
+      await staysParked(sale, item, own, printed)
     })
   },
 })

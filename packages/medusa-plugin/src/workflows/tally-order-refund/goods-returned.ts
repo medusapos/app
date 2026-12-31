@@ -17,7 +17,9 @@ const CAME_BACK = ', only for the units that came back and any shipping or adjus
 /** What to do about units that never came back, or the `rest`. `end` takes only a plain refund that Medusa Admin already paid. */
 export const settleInAdmin = (row: RefundRow, commandId: string, check = '', rest = false) => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
   ? `${check}settle ${rest ? 'the rest in Medusa Admin' : `this refund in Medusa Admin${CAME_BACK}`}, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
-  : `leave this refund parked and settle ${rest ? 'the rest in Medusa Admin' : `it in Medusa Admin${CAME_BACK}`}.`
+  : `leave this refund parked${check && `, ${check.trimEnd()}`} and settle ${rest ? 'the rest in Medusa Admin' : `it in Medusa Admin${CAME_BACK}`}.`
+/** The refund for `settleInAdmin`: without lines, so parked, when its own return received some units. `end` refuses then, unless that return was deleted (#2239). */
+export const advisedRow = (row: RefundRow, found: { tag: string; hasReceipts: boolean; short?: object }[]) => found.some(r => r.tag === row.id && r.hasReceipts && r.short) ? { ...row, lines: [] } : row
 export const CHECK_PAID = 'check that the customer was not already paid, '
 export const moneyStarted = (row: RefundRow) => row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId)
 /** `restIncludes` follows the advice to settle "the rest", `REQUESTED_ONLY` one that looks for a return holding the goods: once per message. */
@@ -165,7 +167,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         if (r.hasReceipts) {
           const direction = r.units.some(u => u.received > 0) ? `Return ${returnId} has too few received units of ${short.orderLineId}. Receive only those still missing in Medusa.`
             : `Receive return ${returnId} in Medusa first, and receive only those still missing.`
-          throw new Error(`${direction} If they did not come back, ${settleInAdmin(row, commandId, CHECK_PAID)} Nothing written.`)
+          throw new Error(`${direction} If they did not come back, ${settleInAdmin(advisedRow(row, [r]), commandId, CHECK_PAID)} Nothing written.`)
         }
         throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       }
@@ -190,7 +192,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
         : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
       warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
-      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(row, commandId, '', true)}${restIncludes(row)}`
+      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(advisedRow(row, [r]), commandId, '', true)}${restIncludes(row)}`
     }
 
     const note = { refundId: row.id, returnId, goods }

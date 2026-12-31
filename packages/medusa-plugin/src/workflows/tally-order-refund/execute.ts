@@ -22,7 +22,7 @@ import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type Pri
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
-import { CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
+import { advisedRow, CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
 import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
@@ -589,7 +589,7 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
       return
     }
-    const stays = outside.some(r => r.tag === row.id && r.hasReceipts && r.short), advised = stays ? { ...row, lines: [] } : row // `end` refuses then, unless that return was deleted (#2239). Without lines settleInAdmin says to leave it parked.
+    const advised = advisedRow(row, outside), stays = advised !== row
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.status === 'fulfillment') return `Fulfillment ${r.id} with units of this refund's lines was cancelled.`

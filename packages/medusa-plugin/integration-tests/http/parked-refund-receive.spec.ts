@@ -1178,7 +1178,7 @@ medusaIntegrationTestRunner({
     const ENOUGH = 'Enough units for this refund were already received on it. Do not receive them again.'
     const checkPaid = (item: Item) =>
       `check that the customer was not already paid, settle this refund in Medusa Admin, only for the units that came back and any shipping or adjustment in it, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
-    const LEAVE = 'leave this refund parked and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.'
+    const LEAVE = 'leave this refund parked, check that the customer was not already paid, and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.'
     /** `resume` sends the manager for the missing units only, and `same` waits for them. */
     async function waits(sale: Sale, item: Item, id: string, { status = 'requested', advice = checkPaid(item) } = {}) {
       const message = await parks(sale, item, 'resume', { reason: 'goods_returned', step: 'return' })
