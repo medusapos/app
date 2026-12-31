@@ -1,0 +1,77 @@
+{
+ "kind": "app",
+ "sha": "7d2c7743b4169a0928d1a1e15321aaf7a40f0b4f",
+ "tests": [
+  "apps/expo/lib/refund.test.ts",
+  "apps/expo/tests/store-order-refund.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ck-kinds",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "storeOrderTenders(refundable, tillKinds)",
+   "replace": "storeOrderTenders(refundable)"
+  },
+  {
+   "name": "ck-web",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && tillKinds?.length === 1 && tillKinds[0] === 'cash';",
+   "replace": "const tillCash = order.payments.length === 1 && tillKinds?.length === 1 && tillKinds[0] === 'cash';"
+  },
+  {
+   "name": "ck-one",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && tillKinds?.length === 1 && tillKinds[0] === 'cash';",
+   "replace": "const tillCash = !!order.clientOrderId && tillKinds?.length === 1 && tillKinds[0] === 'cash';"
+  },
+  {
+   "name": "ck-mixed",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && tillKinds?.length === 1 && tillKinds[0] === 'cash';",
+   "replace": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && !!tillKinds?.includes('cash');"
+  },
+  {
+   "name": "ck-unknown",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && tillKinds?.length === 1 && tillKinds[0] === 'cash';",
+   "replace": "const tillCash = !!order.clientOrderId && order.payments.length === 1 && (!tillKinds || (tillKinds.length === 1 && tillKinds[0] === 'cash'));"
+  },
+  {
+   "name": "ck-own",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "payment.kind ?? (tillCash ? 'cash' : 'external')",
+   "replace": "(tillCash ? 'cash' : payment.kind ?? 'external')"
+  },
+  {
+   "name": "ck-moves",
+   "file": "apps/expo/components/order-refund-flow.tsx",
+   "find": "input={{ ...input, originalMethod: openedWith }}",
+   "replace": "input={input}"
+  },
+  {
+   "name": "ck-stays",
+   "file": "apps/expo/components/order-refund-flow.tsx",
+   "find": "setOpenedWith(input?.offered ? input.originalMethod : undefined);",
+   "replace": "setOpenedWith(kept => kept ?? (input?.offered ? input.originalMethod : undefined));"
+  },
+  {
+   "name": "ck-empty",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "paymentLabel(tender.method)))].join(', ') || 'Cash';",
+   "replace": "paymentLabel(tender.method)))].join(', ');"
+  },
+  {
+   "name": "ck-name",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "'Cash' : ownPayment ? ownPaymentTitle(order)",
+   "replace": "'Cash' : ownPayment && !order ? ownPaymentTitle(order)"
+  },
+  {
+   "name": "ck-unique",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "[...new Set(order.payments.map((payment) => storePaymentLabel(payment)))].join(', ')",
+   "replace": "order.payments.map((payment) => storePaymentLabel(payment)).join(', ')"
+  }
+ ]
+}

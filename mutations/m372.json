@@ -1,0 +1,71 @@
+{
+ "kind": "app",
+ "sha": "15aa707f114eaab62e82fe23100f64fb6628f364",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/tests/products-area-product-sheet.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "po-price",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "</> : plain ? readOnly : KEYPAD",
+   "replace": "</> : KEYPAD"
+  },
+  {
+   "name": "po-stock",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "{plain ? readOnly : KEYPAD",
+   "replace": "{KEYPAD"
+  },
+  {
+   "name": "po-open",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));",
+   "replace": "const plain = offline && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));"
+  },
+  {
+   "name": "po-open-stock",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));",
+   "replace": "const plain = offline && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));"
+  },
+  {
+   "name": "po-saving",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));",
+   "replace": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || cell.phase === 'saving' || (cell.phase === 'open' && !error && !notice));"
+  },
+  {
+   "name": "po-message",
+   "file": "apps/expo/components/products-edit-price-cell.tsx",
+   "find": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open' && !error && !notice));",
+   "replace": "const plain = offline && !focused && !entry.draft && (cell.phase === 'idle' || (cell.phase === 'open'));"
+  },
+  {
+   "name": "po-note",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "prices: !!edit && !offline,",
+   "replace": "prices: !!edit && !(phone && offline),"
+  },
+  {
+   "name": "po-rights",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "offline={offline && !!((variantTarget && (edit ?? barcodeController)) || (!openVariantId && detailsController))}",
+   "replace": "offline={offline}"
+  },
+  {
+   "name": "po-online",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "offline={offline && !!((variantTarget",
+   "replace": "offline={!!((variantTarget"
+  },
+  {
+   "name": "po-variants",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": " || (!openVariantId && detailsController))}",
+   "replace": ")}"
+  }
+ ]
+}

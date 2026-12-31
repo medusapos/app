@@ -1,0 +1,65 @@
+{
+ "kind": "app",
+ "sha": "fca25dc53b3f73d7cec978db7219aae1ea2876d3",
+ "tests": [
+  "apps/expo/lib/register-state.test.ts",
+  "apps/expo/tests/register-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ps-closed",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "if (status === 'open' || status === 'counting') return { status };",
+   "replace": "if (status === 'open' || status === 'counting') return { status: 'closed' };"
+  },
+  {
+   "name": "ps-none",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "held === undefined ? 'closed'",
+   "replace": "held === undefined ? 'open'"
+  },
+  {
+   "name": "ps-zero",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "number > 0",
+   "replace": "number >= 0"
+  },
+  {
+   "name": "ps-unknown",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "if (status !== 'closed') return null;",
+   "replace": ""
+  },
+  {
+   "name": "ps-refused",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "if (!response.ok) return null;",
+   "replace": ""
+  },
+  {
+   "name": "ps-counters",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "if (typeof counters !== 'object' || counters === null) return null;",
+   "replace": ""
+  },
+  {
+   "name": "ps-throws",
+   "file": "apps/expo/lib/register-state.ts",
+   "find": "catch { return null; }",
+   "replace": "catch (error) { throw error; }"
+  },
+  {
+   "name": "ps-apart",
+   "file": "apps/expo/components/register.tsx",
+   "find": "({ ...known, [id]: state })",
+   "replace": "({ [id]: state })"
+  },
+  {
+   "name": "ps-again",
+   "file": "apps/expo/components/register.tsx",
+   "find": "    }\n  }, []);\n  return <RegisterPicker",
+   "replace": "    }\n  }, [states]);\n  return <RegisterPicker"
+  }
+ ]
+}

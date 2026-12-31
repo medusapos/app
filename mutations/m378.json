@@ -1,0 +1,36 @@
+{
+ "kind": "plugin",
+ "sha": "66e4d182d0a8855ea07b2285c4411eb542fa92c1",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "cf-none",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "rows.length > 0 && rows.every(row => row.capture_state === 'failed')",
+   "replace": "rows.every(row => row.capture_state === 'failed')"
+  },
+  {
+   "name": "cf-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "rows.length > 0 && rows.every(row => row.capture_state === 'failed')",
+   "replace": "false"
+  },
+  {
+   "name": "cf-uncertain",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "rows.length > 0 && rows.every(row => row.capture_state === 'failed')",
+   "replace": "rows.length > 0 && rows.every(row => row.capture_state !== 'captured')"
+  },
+  {
+   "name": "cf-any",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "rows.length > 0 && rows.every(row => row.capture_state === 'failed')",
+   "replace": "rows.length > 0"
+  }
+ ],
+ "testName": "till sale"
+}

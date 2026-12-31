@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "66e4d182d0a8855ea07b2285c4411eb542fa92c1",
+ "suite": "unit",
+ "tests": [
+  "price"
+ ],
+ "perJob": 2,
+ "mutations": [
+  {
+   "name": "cf-old",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.refundableMoneyMinor === null && !input.cardPaymentsFailed",
+   "replace": "input.refundableMoneyMinor === null"
+  },
+  {
+   "name": "cf-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.refundableMoneyMinor === null && !input.cardPaymentsFailed",
+   "replace": "input.refundableMoneyMinor === null && Math.random() > 1"
+  }
+ ]
+}
