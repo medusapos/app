@@ -6,7 +6,7 @@ export const COUPON_PREVIEW_TIMEOUT_MS: number = 15000;
 export const COUPON_INCLUSIVE_DISCOUNT: string = "This coupon can't be combined with a discount on a tax-inclusive item yet.";
 export const COUPON_NEEDS_ITEMS: string = 'Add an item before applying a coupon';
 export const COUPON_CHECK_FAILED: string = "Couldn't check the coupon. Try again.";
-// No verdict from the store: an error, a refused sign-in, or no answer in time. `transient` keeps an applied coupon and offers Retry.
+// No verdict from the store: an error, a refused sign-in, or no answer in time. `transient` keeps an applied coupon on an open sale and offers Retry.
 const CHECK_UNANSWERED: { refusal: string; transient: true } = { refusal: COUPON_CHECK_FAILED, transient: true };
 
 export type MedusaDiscountCodesOptions = {
