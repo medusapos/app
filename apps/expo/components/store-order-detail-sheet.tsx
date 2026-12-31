@@ -6,6 +6,7 @@ import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tally
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
+import { useOutboxOrders } from '../lib/outbox-context';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -62,6 +63,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   refundOrderFromThisCopy?: boolean; // That read was started from `order` as it is now, so it is no older (withSoldFigures).
 }) {
   const { session } = useSession();
+  const orders = useOutboxOrders();
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
   const { ask, onUnsavedChange, question } = useDiscardQuestion(order?.id, 'order-edit-discard', (to: 'close' | typeof tab) => {
     if (to === 'close') onClose();
@@ -130,7 +132,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
           {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className={recordTabTriggerClasses(tab === 'edit')}><Text>Edit</Text></TabsTrigger>}
           <TabsTrigger value="json" testID="store-order-tab-json" className={recordTabTriggerClasses(tab === 'json')}><Text>JSON</Text></TabsTrigger>
         </TabsList></View>}
-      {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
+      {receipt ? <ReceiptReprintView testID="store-order-receipt-view" orders={orders} receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
         onBack={() => showReceipt(false)} emailReceipt={emailReceipt} notice={notice} />
         : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`}

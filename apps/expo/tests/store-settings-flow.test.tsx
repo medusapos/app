@@ -42,7 +42,7 @@ vi.mock('../components/app-text', async (importOriginal) => {
 // expo-localization's native module isn't available under vitest.
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
-vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 // The register (ADR 0017): bound and open (register-fixture.ts); register-screen.test.tsx covers the gate itself.
 vi.mock('../lib/register-context', async (importOriginal) => ({

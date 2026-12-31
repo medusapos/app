@@ -239,7 +239,7 @@ describe('the Orders reprint on an iOS till', () => {
       lineItems: [{ ...sample.lineItems[0]!, sku: 'BLUE', attributes: { Colour: 'Blue' } }, sample.lineItems[1]!],
       footer: { note: 'Happy birthday!' },
     };
-    await act(async () => { render(<><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    await act(async () => { render(<><ReceiptReprintView orders={orders} receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
     const text = (await screen.findByTestId('gift-receipt')).textContent;
@@ -252,7 +252,7 @@ describe('the Orders reprint on an iOS till', () => {
 
   it("prints that receipt's page for the chosen template", async () => {
     saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-58mm');
-    await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    await act(async () => { render(<><ReceiptReprintView orders={orders} receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
     expect(screen.getByTestId('receipt-thermal-native').textContent).toContain('Sample');
     expect(screen.queryByTestId('gift-receipt')).toBeNull();
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
@@ -263,7 +263,7 @@ describe('the Orders reprint on an iOS till', () => {
   });
 
   it('prints the Standard page with Standard chosen', async () => {
-    await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+    await act(async () => { render(<><ReceiptReprintView orders={orders} receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
     expect(screen.queryByTestId('receipt-thermal-native')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
     expect(native.print).toHaveBeenCalledTimes(1);
@@ -273,7 +273,7 @@ describe('the Orders reprint on an iOS till', () => {
 
 it('keeps the web reprint of Gift in the HTML frame', async () => {
   Platform.OS = 'web';
-  await act(async () => { render(<><ReceiptReprintView receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
+  await act(async () => { render(<><ReceiptReprintView orders={orders} receipt={sample} onBack={vi.fn()} testID="reprint" /><PortalHost /></>); });
   fireEvent.click(screen.getByTestId('receipt-template-select'));
   fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
   expect((await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc')).toContain('Gift Receipt');

@@ -13,7 +13,7 @@ import { RegisterClosedSheet, RegisterGate, RegisterPanelSheet } from '../compon
 import { LastClosureSheet } from '../components/register-close';
 import { ReceiptTemplatesGroup } from '../components/receipt-templates';
 import { PRINT_FAILED, PRINT_FRAME_ID, printHtml } from '../lib/closure-print';
-import { openOrderStore, closeOrderStores } from '../lib/order-store';
+import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { printReceiptPage } from '../lib/receipt-templates';
 import { useRegister, type RegisterContextValue } from '../lib/register-context';
@@ -83,6 +83,14 @@ const closure = (overrides: Partial<Closure> = {}): Closure => ({
 });
 const printed = () => native.print.mock.calls.map(([html]) => new DOMParser().parseFromString(html, 'text/html'));
 
+// What a closure holds of the session's counts, and the rows and the line the printed Z has for them.
+const COUNTS = { opened_by_name: 'Ann', transaction_count: 3, refund_count: 1, items_sold: 4, discount_minor: 50, discount_count: 1,
+  cashiers: [{ id: '1', name: 'Ann' }], movements: [{ id: 'm1', type: 'no_sale', amountMinor: 0, reason: '' }] };
+const COUNT_ROWS = ['Opened by', 'Discounts', 'Transactions', 'Refund count', 'Items sold', 'Average sale', 'Drawer openings'];
+const printedCounts = () => Array.from(printed()[0].querySelectorAll('main > table.rows th, p.cashiers'), (cell) => cell.textContent!)
+  .filter((text) => COUNT_ROWS.includes(text) || text.startsWith('Cashiers'));
+const shownCounts = (blind: boolean) => blind ? [] : [...COUNT_ROWS, 'Cashiers: Ann'];
+
 describe('closure-print on a native till', () => {
   it('printHtml hands the page to the OS print dialog, with no iframe', async () => {
     await printHtml('<p>Z</p>', { title: 'Z report', failed: PRINT_FAILED });
@@ -120,8 +128,8 @@ describe('closure-print on a native till', () => {
 });
 
 describe('the last closure on a native till', () => {
-  function mount(lastClosure = closure()) {
-    render(<><LastClosureSheet register={{ ...openRegisterFixture().register, lastClosure }} currency="EUR" store={SHOP}
+  function mount(lastClosure = closure(), blind = false) {
+    render(<><LastClosureSheet register={{ ...openRegisterFixture().register, lastClosure, blind }} currency="EUR" store={SHOP}
       open onOpenChange={vi.fn()} /><PortalHost /></>);
     return within(screen.getByTestId('last-closure'));
   }
@@ -148,6 +156,18 @@ describe('the last closure on a native till', () => {
     await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
     expect(printed()[0].querySelector('[data-testid="z-count-note"]')).toBeNull();
   });
+  it('prints the same average sale as the sheet shows', async () => {
+    const sheet = mount(closure({ breakdowns: COUNTS }));
+    await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
+    const average = Array.from(printed()[0].querySelectorAll('tr')).find((tr) => tr.cells[0].textContent === 'Average sale')?.cells[1].textContent;
+    expect(average).toBe('€3.33');
+    expect(sheet.getByTestId('last-closure-session-average-sale').textContent).toBe(average);
+  });
+  it.each([false, true])("prints the session's counts unless the register is blind (%s)", async (blind) => {
+    const sheet = mount(closure({ breakdowns: COUNTS }), blind);
+    await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
+    expect(printedCounts()).toEqual(shownCounts(blind));
+  });
   it('Print closure prints the Z report through the OS dialog', async () => {
     const sheet = mount();
     expect(sheet.getByTestId('last-closure-print').textContent).toBe('Print closure');
@@ -165,10 +185,10 @@ describe('the register gate on a native till', () => {
     vi.mocked(useSession).mockReturnValue({ session: { baseUrl, email: 'admin@store.test', token: 'token',
       capabilities: {} as Session['capabilities'] } } as ReturnType<typeof useSession>);
   }
-  it("the count's Close & print prints the Z report through the OS dialog, after the close", async () => {
+  it.each([false, true])("the count's Close & print prints the Z report through the OS dialog, after the close (blind: %s)", async (blind) => {
     const fixture = openRegisterFixture();
-    const run = vi.fn(async () => ({ id: 'c1', toJSON: () => closure() }));
-    signedIn({ ...fixture, register: { ...fixture.register, session: { ...OPEN_SESSION, status: 'counting' }, liveAtStore: false },
+    const run = vi.fn(async () => ({ id: 'c1', toJSON: () => closure({ breakdowns: COUNTS }) }));
+    signedIn({ ...fixture, register: { ...fixture.register, blind, session: { ...OPEN_SESSION, status: 'counting' }, liveAtStore: false },
       close: { ...fixture.close, run } } as unknown as RegisterContextValue);
     await act(async () => { render(<><RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0}
       focus={{ key: 0, handled: { current: 0 } }} printStore={SHOP}>{null}</RegisterGate><PortalHost /></>); });
@@ -179,6 +199,7 @@ describe('the register gate on a native till', () => {
     expect(run).toHaveBeenCalledOnce();
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+    expect(printedCounts()).toEqual(shownCounts(blind));
     expect(native.print.mock.invocationCallOrder[0]).toBeGreaterThan(run.mock.invocationCallOrder[0]);
   });
   it("the register panel's Print X-report prints through the OS dialog", async () => {
@@ -191,12 +212,13 @@ describe('the register gate on a native till', () => {
   });
   it("the closure sheet after the close prints the Z report through the OS dialog", async () => {
     const fixture = openRegisterFixture();
-    signedIn({ ...fixture, register: { ...fixture.register, session: null, lastClosure: closure() },
+    signedIn({ ...fixture, register: { ...fixture.register, session: null, lastClosure: closure({ breakdowns: COUNTS }) },
       close: { ...fixture.close, shown: 'c1' } } as unknown as RegisterContextValue);
     await act(async () => { render(<><RegisterClosedSheet currency="EUR" store={SHOP} /><PortalHost /></>); });
     await act(async () => { fireEvent.click(await screen.findByTestId('closure-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+    expect(printedCounts()).toEqual(shownCounts(false));
   });
 });
 
@@ -267,12 +289,24 @@ describe('Reports on a native till', () => {
     expect(screen.queryByTestId('reports-x-print-error')).toBeNull();
     expect(screen.getByTestId('reports-x-print').getAttribute('aria-disabled')).not.toBe('true');
   });
-  it("the closed strip's Print closure prints the Z report through the OS dialog", async () => {
-    registerWith({ lastClosure: closure() });
+  it.each([false, true])("the closed strip's Print closure prints the Z report through the OS dialog (blind: %s)", async (blind) => {
+    registerWith({ lastClosure: closure({ breakdowns: COUNTS }), blind });
     await mount();
     await act(async () => { fireEvent.click(screen.getByTestId('reports-closure-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+    expect(printedCounts()).toEqual(shownCounts(blind));
+  });
+  it("the closure sheet in Closures prints the session's counts", async () => {
+    registerWith({ lastClosure: null });
+    await mount();
+    await registerCollections(store!.orders).closures.insert(closure({ breakdowns: COUNTS }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ closures: [], more: false })));
+    await act(async () => { fireEvent.click(screen.getByTestId('register-strip-open-closures')); });
+    fireEvent.click(await screen.findByTestId('closure-row-c1-open'));
+    await act(async () => { fireEvent.click(await screen.findByTestId('closure-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printedCounts()).toEqual(shownCounts(false));
   });
 });
 

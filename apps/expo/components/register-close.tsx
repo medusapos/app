@@ -3,11 +3,11 @@ import { Platform, ScrollView, type TextInput, View, useWindowDimensions } from 
 import { getLocales } from 'expo-localization';
 import { Button, Dialog, DialogBody, DialogContent, DialogTitle, Input, Label, Text } from '../lib/first-screen';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
-import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
+import { buildClosureDocument, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { carriedCardRows, lateCardSection } from '../lib/closure-late-cards';
-import { closureReportHtml, netSalesDisplay, printHtml, PRINT_FAILED } from '../lib/closure-print';
+import { closureCounts, closureReportHtml, netSalesDisplay, printHtml, PRINT_FAILED } from '../lib/closure-print';
 import { nativePrintHtml } from '../lib/native-print';
 import { paymentMethodLabel } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
@@ -201,9 +201,9 @@ export function canPrintHtml(): boolean {
   return Platform.OS === 'web' || nativePrintHtml !== undefined;
 }
 
-export function printClosure(closure: Closure, currency: string, store: { name: string; address?: string }): Promise<void> {
+export function printClosure(closure: Closure, currency: string, store: { name: string; address?: string }, blind: boolean): Promise<void> {
   const context = closureContext(currency, store);
-  return printHtml(closureReportHtml(buildClosureDocument(closure, context), context, { netSalesDisplay: netSalesDisplay(closure, context) }));
+  return printHtml(closureReportHtml(buildClosureDocument(closure, context), context, { netSalesDisplay: netSalesDisplay(closure, context), counts: blind ? undefined : closureCounts(closure) }));
 }
 
 // `wrapLabel`: a long label wraps instead of pushing its amount off a phone's sheet.
@@ -228,8 +228,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   if (!open || !closure) return null;
   const context = closureContext(currency, store);
   const { closure: z, fiscal } = buildClosureDocument(closure, context);
-  const { cashiers, transactionCount, movements: sessionMovements, itemsSold, discountMinor, discountCount } = closureFigures(closure);
-  const noSaleCount = sessionMovements.filter(({ type, voided }) => type === 'no_sale' && !voided).length;
+  const { cashiers, transactionCount, itemsSold, discountMinor, discountCount, averageSaleMinor, noSaleCount } = closureCounts(closure);
   const showSession = !register.blind && (cashiers.length > 0 || transactionCount !== undefined || noSaleCount > 0
     || itemsSold !== undefined || discountMinor !== undefined);
   // The frozen payment_methods row for cash (its sales and refunds at close); absent when cash took nothing.
@@ -252,7 +251,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
     setBusy(true);
     setError('');
     try {
-      await printClosure(closure, currency, store);
+      await printClosure(closure, currency, store, register.blind);
     } catch (e) {
       setError(e instanceof Error ? e.message : PRINT_FAILED);
     } finally {
@@ -332,8 +331,8 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
           {itemsSold !== undefined ? <Row label="Items sold" value={String(itemsSold)} testID="last-closure-session-items-sold" /> : null}
           {discountMinor !== undefined ? <Row label="Discounts" testID="last-closure-session-discounts"
             value={`${discountCount} · ${context.formatMoney(minorToDecimal(discountMinor, context.exponent))}`} /> : null}
-          {transactionCount !== undefined && transactionCount !== 0 ? <Row label="Average sale" testID="last-closure-session-average-sale"
-            value={context.formatMoney(minorToDecimal(Math.round(closure.period_sales_total_minor / transactionCount), context.exponent))} /> : null}
+          {averageSaleMinor !== undefined ? <Row label="Average sale" testID="last-closure-session-average-sale"
+            value={context.formatMoney(minorToDecimal(averageSaleMinor, context.exponent))} /> : null}
           {noSaleCount > 0 ? <Row label="No sale" value={String(noSaleCount)} testID="last-closure-session-no-sale" /> : null}
         </View> : null}
         {approver ? <Text testID="last-closure-approved-by" className="min-h-11">{`Approved by ${approver}`}</Text> : null}

@@ -4,7 +4,7 @@ import { parseCommandResult } from '../../modules/tally-ledger/command-result'
 import { majorToMinor, minorToMajor } from '../tally-order-create/money'
 import { loadRefundOrder, probe, recordedRefundsMinor, refundCreditLines, takeOrderLock, type RefundRow } from './execute'
 import { CLOCK_SKEW_MS, otherTillRepayments, plainReturn } from './money-not-sent'
-import { goodsReturned } from './goods-returned'
+import { goodsReturned, moneyStarted, ownReturns, REQUESTED_ONLY } from './goods-returned'
 import { cancelUnreceivedReturn, unitsBack } from './workflow'
 
 const TILL_MESSAGE = 'A manager ended this refund in the store. Nothing was paid or returned for it. If the customer is still owed money, start a new refund.'
@@ -28,7 +28,7 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     const run = `tally-ledger-resolve ${commandId}`
     const refuse = (why: string, next: string) => new Error(`Refund ${row.id} can't be ended: ${why}. ${next} Nothing written.`)
     if (row.received_at) throw refuse('its goods are already recorded', `If the customer is still owed this refund, run ${run} resume: it pays. If Medusa already shows its money, run ${run} apply <medusaRefundId>.`)
-    if (row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId))
+    if (moneyStarted(row))
       throw refuse('its money has started or been recorded', `Run ${run} resume. If Medusa shows its money, run ${run} apply <medusaRefundId>; if only Stripe does, run ${run} adopt-stripe <re_id> <who>.`)
 
     const own = await trx('return').where({ order_id: orderId }).where(found => found.where({ id: row.return_id })
@@ -71,16 +71,17 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     ]
     const hits = [...recordedMoney, ...unrecorded]
     const plain = plainReturn(row)
+    const open = own.filter(found => !found.deleted_at && !found.canceled_at && found.status !== 'canceled').map(found => found.id)
     // Medusa put these units back into stock itself (#1987), so a return would add them a second time.
     const putBack = outside.filter(goods => goods.status === 'fulfillment'
       && !goods.notes?.some(note => note.returnId === goods.id && note.refundId === row.id && note.goods === 'other')).map(goods => goods.id)
     if (hits.length && !otherMoney) throw refuse(hits.join('; '), plain && putBack.length
-      ? `If that money was for this refund, don't return units again that were part of cancelled fulfillment ${putBack.join(' and ')}: Medusa put them back into stock when it was cancelled. If all of this refund's units are part of another fulfillment that still stands, run ${putBack.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If not, the till could pay them again: leave this refund parked, or settle only this refund's units in Medusa Admin. Return those that are part of another fulfillment that still stands, without a refund, unless a return other than this refund's own already holds them (if Medusa refuses, cancel this refund's own return there first). Take the others off the order with an order edit, unless one already did. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once that is done, or if the money was for something else, run ${run} end <who> other-money <reason>.`
-      : plain ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return there first), or leave this refund parked. Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      ? `If that money was for this refund, don't return units again that were part of cancelled fulfillment ${putBack.join(' and ')}: Medusa put them back into stock when it was cancelled. If all of this refund's units are part of another fulfillment that still stands, run ${putBack.map(id => `${run} return ${id} other`).join(' and ')}, then ${run} end <who> <reason> again. If not, the till could pay them again: leave this refund parked, or settle only this refund's units in Medusa Admin. Return those that are part of another fulfillment that still stands, without a refund, unless a return other than this refund's own${ownReturns(open)} already holds them (if Medusa refuses, cancel this refund's own return${ownReturns(open)} there first). ${REQUESTED_ONLY} Take the others off the order with an order edit, unless one already did. After an order edit, later refunds of this order may have to go through Medusa Admin too. Once that is done, or if the money was for something else, run ${run} end <who> other-money <reason>.`
+      : plain ? `If that money was for this refund, make sure first that a return in Medusa other than this refund's own${ownReturns(open)} holds its goods, or the till could pay it again: if there is none, return them in Medusa Admin without a refund (if Medusa refuses, cancel this refund's own return${ownReturns(open)} there first), or leave this refund parked. ${REQUESTED_ONLY} Then, or if the money was for something else, run ${run} end <who> other-money <reason>.`
       : `If that money was for this refund, leave this refund parked: once it is ended, the till could pay it again. If it was for something else, run ${run} end <who> other-money <reason>.`)
 
     const cancelled: string[] = []
-    for (const found of own) if (!found.deleted_at && !found.canceled_at && found.status !== 'canceled') {
+    for (const found of own) if (open.includes(found.id)) {
       await probe(trx, orderId)
       await cancelUnreceivedReturn(container, found.id).catch((error: Error) => {
         throw new Error(`Refund ${row.id} stays parked: Medusa did not cancel its return ${found.id}: ${error.message}`)
@@ -100,8 +101,8 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
       ...unrecorded.map(text => `${text}; this command left it as it is.`),
       ...(unrecorded.length ? [`Until that money is recorded, the till may refuse further refunds of this order: run tally-refunds baseline ${orderId} <medusaRefundId> hand-made <reason>.`] : []),
       ...(row.lines.length ? [putBack.length
-        ? `If the customer was already paid for these goods, settle only this refund's units in Medusa Admin before anyone refunds them again. Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled: don't return those, take them off the order with an order edit, unless one already did. Return those that are part of another fulfillment that still stands, without a refund, unless a return in Medusa already holds them.`
-        : 'If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again.'] : []),
+        ? `If the customer was already paid for these goods, settle only this refund's units in Medusa Admin before anyone refunds them again. Medusa put the units of cancelled fulfillment ${putBack.join(' and ')} back into stock when it was cancelled: don't return those, take this refund's units among them off the order with an order edit, unless one already did. Return those that are part of another fulfillment that still stands, without a refund, unless a return in Medusa already holds them. ${REQUESTED_ONLY}`
+        : `If the customer was already paid for these goods and no return in Medusa holds them, return them in Medusa Admin without a refund before anyone refunds them again. ${REQUESTED_ONLY}`] : []),
       ...(plain ? [] : ["If the customer was already paid for its shipping or adjustment, don't refund that again."]),
       'A refund in Medusa Admin on a card payment sends the money again.'].join(' ')
   })
