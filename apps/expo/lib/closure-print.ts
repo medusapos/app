@@ -1,5 +1,5 @@
 import {
-  buildXReportDocument, closureFigures, formatClosureDate, minorToDecimal, type buildClosureDocument, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
+  buildXReportDocument, closureFigures, formatClosureDate, minorToDecimal, type buildClosureDocument, type CashMovement, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
   handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
 import { carriedCardRows, lateCardSection } from './closure-late-cards';
@@ -39,6 +39,22 @@ function escapeHtml(value: unknown): string {
 function storeHeader(store: ClosureContext['store']): string {
   const lines = typeof store.address === 'string' ? store.address.split('\n').filter((line) => line.trim()) : [];
   return `<header><h1>${escapeHtml(store.name)}</h1>${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</header>`;
+}
+
+/** The cash paid in and out of the drawer, the same on the Z, the X-report and the hand-over slip; nothing without a movement. */
+function movementsSection(movements: ClosureDocument['closure']['breakdowns']['movements']): string {
+  const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
+  return movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
+    ${movements.map((movement) => row(
+      movement.created_at.time ? `${movement.created_at.time} · ${movement.type_label}` : movement.type_label,
+      `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
+  </tbody></table></section>` : '';
+}
+
+/** The open session's own movements as a document takes them: a Z converts the minor units itself, the other two don't. */
+function documentMovements(session: RegisterSession, movements: readonly CashMovement[], { exponent }: ClosureContext) {
+  return movements.filter((movement) => movement.session_id === session.id)
+    .map((movement) => ({ ...movement, amount: minorToDecimal(movement.amountMinor, exponent) }));
 }
 
 export function netSalesDisplay(closure: Closure, context: ClosureContext): string {
@@ -103,11 +119,7 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
     <tbody>${rates.map((rate) => `<tr><th scope="row">${escapeHtml(rate.name)}</th><td>${escapeHtml(rate.net_display)}</td>
       <td>${escapeHtml(rate.tax_display)}</td><td>${escapeHtml(rate.gross_display)}</td></tr>`).join('')}</tbody>
   </table></section>` : ''}
-  ${z.breakdowns.movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
-    ${z.breakdowns.movements.map((movement) => row(
-      movement.created_at.time ? `${movement.created_at.time} · ${movement.type_label}` : movement.type_label,
-      `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
-  </tbody></table></section>` : ''}${z.has_late_refunds && z.late_refunds ? `
+  ${movementsSection(z.breakdowns.movements)}${z.has_late_refunds && z.late_refunds ? `
   <section class="late-refunds" data-testid="z-late-refunds"><h3>Late refunds</h3><table class="rows"><tbody>
     ${z.late_refunds.map((entry) => {
       const { cash_display, tax, cash_rounding } = entry as Record<string, unknown>;
@@ -158,7 +170,7 @@ export function xReportHtml(document: XReportDocument, salesCount: number): stri
   <p class="note">Not a closure. The register stays open.</p>
   <table class="rows"><tbody>
     ${register.name ? row('Register', register.name) : ''}
-    ${row('Opened', x.opened_at.datetime)}
+    ${row('Opened', x.opened_at.datetime)}${x.breakdowns.labels.opened_by_name ? row('Opened by', x.breakdowns.labels.opened_by_name) : ''}
     ${row('Sales', `${salesCount} ${salesCount === 1 ? 'sale' : 'sales'}`)}
   </tbody></table>
   <section class="opening-float"><h3>Opening float</h3><table class="rows"><tbody>
@@ -169,15 +181,18 @@ export function xReportHtml(document: XReportDocument, salesCount: number): stri
   ${x.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
     ${row('Expected', tender.expected_display)}
   </tbody></table></section>`).join('')}
+  ${movementsSection(x.breakdowns.movements)}
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
 </main></body></html>`;
 }
 
 export function printXReport(input: {
-  session: RegisterSession; expected: Record<string, number>; salesCount: number; registerName: string | null; context: ClosureContext;
+  session: RegisterSession; expected: Record<string, number>; salesCount: number; registerName: string | null;
+  openedByName: string | null; movements: readonly CashMovement[]; context: ClosureContext;
 }): Promise<void> {
   return printHtml(xReportHtml(buildXReportDocument(input.session, {
-    ...input.context, expected: input.expected, breakdowns: { register_name: input.registerName ?? '' },
+    ...input.context, expected: input.expected, breakdowns: { register_name: input.registerName ?? '',
+      opened_by_name: input.openedByName ?? '', movements: documentMovements(input.session, input.movements, input.context) },
   }), input.salesCount), { title: 'X-report', failed: X_PRINT_FAILED });
 }
 
@@ -199,15 +214,16 @@ export function handoverSlipHtml(slip: HandoverSlipData): string {
   </tbody></table>
   ${slip.expected !== null ? closure.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
     ${row('Expected', tender.expected_display)}
-  </tbody></table></section>`).join('') : ''}
+  </tbody></table></section>`).join('') + movementsSection(closure.breakdowns.movements) : ''}
   ${slip.unsentSales > 0 ? `<p class="warning">${escapeHtml(slip.unsentSales)} unsent ${slip.unsentSales === 1 ? 'sale' : 'sales'}</p>` : ''}
   ${slip.unsentTillUpdates > 0 ? `<p class="warning">${escapeHtml(slip.unsentTillUpdates)} unsent till ${slip.unsentTillUpdates === 1 ? 'update' : 'updates'}</p>` : ''}
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
 </main></body></html>`;
 }
 
-export function printHandoverSlip(input: HandoverSlipInput): Promise<void> {
-  return printHtml(handoverSlipHtml(handoverSlip(input)), { title: 'Hand-over slip', failed: HANDOVER_PRINT_FAILED });
+export function printHandoverSlip({ movements, ...input }: HandoverSlipInput & { movements: readonly CashMovement[] }): Promise<void> {
+  const context = { ...input.context, breakdowns: { ...input.context.breakdowns, movements: documentMovements(input.session, movements, input.context) } };
+  return printHtml(handoverSlipHtml(handoverSlip({ ...input, context })), { title: 'Hand-over slip', failed: HANDOVER_PRINT_FAILED });
 }
 
 export const SUMMARY_PRINT_FAILED = 'Could not print. Try again.';

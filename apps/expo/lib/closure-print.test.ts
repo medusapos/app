@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClosureDocument, buildXReportDocument, formatClosureDate, handoverSlip, ENGLISH_CLOSURE_LABELS,
   LATE_CARD_PAYMENTS_NOTE, lateCardUnknownNote, LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE,
-  type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
+  type CashMovement, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
 import {
   closureCounts, closureReportHtml as reportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
@@ -575,7 +575,7 @@ describe('xReportHtml', () => {
 
 const handoverInput = {
   session: session(), registerName: 'Main register', cashier: { name: 'Ana' }, openedByName: 'Ben',
-  salesCount: 2, expected: { cash: 1500 }, blind: false, context,
+  salesCount: 2, expected: { cash: 1500 }, blind: false, context, movements: [],
   outbox: { sales: { pending: 0, rejected: 0, stuck: 0 }, tillUpdates: { pending: 0, rejected: 0, stuck: 0 } },
 };
 
@@ -658,7 +658,7 @@ describe('printHtml', () => {
   });
 
   it('prints the X-report with its own title and failure message', async () => {
-    const input = { session: session(), expected: { cash: 500 }, salesCount: 0, registerName: 'Main register', context };
+    const input = { session: session(), expected: { cash: 500 }, salesCount: 0, registerName: 'Main register', openedByName: null, movements: [], context };
     const done = printXReport(input);
     const frame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
     expect(frame.title).toBe('X-report');
@@ -686,6 +686,75 @@ describe('printHtml', () => {
     const secondFrame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
     vi.spyOn(secondFrame.contentWindow!, 'print').mockImplementation(() => { throw new Error('boom'); });
     await expect(failed).rejects.toThrow(HANDOVER_PRINT_FAILED);
+  });
+});
+
+describe('cash paid in and out during the session', () => {
+  afterEach(() => { document.getElementById(PRINT_FRAME_ID)?.remove(); });
+  const movement = (overrides: Partial<CashMovement> = {}): CashMovement => ({ id: 'm1', session_id: 's1', type: 'paid_in',
+    amountMinor: 2000, reason: 'Change', created_at_gmt: '2026-09-11T10:00:00Z', ...overrides });
+  const paidOut = movement({ id: 'm2', type: 'paid_out', amountMinor: 500, reason: 'Petty cash', created_at_gmt: '2026-09-11T11:30:00Z' });
+  async function printed(print: () => Promise<void>) {
+    const done = print();
+    const frame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
+    vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await done;
+    return frame.contentDocument!;
+  }
+  const xReport = (movements: CashMovement[], ctx = context, openedByName: string | null = null) => printed(() => printXReport({
+    session: session(), expected: { cash: 1500 }, salesCount: 2, registerName: 'Main register', openedByName, movements, context: ctx }));
+  const slip = (movements: CashMovement[], ctx = context, blind = false) => printed(() => printHandoverSlip({ ...handoverInput, blind, movements,
+    context: ctx, outbox: { ...handoverInput.outbox, sales: { pending: 1, rejected: 0, stuck: 0 } } }));
+  const section = (page: Document) => page.querySelector('section.movements');
+  const rows = (page: Document) => Array.from(section(page)?.querySelectorAll('tr') ?? [], (tr) => Array.from(tr.cells, (cell) => cell.textContent));
+  const zSection = (movements: CashMovement[]) => section(parse(closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, movements } }))))!.outerHTML;
+
+  describe.each([['X-report', xReport, 'FOOTER'], ['hand-over slip', slip, 'P']] as const)('on the %s', (_name, print, next) => {
+    it('prints each one after the tenders, with its time, words and amount', async () => {
+      const page = await print([movement(), paidOut]);
+      expect(rows(page)).toEqual([['10:00 · Paid in', '€20.00 · Change'], ['11:30 · Paid out', '€5.00 · Petty cash']]);
+      expect(section(page)!.querySelector('h3')?.textContent).toBe('Paid in / out');
+      expect(section(page)!.previousElementSibling?.className).toBe('tender');
+      expect(section(page)!.nextElementSibling?.tagName).toBe(next);
+    });
+
+    it.each([
+      ['an undone movement and its void row', [{ ...paidOut, voided_by: 'm3' }, movement({ id: 'm3', type: 'void', amountMinor: 500, reason: 'Petty cash', voids: 'm2' })], '· undone'],
+      ['a drawer opened without a sale', [movement({ type: 'no_sale', amountMinor: 0, reason: '' })], 'No sale'],
+    ])('prints %s as the Z does', async (_case, movements, words) => {
+      const html = section(await print(movements))?.outerHTML;
+      expect(html).toBe(zSection(movements));
+      expect(html).toContain(words);
+    });
+
+    it('has no section without movements, or with only those of another session', async () => {
+      expect(section(await print([]))).toBeNull();
+      expect(section(await print([movement({ session_id: 's0' })]))).toBeNull();
+      expect(rows(await print([movement({ session_id: 's0' }), paidOut]))).toEqual([['11:30 · Paid out', '€5.00 · Petty cash']]);
+    });
+
+    it('prints a currency without decimals as it is', async () => {
+      const yen = { ...context, currency: 'JPY', exponent: 0, formatMoney: (value: string) => `¥${value}` };
+      expect(rows(await print([movement({ amountMinor: 500 })], yen))).toEqual([['10:00 · Paid in', '¥500 · Change']]);
+    });
+
+    it('escapes the reason', async () => {
+      const page = await print([movement({ reason: '<b>x</b>' })]);
+      expect(page.querySelector('b')).toBeNull();
+      expect(rows(page)).toEqual([['10:00 · Paid in', '€20.00 · <b>x</b>']]);
+    });
+  });
+
+  it('stays off a blind hand-over slip', async () => {
+    expect(section(await slip([movement(), paidOut], context, true))).toBeNull();
+  });
+
+  it('the X-report names who opened after the opened time, and has no row when unknown', async () => {
+    const labels = (page: Document) => Array.from(page.querySelectorAll('main > table.rows th'), (th) => th.textContent);
+    const page = await xReport([], context, '<b>Ben</b>');
+    expect(labels(page)).toEqual(['Register', 'Opened', 'Opened by', 'Sales']);
+    expect(page.querySelectorAll('main > table.rows td')[2].textContent).toBe('<b>Ben</b>');
+    expect(labels(await xReport([]))).toEqual(['Register', 'Opened', 'Sales']);
   });
 });
 

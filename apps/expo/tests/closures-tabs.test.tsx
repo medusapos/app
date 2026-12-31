@@ -284,6 +284,22 @@ describe('Closures tabs and the open session row', () => {
     expect(screen.getByTestId('closures-count').textContent).toBe('0 sessions');
   });
 
+  it.each([
+    ['another cashier by the remembered name', 'ana@store.test', 'Ana Silva'],
+    ['the signed-in cashier as the register panel does', 'admin@store.test', 'admin@store.test'],
+    ['nobody when the opener is unknown', undefined, null],
+  ])('Print X-report names %s, and hands over the movements', async (_name, openedBy, openedByName) => {
+    rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Silva');
+    openRegister({ ...session, opened_by: openedBy as string });
+    const { register } = useRegister();
+    const movements = [{ id: 'm1', session_id: 's1', type: 'paid_in', amountMinor: 500, reason: 'Change' }] as typeof register.movements;
+    vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, movements } });
+    await mountClosures();
+    fireEvent.click(await screen.findByTestId('closures-open-session-print'));
+    await waitFor(() => expect(printXReport).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(printXReport).mock.calls[0][0]).toMatchObject({ openedByName, movements });
+  });
+
   it('Print X-report prints the open session, and a failed print shows its message', async () => {
     vi.mocked(printXReport).mockResolvedValueOnce(undefined);
     await mountClosures();

@@ -24,7 +24,7 @@ import { loadCashierNames } from '../lib/cashiers';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
 import { closureStats } from '../lib/closure-stats';
-import { openSessionOf } from '../lib/open-session';
+import { openerName, openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
@@ -153,7 +153,8 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const openRow = openSession ? <OpenSessionRow summary={openSession} registerName={openRegisterName} ctx={ctx}
     cashierName={openSession.openedBy ? names[openSession.openedBy] ?? openSession.openedBy : null}
     print={canPrintHtml() && openSession.status === 'open' ? () => printXReport({ session: register.session!,
-      expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
+      expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, movements: register.movements, context: ctx,
+      openedByName: openerName(openSession.openedBy, session.email, session.name || session.email, cashierNames) }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
   const listedOwn = tab === 'open' || !showsToday ? [] : shownRows;
   const listedEarlier = showsEarlier ? earlierRows : [];
