@@ -1,0 +1,151 @@
+{
+ "kind": "app",
+ "sha": "e4b352ca58153240a862fbd88d98c32efb2f4a0b",
+ "tests": [
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/lib/changed-orders.test.ts",
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rd-contract",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "?? 0) >= MODIFIED_AFTER_PLUGIN_CONTRACT",
+   "replace": "?? 0) >= MODIFIED_AFTER_PLUGIN_CONTRACT - 1"
+  },
+  {
+   "name": "rd-never",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "const byRefundDay = (context?.capabilities?.pluginContract ?? 0) >= MODIFIED_AFTER_PLUGIN_CONTRACT;",
+   "replace": "const byRefundDay = (context?.capabilities?.pluginContract ?? 0) > 9999;"
+  },
+  {
+   "name": "rd-inrange",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "[...inRange.filter((order) => order.refunds?.length), ...hits]",
+   "replace": "[...hits]"
+  },
+  {
+   "name": "rd-storeid",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "const byStoreId = others.length ?",
+   "replace": "const byStoreId = Math.random() < 0 ?"
+  },
+  {
+   "name": "rd-missing",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "!orders || asked.some((id) => !orders.some((order) => order.id === id))",
+   "replace": "!orders"
+  },
+  {
+   "name": "rd-window",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "from !== null && sale.createdAt < from",
+   "replace": "from !== null"
+  },
+  {
+   "name": "rd-counted",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "countedSales(older?.found?.sales ?? [])",
+   "replace": "[...(older?.found?.sales ?? [])]"
+  },
+  {
+   "name": "rd-failed",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "|| (byRefundDay && older?.found === null)",
+   "replace": ""
+  },
+  {
+   "name": "rd-reading",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "|| (byRefundDay && !older)",
+   "replace": ""
+  },
+  {
+   "name": "rd-stale",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "olderRead?.context === context ? olderRead : null",
+   "replace": "olderRead"
+  },
+  {
+   "name": "rd-abort",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "if (!controller.signal.aborted) setOlderRead(",
+   "replace": "setOlderRead("
+  },
+  {
+   "name": "rd-dated",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "dated && refundedAt && !Number.isNaN(Date.parse(refundedAt))",
+   "replace": "dated && refundedAt && Math.random() < 0"
+  },
+  {
+   "name": "rd-mixed",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "dated && refundedAt && !Number",
+   "replace": "refundedAt && !Number"
+  },
+  {
+   "name": "rd-unreadable",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "refundedAt && !Number.isNaN(Date.parse(refundedAt))",
+   "replace": "refundedAt"
+  },
+  {
+   "name": "rd-fallback",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "at = order.createdAt }) =>",
+   "replace": "at = new Date().toISOString() }) =>"
+  },
+  {
+   "name": "rd-inhand",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "!inHand.has(order.id) && matches(order)",
+   "replace": "matches(order)"
+  },
+  {
+   "name": "rd-filter",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "!inHand.has(order.id) && matches(order)",
+   "replace": "!inHand.has(order.id)"
+  },
+  {
+   "name": "rd-leftout",
+   "file": "apps/expo/lib/reports.ts",
+   "find": " && !leftOut?.has(order.id) && saleFigures(order).counts);",
+   "replace": " && saleFigures(order).counts);"
+  },
+  {
+   "name": "rd-uncounted",
+   "file": "apps/expo/lib/reports.ts",
+   "find": " && !leftOut?.has(order.id) && saleFigures(order).counts);",
+   "replace": " && !leftOut?.has(order.id));"
+  },
+  {
+   "name": "rd-page",
+   "file": "apps/expo/lib/changed-orders.ts",
+   "find": "if (!body.hasMore) return",
+   "replace": "if (page > 0) return"
+  },
+  {
+   "name": "rd-channels",
+   "file": "apps/expo/lib/changed-orders.ts",
+   "find": ", allChannels: 'true'",
+   "replace": ""
+  },
+  {
+   "name": "rd-after",
+   "file": "apps/expo/lib/changed-orders.ts",
+   "find": "modifiedAfter: instant, ",
+   "replace": ""
+  },
+  {
+   "name": "rd-loop",
+   "file": "apps/expo/lib/changed-orders.ts",
+   "find": "if (found.size === before) throw new Error('Changed orders: a page brought no new order');",
+   "replace": "if (page > 50) throw new Error('x');"
+  }
+ ]
+}
