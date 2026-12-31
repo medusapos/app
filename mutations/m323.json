@@ -1,0 +1,34 @@
+{
+ "kind": "app",
+ "sha": "17c804e9466538690303756b510935e073d55c57",
+ "tests": [
+  "apps/expo/lib/use-wedge-scan.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "wd-never-broken",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "else if (gap >= threshold) brokenNext = true;",
+   "replace": "else if (gap >= threshold) brokenNext = false;"
+  },
+  {
+   "name": "wd-never-clean",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "if (gap >= WEDGE_END_OF_SCAN_MS) brokenNext = false;",
+   "replace": "if (gap >= WEDGE_END_OF_SCAN_MS) brokenNext = broken;"
+  },
+  {
+   "name": "wd-judged-late",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "let brokenNext = broken;\n",
+   "replace": "let brokenNext = broken;\n      if (event.key.length === 1 && timeMs - lastKeyMs >= settingsRef.current.avgKeyMs) broken = timeMs - lastKeyMs < WEDGE_END_OF_SCAN_MS;\n"
+  },
+  {
+   "name": "wd-start-wrong",
+   "file": "apps/expo/lib/use-wedge-scan.ts",
+   "find": "onTimedScanRef.current(code, meta.startedAtMs)",
+   "replace": "onTimedScanRef.current(code, Date.now())"
+  }
+ ]
+}
