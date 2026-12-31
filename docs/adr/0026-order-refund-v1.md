@@ -309,3 +309,13 @@ What stays open:
 - Once the refund's own return is received, a cancelled fulfillment isn't seen, whichever came first and whether the refund or somebody in Medusa Admin received it.
 - A fulfillment cancelled by itself through the API, not through its order, moves no stock in Medusa. The refund asks all the same, and its message says the units are back.
 - An `other` noted for a fulfillment by mistake can't be taken back, because `same` is refused.
+
+## Amendment — 2026-12-30 — shipping and payments added after the sale
+
+Where decisions 3 and 5 and rulings A, B and E say "the order's shipping" and "the payment", they mean the shipping sold with the order and the payments that paid the sale (#2180).
+
+- **Shipping sold with the order.** On a till order: a method that was on the order's first version. On any other order: also one that is not younger than the payment that paid it, so the shipping of the store's own checkout counts. A method that belongs to a return, an exchange or a claim never counts.
+- **Payments of the sale.** On a till order: every payment taken on a card reader, and the oldest other one, unless the reader took every tender that has an amount and cash rounding wrote off no rest. (A rest written off is recorded in the store as a payment, so it is that oldest other one.) A sale of 0 has none. On any other order: its oldest payment.
+- **Added later.** A refund that asks for more shipping than is left of what was sold is refused `order_state` with `{ reason: 'shipping_added_later' }` when the order has shipping added later. It is refused before any money moves. On an order that isn't from a till, the record of an earlier Medusa Admin refund can be written first. A manager refunds it in Medusa Admin, on the payment that paid for it.
+- **What still looks at every payment.** Going on with a stopped refund and ending one look at all payments of the order. Pricing a refund looks for money paid back outside the till only on the payments of the sale.
+- **Accepted limits.** A product added to a till order in Medusa Admin and paid there makes the order and the sale's payments differ, so a refund at the till is refused `money_drift`, also for a unit that was sold at the till. When a card payment failed after the order was made and the customer then paid another way in Medusa Admin, that later payment isn't the sale's: the till refuses the refund (`nothing_to_refund`, or `money_drift` when another part of the sale was paid), and it is refunded in Medusa Admin. A stopped refund can't be ended by a baseline while Medusa Admin has paid back a payment that isn't the sale's own (#2001).
