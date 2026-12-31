@@ -195,6 +195,22 @@ describe('a refund counts on its day: the reads', () => {
     expect(view.figures().figures.refunds).toMatchObject({ count: 1, amountMinor: 400 });
   });
 
+  it('an old refused sale found with the sale that replaced it: only the new sale\'s refund counts', async () => {
+    const found = [storeOrder('store-refused', 'refused', [refund('r1')]), storeOrder('store-new', 'new', [refund('r2', 100)])];
+    fetchMock.mockImplementation(async () => answer(found));
+    getOrders.mockResolvedValue(found);
+    const view = await mount([sale('refused', 40, { syncStatus: 'rejected' }), sale('new', 40, { saleId: 'refused' })]);
+    await view.settled('ready');
+    expect(view.figures().figures.refunds).toMatchObject({ count: 1, amountMinor: 100 });
+  });
+
+  it('a refused sale of today that was replaced does not come back as an older sale', async () => {
+    listOrders.mockResolvedValue({ orders: [storeOrder('store-refused', 'refused', [refund('r1')], 0)], hasMore: false });
+    const view = await mount([sale('refused', 0, { syncStatus: 'rejected' }), sale('new', 0, { saleId: 'refused' })]);
+    await view.settled('ready');
+    expect(view.figures().figures.refunds).toMatchObject({ count: 0, amountMinor: 0 });
+  });
+
   it('row 20: a by-id answer that lacks an asked order fails the read', async () => {
     const orders = [storeOrder('store-a', 'a', [refund('r1')]), storeOrder('store-b', 'b', [refund('r2')])];
     fetchMock.mockImplementation(async () => answer(orders));
