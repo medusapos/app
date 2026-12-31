@@ -5,7 +5,7 @@ import { POS_ROLE_NAMES } from '../policies/tally-pos'
 // App and TallyUI connector: /admin/products, /admin/product-variants, /admin/product-types, /admin/inventory-items,
 // /admin/stores, /admin/sales-channels/:id with stock locations, /admin/regions,
 // /admin/price-preferences, /admin/tax-regions, /admin/api-keys?type=publishable,
-// /admin/users/me, and /admin/customers (read and create).
+// /admin/users/me, /admin/customers (read and create), and /admin/orders (read).
 export const POS_CASHIER_POLICIES = [
   'tally_pos:use',
   'tally_pos:pair_display',
@@ -34,6 +34,7 @@ export const POS_CASHIER_POLICIES = [
   'user:read',
   'customer:read',
   'customer:create',
+  'order:read',
 ]
 
 // Cashier policies plus variance and device-clear approval and editing products; no role inheritance.

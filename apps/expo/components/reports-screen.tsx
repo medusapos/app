@@ -118,7 +118,8 @@ export default function ReportsScreen() {
   const pricing = session?.baseUrl ? loadCachedPricing(defaultStorage(), session.baseUrl) : null;
   const currency = pricing?.currency ?? settings?.currency ?? loaded?.currency ?? null;
   const storeName = settings?.storeName ?? '';
-  const ctx = currency ? closureContext(currency, { name: storeName, address: settings?.location.addressLine }) : null;
+  const storeAddress = settings?.location.receiptAddress ?? settings?.location.addressLine;
+  const ctx = currency ? closureContext(currency, { name: storeName, address: storeAddress }) : null;
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   const account = useFrameAccount();
@@ -185,7 +186,7 @@ export default function ReportsScreen() {
             setClosureId(lastClosure.id);
             showClosures();
           } : undefined}
-          panel={{ currency: currency!, store: { name: storeName, address: settings?.location.addressLine } }} action={canPrint && register.session?.status === 'open' ?
+          panel={{ currency: currency!, store: { name: storeName, address: storeAddress } }} action={canPrint && register.session?.status === 'open' ?
           <Button testID="reports-x-print" variant="outline" disabled={xBusy} className="min-h-11"
             onPress={async () => {
               setXBusy(true);
@@ -205,7 +206,7 @@ export default function ReportsScreen() {
               setZBusy(true);
               setZError(null);
               try {
-                await printClosure(lastClosure!, currency!, { name: storeName, address: settings?.location.addressLine }, register.blind);
+                await printClosure(lastClosure!, currency!, { name: storeName, address: storeAddress }, register.blind);
               } catch (error) {
                 setZError(error instanceof Error ? error.message : PRINT_FAILED);
               } finally { setZBusy(false); }
@@ -305,7 +306,7 @@ export default function ReportsScreen() {
     {room}
     {closuresOpen ? <ClosuresView session={session} registers={registers}
       boundRegisterId={boundRegisterId} register={register} ctx={ctx} currency={currency!} storeName={storeName}
-      storeAddress={settings?.location.addressLine} today={today} closureId={closureId} onClearClosure={clearClosure}
+      storeAddress={storeAddress} today={today} closureId={closureId} onClearClosure={clearClosure}
       onBack={() => { clearClosure(); setView('sales'); }} /> : null}
     {view === 'sales' && orders !== null && ctx && summary ? <>
       {/* The error shows in the print sheet, where Print report is pressed now. */}
