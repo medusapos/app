@@ -331,7 +331,8 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
       return { ...tender, capMinor: Math.max(0, tender.capMinor - held) }
     })
     let split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
-      totalMinor: price.totalMinor, destination: payload.destination }).refunds
+      totalMinor: price.totalMinor, destination: payload.destination,
+      ...(system && tenders.some(tender => tender.capMinor !== undefined) && { otherLeftMinor: Math.max(0, systemLeftMinor) }) }).refunds
     const place = () => placeRounding({ orderId: order.id, refunds: split, roundings: current.cashRoundings, roundingMinor, terminalTenderIds: current.terminalTenderIds })
     let placement = place()
     if (placement.ok === false && placement.error.data?.reason === 'cash_rounding_unpayable') {
