@@ -163,6 +163,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
 - **A list no longer loads forever when the store doesn't answer.** Orders, Customers, Closures and Reports, and the customer search in the cart, now stop waiting after 30 seconds and say that they couldn't be loaded, so you can try again.
 - **A store that answers with an error is no longer called offline.** When the store answers the product update with an error, the till says that the update failed. Before, it could say "Offline" as if the store couldn't be reached.
+- **A coupon check the store couldn't finish no longer blames the connection.** When the store answers with an error, refuses the sign-in or takes too long, the till says "Couldn't check the coupon. Try again." Before, it said that coupons need a connection.
 
 ## Register figures
 
