@@ -1,0 +1,65 @@
+{
+ "kind": "plugin",
+ "sha": "d745397db71108b81fd8262932ba45cc0a75834e",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "adv-limit-end",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "`this refund in Medusa Admin${CAME_BACK}`",
+   "replace": "`this refund in Medusa Admin`"
+  },
+  {
+   "name": "adv-limit-parked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "`it in Medusa Admin${CAME_BACK}`",
+   "replace": "`it in Medusa Admin`"
+  },
+  {
+   "name": "adv-no-check",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "If the rest did not come back, ${settleInAdmin(row, commandId, CHECK_PAID)}",
+   "replace": "If the rest did not come back, ${settleInAdmin(row, commandId)}"
+  },
+  {
+   "name": "adv-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "!outside.some(other => other.status === 'fulfillment') || r.owner",
+   "replace": "r.owner"
+  },
+  {
+   "name": "adv-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "!outside.some(other => other.status === 'fulfillment') || r.owner",
+   "replace": "Math.random() < 2 || r.owner"
+  },
+  {
+   "name": "adv-room",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "} else if (keepOut(r)) {",
+   "replace": "} else if (keepOut(r) && Math.random() > 2) {"
+  },
+  {
+   "name": "adv-other",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "else if (keepOut(r)) messages.push(`",
+   "replace": "else if (keepOut(r) && Math.random() > 2) messages.push(`"
+  },
+  {
+   "name": "adv-refuses-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "${open.length ? ` If Medusa refuses",
+   "replace": "${open.length < 99 ? ` If Medusa refuses"
+  },
+  {
+   "name": "adv-refuses-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "${open.length ? ` If Medusa refuses",
+   "replace": "${open.length > 99 ? ` If Medusa refuses"
+  }
+ ]
+}
