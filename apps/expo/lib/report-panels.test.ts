@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import { createClosureContext, formatClosureDate, type GroupRow, type Margin, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { includedRows, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS } from './report-panels';
-import { closureDayLabel } from './reports';
 
 const today = '2026-11-18';
 const ctx = { formatMoney: (value: string) => `€${value}`, exponent: 2, locale: 'en-GB' };
@@ -212,9 +211,6 @@ describe('reportPanel', () => {
     expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card terminal', '€1.00']);
     expect(result.rows[1][2]).toBe('—');
     expect(result.rows[59][0]).toBe('00000059');
-    const week = panel('orders', figures({ range: { from: '2026-11-16', to: today } }), orders.slice(0, 1));
-    expect(week.rows[0][1]).toBe(`${closureDayLabel('2026-11-18', today, 'en-GB')} ${time}`);
-    expect(week.rows[0][1]).toBe(`Today ${time}`);
 
     const leftOut = new Set(['order-00000001', 'order-00000060', 'elsewhere']);
     const input = { figures: figures(), orders, ctx, today, leftOut };
@@ -242,6 +238,23 @@ describe('reportPanel', () => {
     expect(products).not.toHaveProperty('leftOut');
     expect(products).not.toHaveProperty('leftOutCount');
     expect(products.status).not.toContain('left out');
+  });
+
+  it.each([
+    ['en-GB', ['Wed 18 Nov 2026 09:05', 'Tue 17 Nov 2026 23:50']],
+    ['de-DE', ['Mi., 18. Nov. 2026 09:05', 'Di., 17. Nov. 2026 23:50']],
+  ])('a period of several days gives each order its date in %s on screen, in the CSV and in print', (locale, cells) => {
+    const late = { ...orders[1], createdAt: new Date(2026, 10, 17, 23, 50).toISOString() };
+    const week = reportPanel('orders', { figures: figures({ range: { from: '2026-11-16', to: today } }), orders: [orders[0], late],
+      ctx: { ...ctx, locale }, today });
+    // The comma after an English weekday depends on the runtime's own language data.
+    const plain = (value?: string | null) => locale === 'en-GB' ? value?.replace(',', '') : value;
+    expect(week.rows.map((cellsOf) => plain(cellsOf[1]))).toEqual(cells);
+    const csv = reportPanelCsv(week);
+    const doc = page(reportPanelHtml(week, { ...htmlInput, covers: 'This week · All registers' }));
+    expect(Array.from(doc.querySelectorAll('tbody tr'), (tr) => plain(tr.querySelectorAll('td')[1]?.textContent))).toEqual(cells);
+    for (const { 1: cell } of week.rows) expect(csv).toContain(`"${cell}"`);
+    for (const output of [JSON.stringify(week.rows), csv, doc.body.textContent]) expect(output).not.toMatch(/Today|Yesterday/);
   });
 
   it.each([60, 1])('omits order at index %i from CSV and print while keeping 60 rows on screen', (index) => {

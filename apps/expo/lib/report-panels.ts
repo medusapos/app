@@ -1,7 +1,7 @@
 import { orderReference, type SalesCardId } from '@tallyui/components';
 import { buildReportDocument, csvFromCells, DEFAULT_REPORT_TEMPLATE, minorToDecimal, renderLogiclessTemplate, type ClosureContext, type GroupRow,
   type Margin, type PosOrder, type ReportTable, type SalesFigures } from '@tallyui/pos';
-import { closureDayLabel, localDay, paymentMethodLabel } from './reports';
+import { paymentMethodLabel } from './reports';
 
 // Brands stays hidden because Medusa has no product brand to group by.
 export const UNADOPTED_CARDS = ['brands'] as const satisfies readonly SalesCardId[];
@@ -68,7 +68,7 @@ export function reportPanel(card: PanelCardId, input: {
   /** The store's refunds failed or are still being read, so an empty Refunds panel must not claim there were none. */
   refundsState?: 'failed' | 'reading';
 }): ReportPanel {
-  const { figures, orders, ctx, today } = input;
+  const { figures, orders, ctx } = input;
   const { totals, range } = figures;
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
   // The wire value of money is decimal major units, never minor: the one float step TallyUI's ReportTable asks for.
@@ -111,11 +111,13 @@ export function reportPanel(card: PanelCardId, input: {
       const rowIds = orders.map((order) => order.id);
       const rowCashiers = orders.map(({ cashierRef }) => (cashierRef && input.cashierName?.(cashierRef)) || 'Unknown');
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
+      // The file and the printed page are read on later days too, so the cell holds the date, never Today or Yesterday.
+      const day = new Intl.DateTimeFormat(ctx.locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
       const rows = orders.map((order): Cell[] => {
         const at = new Date(order.createdAt);
         const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
-        return [orderReference(order), range.from !== range.to ? `${closureDayLabel(localDay(at), today, ctx.locale)} ${time}` : time,
+        return [orderReference(order), range.from !== range.to ? `${day.format(at)} ${time}` : time,
           methods.length ? methods.join(' + ') : UNKNOWN, m(order.totalMinor)];
       });
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,

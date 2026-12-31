@@ -38,6 +38,15 @@ vi.mock('../lib/register-context', () => ({ useRegister: vi.fn() }));
 vi.mock('../lib/reports', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/reports')>(), downloadCsv: vi.fn(),
 }));
+// `unread` stands for the moment before the sent commands are read.
+const sent = vi.hoisted(() => ({ unread: false }));
+vi.mock('../lib/use-applied-closures', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/use-applied-closures')>();
+  return { ...actual, useAppliedClosures: (...args: Parameters<typeof actual.useAppliedClosures>) => {
+    const ids = actual.useAppliedClosures(...args);
+    return sent.unread ? null : ids;
+  } };
+});
 vi.mock('../lib/closure-print', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/closure-print')>(), printXReport: vi.fn(),
 }));
@@ -63,6 +72,7 @@ function classes(node: Element) {
 }
 
 beforeEach(async () => {
+  sent.unread = false;
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   baseUrl = `https://closures-tabs-${++n}.test`;
   const data = new Map<string, string>();
@@ -267,6 +277,101 @@ describe('Closures tabs and the open session row', () => {
     for (const id of ['heading', 'loading', 'more', 'empty', 'error']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
     expect(screen.getByTestId('closures-open-session')).toBeTruthy();
     expect(screen.getByTestId('closures-count').textContent).toBe('1 session');
+  });
+
+  describe('yesterday and today together', () => {
+    const [today, yesterday] = [localDay(new Date()), dayBefore(localDay(new Date()))];
+    const stored = { closureId: 'h7', number: 7, businessDay: yesterday, openedAt: new Date(Date.now() - 26 * 3600e3).toISOString(),
+      closedAt: new Date(Date.now() - 24 * 3600e3).toISOString(), periodSalesTotalMinor: 900, counted: { cash: 900 }, tillExpected: { cash: 900 } };
+    /** Answers the read of both days with `answer`; a read of one day finds nothing. */
+    const bothDays = async (answer: () => Response | Promise<Response>) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => String(url).includes(`from=${yesterday}`) ? answer()
+        : new Response(JSON.stringify({ closures: [], more: false }))));
+      await mountClosures();
+      fireEvent.click(screen.getByTestId('closures-period'));
+      const day = (d: string) => screen.queryByTestId(`closures-period-calendar-day-${d}`);
+      if (!day(yesterday)) fireEvent.click(screen.getByTestId('closures-period-calendar-prev'));
+      fireEvent.click(day(yesterday)!);
+      if (!day(today)) fireEvent.click(screen.getByTestId('closures-period-calendar-next'));
+      fireEvent.click(day(today)!);
+      fireEvent.click(screen.getByTestId('closures-period-apply'));
+    };
+    const found = (...closures: object[]) => () => new Response(JSON.stringify({ closures, more: false }));
+    const earlier = (id: string) => screen.queryByTestId(`earlier-closures-${id}`);
+    const noOwnText = () => expect(screen.queryByTestId('closures-empty')).toBeNull();
+
+    it('with none at all says so once, for the period, after Loading…', async () => {
+      openRegister(null);
+      let answer!: (value: Response) => void;
+      await bothDays(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      expect((await screen.findByTestId('earlier-closures-loading')).textContent).toBe('Loading…');
+      expect(earlier('empty')).toBeNull();
+      noOwnText();
+      answer(found()());
+      await screen.findByTestId('earlier-closures-empty');
+      expect(screen.getAllByText(/^No .*closures/).map((text) => text.textContent)).toEqual(['No closures in this period']);
+      expect(earlier('heading')).toBeNull();
+    });
+
+    it('with only a closure from the store lists it without a heading or an empty text', async () => {
+      openRegister(null);
+      await bothDays(found(stored));
+      await screen.findByTestId('earlier-closure-h7');
+      for (const id of ['heading', 'empty']) expect(earlier(id)).toBeNull();
+      noOwnText();
+    });
+
+    it('with a failed read shows the error and Retry, never an empty text', async () => {
+      openRegister(null);
+      await bothDays(() => new Response('{}', { status: 500 }));
+      await screen.findByTestId('earlier-closures-error');
+      expect(earlier('retry')).toBeTruthy();
+      for (const id of ['heading', 'empty']) expect(earlier(id)).toBeNull();
+      noOwnText();
+    });
+
+    it('offline keeps the heading and Unavailable offline, without an empty text', async () => {
+      openRegister(null);
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      await bothDays(found());
+      await waitFor(() => expect(earlier('heading')?.textContent).toBe('Other tills and earlier days'));
+      expect(earlier('offline')?.textContent).toBe('Unavailable offline');
+      expect(earlier('empty')).toBeNull();
+      noOwnText();
+    });
+
+    it('with an own closure or the open session listed has no empty text; Closed without a closure has the period\'s', async () => {
+      await bothDays(found());
+      await waitFor(() => expect(earlier('loading')).toBeNull());
+      expect(screen.getByTestId('closures-open-session')).toBeTruthy();
+      for (const id of ['heading', 'empty']) expect(earlier(id)).toBeNull();
+      noOwnText();
+      fireEvent.click(screen.getByTestId('closures-tab-closed'));
+      expect((await screen.findByTestId('earlier-closures-empty')).textContent).toBe('No closures in this period');
+      noOwnText();
+      await registerCollections(store.orders).closures.insert(closure());
+      await screen.findByTestId('closure-row-c1');
+      for (const id of ['heading', 'empty']) expect(earlier(id)).toBeNull();
+      noOwnText();
+    });
+
+    it.each([
+      ['an own closure of yesterday the store lacks', yesterday, false, 'No closures yet today'],
+      ['the same closure with an applied command', yesterday, true, 'No closures in this period'],
+      ['the same closure before the sent commands are read', yesterday, null, 'No closures in this period'],
+      ['an unsent closure from before the period', dayBefore(yesterday), false, 'No closures in this period'],
+    ])('with %s and an empty answer', async (_, day, applied, text) => {
+      openRegister(null);
+      sent.unread = applied === null;
+      const { closures, commands } = registerCollections(store.orders);
+      await closures.insert(closure({ id: 'c0', business_day: day }));
+      const at = new Date().toISOString();
+      if (applied) await commands.insert({ key: 'closure.submit:c0', registerId: 'register-1', seq: 1, commandId: 'close-c0',
+        type: 'register.closure.submit', version: 1, payload: { closureId: 'c0' }, createdAt: at, updatedAt: at, syncStatus: 'applied' });
+      await bothDays(found());
+      await waitFor(() => expect(earlier('loading')).toBeNull());
+      await waitFor(() => expect(screen.getAllByText(/^No .*closures/).map((line) => line.textContent)).toEqual([text]));
+    });
   });
 
   it('Closed shows only the closures, with Export CSV', async () => {
