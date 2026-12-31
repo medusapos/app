@@ -1,4 +1,5 @@
 import { ConnectorUnauthorizedError, countNoteOf, type ClosureReads, type Correction, type StoreClosure, type TallyConnector } from '@tallyui/core';
+import { limitFetch } from './limited-fetch';
 import { CLOSURE_RECOUNT_PLUGIN_CONTRACT } from './plugin-contract';
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -46,10 +47,12 @@ export function toStoreClosure(detail: unknown): StoreClosure {
 }
 
 export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
+  // Not for the recount: no answer in time doesn't say whether it was recorded.
+  const readFetch = limitFetch(fetchImpl);
   return {
     async get(context, id) {
       try {
-        const response = await fetchImpl(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}`,
+        const response = await readFetch(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}`,
           { headers: context.headers, signal: context.signal });
         if (response.status === 404) return null;
         if (response.status === 401 || response.status === 403) throw new ConnectorUnauthorizedError(loadFailed, response.status);

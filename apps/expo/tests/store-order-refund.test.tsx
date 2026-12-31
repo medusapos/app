@@ -689,7 +689,8 @@ describe("Another till's cash sale is refunded in cash", () => {
     return async () => { land(); await paymentRow('Cash'); };
   };
 
-  it('S1: known as cash, the form has no picker and sends cash', async () => {
+  it.each([[['cash']], [['cash', 'cash']]])('S1: known as cash, the form has no picker and sends cash (%s)', async (methods) => {
+    rows = async () => rowRead(methods);
     await openStoreSheet(kindless);
     await paymentRow('Cash');
     const form = await openModal();

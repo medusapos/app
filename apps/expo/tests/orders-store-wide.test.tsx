@@ -10,7 +10,7 @@ import { orderReference } from '@tallyui/components';
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import { PortalHost } from '@tallyui/primitives';
 import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type OrderFilterField, type ServerCapabilities,
-  type OrderEdit, type StoreOrder, type StoreOrderPage } from '@tallyui/core';
+  type OrderEdit, type StoreOrder, type StoreOrderPage, type SyncContext } from '@tallyui/core';
 import { addPosOrderCollection, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
@@ -75,7 +75,8 @@ vi.mock('@tallyui/components', async (importOriginal) => {
   return { ...actual, TableHead: echo(actual.TableHead), TableCell: echo(actual.TableCell) };
 });
 
-const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+const writeContext = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+const context = { ...writeContext, fetch: expect.any(Function) };
 
 function sale(name: string, syncStatus: PosOrder['syncStatus'], createdAt = '2026-11-24T11:00:00.000Z'): PosOrder {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -1380,8 +1381,30 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(emailReceipt).toHaveBeenCalledTimes(1);
     }
     await settle();
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, mine.serverRefs.orderId, email);
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, mine.serverRefs.orderId, email);
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
+  });
+
+  it('a receipt e-mail the store never answers is still waiting after a minute', async () => {
+    billingFetch.mockImplementation(() => new Promise(() => {}));
+    vi.mocked(emailReceipt as (context: SyncContext) => Promise<void>).mockImplementationOnce(async (context) => {
+      await (context.fetch ?? fetch)('https://store.test/email', { method: 'POST' });
+    });
+    listOrders.mockResolvedValue(page([storeOrder(1, { clientOrderId: 'other-till-sale' })]));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('order-detail-receipt'));
+    await settle();
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await settle();
+    fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    const post = billingFetch.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(post[1]!.signal?.aborted ?? false).toBe(false);
+    expect(screen.getByTestId('receipt-email-sending')).toBeTruthy();
+    expect(screen.queryByTestId('receipt-email-failed')).toBeNull();
   });
 
   it.each(['synced', 'offline'] as const)("another till's order dates its payment and emails its receipt (%s)", async (pullState) => {
@@ -1408,7 +1431,7 @@ describe('Orders lists the whole store (row 10)', () => {
       act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
       await settle();
     }
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(context, 'order_1', 'buyer@example.com');
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, 'order_1', 'buyer@example.com');
     expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });

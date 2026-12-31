@@ -31,6 +31,7 @@ import { useTillName } from '../lib/till-name';
 import { formatOrderDate } from '../lib/format-date';
 import { heldSettings } from '../lib/held-settings';
 import { refundsCollection } from '../lib/order-store';
+import { readFetch } from '../lib/limited-fetch';
 import { useOrderColumns } from '../lib/order-columns';
 import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
@@ -93,6 +94,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
+  // Receipt e-mails and order edits stay on `context`: no answer in time doesn't say whether a write was done.
+  const readContext = useMemo(() => ({ ...context, fetch: readFetch }), [context]);
   const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
@@ -234,7 +237,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // After a refused sign-in the next one's orders are awaited.
   const ordersRead = !store.refused && (store.loaded || store.failure !== null);
   const pickedCustomer = !!filters.customerId && filters.customerId !== GUEST_CUSTOMER.value;
-  const customerSearch = useOrderCustomerSearch(connector, context, store.filterFields.includes('customerId'), networkOnline, onUnauthorized,
+  const customerSearch = useOrderCustomerSearch(connector, readContext, store.filterFields.includes('customerId'), networkOnline, onUnauthorized,
     ordersRead && !local.customer.length && !pickedCustomer, canFilterGuests);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;

@@ -195,6 +195,23 @@ it('lists customers on open without typing when the connector can page', async (
   expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ headers: { Authorization: 'Bearer jwt' } }), '', { limit: 50, page: 1 });
 });
 
+it.each(['', 'ada'])('says after 30 seconds that a store that never answers was not reached (words: "%s")', async (words) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    paging.enabled = true;
+    searchCustomersPage.mockImplementation((context) => context.fetch!('https://store.test/admin/customers')
+      .then(() => ({ customers: [] }), () => { throw new CustomerServiceError('network', 'late'); }));
+    await mount();
+    if (words) fireEvent.change(screen.getByTestId('customer-dropdown-search'), { target: { value: words } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+    expect(screen.queryByText("Couldn't reach the store. Try again.")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByText("Couldn't reach the store. Try again.")).toBeTruthy();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(expect.anything(), words, expect.anything());
+  } finally { vi.useRealTimers(); }
+});
+
 it('pages a browse at the end of the list and stops after a short page', async () => {
   paging.enabled = true;
   const rows = Array.from({ length: 53 }, (_, index) => ({ id: `cus_${index}`, name: `Customer ${index}`, email: `${index}@example.com` }));
