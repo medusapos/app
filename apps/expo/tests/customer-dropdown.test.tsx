@@ -451,7 +451,7 @@ it.each(['nothing', 'only a tax id'])('saving the address sheet with %s changed 
   capabilities.mockResolvedValue({ orderCreate: 99, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
   await openAddress();
   if (changed === 'only a tax id') {
-    fireEvent.click(screen.getByTestId('customer-form-tax-ids-add'));
+    fireEvent.click(await screen.findByTestId('customer-form-tax-ids-add'));
     fireEvent.click(screen.getByTestId('customer-form-tax-ids-0-type'));
     fireEvent.click(await screen.findByTestId('customer-form-tax-ids-0-type-eu_vat'));
     const field = screen.getByTestId('customer-form-tax-ids-0-value');
