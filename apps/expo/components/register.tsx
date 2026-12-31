@@ -363,9 +363,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {/* Keyed by store: the state of one store's register never shows for another's. */}
     {boundRegisterId === null ? <StoreRegisterPicker key={signedIn?.baseUrl} session={signedIn} registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
-    {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
-      openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
-    }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
+    {/* As high as the card, and no higher; on a low screen it shrinks and the card scrolls, as v2's does. */}
+    {showOpenCard ? <ScrollView testID="open-register-scroll" style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+      <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
+        openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
+      }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} />
+    </ScrollView> : null}
     {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} waiting={waiting} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}

@@ -52,6 +52,14 @@ describe("v2's opening keypad (row 09b)", () => {
     expect(region.nextElementSibling).toBe(screen.getByText('Tabs'));
   });
 
+  it('scrolls the card in its own view, no higher than the card, without the closed cart', () => {
+    mount();
+    const scroll = screen.getByTestId('open-register-scroll');
+    expect(scroll.contains(screen.getByTestId('open-register-button'))).toBe(true);
+    expect(scroll.contains(screen.getByTestId('register-closed-cart'))).toBe(false);
+    expect([scroll.style.flexGrow, scroll.style.flexShrink]).toEqual(['0', '1']);
+  });
+
   it('keeps the tabs directly after the cart with an open session', () => {
     mount(true);
     expect(screen.queryByTestId('register-closed-cart')).toBeNull();
