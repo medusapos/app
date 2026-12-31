@@ -29,6 +29,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
+import { useLastClosureFigures } from '../lib/use-last-closure-figures';
 import { useLocalDay, usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadCachedPricing, loadCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -121,6 +122,9 @@ export default function ReportsScreen() {
   const storeName = settings?.storeName ?? '';
   const storeAddress = settings?.location.receiptAddress ?? settings?.location.addressLine;
   const ctx = currency ? closureContext(currency, { name: storeName, address: storeAddress }) : null;
+  // Read only while the strip is on screen, so each return to it reads again.
+  const lastFigures = useLastClosureFigures(session, register.lastClosure,
+    view === 'sales' && inFront && networkOnline && !!ctx && !!boundRegisterId);
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   const account = useFrameAccount();
@@ -179,7 +183,7 @@ export default function ReportsScreen() {
     </View>}
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
-        <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}
+        <RegisterStrip register={register} lastFigures={lastFigures} ctx={ctx} onOpenClosures={showClosures}
           registerName={registerName}
           cashierName={(id) => loadCashierNames(defaultStorage(), session.baseUrl)[id]}
           onOpenLastClosure={lastClosure ? () => {
