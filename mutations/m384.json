@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "c3e2cfcbb5f1644a963f5f3dea9c089534317c90",
+ "tests": [
+  "apps/expo/lib/refund.test.ts",
+  "apps/expo/tests/store-order-refund.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "op-newest",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "payment.id! < oldest.id!",
+   "replace": "payment.id! > oldest.id!"
+  },
+  {
+   "name": "op-old-plugin",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "const ordered = pluginContract >= OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT && ",
+   "replace": "const ordered = "
+  },
+  {
+   "name": "op-limit",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "pluginContract >= OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT",
+   "replace": "pluginContract > OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT"
+  },
+  {
+   "name": "op-some",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "order.payments.every(({ id })",
+   "replace": "order.payments.some(({ id })"
+  },
+  {
+   "name": "op-sorts",
+   "file": "apps/expo/lib/refund.ts",
+   "find": "[order.payments.reduce((oldest, payment) => payment.id! < oldest.id! ? payment : oldest)]",
+   "replace": "[[order.payments.sort((a, b) => a.id! < b.id! ? -1 : 1)][0][0]]"
+  },
+  {
+   "name": "op-dialog",
+   "file": "apps/expo/components/order-refund-flow.tsx",
+   "find": " pluginContract={capabilities?.pluginContract}",
+   "replace": ""
+  },
+  {
+   "name": "op-form",
+   "file": "apps/expo/components/order-refund-flow.tsx",
+   "find": ", pluginContract: capabilities?.pluginContract }",
+   "replace": " }"
+  }
+ ]
+}

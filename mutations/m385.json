@@ -1,0 +1,46 @@
+{
+ "kind": "app",
+ "sha": "c0531160414f12a8547199be64cbbc6949aca0cc",
+ "tests": [
+  "apps/expo/tests/register-outbox.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rs-off",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "if (!authRequired || sending",
+   "replace": "if (Math.random() < 2 || !authRequired || sending"
+  },
+  {
+   "name": "rs-repeat",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": " || flushedToken.current === session.token",
+   "replace": ""
+  },
+  {
+   "name": "rs-waiting",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "if (!authRequired || sending",
+   "replace": "if (sending"
+  },
+  {
+   "name": "rs-busy",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "if (!authRequired || sending ||",
+   "replace": "if (!authRequired ||"
+  },
+  {
+   "name": "rs-unseen",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "[authRequired, sending, session?.token]",
+   "replace": "[authRequired, sending]"
+  },
+  {
+   "name": "rs-first",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "useRef<string>(undefined)",
+   "replace": "useRef<string>(session?.token)"
+  }
+ ]
+}
