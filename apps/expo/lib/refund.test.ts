@@ -297,6 +297,21 @@ describe('own-payment refunds of a same-channel web order (ae13)', () => {
     expect(input.offered && input.originalMethod).toEqual({ title, available: true, only: true });
   });
 
+  // The newer payment is listed first; Medusa's ids sort by when they were made.
+  it.each([
+    ['N1', 41, 'pay_01B', 'pay_01A', 'Stripe'],
+    ['N2, contract 40', 40, 'pay_01B', 'pay_01A', 'Manual payment, Stripe'],
+    ['N2, no contract', undefined, 'pay_01B', 'pay_01A', 'Manual payment, Stripe'],
+    ['N3', 41, undefined, 'pay_01A', 'Manual payment, Stripe'],
+    ['N4', 41, 'pay_01B', '01A', 'Manual payment, Stripe'],
+  ])('%s: contract %s with payments %s and %s names %s', (_, pluginContract, newer, older, title) => {
+    const payments = [{ id: newer, method: 'pp_system_default', amountMinor: 253 }, { id: older, method: 'pp_stripe_stripe', amountMinor: 100 }];
+    const sale = web({ paid: 353, payments: [...payments] });
+    const input = refundFormInput(sale, storeOrderTenders(sale), { ...own, pluginContract });
+    expect(input.offered && input.originalMethod).toEqual({ title, available: true, only: true });
+    expect(sale.payments).toEqual(payments);
+  });
+
   it('keeps every other refusal', () => {
     expect(refundFormInput(web({ paid: 353, refunds: [{ id: 'r1', amountMinor: 100 }] }), card, own)).toEqual({ offered: false, reason: 'lines_unknown' });
     expect(refundFormInput(web({ paid: 360 }), card, own)).toEqual({ offered: false, reason: 'money_drift' });
