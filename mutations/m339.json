@@ -1,0 +1,134 @@
+{
+ "kind": "app",
+ "sha": "46d31dc2e49cbe77675404a4012b70c7dd45a601",
+ "tests": [
+  "apps/expo/tests/use-last-closure-figures.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/last-closure-link.test.tsx",
+  "apps/expo/tests/later-screens.test.tsx",
+  "apps/expo/tests/area-state-reports.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ls-never-read",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "active && lastClosure ? { id: lastClosure.id } : null",
+   "replace": "null"
+  },
+  {
+   "name": "ls-always-read",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "active && lastClosure ? { id: lastClosure.id } : null",
+   "replace": "lastClosure ? { id: lastClosure.id } : null"
+  },
+  {
+   "name": "ls-older-taken",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "current[answerKey] && isOlder(answer, current[answerKey])",
+   "replace": "current[answerKey] && Math.random() > 2"
+  },
+  {
+   "name": "ls-older-same-kept",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": " || (known(answer) === known(kept) && listed(answer) < listed(kept))",
+   "replace": ""
+  },
+  {
+   "name": "ls-older-by-list",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "Math.max(closure.correctionsCount ?? 0, listed(closure))",
+   "replace": "listed(closure)"
+  },
+  {
+   "name": "ls-key-no-cashier",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "JSON.stringify([baseUrl, email, id])",
+   "replace": "JSON.stringify([baseUrl, id])"
+  },
+  {
+   "name": "ls-key-no-store",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "JSON.stringify([baseUrl, email, id])",
+   "replace": "JSON.stringify([email, id])"
+  },
+  {
+   "name": "ls-key-no-closure",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "JSON.stringify([baseUrl, email, id])",
+   "replace": "JSON.stringify([baseUrl, email])"
+  },
+  {
+   "name": "ls-till-estimate",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "stored.expected === stored.tillExpected ? {} : stored",
+   "replace": "stored"
+  },
+  {
+   "name": "ls-no-store-figures",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "stored.expected === stored.tillExpected ? {} : stored",
+   "replace": "{}"
+  },
+  {
+   "name": "ls-count-ignored",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "[lastClosure.corrections_count, stored.correctionsCount]",
+   "replace": "[]"
+  },
+  {
+   "name": "ls-no-corrections",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "settledClosure(filed, corrections)",
+   "replace": "settledClosure(filed, undefined)"
+  },
+  {
+   "name": "ls-row-no-corrections",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "closureTableRow(filed, {}, {}, corrections)",
+   "replace": "closureTableRow(filed, {}, {}, undefined)"
+  },
+  {
+   "name": "ls-row-own",
+   "file": "apps/expo/lib/use-last-closure-figures.ts",
+   "find": "closureTableRow(filed, {}, {}, corrections)",
+   "replace": "closureTableRow(lastClosure, {}, {}, corrections)"
+  },
+  {
+   "name": "ls-chips-own",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "lastClosure: lastFigures ?? lastClosure }",
+   "replace": "lastClosure }"
+  },
+  {
+   "name": "ls-line-own",
+   "file": "apps/expo/components/register-strip.tsx",
+   "find": "lastFigures?.varianceMinor ?? (",
+   "replace": "("
+  },
+  {
+   "name": "ls-view-any",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "view === 'sales' && inFront && networkOnline",
+   "replace": "inFront && networkOnline"
+  },
+  {
+   "name": "ls-behind-too",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "view === 'sales' && inFront && networkOnline",
+   "replace": "view === 'sales' && networkOnline"
+  },
+  {
+   "name": "ls-offline-too",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "view === 'sales' && inFront && networkOnline",
+   "replace": "view === 'sales' && inFront"
+  },
+  {
+   "name": "ls-no-register",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "networkOnline && !!ctx && !!boundRegisterId",
+   "replace": "networkOnline && !!ctx"
+  }
+ ]
+}
