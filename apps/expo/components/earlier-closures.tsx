@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
 import { AppText as Text } from './app-text';
+import type { Correction } from '@tallyui/core';
 import type { Closure, ClosureContext } from '@tallyui/pos';
 import { ClosureHistoryError, dayBefore, fetchClosureHistory, type ClosureHistoryEntry } from '../lib/closure-history';
-import { historyClosure, historyTableRow } from '../lib/reports';
+import { completeCorrections, historyClosure, historyTableRow } from '../lib/reports';
 import type { Session } from '../lib/session';
 import { ClosureTable } from './closure-table';
 
@@ -12,7 +13,7 @@ const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((ro
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
   online = true,
-  hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts,
+  hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts, corrections,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
@@ -20,8 +21,11 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   hideIds?: string[]; quietWhenEmpty?: boolean;
   online?: boolean;
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry, closure?: Closure) => void;
-  onCorrections?: (counts: Record<string, number>) => void;
+  /** Told what the loaded rows, hidden ones too, say about corrections: how many each has, and which. */
+  onCorrections?: (counts: Record<string, number>, corrections: Record<string, Correction[]>) => void;
   correctionCounts?: Record<string, number>;
+  /** The corrections known from elsewhere, such as a recount in the panel. */
+  corrections?: Record<string, Correction[]>;
   from?: string; to?: string; cashierId?: string | null; heading?: string | null; onCashiers?: (ids: string[]) => void;
   /** Told how many rows are loaded, whenever they change (Closures' session count). */
   onCount?: (count: number) => void;
@@ -95,7 +99,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   }, [fetchedRows, JSON.stringify(hideIds)]);
   useLayoutEffect(() => { onMore?.(more); }, [more, onMore]);
   useEffect(() => {
-    onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])));
+    onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])),
+      Object.fromEntries(fetchedRows.flatMap((row) => row.corrections ? [[row.closureId, row.corrections]] : [])));
   }, [fetchedRows, onCorrections]);
   const filtered = online && cashierId !== null;
   useEffect(() => {
@@ -115,8 +120,9 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {online && loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
     <ClosureTable testID="earlier-closures-table" rowTestID={(id) => `earlier-closure-${id}`} ctx={ctx} today={today}
       rows={rows.map((entry) => {
-        const row = historyTableRow(entry, registerName, cashierNames);
         const count = correctionCounts?.[entry.closureId];
+        const row = historyTableRow({ ...entry, corrections: completeCorrections([entry.correctionsCount, count], entry.corrections,
+          corrections?.[entry.closureId]) }, registerName, cashierNames);
         if (count !== undefined) row.correctionsCount = Math.max(row.correctionsCount ?? 0, count);
         return row;
       })}

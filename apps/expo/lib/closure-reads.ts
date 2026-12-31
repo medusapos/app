@@ -6,6 +6,21 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const loadFailed = "Couldn't load this closure.";
 const recountFailed = "Couldn't record the recount.";
 
+/** The corrections of a closure answer, or of a history row. Throws when the store's list can't be read. */
+export function toCorrections(value: unknown): Correction[] {
+  if (!Array.isArray(value)) throw new Error(loadFailed);
+  return value.map((entry) => {
+    if (!record(entry) || typeof entry.type !== 'string'
+      || !['late_sale', 'late_refund', 'late_movement', 'recount'].includes(entry.type)) throw new Error(loadFailed);
+    const { id, type, createdAt, actor, approver = null, reason, figures } = entry;
+    if (!Number.isFinite(id) || typeof createdAt !== 'string'
+      || !record(actor) || typeof actor.id !== 'string' || typeof actor.name !== 'string'
+      || (approver !== null && (!record(approver) || typeof approver.id !== 'string' || typeof approver.name !== 'string'))
+      || typeof reason !== 'string' || !record(figures)) throw new Error(loadFailed);
+    return { id, type, created_at: createdAt, actor, approver, reason, figures } as Correction;
+  });
+}
+
 export function toStoreClosure(detail: unknown): StoreClosure {
   if (!record(detail) || typeof detail.closureId !== 'string' || typeof detail.number !== 'number'
     || typeof detail.registerId !== 'string' || typeof detail.sessionId !== 'string'
@@ -26,19 +41,7 @@ export function toStoreClosure(detail: unknown): StoreClosure {
     const amount = detail[key];
     if (typeof amount === 'number' && Number.isFinite(amount)) closure[key] = amount;
   }
-  if ('corrections' in detail) {
-    if (!Array.isArray(detail.corrections)) throw new Error(loadFailed);
-    closure.corrections = detail.corrections.map((entry) => {
-      if (!record(entry) || typeof entry.type !== 'string'
-        || !['late_sale', 'late_refund', 'late_movement', 'recount'].includes(entry.type)) throw new Error(loadFailed);
-      const { id, type, createdAt, actor, approver = null, reason, figures } = entry;
-      if (!Number.isFinite(id) || typeof createdAt !== 'string'
-        || !record(actor) || typeof actor.id !== 'string' || typeof actor.name !== 'string'
-        || (approver !== null && (!record(approver) || typeof approver.id !== 'string' || typeof approver.name !== 'string'))
-        || typeof reason !== 'string' || !record(figures)) throw new Error(loadFailed);
-      return { id, type, created_at: createdAt, actor, approver, reason, figures } as Correction;
-    });
-  }
+  if ('corrections' in detail) closure.corrections = toCorrections(detail.corrections);
   return closure;
 }
 

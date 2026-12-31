@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { toStoreClosure } from './closure-reads';
 import { ClosureHistoryError, dayBefore, fetchClosureHistory } from './closure-history';
 import { authHeaders } from './pos-connector';
 import { NO_POS_ACCESS_MESSAGE } from './session';
@@ -55,6 +56,27 @@ it('keeps only non-negative safe integer corrections counts', async () => {
   const rows = [0, 2, undefined, -1, 0.5, '2', Number.MAX_SAFE_INTEGER + 1].map((correctionsCount) => ({ ...entry, correctionsCount }));
   const page = await fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => response({ closures: rows, more: false }));
   expect(page.closures).toStrictEqual([{ ...entry, correctionsCount: 0 }, { ...entry, correctionsCount: 2 }, entry, entry, entry, entry, entry]);
+});
+
+const correction = { id: 1, correctionId: 'k1', type: 'recount', createdAt: '2026-11-09T19:00:00.000Z', actor: { id: 'u1', name: 'Ana' },
+  approver: null, reason: 'Again', figures: { counted: { cash: 4500 }, variance: { cash: 0 } } };
+
+it("reads a row's corrections as the closure's own answer does", async () => {
+  const corrections = [correction, { ...correction, id: 2, approver: { id: 'u2', name: 'Ben' }, type: 'late_refund', figures: { expected_delta: { card: 100 } } }];
+  const page = await fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => response({ closures: [{ ...entry, corrections }], more: false }));
+  const base = { created_at: '2026-11-09T19:00:00.000Z', actor: { id: 'u1', name: 'Ana' }, reason: 'Again' };
+  expect(page.closures[0].corrections).toStrictEqual([
+    { ...base, id: 1, type: 'recount', approver: null, figures: { counted: { cash: 4500 }, variance: { cash: 0 } } },
+    { ...base, id: 2, type: 'late_refund', approver: { id: 'u2', name: 'Ben' }, figures: { expected_delta: { card: 100 } } },
+  ]);
+  expect(page.closures[0].corrections).toStrictEqual(toStoreClosure({ ...entry, registerId: 'reg/1', sessionId: 's1', corrections }).corrections);
+});
+
+it('keeps a row whose corrections it cannot read as if none were sent, and the page with it', async () => {
+  const unreadable = [null, 'x', {}, [null], [{ ...correction, type: 'late_tip' }], [correction, { ...correction, figures: null }], [{ ...correction, actor: 'Ana' }]];
+  const rows = [...unreadable.map((corrections) => ({ ...entry, correctionsCount: 1, corrections })), entry];
+  const page = await fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => response({ closures: rows, more: false }));
+  expect(page.closures).toStrictEqual([...unreadable.map(() => ({ ...entry, correctionsCount: 1 })), entry]);
 });
 
 it('maps 401, 403, other statuses, a network error and a bad body to its errors', async () => {

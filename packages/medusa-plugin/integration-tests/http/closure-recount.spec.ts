@@ -316,7 +316,7 @@ medusaIntegrationTestRunner({
         correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
-      expect(info.data.pluginContract).toBe(40)
+      expect(info.data.pluginContract).toBe(41)
     })
 
     it("T13: the register closures list counts each closure's corrections: 0, 1 and 2", async () => {
@@ -329,6 +329,31 @@ medusaIntegrationTestRunner({
       }
       const page = await api.get(`/tally/v1/registers/${registerId}/closures`, { headers: managerHeaders })
       expect(page.data.closures).toMatchObject(expected)
+    })
+
+    it("T14: the register closures list carries each closure's corrections as its own answer does, beside the filed figures", async () => {
+      const registerId = randomUUID(), variance = { cash: -50, external: 0 }, ids: string[] = []
+      for (const count of [0, 1, 2]) {
+        const closureId = await makeClosure(registerId, count + 1)
+        await pg()('tally_register_closure').where({ id: closureId }).update({ expected: JSON.stringify(TILL_EXPECTED), variance: JSON.stringify(variance) })
+        for (let sequence = 1; sequence <= count; sequence++)
+          expect((await recount(closureId, { reason: `Count ${sequence}`, counted: { cash: 950 + sequence * 25, external: 300 } })).status).toBe(200)
+        ids.unshift(closureId)
+      }
+      const list = async () => (await api.get(`/tally/v1/registers/${registerId}/closures`, { headers: managerHeaders })).data.closures
+      const [two, one, none] = await list()
+      expect([two, one, none].map(row => row.closureId)).toEqual(ids)
+      for (const row of [two, one]) expect(row.corrections).toStrictEqual((await getClosure(row.closureId)).data.closure.corrections)
+      expect(two.corrections.map(c => [c.id, c.reason, c.figures.counted.cash])).toEqual([[1, 'Count 1', 975], [2, 'Count 2', 1000]])
+      expect(one.corrections).toHaveLength(1)
+      expect(none).not.toHaveProperty('corrections')
+      for (const row of [two, one, none]) expect(row).toMatchObject({ counted: CLOSE_COUNTED, expected: TILL_EXPECTED, variance })
+      await corrections(two.closureId).where({ sequence: 1 }).update({ deleted_at: new Date() })
+      await corrections(one.closureId).update({ deleted_at: new Date() })
+      const [left, emptied] = await list()
+      expect(left).toStrictEqual({ ...two, correctionsCount: 1, corrections: [two.corrections[1]] })
+      expect(emptied).toMatchObject({ closureId: one.closureId, correctionsCount: 0 })
+      expect(emptied).not.toHaveProperty('corrections')
     })
   },
 })

@@ -10,6 +10,7 @@
 
 ### Added
 
+- **`GET /tally/v1/registers/{id}/closures` lists the corrections of each corrected closure**, as `corrections`, in the same shape as `GET /tally/v1/closures/{id}` (plugin contract 41). The recorded figures don't change, and a closure without corrections has no such field.
 - **The "POS cashier" and "POS manager" roles can read the store's orders** (`order:read`), so the till's Orders area lists every order. Both roles only read orders and draft orders; changing them stays refused. See "Upgrading from 0.9.0".
 - **A login with a POS role can no longer create a draft order, or read an order's list of changes, its line items or its shipping options at Medusa's own addresses**, unless another of its roles grants `order:update`, `order_change:read`, `order_item:read` or `shipping_option:read`. The till uses none of these.
 - **`GET /tally/v1/closures/{id}` lists what the closure doesn't count**, as `unlisted`: sales, refunds and cash movements of its session that aren't in it, that the store never finished, or that belong to another closure (plugin contract 40). It changes no figure.

@@ -1,7 +1,8 @@
+import type { Correction } from '@tallyui/core';
 import type { Closure } from '@tallyui/pos';
 import type { ClosureHistoryEntry } from './closure-history';
 import type { OpenSessionSummary } from './open-session';
-import { closureTableRow, historyClosure, historyTableRow } from './reports';
+import { closureTableRow, historyClosure, historyTableRow, settledFigures, settledHistoryFigures } from './reports';
 
 /** v2's five stat cards above Closures, over exactly the sessions the list shows. */
 export type ClosureStats = {
@@ -23,8 +24,10 @@ function floatOf(closure: Closure): number | null {
   return typeof minor === 'number' && Number.isFinite(minor) ? minor : null;
 }
 
-export function closureStats({ open, closures, earlier, local }: { open: OpenSessionSummary | null; closures: Closure[];
-  earlier: ClosureHistoryEntry[]; local: Closure[] }): ClosureStats {
+export function closureStats({ open, closures, earlier, local, ownCorrections }: { open: OpenSessionSummary | null; closures: Closure[];
+  earlier: ClosureHistoryEntry[]; local: Closure[];
+  /** The corrections the store sent for one of `closures`. */
+  ownCorrections?: (row: Closure) => Correction[] | undefined }): ClosureStats {
   const stats: ClosureStats = { sessions: 0, open: 0, closed: 0, floatsMinor: 0, floatsKnown: 0, activityMinor: 0,
     activityKnown: 0, countedMinor: 0, counts: 0, varianceMinor: 0, short: 0, over: 0, exact: 0 };
   const add = (float: number | null, expectedCash: number | null, countedMinor: number | null, varianceMinor: number | null) => {
@@ -39,16 +42,17 @@ export function closureStats({ open, closures, earlier, local }: { open: OpenSes
   };
   if (open) { stats.open += 1; add(open.floatMinor, open.expectedCashMinor, null, null); }
   for (const row of closures) {
-    const { countedMinor, varianceMinor } = closureTableRow(row, {});
+    const corrections = ownCorrections?.(row);
+    const { countedMinor, varianceMinor } = closureTableRow(row, {}, {}, corrections);
     stats.closed += 1;
-    add(floatOf(row), row.expected.cash ?? 0, countedMinor, varianceMinor);
+    add(floatOf(row), (settledFigures(row, corrections) ?? row).expected.cash ?? 0, countedMinor, varianceMinor);
   }
   for (const entry of earlier) {
     const own = historyClosure(entry, local);
     const { countedMinor, varianceMinor } = historyTableRow(entry, '', {});
     stats.closed += 1;
     const float = (own?.frozen ? floatOf(own.closure) : null) ?? entry.openingFloatMinor ?? null;
-    const expected = entry.expected ?? entry.tillExpected;
+    const expected = settledHistoryFigures(entry)?.expected ?? entry.expected ?? entry.tillExpected;
     add(float, expected ? expected.cash ?? 0 : null, countedMinor, varianceMinor);
   }
   return stats;

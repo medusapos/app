@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'reac
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
 import { Card, ChevronLeftIcon, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
-import type { SyncContext } from '@tallyui/core';
+import type { Correction, StoreClosure, SyncContext } from '@tallyui/core';
 import { exportCsv, presetRange, selectClosureRows, useClosureRecount, useStoreClosure, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
 import { AreaAccountButton, useFrameMenu } from './app-frame';
 import { ClosureFiltersBar, ClosureRegisterSelect } from './closure-filters';
@@ -28,7 +28,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closedByName, closureCashierOptions, closureDays, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, completeCorrections, csvLabel, downloadCsv, historyCsvClosure, historyTableRow, newerCorrections, settledClosure, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 // lucide download
@@ -37,6 +37,7 @@ const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" />
 
 // Below this height (a phone on its side) the standing header would leave no room for the list, so both scroll together.
 const STANDING_HEADER_MIN_HEIGHT = 480;
+const correctionCountOf = (closure?: StoreClosure | null) => closure?.correctionsCount ?? closure?.corrections?.length;
 
 /** v2's Closures view, opened from the Reports strip's ›: back arrow and store · register, the filter row, the list. */
 export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack, closureId, onClearClosure }: {
@@ -55,18 +56,21 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [sheetOpen, setSheetOpen] = useState(false);
   const state = useStoreClosure(connector, context, panelTarget ? { id: panelTarget.id } : null);
   const [correctionCounts, setCorrectionCounts] = useState<Record<string, number>>({});
-  const mergeCorrections = useCallback((counts: Record<string, number>) => {
+  const [corrections, setCorrections] = useState<Record<string, Correction[]>>({});
+  // A later answer that knows fewer corrections never takes one away.
+  const mergeCorrections = useCallback((counts: Record<string, number>, lists: Record<string, Correction[]>) => {
     setCorrectionCounts((current) => {
       const merged = { ...current };
       for (const [id, count] of Object.entries(counts)) merged[id] = Math.max(current[id] ?? 0, count);
       return merged;
     });
+    setCorrections((current) => ({ ...current,
+      ...Object.fromEntries(Object.entries(lists).map(([id, list]) => [id, newerCorrections(current[id], list)])) }));
   }, []);
-  useEffect(() => {
-    const closure = state.closure;
-    const count = closure?.correctionsCount ?? closure?.corrections?.length;
-    if (closure && count !== undefined) mergeCorrections({ [closure.id]: count });
-  }, [state.closure, mergeCorrections]);
+  const mergeClosure = useCallback((closure: StoreClosure | null, count = correctionCountOf(closure)) => {
+    if (closure && count !== undefined) mergeCorrections({ [closure.id]: count }, closure.corrections ? { [closure.id]: closure.corrections } : {});
+  }, [mergeCorrections]);
+  useEffect(() => mergeClosure(state.closure), [state.closure, mergeClosure]);
   const [localRows, setClosures] = useState<Closure[] | null>(null);
   const closures = localRows ?? [];
   const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
@@ -156,12 +160,17 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
   const listedOwn = tab === 'open' || !showsToday ? [] : shownRows;
-  const listedEarlier = showsEarlier ? earlierRows : [];
+  const listedEarlier = showsEarlier ? earlierRows.map((row) => ({ ...row, corrections: completeCorrections(
+    [row.correctionsCount, correctionCounts[row.closureId]], row.corrections, corrections[row.closureId]) })) : [];
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
-    closures: listedOwn, earlier: listedEarlier, local: closures });
+    closures: listedOwn, earlier: listedEarlier, local: closures, ownCorrections });
+  function ownCorrections(row: Closure) {
+    const storeId = storeIdOf(row) ?? '';
+    return completeCorrections([row.corrections_count, correctionCounts[storeId]], corrections[storeId]);
+  }
   function ownTableRow(row: Closure) {
-    const tableRow = closureTableRow(row, registerNames, cashierNames);
+    const tableRow = closureTableRow(row, registerNames, cashierNames, ownCorrections(row));
     const storeId = storeIdOf(row);
     if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
     else tableRow.unsynced = true;
@@ -171,7 +180,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const earlierLine = (row: ClosureHistoryEntry) => closurePanelLine(historyTableRow(row, earlierRegisterName, cashierNames), storeName, ctx);
   // Export CSV writes the listed closures in the order the tables draw them, which group the store's rows by day.
   const exportRows: Closure[] = [
-    ...listedOwn.map((row) => ({ ...row, corrections_count: ownTableRow(row).correctionsCount })),
+    ...listedOwn.map((row) => ({ ...settledClosure(row, ownCorrections(row)), corrections_count: ownTableRow(row).correctionsCount })),
     ...closureDays(listedEarlier.map((entry) => historyTableRow(entry, earlierRegisterName, cashierNames)))
       .flatMap((day) => day.rows).flatMap(({ id, correctionsCount }) => {
         const row = historyCsvClosure(listedEarlier.find((entry) => entry.closureId === id)!, closures, earlierRegisterName, cashierNames);
@@ -239,7 +248,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
         scope: earlierLine(row) }) : undefined}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore}
-      onCorrections={mergeCorrections} correctionCounts={correctionCounts}
+      onCorrections={mergeCorrections} correctionCounts={correctionCounts} corrections={corrections}
       onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
         setPanelTarget({ id, closure, scope: earlierLine(row) });
@@ -271,7 +280,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onRecount={recount ? () => setSheetOpen(true) : undefined}
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
-      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={() => state.refetch()}
+      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={(saved) => {
+        if (saved?.corrections?.length) mergeClosure(saved);
+        else mergeClosure(state.closure, Math.max(correctionCountOf(saved) ?? 0, (correctionCountOf(state.closure) ?? 0) + 1)); // Recorded, but not readable.
+        return state.refetch();
+      }}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
     {opened ? <ClosureSheet currency={currency} onDone={() => { setOpened(null); onClearClosure?.(); }}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
