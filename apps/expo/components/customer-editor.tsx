@@ -5,7 +5,7 @@ import { Button, Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, Combob
 import { STANDALONE_FIELD } from './standalone-field';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress } from '@tallyui/core';
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
-  BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
+  BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_LOAD_FORBIDDEN, BILLING_NOT_SAVED, BILLING_SAVE_FORBIDDEN, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { EMAIL_SHAPE } from '../lib/email-shape';
 import { foldText as fold } from '../lib/search-words';
@@ -13,6 +13,8 @@ import { useNetworkOnline } from '../lib/use-network-online';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
+/** TallyUI's own words for a refused customer search (`customers.error_forbidden`). */
+export const CUSTOMER_SAVE_FORBIDDEN = "Your account isn't allowed to do this on this store. Ask the store owner.";
 export const CUSTOMER_EMAIL_TAKEN = 'A customer with this email already exists. Find them with the customer search.';
 
 /** Medusa's duplicate message: dev/medusa-store/node_modules/@medusajs/utils/dist/dal/mikro-orm/db-error-mapper.js:20-28. */
@@ -20,6 +22,9 @@ export function isCustomerEmailTaken(error: unknown): boolean {
   return error instanceof CustomerServiceError && error.code === 'invalid'
     && /^Customer with email: .+ already exists\.$/.test(error.message);
 }
+
+/** A 403: the session is good, but the account's role doesn't allow it, so trying again can't work. */
+const isForbidden = (error: unknown) => error instanceof ConnectorUnauthorizedError && error.code === 'forbidden';
 
 type Addresses = { billing?: CustomerAddress; shipping?: CustomerAddress };
 /** Shipping starts as "Same as billing" when there is none stored or its six fields match billing's. */
@@ -106,7 +111,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       setBillingStatus('ready');
     }, (error) => {
       if (!live) return;
-      setBillingStatus('failed');
+      setBillingStatus(isForbidden(error) ? 'forbidden' : 'failed');
       addressesRefused.current = error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized';
       if (addressesRefused.current) onUnauthorized();
     });
@@ -141,9 +146,10 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       await save(values, billingWrite ? billingValue : undefined, shipping);
     } catch (error) {
       if (error instanceof BillingNotSavedError) {
-        setMessage(BILLING_NOT_SAVED);
+        setMessage(isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
         if (error.cause instanceof ConnectorUnauthorizedError && error.cause.code === 'unauthorized') onUnauthorized();
       } else if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      else if (isForbidden(error)) setMessage(CUSTOMER_SAVE_FORBIDDEN);
       else if (isCustomerEmailTaken(error)) setEmailError(CUSTOMER_EMAIL_TAKEN);
       else if (error instanceof CustomerServiceError && error.code === 'invalid') setMessage(error.message);
       else if (error instanceof CustomerServiceError && error.code === 'network') setMessage(NETWORK_ERROR_TEXT);
@@ -152,7 +158,8 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       setSaving(false);
     }
   }
-  const addressError = billingStatus === 'failed' && <>
+  const addressError = billingStatus === 'forbidden' ? <Text role="alert" className="text-sm text-muted-foreground">{BILLING_LOAD_FORBIDDEN}</Text>
+    : billingStatus === 'failed' && <>
     <Text role="alert" className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>
     <Button variant="outline" className="self-start" testID="customer-addresses-retry" onPress={() => setAddressAttempt(addressAttempt + 1)}>
       <Text>Retry</Text>
