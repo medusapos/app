@@ -217,9 +217,10 @@ const Row = ({ label, value, testID, wrapLabel }: { label: string; value: ReactN
  * The last closure's Z figures (ADR 0018), only ever from the frozen `Closure` row through TallyUI's
  * `buildClosureDocument`, never recomputed from sales or movements. Reached from "Register ›" while no session is open.
  */
-export function LastClosureSheet({ register, currency, store, open, onOpenChange, notice }: {
+export function LastClosureSheet({ register, currency, store, open, onOpenChange, notice, waiting }: {
   register: Register; currency: string; store: { name: string; address?: string }; open: boolean; onOpenChange: (open: boolean) => void;
   notice?: ReactNode;
+  waiting?: string;
 }) {
   const { height } = useWindowDimensions();
   const closure = register.lastClosure;
@@ -263,6 +264,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
       <DialogTitle>{`Last closure · Closure #${fiscal.receipt_number}`}</DialogTitle>
       <ScrollView className="flex-1" contentContainerClassName="gap-1">
         {notice}
+        {waiting ? <Text testID="last-closure-waiting" accessibilityRole="alert" className="text-warning">{waiting}</Text> : null}
         <Row label="Opened" value={z.opened_at.datetime} testID="last-closure-opened" />
         <Row label="Closed" value={z.closed_at.datetime} testID="last-closure-closed" />
         <Row label="Sales" value={z.period_sales_total_display} testID="last-closure-sales" />
