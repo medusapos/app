@@ -292,11 +292,14 @@ it.each([
   expect(cashAtClose() - cashBefore).toBeCloseTo(1.25);
   expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?'))).toHaveLength(1);
 
-  fireEvent.click(screen.getByTestId('closures-export'));
-  const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
-  const inFile = lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected');
-  expect(inFile.map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])))
-    .toEqual([['10.00', '11.25', '1.25 over']]);
+  // The button gets the new figures just after the row shows them.
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('closures-export'));
+    const [head, ...lines] = vi.mocked(downloadCsv).mock.lastCall![1].split('\r\n').map((line) => line.slice(1, -1).split('","'));
+    const inFile = lines.filter((cells) => cells[head.indexOf('Status')] === 'Corrected');
+    expect(inFile.map((cells) => ['Expected (cash)', 'Counted (cash)', 'Variance (cash)'].map((name) => cells[head.indexOf(name)])))
+      .toEqual([['10.00', '11.25', '1.25 over']]);
+  });
   fireEvent.click(screen.getByTestId('closure-panel-print'));
   expect(vi.mocked(printClosure).mock.lastCall![0]).toMatchObject({ id: localId, expected: { cash: 1000 }, counted: { cash: 1000 }, variance: { cash: 0 } });
   expect(await filed()).toEqual(before);
