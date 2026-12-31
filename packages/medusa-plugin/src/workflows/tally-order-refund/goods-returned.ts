@@ -13,14 +13,15 @@ const CLOCK_SKEW_MINUTES = 5
 /** An order edit or a cancelled fulfilment (medusapos/app#1987): it holds no countable units, so it always asks a manager. */
 const uncounted = (r: { status: string }) => r.status === 'edit' || r.status === 'fulfillment'
 
+const CAME_BACK = ', only for the units that came back and any shipping or adjustment in it' // Some units may be back and some not (#2211).
 /** What to do about units that never came back, or the `rest`. `end` takes only a plain refund that Medusa Admin already paid. */
 export const settleInAdmin = (row: RefundRow, commandId: string, check = '', rest = false) => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
-  ? `${check}settle ${rest ? 'the rest' : 'this refund'} in Medusa Admin, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
-  : `leave this refund parked and settle ${rest ? 'the rest' : 'it'} in Medusa Admin.`
+  ? `${check}settle ${rest ? 'the rest in Medusa Admin' : `this refund in Medusa Admin${CAME_BACK}`}, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
+  : `leave this refund parked and settle ${rest ? 'the rest in Medusa Admin' : `it in Medusa Admin${CAME_BACK}`}.`
 export const CHECK_PAID = 'check that the customer was not already paid, '
 export const moneyStarted = (row: RefundRow) => row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId)
 /** `restIncludes` follows the advice to settle "the rest", `REQUESTED_ONLY` one that looks for a return holding the goods: once per message. */
-export const restIncludes = (row: RefundRow) => moneyStarted(row) ? '' : " The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money already given back for it. If other goods were given instead of those units, or a fee was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing."
+export const restIncludes = (row: RefundRow) => moneyStarted(row) ? '' : " The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money or store credit already given back for it. If other goods were given instead of those units, or a fee or delivery charge was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing."
 export const REQUESTED_ONLY = 'A return that is only requested puts its units into stock when it is received.'
 export const ownReturns = (ids: string[]) => ids.length ? ` (${ids.join(' and ')})` : ''
 
@@ -169,7 +170,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       }
       if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.${
-        r.deleted ? ` If the rest did not come back, ${settleInAdmin(row, commandId)}` : ''}`)
+        r.deleted ? ` If the rest did not come back, ${settleInAdmin(row, commandId, CHECK_PAID)}` : ''}`)
       for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
       // Node's clock, which also writes Medusa's receipts: receiptsLeft compares the two times.
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: new Date(), updated_at: trx.fn.now() })

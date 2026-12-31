@@ -40,6 +40,8 @@ jobs:
           package-manager-cache: false
       - run: python3 -m unittest scripts/test_assert_no_premium_side_effects.py scripts/test_mutations.py -v
         working-directory: app
+      - run: bash scripts/check-web-bundle.test.sh
+        working-directory: app
       - run: bash scripts/pnpm-install-filtered.sh --frozen-lockfile
         working-directory: app
         env:

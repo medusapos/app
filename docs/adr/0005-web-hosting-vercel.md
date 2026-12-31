@@ -27,6 +27,10 @@ from the CLI, and a long-lived token in Actions is one more secret to rotate.
   that the root `pnpm.overrides` expect, then runs
   `pnpm install --frozen-lockfile`. The build runs `expo export` and then
   `scripts/check-web-bundle.sh`, so a leaked secret fails the deployment.
+  `expo export` can give two builds one script name with different content,
+  which the year-long cache header below does not allow, so right after it
+  `apps/expo/scripts/export-web.mjs` names every script after its final
+  content, and the bundle check fails when a name and its content differ.
 - **Node.js version:** `engines.node` in `apps/expo/package.json` (22.x).
   Vercel reads it from the project's root directory and every CI job reads it
   through `setup-node`'s `node-version-file`.

@@ -6,11 +6,14 @@ import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui
 import type { RegisterContextValue } from '../lib/register-context';
 import { registerStripClosedFigures, registerStripEquation } from '../lib/register-strip';
 import { closedByName, closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/reports';
+import type { LastClosureFigures } from '../lib/use-last-closure-figures';
 import { RegisterPanelSheet } from './register';
 
 
-export function RegisterStrip({ register, registerName, cashierName, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
+export function RegisterStrip({ register, lastFigures, registerName, cashierName, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
   register: RegisterContextValue['register']; ctx: ClosureContext; action?: ReactNode;
+  /** The store's figures for `register.lastClosure`, corrections included; without them the strip shows the till's own. */
+  lastFigures?: LastClosureFigures | null;
   // WCPOS v2's reports/till-strip.tsx names the bound register and the session opener.
   registerName?: string | null;
   cashierName?: (id: string) => string | undefined;
@@ -26,7 +29,7 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
   const open = session?.status === 'open';
   const active = open || session?.status === 'counting';
   const equation = active && terms && blind !== true ? registerStripEquation(terms, register.movements) : null;
-  const closed = registerStripClosedFigures({ active, blind, lastClosure });
+  const closed = registerStripClosedFigures({ active, blind, lastClosure: lastFigures ?? lastClosure });
   const voids = terms?.voids ?? 0;
   const note = equation && terms ? [
     terms.noSales > 0 ? `${terms.noSales} ${terms.noSales === 1 ? 'no-sale' : 'no-sales'}` : '',
@@ -39,7 +42,7 @@ export function RegisterStrip({ register, registerName, cashierName, ctx, action
   const statusDetail = openedAt && session
     ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${cashierName?.(session.opened_by) ?? session.opened_by}` : ''}`
     : closedAt ? `Closed ${closedAt.time} · ${closedBy ?? 'Cashier'}` : null;
-  const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
+  const variance = lastFigures?.varianceMinor ?? (lastClosure ? closureVarianceMinor(lastClosure) : 0);
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
   const status = <View className="min-w-0 flex-row flex-wrap items-center gap-2">
     <Text testID="register-strip-name" className="font-semibold text-foreground">{registerName || 'Register'}</Text>

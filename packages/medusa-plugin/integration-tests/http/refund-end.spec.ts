@@ -9,7 +9,7 @@ jest.setTimeout(240000)
 FeatureFlag.setFlag('rbac', true)
 
 const TILL_MESSAGE = 'A manager ended this refund in the store. Nothing was paid or returned for it. If the customer is still owed money, start a new refund.'
-const REST = "The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money already given back for it. If other goods were given instead of those units, or a fee was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing."
+const REST = "The rest includes this refund's amount for the units that came back and any shipping or adjustment in it. Take off any money or store credit already given back for it. If other goods were given instead of those units, or a fee or delivery charge was added to the order, take off what they cost too, less any extra money the customer paid for them. If nothing is left, pay nothing."
 const REQUESTED = 'A return that is only requested puts its units into stock when it is received.'
 const WHO = 'Sam', WHY = 'covered by another refund'
 
