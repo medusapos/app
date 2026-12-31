@@ -810,4 +810,18 @@ describe("Another till's cash sale is refunded in cash", () => {
     await openStoreSheet(web);
     expect((await screen.findByTestId('order-refund-destination')).textContent).toBe('To Stripe');
   });
+
+  it('N5: a web order with two payments names the oldest in the form and in the resumed dialog', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { ...OWN_PAYMENT, pluginContract: 41 } };
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    await openStoreSheet({ ...web, payments: [{ id: 'pay_01B', method: 'pp_system_default', amountMinor: 900 },
+      { id: 'pay_01A', method: 'pp_stripe_stripe', amountMinor: 300 }] });
+    const form = await openModal();
+    expect(form.getByTestId('refund-destination-only').textContent).toBe('Refund to Stripe');
+    plus(form, 'line_1');
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+    await submit(form);
+    expect((await screen.findByTestId('order-refund-destination')).textContent).toBe('To Stripe');
+    expect(sent().payload).toMatchObject({ totalMinor: 1200, destination: 'original_method' });
+  });
 });
