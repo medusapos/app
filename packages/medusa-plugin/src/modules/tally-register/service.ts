@@ -35,6 +35,9 @@ const COUNTER_STATE = `select ${COUNTERS} as counters from tally_register r wher
 const SESSION_STATE = `select json_build_object('id', s.id, 'status', s.status) as session,
   ${COUNTERS} as counters from tally_register_session s join tally_register r on r.id = s.register_id where s.id = ?`
 
+// The columns of a StoredClosureCorrection.
+const CORRECTION_COLUMNS = `sequence, correction_id, type, actor_id, actor_name, approver_id, approver_name, reason, figures,
+  created_at`
 // A stored closure with its session's opening fields, as one json object (StoredClosure).
 const CLOSURE_JSON = `json_build_object(
       'id', c.id, 'session_id', c.session_id, 'register_id', c.register_id, 'number', c.number,
@@ -432,7 +435,7 @@ export default class TallyRegisterModuleService extends MedusaService({
 
   @InjectManager()
   async closureHistory(registerId: string, page: { limit: number; before?: number; from?: string; to?: string; cashier?: string },
-    @MedusaContext() sharedContext: Context = {}): Promise<{ closures: (StoredClosure & { corrections_count: number })[]; more: boolean } | null> {
+    @MedusaContext() sharedContext: Context = {}): Promise<{ closures: (StoredClosure & { corrections_count: number; corrections?: StoredClosureCorrection[] })[]; more: boolean } | null> {
     const em = sharedContext.manager as EntityManager
     const [register] = await em.execute('select id from tally_register where id = ?', [registerId])
     if (!register) return null
@@ -447,7 +450,17 @@ export default class TallyRegisterModuleService extends MedusaService({
       (select count(*)::int from tally_register_closure_correction where closure_id = c.id and deleted_at is null) as corrections_count
       from tally_register_closure c left join tally_register_session s on s.id = c.session_id
       where ${clauses.join(' and ')} order by c.number desc limit ?`, [...bindings, limit + 1])
-    return { closures: rows.slice(0, limit).map(({ closure, corrections_count }) => ({ ...closure, corrections_count })), more: rows.length > limit }
+    const closures = rows.slice(0, limit).map(({ closure, corrections_count }) => ({ ...closure, corrections_count }))
+    const corrected = closures.filter(closure => closure.corrections_count > 0).map(closure => closure.id)
+    if (!corrected.length) return { closures, more: rows.length > limit }
+    const corrections = await em.execute<(StoredClosureCorrection & { closure_id: string })[]>(`select closure_id, ${CORRECTION_COLUMNS}
+      from tally_register_closure_correction where closure_id in (${corrected.map(() => '?').join(', ')}) and deleted_at is null
+      order by sequence`, corrected)
+    return { closures: closures.map(closure => {
+      const own = corrections.filter(correction => correction.closure_id === closure.id)
+      // Counted from the same read, so the two agree when a recount lands between the queries.
+      return own.length ? { ...closure, corrections_count: own.length, corrections: own } : closure
+    }), more: rows.length > limit }
   }
 
   @InjectManager()
@@ -457,8 +470,7 @@ export default class TallyRegisterModuleService extends MedusaService({
       const [row] = await em.execute<{ closure: StoredClosure }[]>(`select ${CLOSURE_JSON} as closure from tally_register_closure c
         left join tally_register_session s on s.id = c.session_id where c.id = ? and c.deleted_at is null`, [id])
       if (!row) return null
-      const corrections = await em.execute<StoredClosureCorrection[]>(`select sequence, correction_id, type, actor_id, actor_name,
-        approver_id, approver_name, reason, figures, created_at from tally_register_closure_correction
+      const corrections = await em.execute<StoredClosureCorrection[]>(`select ${CORRECTION_COLUMNS} from tally_register_closure_correction
         where closure_id = ? and deleted_at is null order by sequence`, [id])
       return { ...row.closure, corrections }
     })

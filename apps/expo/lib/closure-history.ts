@@ -1,3 +1,5 @@
+import type { Correction } from '@tallyui/core';
+import { toCorrections } from './closure-reads';
 import { authHeaders } from './pos-connector';
 import { NO_POS_ACCESS_MESSAGE, type Session } from './session';
 
@@ -5,6 +7,7 @@ import { NO_POS_ACCESS_MESSAGE, type Session } from './session';
 export const CLOSURE_HISTORY_PAGE = 20;
 export type ClosureHistoryEntry = {
   correctionsCount?: number;
+  corrections?: Correction[];
   closureId: string; number: number; businessDay?: string; openedAt: string; closedAt: string; periodSalesTotalMinor: number;
   registerId?: string; closedBy?: string; counted?: Record<string, number>; tillExpected?: Record<string, number>;
   expected?: Record<string, number>; variance?: Record<string, number>;
@@ -55,6 +58,9 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
       const value = row[key];
       if (value !== null && typeof value === 'object' && !Array.isArray(value)
         && Object.values(value).every((amount) => typeof amount === 'number' && Number.isFinite(amount))) entry[key] = value;
+    }
+    if ('corrections' in row) {
+      try { entry.corrections = toCorrections(row.corrections); } catch { /* Unreadable: as if the store sent none. */ }
     }
     return entry;
   });
