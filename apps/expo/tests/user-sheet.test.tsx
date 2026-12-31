@@ -34,7 +34,7 @@ vi.mock('../lib/closure-print', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/closure-print')>(), printHandoverSlip: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
-vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: () => null }));
 vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
 }));
