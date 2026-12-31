@@ -425,6 +425,37 @@ it.each([
   expect(reads()).toEqual([target]);
 });
 
+it.each([1280, 390])('at %i wide says above Sync that changes need a connection, only while offline', async (width) => {
+  setWindowWidth(width, 844);
+  const { catalogue } = keeping();
+  const synced = { ...catalogue, sync: vi.fn() };
+  mount(synced);
+  const sheet = await openSheet('product-open-v1');
+  expect(sheet.queryByTestId('product-sheet-offline')).toBeNull();
+  act(() => publishCatalogue({ ...synced, pullState: 'offline' }));
+  const line = sheet.getByTestId('product-sheet-offline');
+  expect(line.textContent).toBe('Changes need a connection.');
+  expect(line.compareDocumentPosition(sheet.getByTestId('product-sheet-sync'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  act(() => publishCatalogue({ ...catalogue, pullState: 'offline' }));
+  expect(sheet.queryByTestId('product-sheet-sync')).toBeNull();
+  expect(sheet.getByTestId('product-sheet-offline')).toBeTruthy();
+  act(() => publishCatalogue(synced));
+  expect(sheet.queryByTestId('product-sheet-offline')).toBeNull();
+});
+
+it.each([
+  ['a login without rights', 'product-open-v1', { editProducts: 'denied', editVariants: 'denied', editProductDetails: 'denied' }, {}, false],
+  ['a store without an edit adapter', 'product-open-v1', {}, { productEdit: undefined }, false],
+  ['a product with several variants and an editable name', 'product-open-p4', {}, {}, true],
+  ['a product with several variants and only prices to edit', 'product-open-p4', { editVariants: 'denied', editProductDetails: 'denied' }, {}, false],
+] as const)('offline, the sheet of %s: %s, %o', async (_, open, rights, over, shown) => {
+  const { catalogue } = keeping(rights);
+  mount({ ...catalogue, ...over, sync: vi.fn(), pullState: 'offline' });
+  const sheet = await openSheet(open);
+  expect(sheet.getByTestId('product-sheet-sync')).toBeTruthy();
+  expect(!!sheet.queryByTestId('product-sheet-offline')).toBe(shown);
+});
+
 it('leaves price and SKU editable when the product cannot be read, and reads it again once its notice is dismissed', async () => {
   const { productEdit, catalogue, reads } = keeping();
   const read = productEdit.read.getMockImplementation()!;

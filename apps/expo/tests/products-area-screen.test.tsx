@@ -145,6 +145,15 @@ const typeInCell = async (cell: HTMLElement, text: string) => {
     if (screen.queryByTestId(button)) press(button); else pressKey(key);
   }
 };
+const escapeCell = (cell: HTMLElement) => act(async () => {
+  if (cells.keypad) pressKey('Escape'); else fireEvent.keyDown(cell, { key: 'Escape' });
+  cells.open = false;
+});
+/** Takes the connection away or gives it back, as the device's network or as a catalogue out of reach. */
+const connect = (online: boolean, catalogue: CatalogueSnapshot, source = 'network') => act(async () => {
+  vi.mocked(useNetworkOnline).mockReturnValue(online || source !== 'network');
+  publishCatalogue({ ...catalogue, pullState: online || source === 'network' ? 'synced' : 'offline' });
+});
 const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
 const inStock = () => screen.getByTestId('filter-chip-group-stock');
 const pickStock = (status: 'in_stock' | 'out_of_stock' | 'backorder') => {
@@ -4144,6 +4153,52 @@ describe.each(['keypad', 'input'])('the Regular price edit, %s', (way) => {
     expect(input.value).toBe('€10.00');
   });
 
+  it('offline: an open price stays with its text, and is plain once it is closed', async () => {
+    const { productEdit, catalogue } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    if (!keypad) await act(async () => { input.focus(); }); // Escape blurs only a field that has the focus.
+    await typeInCell(input, '4.25');
+    await connect(false, catalogue);
+    expect(screen.getByTestId('product-edit-basePrice-v1')).toBe(input);
+    expect(keypad ? screen.getByTestId('product-edit-basePrice-v1-value').textContent : input.value).toBe('4.25');
+    await escapeCell(input);
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('product-regular-price-v1').textContent).toBe('€10.00');
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unconfirmed', 'The store did not confirm the change. Check it in the store before trying again.'],
+    ['refused', 'This store does not let you edit products.'],
+  ])('offline: a price being saved stays, and its %s change is readable', async (outcome, message) => {
+    const { productEdit, catalogue } = setUp();
+    let settle!: () => void;
+    productEdit.update.mockImplementation(() => new Promise((resolve, reject) => {
+      settle = () => outcome === 'refused' ? resolve({ status: 'refused', code: 'forbidden' }) : reject(new Error('Connection lost'));
+    }));
+    await mountRead();
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, '12.50');
+    await connect(false, catalogue);
+    expect(screen.getByTestId('product-edit-basePrice-v1')).toBe(input);
+    expect(input.value).toBe('12.50');
+    await act(async () => { settle(); });
+    const notice = screen.getByTestId('product-edit-notice-v1');
+    expect(notice.textContent).toContain(message);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('product-regular-price-v1')).toBeTruthy();
+  });
+
+  it('offline: a denied login keeps its cell with the tooltip', async () => {
+    const { catalogue } = setUp({ editProducts: false, contract: 19 });
+    await mountRead();
+    await connect(false, catalogue);
+    fireEvent.focus(screen.getByTestId('product-regular-price-v1').parentElement!);
+    expect(screen.getByRole('tooltip').textContent).toContain("You don't have permission to edit products.");
+  });
+
   it('U6: abc and a blur shows the error line and writes nothing', async () => {
     const { productEdit } = setUp();
     await mountRead();
@@ -4791,6 +4846,58 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       await act(async () => { fireEvent.click(cell); });
       expect(screen.queryByTestId(`${id}-dialog`)).toBeNull();
     });
+  });
+
+  it.each(['network', 'catalogue'])('offline (%s): prices and counts are plain, read nothing, and are fields again after', async (source) => {
+    setWindowWidth(1280, 800);
+    const { catalogue, productEdit, fetchMock } = setUp();
+    await mountRead();
+    const fields = () => document.querySelectorAll('[data-testid^="product-edit-basePrice-"], [data-testid^="product-edit-stockOnHand-"]').length;
+    await findCell('product-edit-stockOnHand-v1');
+    const online = fields();
+    const note = screen.getByTestId('products-admin-note').textContent;
+    await connect(false, catalogue, source);
+    expect(fields()).toBe(0);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+    const requests = fetchMock.mock.calls.length;
+    for (const [id, text] of [['product-regular-price-v1', '€10.00'], ['product-stock-v1', '5']]) {
+      expect(screen.getByTestId(id).textContent).toBe(text);
+      await act(async () => { press(id); fireEvent.focus(screen.getByTestId(id)); });
+    }
+    expect(fields()).toBe(0);
+    expect(productEdit.read).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls).toHaveLength(requests);
+    await connect(true, catalogue, source);
+    expect(fields()).toBe(online);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(note);
+  });
+
+  it('offline: an open count stays with its text, and is plain once it is closed', async () => {
+    const { catalogue, writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    if (!keypad) await act(async () => { input.focus(); }); // Escape blurs only a field that has the focus.
+    await typeInCell(input, '9');
+    await connect(false, catalogue);
+    expect(screen.getByTestId('product-edit-stockOnHand-v1')).toBe(input);
+    expect(keypad ? screen.getByTestId('product-edit-stockOnHand-v1-value').textContent : input.value).toBe('9');
+    await escapeCell(input);
+    expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
+    expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
+    expect(writes()).toEqual([]);
+  });
+
+  it('offline: a count being saved stays, and its unconfirmed change is readable', async () => {
+    const { catalogue, fetchMock } = setUp();
+    await mountRead();
+    const input = await openInput();
+    let lose!: () => void;
+    fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { lose = () => reject(new Error('Connection lost')); }));
+    await typeAndBlur(input, '9');
+    await connect(false, catalogue);
+    expect(screen.getByTestId('product-edit-stockOnHand-v1')).toBe(input);
+    await act(async () => { lose(); });
+    expect(screen.getByTestId('product-edit-stock-notice-v1').textContent).toContain('The store did not confirm the change.');
   });
 
   it.runIf(keypad)('the steps wait for the count and stop at 0', async () => {
