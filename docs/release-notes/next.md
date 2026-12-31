@@ -22,6 +22,52 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A search that finds nothing says what it looked for.** The sale screen names the search, the filters and how many products it looked through, for example “None of the 312 products match “xyz”, On Sale”. One **Clear filters** button empties them all.
 - **Closing an order with unsaved edits asks first.** When you typed in the Edit tab of an order and then close the sheet, press beside it or go to another tab, the app asks “Discard changes?”. **Keep editing** leaves everything as it was. The browser’s own Back button still closes the sheet without asking.
 - **Columns in Orders, Customers and Coupons can be resized.** Drag the right edge of a column's head, or focus it and press the arrow keys. The last column takes the space that is left. The widths go back when you leave the page.
+- **More lists recover by themselves after a lost connection.** The next page in Customers and Coupons, a customer's addresses, and the address form of a sale are read again once the connection is back. Before, you had to press Retry.
+- **The cashier menu in Closures offers whoever opened the running session,** also on a register's first day.
+- **The Filter bar sheet lists your quick filters.** Each has a row that says what it does; press it to edit it. **Remove from bar** is now in the Edit sheet too.
+- **A receipt email that stopped trying says where to send it again:** in Settings › Health.
+- **A returned order shows what was sold.** Its sheet and its receipt list every line, tax and total of the sale, and the sheet names what was refunded. Before, they covered only what the customer kept. In Reports, the Online row of Where sold follows, so past days with later returns go up.
+- **A payment typed at Checkout counts only with Complete sale.** Going back no longer finishes a sale nobody confirmed.
+- **Discarding a parked sale that holds a payment taken while no register was open needs a manager,** and a connection. The closure lists such payments, on screen and in print.
+- **The receipt lists its items in columns:** Item, Qty and Total, on the paid screen, in Orders and on paper. The printed Standard receipt on an iPhone, iPad or Android device keeps its lines.
+- **The emailed receipt can say how the sale was paid, its note and the customer.** Your own email template has to print them. After a return, the email shows the sale as it was sold. Needs the new plugin version.
+- **A refusal for its time says so.** When the store refuses a sale or a register update because this device's clock is wrong, the till says so and asks you to check the date and time.
+- **Tags, Collections and Categories open as a bottom sheet on a phone,** with the search in view while you scroll.
+- **The drawer count is locked while Cancel is being stored.** If it can't be stored, the count is free again with your figures still in it.
+- **A refund this till couldn't save says what to do in plain words:** try again there before you refund it any other way.
+- **The list of what was sold uses the full width of the paid screen,** so long names are cut less often.
+- **An opened closure says its store, register, times and cashier** instead of its number twice.
+- **Coupon codes, surnames and dates stay in one piece on a tablet.**
+- **All, Open and Closed above the closures look like the app's other tabs.**
+- **A closed register shows its last drawer count in Reports:** expected, counted and the drawer result. A register that counts blind shows no figures. On a phone the button has its own row.
+- **On a phone, the browser's Back on the cart shows Products,** and a reload keeps the cart open. On the demo site a reload still shows Products.
+- **A partly returned order keeps its amount in the Orders list,** with the refund under it. Needs plugin 0.3.0 or newer.
+- **Regular price and Stock in the Products list open a keypad** when you tap them (web). The new value is saved with Done.
+- **Adding an address to a customer puts the cursor in its first line.** A delivery address that starts as "Same as billing" has no fields yet, so the cursor stays where it was.
+- **A saved button can keep the order the products are in.** Save as button has a row for it, off by default; pressing the button then sorts the grid that way.
+- **A coupon whose campaign has ended is refused with "This coupon has expired."** Before, it said the coupon isn't active right now. Needs the plugin version after 0.9.0.
+- **The register strip in Reports names a pay-in and a pay-out by their reason** when there are one or two, and shows late refunds in their own part.
+- **The customer filter in Orders opens with Guest and your customers.** On a till whose orders name no customer yet, it said "No results found." until something was typed.
+- **Quick discount keys stand from the smallest to the largest**, and a percentage that is already on another key is refused with a message.
+- **Test print says what went wrong.** The printer's row in Settings › Printing names the reason, and Copy report carries it.
+- **An error in one part of the till no longer blanks the whole window.** That part shows "Something went wrong" with Try again, and the rest of the till stays up.
+- **A customer display says why it shows nothing.** When it has nothing to show, a line says that the store can't be reached or that the till isn't sending.
+- **The top of Closures stands still above the list**, so the filters and the tabs stay in reach while the closures scroll. In a very low window it scrolls along as before.
+- **A failed test print in the printer's sheet offers its setup report**, to copy and send along when you ask for help.
+- **The Regular price in the Products table reads as money**, with the currency, until you open its keypad.
+- **A failed sign-in links to the help page that explains it.** A wrong password gets no link: its message is the whole answer.
+- **An open order keeps the newest copy the till has seen.** When a filter dropped the order from the list, its sheet could go back to an older copy.
+- **The receipt of an unpaid store order says "Not paid"** with the amount due, also when its only payment is authorized and not captured.
+- **A customer save the account may not do says so.** It names the store owner as the one who can help, where it used to say to try again.
+- **The payment method report has a Share column**, on screen, in print and in the CSV. Counts and percentages in the report panels follow the store's language.
+- **The printed Z report shows the session's counts**: who opened the register, discounts, transactions, refunds, items sold, average sale, drawer openings and cashiers.
+- **Enter opens a link that has the focus**, such as Send feedback and Learn more, in the browser.
+- **Receipts opened from Orders and from Cart Settings find the till's saved printers**, so Printer and Template can be chosen there.
+- **A scan during payment says why nothing was added.** It plays the failure sound, and the amount typed so far stays.
+- **Printed closing reports show the store's whole address**, with postcode, city and country, as the receipt does.
+- **Saving an address from the map pin on the sale says so.** A short message names the customer that was saved.
+- **A barcode scan broken by a slow key adds nothing.** The rest of the code is no longer taken as a scan of its own.
+- **On a phone a closure row is one plain row again.** Recount is in the closure's own panel, which opens when you tap the row.
 - **New orders appear by themselves.** An Orders list left open shows sales from other tills and web orders within about a minute, without Refresh.
 - **New tax rates reach a till that stays open.** The till reads the store's rates again after every completed sale, when the connection returns and when you press the sync button. A sale that is open keeps the rates it started with.
 - **The till says when the store booked another total.** The message names both amounts and has a button that opens the order.

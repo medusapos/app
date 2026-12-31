@@ -362,6 +362,13 @@ describe('the goodwill clamp (#547)', () => {
     expect(priceRefund({ ...shipped(), request: request({ shippingMinor: 596, totalMinor: 596 }) })).toEqual(refused('The shipping refunded is more than the order has left to refund.', 596, 595))
   })
 
+  it('shipping added after the sale is refunded in Medusa Admin', () => {
+    const later = { ...shipped(), shippingAddedLater: true }
+    expect(priceRefund({ ...later, request: request({ shippingMinor: 595, totalMinor: 595 }) })).toEqual({ ok: true, totalMinor: 595, lines: [] })
+    expect(priceRefund({ ...later, request: request({ shippingMinor: 596, totalMinor: 596 }) })).toEqual({ ok: false, error: { code: 'order_state',
+      message: 'This shipping was added in Medusa Admin. Refund it there.', data: { reason: 'shipping_added_later' } } })
+  })
+
   it('item 2: lines after goodwill and shipping', () => {
     const earlier = [goodwillRow(), { lines: [], shippingMinor: 595, medusaRefundId: 'refund_s' }]
     expect(priceRefund({ ...shipped(earlier, 352), request: request({ lines: all, totalMinor: 352 }) })).toEqual({ ok: true, totalMinor: 352, lines: priced([99, 98, 98]) })
