@@ -52,6 +52,12 @@ const sum = <T>(rows: readonly T[], of: (row: T) => number) => rows.reduce((tota
 // Column keys are TallyUI's: the label in snake_case, but for these two. Left columns are text, right ones money or a number.
 const KEYS: Record<string, string> = { Payment: 'paid_by', 'Margin %': 'margin' };
 const MONEY_KEYS = new Set(['total', 'amount', 'avg_order', 'cost', 'profit', 'net', 'tax', 'gross']);
+const PERCENT_KEYS = new Set(['share', 'margin']);
+
+// The locale's own way to write a number, or the plain text when the runtime rejects the locale.
+function numberText(value: number, locale: string, options: Intl.NumberFormatOptions, plain: string): string {
+  try { return new Intl.NumberFormat(locale, options).format(value); } catch { return plain; }
+}
 
 export function reportPanel(card: PanelCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
@@ -67,8 +73,10 @@ export function reportPanel(card: PanelCardId, input: {
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
   // The wire value of money is decimal major units, never minor: the one float step TallyUI's ReportTable asks for.
   const m = (minor: number): Cell => [money(minor), minor / 10 ** ctx.exponent];
-  const n = (count: number): Cell => [String(count), count];
-  const pct = (fraction: number): Cell => [`${(fraction * 100).toFixed(1)}%`, fraction * 100];
+  const countText = (count: number) => numberText(count, ctx.locale, { maximumFractionDigits: 20 }, String(count));
+  const n = (count: number): Cell => [countText(count), count];
+  const pct = (fraction: number): Cell => [numberText(fraction, ctx.locale,
+    { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }, `${(fraction * 100).toFixed(1)}%`), fraction * 100];
   // Medusa keeps no cost of goods by default: without a costed line the cost columns would only ever read a dash.
   const costed = totals.margin.costedNetMinor > 0;
   const costColumns = costed ? [right('Cost'), right('Profit'), right('Margin %')] : [];
@@ -80,12 +88,12 @@ export function reportPanel(card: PanelCardId, input: {
     [label, n(sum(rows, (row) => row.quantity)), m(sum(rows, (row) => row.netMinor)), ...costCells(totals.margin)];
   const category = card === 'products' ? input.category : undefined;
   const amount = category ? figures.products.reduce((sum, row) => sum + row.netMinor, 0) : totals.grossMinor;
-  const orderStatus = (count: number, minor: number) => `${count} ${count === 1 ? 'order' : 'orders'} · ${money(minor)}`;
+  const orderStatus = (count: number, minor: number) => `${countText(count)} ${count === 1 ? 'order' : 'orders'} · ${money(minor)}`;
   // v2 (panel.tsx productStatus) counts the listed products, not orders, while a category filters them.
   const productCount = figures.products.length;
-  let status = category ? `${productCount} ${productCount === 1 ? 'product' : 'products'} · ${money(amount)}` : orderStatus(totals.orderCount, amount);
+  let status = category ? `${countText(productCount)} ${productCount === 1 ? 'product' : 'products'} · ${money(amount)}` : orderStatus(totals.orderCount, amount);
   const costStatus = () => {
-    if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${totals.margin.missingQuantity} of ${totals.items} items`;
+    if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${countText(totals.margin.missingQuantity)} of ${countText(totals.items)} items`;
   };
   const panel = (title: string, slug: string, columns: ReportColumn[], rows: Cell[][], total: Cell[] = columns.map(() => ''), more = 0,
     rowIds?: string[]): ReportPanel => {
@@ -113,12 +121,14 @@ export function reportPanel(card: PanelCardId, input: {
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,
         ['Counted', '', '', m(totals.grossMinor)], more, rowIds), rowIds, rowCashiers, leftOut: input.leftOut, leftOutCount: count };
     }
-    case 'payments':
-      return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount')],
+    case 'payments': {
+      const share = (row: { amountMinor: number }) => totals.grossMinor === 0 ? 0 : row.amountMinor / totals.grossMinor;
+      return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount'), right('Share')],
         figures.payments.rows.map((row) => [
           row.label || (row.method === 'unpaid' ? 'Unpaid' : row.method === 'unknown' ? 'Unknown' : paymentMethodLabel(row.method)),
-          n(row.orders), m(row.amountMinor),
-        ]), ['Total', n(totals.orderCount), m(totals.grossMinor)]);
+          n(row.orders), m(row.amountMinor), pct(share(row)),
+        ]), ['Total', n(totals.orderCount), m(totals.grossMinor), totals.grossMinor === 0 ? '' : pct(sum(figures.payments.rows, share))]);
+    }
     case 'products': {
       if (category) status += ' net';
       costStatus();
@@ -173,8 +183,11 @@ export function reportPanelCsv(panel: ReportPanel): string {
   // An empty panel with a note carries the note, so the file never reads as "none in this period".
   if (table.rows.length === 0 && panel.empty) return csvFromCells([table.head, [panel.empty]]);
   const rows = includedRows({ ...panel, rows: table.rows });
-  const cells = [table.head, ...rows.map((row) => row.cells)];
-  if (table.total.some((cell) => cell !== '')) cells.push(table.total);
+  // Counts go out as plain digits: a spreadsheet can read a thousands separator as a decimal point.
+  const plain = (texts: string[], raws: readonly unknown[] = []) => texts.map((cell, i) =>
+    table.types[i] === 'number' && !PERCENT_KEYS.has(table.keys[i]) && typeof raws[i] === 'number' ? String(raws[i]) : cell);
+  const cells = [table.head, ...rows.map((row) => plain(row.cells, row.raw))];
+  if (table.total.some((cell) => cell !== '')) cells.push(plain(table.total, table.totalRaw));
   return csvFromCells(cells);
 }
 
