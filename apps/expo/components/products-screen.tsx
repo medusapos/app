@@ -457,6 +457,14 @@ export default function ProductsAreaScreen() {
   const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
+  // The page shows a plain sentence, so the raw error goes to the console, once per different error.
+  const loadError = loaded?.status === 'error' ? loaded.error : undefined;
+  const warnedError = useRef<string>(undefined);
+  useEffect(() => {
+    if (loadError && loadError !== warnedError.current) console.warn('Could not load the catalogue:', loadError);
+    if (loadError) warnedError.current = loadError;
+  }, [loadError]);
+  const retryLoad = loaded?.retry ?? loaded?.sync;
   const tax = useStoredSettings(session?.baseUrl ?? '');
   const [savedSort, setSort] = useAreaSort(heldSettings, session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const sort = savedSort ?? NAME_SORT;
@@ -887,8 +895,8 @@ export default function ProductsAreaScreen() {
         sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} /></PriceRowPress.Provider>
     </Card> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
-      <Text role="alert" className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
-      {loaded.retry ? <Button variant="outline" testID="products-retry" onPress={loaded.retry}><Text>Retry</Text></Button> : null}
+      <Text role="alert" className="text-center text-destructive" testID="products-error">{PRODUCTS_LOAD_FAILED}</Text>
+      {retryLoad ? <Button variant="outline" testID="products-retry" disabled={loaded.syncing} onPress={retryLoad}><Text>Retry</Text></Button> : null}
     </View> : null}
     </EdgeSwipeBack>
     {notFoundSearch !== null && !openSheet ? <ProductNotFoundSheet variation={!!openVariantId && !!productDoc} onClose={closeProduct} /> : null}

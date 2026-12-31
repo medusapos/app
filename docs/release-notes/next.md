@@ -154,6 +154,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **In both cases:** don't refund the customer another way meanwhile, because the first refund may have gone through.
 - **A cash sale of another till is refunded in cash.** Once the till has read how it was paid, the refund form no longer offers a card terminal for it. A web order's refund names the payment the way the order does.
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
+- **Products says plainly when the catalogue could not load, and offers Retry.** Before, it could show the store's raw error with no button. Retry, and the sync button after a failed sync, now ask the store at once.
 
 ## Register figures
 
