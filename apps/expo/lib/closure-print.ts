@@ -26,12 +26,19 @@ th { text-align: left; font-weight: normal }
 td { text-align: right; font-variant-numeric: tabular-nums }
 section { border-top: 1px solid #000; padding-top: 2mm }
 .warning { font-weight: bold }
+header p:not(:last-child) { margin-bottom: 0 } header p + p { margin-top: 0 }
 footer { font-size: 9pt }
 `;
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** The store's name and address over a printed report, each line of the address on its own as the receipts print it. */
+function storeHeader(store: ClosureContext['store']): string {
+  const lines = typeof store.address === 'string' ? store.address.split('\n').filter((line) => line.trim()) : [];
+  return `<header><h1>${escapeHtml(store.name)}</h1>${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</header>`;
 }
 
 export function netSalesDisplay(closure: Closure, context: ClosureContext): string {
@@ -61,7 +68,7 @@ export function closureReportHtml(document: ClosureDocument, context: ClosureCon
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
 <body><main class="z-report">
-  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
+  ${storeHeader(store)}
   <h2>${escapeHtml(title)}</h2>
   <table class="rows"><tbody>
     ${register.name ? row('Register', register.name) : ''}
@@ -146,7 +153,7 @@ export function xReportHtml(document: XReportDocument, salesCount: number): stri
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>X-report</title><style>${STYLE}</style></head>
 <body><main class="x-report">
-  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
+  ${storeHeader(store)}
   <h2>X-report</h2>
   <p class="note">Not a closure. The register stays open.</p>
   <table class="rows"><tbody>
@@ -180,7 +187,7 @@ export function handoverSlipHtml(slip: HandoverSlipData): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Hand-over slip</title><style>${STYLE}</style></head>
 <body><main class="handover-slip">
-  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
+  ${storeHeader(store)}
   <h2>Hand-over slip</h2>
   <table class="rows"><tbody>
     ${slip.registerName ? row('Register', slip.registerName) : ''}
@@ -228,7 +235,7 @@ export function salesSummaryHtml(input: SalesSummaryInput): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Sales summary</title><style>${STYLE}</style></head>
 <body><main class="sales-summary">
-  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
+  ${storeHeader(store)}
   <h2>Sales summary</h2>
   <p class="period">${escapeHtml(period)}</p><p class="scope">${escapeHtml(scope)}</p>
   ${group('Sales', `${row('Orders', totals.orderCount, '')}${row('Net sales', '', money(totals.netMinor))}${row('Tax', '', money(totals.taxMinor))}

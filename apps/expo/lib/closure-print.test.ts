@@ -832,3 +832,17 @@ describe('printSalesSummary', () => {
     await expect(failed).rejects.toThrow(SUMMARY_PRINT_FAILED);
   });
 });
+
+describe("the store's address", () => {
+  const store = { name: 'Test shop', address: 'Street 1\n<b>2nd floor</b>\n\n1165 Copenhagen\nDK\n+45 1234' };
+  const many = { ...context, store };
+  it.each([
+    ['Z report', () => closureReportHtml(makeDocument({}, many), undefined, many)],
+    ['X-report', () => xReportHtml(buildXReportDocument(session(), { ...many, expected: { cash: 18000 } }), 3)],
+    ['hand-over slip', () => handoverSlipHtml(handoverSlip({ ...handoverInput, context: many }))],
+    ['sales summary', () => salesSummaryHtml({ figures: figures(), context: many, period: 'Today', scope: 'All', notSentCount: 0 })],
+  ])('prints each line on its own on the %s, without the empty one', (_name, html) => {
+    expect(html()).toContain('<header><h1>Test shop</h1><p>Street 1</p><p>&lt;b&gt;2nd floor&lt;/b&gt;</p>'
+      + '<p>1165 Copenhagen</p><p>DK</p><p>+45 1234</p></header>');
+  });
+});
