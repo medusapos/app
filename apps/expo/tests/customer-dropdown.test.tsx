@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type TallyConnector } from '@tallyui/core';
-import type { useSale } from '@tallyui/pos';
+import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, type useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
@@ -448,10 +448,12 @@ it('a refused address save keeps the sheet open and says nothing was saved', asy
 });
 
 it.each(['nothing', 'only a tax id'])('saving the address sheet with %s changed shows no saved message', async (changed) => {
-  capabilities.mockResolvedValue({ orderCreate: 99, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
+  const signedIn = vi.mocked(useSession)();
+  vi.mocked(useSession).mockReturnValue({ ...signedIn, session: { ...signedIn.session!,
+    capabilities: { ...signedIn.session!.capabilities, orderCreate: INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION } } });
   await openAddress();
   if (changed === 'only a tax id') {
-    fireEvent.click(await screen.findByTestId('customer-form-tax-ids-add'));
+    fireEvent.click(screen.getByTestId('customer-form-tax-ids-add'));
     fireEvent.click(screen.getByTestId('customer-form-tax-ids-0-type'));
     fireEvent.click(await screen.findByTestId('customer-form-tax-ids-0-type-eu_vat'));
     const field = screen.getByTestId('customer-form-tax-ids-0-value');
