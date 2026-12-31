@@ -84,6 +84,7 @@ import { catalogueEmptyTitle } from '../lib/catalogue-empty';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
+import { readFetch } from '../lib/limited-fetch';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import { saleCustomer, withSaleTaxIds } from '../lib/sale-customer';
 import { isDemoAccount } from '../lib/demo';
@@ -309,6 +310,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const token = useRef(session.token);
   token.current = session.token;
   const discountCodes = useMemo(() => createMedusaDiscountCodes({ baseUrl: session.baseUrl, token: () => token.current }), [session.baseUrl]);
+  // Only for the customer dropdown's reads: `syncContext` also serves writes.
+  const dropdownContext = useMemo(() => ({ ...syncContext, fetch: readFetch }), [syncContext]);
   const { customer: savedDefaultCustomer } = useDefaultCustomer(defaultStorage(), session.baseUrl);
   // v2's "Default customer is cashier": the Medusa customer with the signed-in admin's email, else the picked default.
   const cashierSearch = useMemo(() => connector.searchCustomers
@@ -1059,10 +1062,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           ? { billing: sale.order.customer.billing, shipping: sale.order.customer.shipping }
           : undefined)}
         search={(q, page) => connector.searchCustomersPage
-          ? connector.searchCustomersPage(syncContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
+          ? connector.searchCustomersPage(dropdownContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
           // A connector without searchCustomersPage can only search the first page.
-          : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(syncContext, q)}
-        {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(syncContext, '',
+          : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(dropdownContext, q)}
+        {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(dropdownContext, '',
           { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
         onSelect={(c) => { if (sale.stage.kind !== 'cart') return; sale.setCustomer(c ? saleCustomer(c) : null); }}
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}

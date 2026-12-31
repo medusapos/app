@@ -23,6 +23,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
+import { readFetch } from '../lib/limited-fetch';
 import { CustomerGoneError, saveCustomerEdits } from '../lib/save-customer-edits';
 import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
@@ -44,7 +45,9 @@ export const SEARCHING_TEXT = 'Searching…';
 export const NO_MATCH_TEXT = (query: string) => `No customers match “${query}”`;
 export { NETWORK_ERROR_TEXT };
 export const SEARCH_ERROR_TEXT = "Couldn't search customers. Try again.";
-const errorText = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' ? NETWORK_ERROR_TEXT : SEARCH_ERROR_TEXT;
+export const LOAD_ERROR_TEXT = "Couldn't load customers. Try again.";
+const errorText = (error: unknown, query: string) => error instanceof CustomerServiceError && error.code === 'network' ? NETWORK_ERROR_TEXT
+  : query.trim() ? SEARCH_ERROR_TEXT : LOAD_ERROR_TEXT;
 
 // v2's add-customer glyph, tabler's `user-plus`.
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
@@ -66,6 +69,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
+  // The editor's writes stay on `context`: no answer in time doesn't say whether a write was done.
+  const readContext = useMemo<SyncContext>(() => ({ ...context, fetch: readFetch }), [context]);
   const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
   const [listMessage, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
@@ -123,7 +128,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     if (!restoreId || !connector.getCustomer) return;
     setRestoreMessage(CUSTOMER_LOADING);
     let live = true;
-    connector.getCustomer(context, restoreId).then((customer) => {
+    connector.getCustomer(readContext, restoreId).then((customer) => {
       if (!live) return;
       if (!customer) {
         setRestoreMessage(CUSTOMER_GONE);
@@ -160,8 +165,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     const timer = setTimeout(async () => {
       try {
         const answer = connector.searchCustomersPage
-          ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
-          : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
+          ? await connector.searchCustomersPage(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
+          : { customers: await searchCustomers(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
         reading.current = null;
         setPage(1);
@@ -184,17 +189,17 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         }
         if (keep === 'refresh' && customers.length && loadedQuery.current === query.trim()) {
           requestedFor.current = null;
-          setRefreshError(errorText(error));
+          setRefreshError(errorText(error, query));
           return;
         }
         setFailed(true);
         loadedQuery.current = null;
         setList({ customers: [] });
-        setMessage(errorText(error));
+        setMessage(errorText(error, query));
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; reading.current = null; };
-  }, [connector, context, query, onUnauthorized, attempt]);
+  }, [connector, readContext, query, onUnauthorized, attempt]);
 
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
@@ -225,7 +230,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     setLoading('more');
     setPageError(null);
     try {
-      const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
+      const answer = await connector.searchCustomersPage(readContext, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
       if (current !== request.current) return;
       const landed = added.current !== addedBefore;
       setList((list) => {
@@ -238,7 +243,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     } catch (error) {
       if (current !== request.current) return;
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
-      else setPageError(errorText(error));
+      else setPageError(errorText(error, query));
     } finally {
       if (current === request.current) setLoading(null);
     }

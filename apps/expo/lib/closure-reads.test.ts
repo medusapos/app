@@ -16,7 +16,7 @@ it('R1: get uses the judged expected figures, or the till figures when absent', 
   const reads = createClosureReads(fetchImpl);
   expect(await reads.get(context, detail.closureId)).toMatchObject({ id: detail.closureId, expected: { cash: 2100 },
     tillExpected: { cash: 1100 }, closedBy: { id: 'cashier' }, reason: '', printCount: 0 });
-  expect(fetchImpl).toHaveBeenCalledWith(`${context.baseUrl}/tally/v1/closures/z%2F1`, { headers: context.headers, signal: context.signal });
+  expect(fetchImpl).toHaveBeenCalledWith(`${context.baseUrl}/tally/v1/closures/z%2F1`, { headers: context.headers, signal: expect.any(AbortSignal) });
   expect((await reads.get(context, detail.closureId))?.expected).toEqual(detail.tillExpected);
 });
 

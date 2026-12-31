@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { StoreOrder, SyncContext } from '@tallyui/core';
 import { salesRangeQuery, useStoreOrdersInRange, type PosOrder, type StoreOrdersRangeQuery } from '@tallyui/pos';
+import { readFetch } from './limited-fetch';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
 import { localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
 import type { Session } from './session';
@@ -49,7 +50,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   // The days are in it though the query has them too: both slots and the by-id read are kept by context, so without them
   // a quiet read would outlive its days. The period is not: another period over the same days counts the orders in hand.
   const context = useMemo<SyncContext | null>(() => (readable && baseUrl !== undefined && token !== undefined
-    ? { connectorId: connector.id, baseUrl, headers: authHeaders(token), capabilities } : null),
+    ? { connectorId: connector.id, baseUrl, headers: authHeaders(token), capabilities, fetch: readFetch } : null),
   [readable, connector.id, baseUrl, token, capabilities, attempt, after, before]);
   const query = useMemo(() => (readable && after && before
     ? salesRangeQuery({ after, before }, storeOrderFilters(capabilities)) : null), [readable, after, before, capabilities]);
