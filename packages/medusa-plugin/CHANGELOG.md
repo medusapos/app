@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- When a stopped refund's own return already received some of its units, the advice now says to leave the refund parked. Before, it said to run `end`, which refuses such a refund (#2239).
 - The advice for a stopped refund also says to return the units that are part of a fulfillment that still stands when a fulfillment was cancelled and an exchange or a claim is listed, or too few units are left on the order. Before, it only said to settle the rest, and nothing said to return them. A return of the refund's own that already received units now counts as holding them (#2239).
 - The advice for a stopped refund no longer reads as "pay the whole refund" when only some of its units came back, and, when a fulfillment was cancelled too, says to receive a return that is only requested only if all its units are part of another fulfillment that still stands (#2211, #2212).
 - **Refunding everything a customer bought works for a sale paid on a card reader whose rest was written off by cash rounding.** For example, a sale of 20.04 was paid with 20.00 on the reader and the last 0.04 was written off. The refund that took the last units was refused with "The sale's cash rounding cannot come off this refund." Now the card gets back what is left on it, and nothing is handed out in cash (#2219). Such a refund is still refused when no other part of it can carry the written-off amount: when the shipping isn't refunded, when an amount is deducted, or when part of the money already went back in cash.

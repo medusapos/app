@@ -2122,7 +2122,7 @@ medusaIntegrationTestRunner({
     })
 
     // medusapos/app#2239: units of a fulfillment that still stands are not in stock yet, also when an exchange or claim is listed or the order has too few units left.
-    const standing = (item: Item, holds = "a return other than this refund's own already holds them.") => `ever run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless ${holds} ${REQUESTED} Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`
+    const standing = (item: Item, holds = "a return other than this refund's own already holds them.", settle = `Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`) => `ever run resume or receive for this refund: Medusa already put the units of the cancelled one back into stock. If some of this refund's units are part of another fulfillment that still stands, return only those, in Medusa Admin and without a refund, unless ${holds} ${REQUESTED} ${settle} ${REST}`
     const advice = (message: string) => message.split('This run moved no money and no stock. ')[1]
     /** 4 units sold, `x` holds 2 and `y` 2. A refund stops, then `y` is cancelled. */
     async function twoFulfillments(quantity: number, cancel = true, afterStop?: (sale: Sale, item: Item) => Promise<void>) {
@@ -2193,6 +2193,15 @@ medusaIntegrationTestRunner({
       expect(advice(message)).toBe(`Settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
     })
 
+    /** The advice names no `end`, because `end` refuses: the refund's own return already received one of its two units. */
+    async function staysParked(sale: Sale, item: Item, own: string, message: string) {
+      expect(message).not.toContain(' end <who>')
+      const before = await effects(sale), failure = await resolve(item.id, 'end', 'Dana', 'settled').then(() => undefined, (error: Error) => error)
+      expect(failure?.message).toContain(`can't be ended: its own return ${own} brought back 1 of its 2 units.`)
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin' })
+      expect(await effects(sale)).toEqual(before)
+    }
+
     it.each(['E6', 'E7'])("%s: the refund's own return, finished in Medusa with one of its two units, holds that unit", async test => {
       let own = '', sold = 0
       const finishOwn = async (sale: Sale, item: Item) => {
@@ -2205,8 +2214,9 @@ medusaIntegrationTestRunner({
       }
       const { sale, item } = test === 'E6' ? await besideExchange('exchange', 2, true, finishOwn) : await twoFulfillments(2, true, finishOwn)
       expect(await stock()).toBe(sold + 1 + 2) // And the two units of y.
-      const direction = standing(item, `another return already holds them, or this refund's own return ${own} already received them.`), message = await parked(sale, item)
+      const direction = standing(item, `another return already holds them, or this refund's own return ${own} already received them.`, 'Leave this refund parked and settle the rest in Medusa Admin.'), message = await parked(sale, item)
       expect(message).toContain(`Return ${own} is received. It holds only part of this refund's units.`)
+      await staysParked(sale, item, own, message)
       if (test === 'E6') expect(advice(message)).toBe(`N${direction}`)
       else {
         const words = `If not, n${direction.replace(` ${REST}`, '')}`
@@ -2222,6 +2232,21 @@ medusaIntegrationTestRunner({
       // Both units are back, so following it returns nothing more and only the money is left.
       await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
       expect(await effects(sale)).toMatchObject({ stock: sold + 3, money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    // With 3 units sold too few are left for this refund; its own return then asks for one unit, or for both.
+    it.each([[3, 1], [5, 2]])("E8: %i sold, the refund's own return received one of %i units, beside a return of another till refund", async (sold, asked) => {
+      const sale = await sell(sold, 1000, 0), item = await stop(sale, refund(sale, 2, 2000)), other = unit(sale)
+      expect(await result(other)).toMatchObject({ status: 'applied' })
+      const own = await beginOwn(sale, item)
+      await post(`/admin/returns/${own}/request-items`, items(sale.lineId, asked))
+      await post(`/admin/returns/${own}/request`)
+      await receive(own, sale.lineId, 1)
+      const message = await parked(sale, item)
+      expect(message).toContain("If that refund already covers this refund's goods, never run resume for this one: leave this refund parked.")
+      expect(message).toContain(asked === 1 ? 'eave this refund parked and settle the rest in Medusa Admin.'
+        : 'If they did not come back, do not use same: leave this refund parked and settle it in Medusa Admin, only for the units that came back and any shipping or adjustment in it.')
+      await staysParked(sale, item, own, message)
     })
   },
 })
