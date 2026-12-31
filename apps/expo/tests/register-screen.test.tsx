@@ -376,7 +376,7 @@ describe('the register on the sale screen', () => {
       stubStates({ 'register-1': state('closed', 12) });
       await mount();
       await screen.findByTestId('register-picker');
-      await waitFor(() => expect(row()).toBe('Closed · Last closure #12'));
+      await waitFor(() => expect(row()).toBe('Closed · last closure #12'));
     });
 
     it('R3: keeps "Not opened" without a connection, and a pick binds', async () => {
@@ -407,7 +407,7 @@ describe('the register on the sale screen', () => {
       try {
         stubStates({ 'register-1': state('closed', 12), 'register-2': state('open') });
         await mount();
-        await waitFor(() => expect([row(), row('register-2')]).toEqual(['Closed · Last closure #12', 'Open']));
+        await waitFor(() => expect([row(), row('register-2')]).toEqual(['Closed · last closure #12', 'Open']));
       } finally {
         DEFAULT_REGISTERS.pop();
       }
@@ -435,7 +435,7 @@ describe('the register on the sale screen', () => {
       await settle();
       expect(row()).toBe('Not opened');
       await second.answer(state('closed', 12));
-      await waitFor(() => expect(row()).toBe('Closed · Last closure #12'));
+      await waitFor(() => expect(row()).toBe('Closed · last closure #12'));
     });
 
     it('shows no state of one store for another: signed out and in elsewhere, the late answer changes nothing', async () => {
