@@ -17,13 +17,15 @@ export const SCAN_ADDED_TOAST_MS = 2_500;
 export const SCAN_ALERT_TOAST_MS = 6_000;
 // v2 core.json: pos_products.scan_paid_refund_instead.
 export const SCAN_PAID_REFUSED = 'This sale is already paid. Refund it to change its items.';
+// v2's tender-scans.tsx: a scan during payment adds nothing (DEMO-PARITY K7) and says so.
+export const SCAN_PAYING_REFUSED = 'Finish or cancel the payment to add items.';
 // v2's ADDED_TO_CART_DURATION for product tile taps.
 export const ADDED_TO_CART_TOAST_MS = 4_000;
 
 export type ScanToastState = { kind: 'added'; description: string } | { kind: 'not-found'; code: string }
   | { kind: 'add-failed'; name: string; reason?: string }
   | { kind: 'unavailable' | 'loading' | 'update-failed'; code: string }
-  | { kind: 'counting' } | { kind: 'paid' }
+  | { kind: 'counting' } | { kind: 'paid' } | { kind: 'paying' }
   | { kind: 'several'; count: number; code: string }
   | { kind: 'out-of-stock'; name: string; code: string }
   | { kind: 'tapped'; name: string; count: number }
@@ -56,7 +58,7 @@ export function useScanToast() {
     tapCount.current = next.kind === 'tapped' ? next.count : 0;
     setToast(next);
     const wait = { tapped: ADDED_TO_CART_TOAST_MS, added: SCAN_ADDED_TOAST_MS, scanned: SCAN_TOAST_MS,
-      counting: SCAN_ALERT_TOAST_MS, paid: SCAN_ALERT_TOAST_MS,
+      counting: SCAN_ALERT_TOAST_MS, paid: SCAN_ALERT_TOAST_MS, paying: SCAN_ALERT_TOAST_MS,
       several: SCAN_ALERT_TOAST_MS,
       unavailable: SCAN_ALERT_TOAST_MS, loading: SCAN_ALERT_TOAST_MS, 'update-failed': SCAN_ALERT_TOAST_MS, 'add-failed': SCAN_ALERT_TOAST_MS,
       'too-short': SCAN_ALERT_TOAST_MS,
@@ -88,14 +90,14 @@ export function ScanToast({ toast, onViewStatus }: { toast: ScanToastState; onVi
       : <View className={destructive ? 'text-destructive' : 'text-warning'}><WarningIcon size={24} /></View>}
     <View pointerEvents={pointerEvents} className="flex-1">
       <ToastTitle pointerEvents={pointerEvents} className="text-foreground">{toast.kind === 'tapped' ? (toast.count <= 1 ? `${toast.name} added to cart` : `${toast.count} items added to cart`)
-        : info ? COUNTING_DRAWER : toast.kind === 'paid' ? SCAN_PAID_REFUSED
+        : info ? COUNTING_DRAWER : toast.kind === 'paid' ? SCAN_PAID_REFUSED : toast.kind === 'paying' ? SCAN_PAYING_REFUSED
         : toast.kind === 'several' ? 'Several matches'
         : toast.kind === 'add-failed' ? "Couldn't add to cart"
         : unavailable ? 'Scanning unavailable'
         : toast.kind === 'loading' ? 'Products are still loading'
         : toast.kind === 'out-of-stock' ? `${toast.name} out of stock`
         : toast.kind === 'scanned' || toast.kind === 'too-short' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
-      {toast.kind !== 'tapped' && !info && toast.kind !== 'paid' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count)
+      {toast.kind !== 'tapped' && !info && toast.kind !== 'paid' && toast.kind !== 'paying' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count)
         : toast.kind === 'several' ? `${PRODUCTS_SCAN_MATCHES(toast.count)} — ${toast.code}`
         : toast.kind === 'too-short' ? `Barcode must be at least ${toast.minChars} characters long`
         : toast.kind === 'add-failed' ? (toast.reason ? `${toast.name} — ${toast.reason}` : toast.name)

@@ -589,8 +589,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const cartExits = useRef(0), exitsSeen = cartExits.current; // an address save from before the sale left the cart says nothing
   useEffect(() => { if (sale.stage.kind !== 'cart') { cartExits.current++; clearCustomerSaved(); } }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
-  // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale and in tender.
-  // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
+  // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale.
+  // Every layout and stage takes a scan's keys. The receipt and the tender only refuse the scan (v2's paid warning and tender-scans.tsx);
+  // the tender pane puts its typed amount back when it sees those taken keys. The camera stays cart-only.
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl, session.email);
@@ -649,6 +650,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders, failedDrawer.onKick);
   const onScan = (code: string, symbology?: string) => {
+    if (sale.stage.kind === 'tender') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paying' }); return; }
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code, symbology);
@@ -695,7 +697,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useSaleScans(wedgeActive, scannerSettings, onScan, onTooShort);
+  // A short code says nothing in the tender: it may be a cashier's quick digits.
+  useSaleScans(pathname === '/', scannerSettings, onScan, sale.stage.kind === 'tender' ? undefined : onTooShort);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
@@ -1299,7 +1302,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const registerOpenShown = registerOpenToast.float !== null && sale.stage.kind === 'cart';
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
-  const scanToastShown = scanToast.toast !== null && (sale.stage.kind === 'cart' || (sale.stage.kind === 'receipt' && scanToast.toast.kind === 'paid'));
+  const scanToastStage = scanToast.toast?.kind === 'paid' ? 'receipt' : scanToast.toast?.kind === 'paying' ? 'tender' : 'cart';
+  const scanToastShown = scanToast.toast !== null && sale.stage.kind === scanToastStage;
   const removedShown = removedToast.toast !== null && sale.stage.kind === 'cart';
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
@@ -1412,7 +1416,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             </>}
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
               v2's "Device went offline" and "Connection restored" toasts show over the products only, the register-open and scan toasts
-              and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
+              and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage; a refused scan's toast in the tender too. */}
           {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown || drawerFailed || totalDiffersToast) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
