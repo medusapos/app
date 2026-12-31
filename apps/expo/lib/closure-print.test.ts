@@ -6,7 +6,7 @@ import {
   type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
 import {
-  closureReportHtml as reportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
+  closureCounts, closureReportHtml as reportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
   handoverSlipHtml, printHandoverSlip, HANDOVER_PRINT_FAILED,
 } from './closure-print';
@@ -45,6 +45,34 @@ const makeDocument = (overrides: Partial<Closure> = {}, ctx = context) => buildC
 const closureReportHtml = (doc: Parameters<typeof reportHtml>[0], extras?: { netSalesDisplay?: string }, ctx = context) => reportHtml(doc, ctx, extras);
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const breakdowns = row().breakdowns;
+const closureRow = row;
+const at = (time: string) => formatClosureDate(time, context).datetime;
+// The page (without its CSS) of a closure that holds no counts, as printed before the counts were added.
+const OLDER_PAGE = [
+  '<!doctype html>\n<html><head><meta charset="utf-8"><title>Z report · Closure #42</title></head>\n<body><main class="z-report">\n  <header><h1>Test shop</h1></header>',
+  '  <h2>Z report · Closure #42</h2>\n  <table class="rows"><tbody>\n    ',
+  `    <tr><th scope="row">Opened</th><td>${at('2026-09-11T08:00:00Z')}</td></tr><tr><th scope="row">Closed</th><td>${at('2026-09-11T17:00:00Z')}</td></tr>\n    `,
+  '    <tr><th scope="row">Sales</th><td>€250.00</td></tr>',
+  '    <tr><th scope="row">Refunds</th><td>€50.00</td></tr>',
+  '    <tr><th scope="row">Net sales</th><td>€200.00</td></tr>\n    \n  </tbody></table>',
+  '  <section class="opening-float"><h3>Opening float</h3><table class="rows"><tbody>',
+  '    <tr><th scope="row">Expected</th><td>€100.00</td></tr>',
+  '    <tr><th scope="row">Counted</th><td>€100.00</td></tr>',
+  '    <tr><th scope="row">Variance</th><td>€0.00</td></tr>\n  </tbody></table></section>',
+  '  <section class="tender"><h3>Cash</h3><table class="rows"><tbody>',
+  '    <tr><th scope="row">Sales</th><td>€130.00</td></tr><tr><th scope="row">Refunds</th><td>€50.00</td></tr>',
+  '    <tr><th scope="row">Expected</th><td>€180.00</td></tr><tr><th scope="row">Counted</th><td>€178.00</td></tr>',
+  '    <tr><th scope="row">Variance</th><td>Short €2.00</td></tr>',
+  '  </tbody></table></section><section class="tender"><h3>Card</h3><table class="rows"><tbody>',
+  '    <tr><th scope="row">Sales</th><td>€120.00</td></tr><tr><th scope="row">Refunds</th><td>€0.00</td></tr>',
+  '    <tr><th scope="row">Expected</th><td>€120.00</td></tr><tr><th scope="row">Counted</th><td>€120.00</td></tr>',
+  '    <tr><th scope="row">Variance</th><td>Exact</td></tr>\n  </tbody></table></section>\n  \n  ',
+  '  <section class="perpetual"><h3>Perpetual totals</h3><table class="rows"><tbody>',
+  '    <tr><th scope="row">Perpetual sales</th><td>€5250.00</td></tr>',
+  '    <tr><th scope="row">Perpetual refunds</th><td>€250.00</td></tr>\n  </tbody></table></section>\n  \n  ',
+  `  <p class="warning">2 sales not sent yet · €12.00</p>\n  \n  <footer><p>Printed ${at('2026-09-11T17:05:00Z')}</p></footer>`,
+  '</main></body></html>',
+].join('\n');
 
 it('formats net sales by subtracting positive refunds from sales', () => {
   expect(netSalesDisplay(row(), context)).toBe('€200.00');
@@ -417,6 +445,46 @@ describe('closureReportHtml', () => {
     expect(row(page.querySelector('section.movements')!, '10:00 · Paid out')).toBe(`€5.00 · ${reason} · undone`);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<script');
+  });
+
+  describe("the session's counts", () => {
+    const movements = [{ id: 'm1', type: 'no_sale', amountMinor: 0, reason: '' }, { id: 'm2', type: 'no_sale', amountMinor: 0, reason: '' },
+      { id: 'm3', type: 'no_sale', amountMinor: 0, reason: '', voided_by: '1' }];
+    const figures = { ...breakdowns, opened_by_name: 'Kim', transaction_count: 7, refund_count: 2, items_sold: 30, discount_minor: 350, discount_count: 3, movements };
+    /** The page as `printClosure` makes it on a register that isn't blind. */
+    const print = (b: Record<string, unknown>, ctx: ClosureContext = context) => {
+      const frozen = { ...closureRow(), breakdowns: b };
+      return reportHtml(buildClosureDocument(frozen, ctx), ctx, { netSalesDisplay: netSalesDisplay(frozen, ctx), counts: closureCounts(frozen) });
+    };
+    const totals = (html: string) => Array.from(parse(html).querySelectorAll<HTMLTableRowElement>('main > table.rows tr'),
+      (tr) => Array.from(tr.cells, (cell) => cell.textContent));
+
+    it('prints every figure the closure holds, in order', () => {
+      const html = print({ ...figures, cash_rounding_minor: 2, refunds_tax_unassigned_minor: 85 }, refundContext);
+      expect(totals(html)).toEqual([
+        ['Register', 'Main register'], ['Opened', at('2026-09-11T08:00:00Z')], ['Opened by', 'Kim'], ['Closed', at('2026-09-11T17:00:00Z')],
+        ['Closed by', 'Alex'], ['Sales', '€250.00'], ['Refunds', '€50.00'], ['Discounts', '3 · €3.50'], ['Net sales', '€200.00'],
+        ['Cash rounding', '€0.02'], [ENGLISH_CLOSURE_LABELS.refund_tax_unassigned, '€0.85'],
+        ['Transactions', '7'], ['Refund count', '2'], ['Items sold', '30'], ['Average sale', '€35.71'], ['Drawer openings', '2'],
+      ]);
+      expect(parse(html).querySelector('p.approved + p')?.textContent).toBe('Cashiers: Alex');
+    });
+
+    it("prints today's page, byte for byte, for an older closure without them", () => {
+      const older = { payment_methods: breakdowns.payment_methods, opening_float: breakdowns.opening_float };
+      expect(print(older, { ...context, store: { name: 'Test shop' } }).replace(/<style>[^]*<\/style>/, '')).toBe(OLDER_PAGE);
+    });
+
+    it('prints 0 transactions and 0 items without an average, and no row for 0 discounts, refunds or drawer openings', () => {
+      const labels = totals(print({ ...figures, transaction_count: 0, items_sold: 0, refund_count: 0, discount_minor: 0, discount_count: 0, movements: [movements[2]] }));
+      expect(labels.slice(5)).toEqual([['Sales', '€250.00'], ['Refunds', '€50.00'], ['Net sales', '€200.00'], ['Transactions', '0'], ['Items sold', '0']]);
+    });
+
+    it('escapes the names', () => {
+      const html = print({ ...figures, opened_by_name: '<i>Kim</i>', cashiers: [{ id: '1', name: 'Alex' }, { id: '2', name: '<b>Sam</b>' }] });
+      expect(html).toContain('<p class="cashiers">Cashiers: Alex, &lt;b&gt;Sam&lt;/b&gt;</p>');
+      expect(html).toContain('<td>&lt;i&gt;Kim&lt;/i&gt;</td>');
+    });
   });
 
   it('is a whole page with print styles and no script', () => {

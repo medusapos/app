@@ -384,4 +384,70 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
       if (line) expect(receipt.getByText(line)).toBeTruthy();
       else expect(receipt.queryByText(/Cashier:/)).toBeNull();
     });
+
+  describe('Not paid', () => {
+    const unpaid = { status: 'pending', payments: [], totalMinor: 1400 } satisfies Partial<StoreOrder>;
+    const one = storeOrder().payments;
+    const show = async (overrides: Partial<StoreOrder>, capturedAt?: string | null, initialView: 'detail' | 'receipt' = 'receipt') => {
+      render(<SessionProvider><StoreOrderDetailSheet order={storeOrder({ ...unpaid, ...overrides })} capturedAt={capturedAt} initialView={initialView}
+        onClose={vi.fn()} formatDate={formatDate} /><PortalHost /></SessionProvider>);
+      await screen.findByTestId(initialView === 'receipt' ? 'store-order-receipt-view' : 'store-order-detail');
+    };
+    const line = () => screen.queryByTestId('store-order-receipt-not-paid')?.textContent;
+
+    it.each(['detail', 'receipt'] as const)('an unpaid order opened on its %s says so on the receipt only', async (initialView) => {
+      await show({}, undefined, initialView);
+      if (initialView === 'detail') {
+        expect(line()).toBeUndefined();
+        await openReceipt();
+      }
+      expect(line()).toBe('Not paid · €14.00 due');
+      const receipt = screen.getByTestId('store-order-receipt-view');
+      expect(receipt.textContent).not.toContain('Not paid');
+      fireEvent.click(within(receipt).getByRole('button', { name: 'Back' }));
+      expect(await screen.findByTestId('store-order-detail-no-payments')).toBeTruthy();
+      expect(line()).toBeUndefined();
+      fireEvent.click(screen.getByTestId('store-order-tab-json'));
+      expect(line()).toBeUndefined();
+    });
+
+    // An authorized payment shows its amount on the order; the receipt names the order's total, not that amount.
+    it.each<[string, Partial<StoreOrder>, string | null | undefined, boolean]>([
+      ['on hold', { status: 'requires_action' }, undefined, true],
+      ['paid', { status: 'completed', payments: one }, undefined, false],
+      ['cancelled', { status: 'canceled' }, undefined, false],
+      ['of total 0', { totalMinor: 0 }, undefined, false],
+      ['that needs no payment', { needsPayment: false }, undefined, false],
+      ['with an unreadable payment record', { paymentRecordUnreadable: true }, undefined, false],
+      ['with a refund', { refunds: [{ id: 'ref_1', amountMinor: 300 }] }, undefined, false],
+      ['with no payment, read as not captured', {}, null, true],
+      ['with one payment not captured', { payments: one }, null, true],
+      ['with one payment not read', { payments: one }, undefined, false],
+      ['with one captured payment', { payments: one }, '2026-12-01T10:00:00.000Z', false],
+      ['with two payments not captured', { payments: [...one, ...one] }, null, false],
+      ['cancelled, one payment not captured', { status: 'canceled', payments: one }, null, false],
+      ['of total 0, one payment not captured', { totalMinor: 0, payments: one }, null, false],
+      ['that needs no payment, one not captured', { needsPayment: false, payments: one }, null, false],
+      ['unreadable, one payment not captured', { paymentRecordUnreadable: true, payments: one }, null, false],
+      ['with a refund, one payment not captured', { refunds: [{ id: 'ref_1', amountMinor: 300 }], payments: one }, null, false],
+    ])('an order %s', async (_, overrides, capturedAt, shown) => {
+      await show(overrides, capturedAt);
+      expect(line()).toBe(shown ? 'Not paid · €14.00 due' : undefined);
+    });
+
+    it('the order view of one payment not captured is unchanged', async () => {
+      await show({ payments: one }, null, 'detail');
+      expect(screen.queryByTestId('store-order-detail-no-payments')).toBeNull();
+      expect(screen.getByTestId('store-order-detail').textContent).not.toContain('Not paid');
+    });
+
+    it('the printed page of an unpaid order has no Not paid', async () => {
+      saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+      await show({});
+      expect(line()).toBe('Not paid · €14.00 due');
+      const page = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+      expect(page).toContain('#1001');
+      expect(page).not.toContain('Not paid');
+    });
+  });
 });

@@ -127,10 +127,11 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     const closureSheet = page.getByTestId('closure-sheet');
     await expect(closureSheet.getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
     await closureSheet.getByTestId('closure-print').click();
-    // Tender sections repeat the Sales row, so the first one is the period's; with no refunds, Net sales comes next.
+    // Tender sections repeat the Sales row, so the first one is the period's; with no refunds, the order discount and Net sales come next.
     const frame = page.frameLocator('#closure-print-frame');
-    const afterSales = frame.locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
-    await expect(afterSales.locator('th')).toHaveText('Net sales');
+    const afterSales = frame.locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr');
+    await expect(afterSales.nth(0)).toHaveText(/^\s*Discounts\s*1 · €0\.02\s*$/);
+    await expect(afterSales.nth(1).locator('th')).toHaveText('Net sales');
     const afterNet = frame.locator('xpath=(//tr[th[normalize-space()="Net sales"]])[1]/following-sibling::tr[1]');
     await expect(afterNet.locator('th')).toHaveText('Cash rounding');
     await expect(afterNet.locator('td')).toHaveText(eur(rounding));
