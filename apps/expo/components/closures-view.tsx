@@ -163,6 +163,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, movements: register.movements, context: ctx,
       openedByName: openerName(openSession.openedBy, session.email, session.name || session.email, cashierNames) }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
+  const nothingOwn = shownRows.length === 0 && !(tab === 'all' && openRow);
+  // A closure the store doesn't have is missing from its list, whoever closed it.
+  const holdsUnsent = !!appliedIds && selectClosureRows(closures, { ...scope, ...range }, 'device').some((row) => storeIdOf(row) === null);
+  // Over a longer period with nothing of the till's own, the store's list below answers for the whole period.
+  const storeListAlone = showsToday && range.from < today && nothingOwn && !holdsUnsent;
   // For the table, the cards and the file. Opening, recounting and printing take the closure as filed, from `rows`.
   const listedOwn = tab === 'open' || !showsToday ? [] : shownRows.map((row) => withStoreFigures(row, storeFigures[storeIdOf(row) ?? '']));
   const listedEarlier = showsEarlier ? earlierRows.map((row) => ({ ...row, corrections: completeCorrections(
@@ -233,7 +238,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     <ClosuresTabs value={tab} onChange={setTab} count={!online && showsEarlier ? null : stats.sessions} />
     {tab === 'open' ? openRow ? <ClosureTable testID="closures-table" rowTestID={(id) => `closure-row-${id}`} ctx={ctx}
       today={today} rows={[]} todayLead={openRow} /> : <Text testID="closures-open-empty">No open session</Text>
-      : !showsToday ? null : shownRows.length === 0 && !(tab === 'all' && openRow) ? <Text testID="closures-empty">No closures yet today</Text>
+      : !showsToday || storeListAlone ? null : nothingOwn ? <Text testID="closures-empty">No closures yet today</Text>
       : <ClosureTable testID="closures-table" rowTestID={(id) => `closure-row-${id}`} ctx={ctx} today={today}
         recountable={(id) => shownRows.some((row) => row.id === id && storeIdOf(row) !== null)}
         onRecount={recount ? (id) => {
@@ -258,7 +263,8 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
         setPanelTarget({ id, closure, scope: earlierLine(row) });
       } : undefined}
-      quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
+      quietWhenEmpty={showsToday && !storeListAlone}
+      heading={!showsToday || (online && storeListAlone) ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
   </>;
 
   // Only one of the two scrolls: the outer on a low screen, else the inner. The elements stay the same, so turning a phone
