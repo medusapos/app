@@ -101,7 +101,7 @@ for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) 
         };
         const { payment_collections, ...order } = await read(owner);
         expect(payment_collections[0].payments).toHaveLength(1);
-        // With the filter on, a POS role gets no payments. One order still has its payment collections, the list doesn't.
+        // With the filter on, a POS role gets no payments.
         const collections = payment_collections.map(({ payments, ...collection }: { payments: object[] }) => collection);
         expect(await read(token)).toEqual(process.env.MEDUSA_FF_RBAC_FILTER_FIELDS !== 'true' ? { ...order, payment_collections }
           : path.startsWith(`/admin/orders/${id}`) ? { ...order, payment_collections: collections } : order);

@@ -655,9 +655,9 @@ medusaIntegrationTestRunner({
       it('order:read opens the reads of orders and draft orders, and no other', async () => {
         const keys = name === 'POS manager' ? POS_MANAGER_POLICIES : POS_CASHIER_POLICIES
         const without = await loginWithRoles([await merchantRole(keys.filter(key => key !== 'order:read'))])
-        // Left out: a `subscribe` address is an event stream whose answer never ends, and this store runs without the index module.
+        // Left out: the two event streams of `workflows-executions`, whose answer never ends, and the index module, which this store runs without.
         const reads = readdirSync(adminRoutes, { recursive: true, encoding: 'utf8' })
-          .filter(file => /(^|\/)route\.js$/.test(file) && !file.includes('/subscribe/') && !file.startsWith('index/') && require(path.join(adminRoutes, file)).GET)
+          .filter(file => /(^|\/)route\.js$/.test(file) && !/^workflows-executions\/.*\/subscribe\//.test(file) && !file.startsWith('index/') && require(path.join(adminRoutes, file)).GET)
           .map(file => `/admin/${path.dirname(file).replace(/\[\w+\]/g, 'x')}`)
         expect(reads.length).toBeGreaterThanOrEqual(100)
         const opened: string[] = [], refused: string[] = [], silent: string[] = []

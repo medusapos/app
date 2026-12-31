@@ -18,6 +18,11 @@ function classes(node: Element) {
 }
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+// jsdom leaves the window width at 0, a phone; a row's Recount button needs a wide window.
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
+  useWindowDimensions: () => ({ width: 1024, height: 768, scale: 1, fontScale: 1 }),
+}));
 
 const session = { baseUrl: 'https://shop.test', email: 'a@b.c', token: 't0k' };
 const ctx = closureContext('EUR', { name: 'Test shop' });

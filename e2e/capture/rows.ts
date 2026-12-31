@@ -2989,8 +2989,10 @@ export const rows: CaptureRow[] = [
     await closeRegister(page);
     await openArea(page, 'Reports');
     await page.getByTestId('register-strip-open-closures').click();
-    const newest = page.getByRole('row').filter({ has: page.getByTestId(/^closure-row-.+-title$/) }).first();
-    await newest.getByRole('button', { name: /^Recount closure #/ }).click();
+    const row = (await page.getByTestId(/^closure-row-.+-title$/).first().getAttribute('data-testid'))!.replace(/-title$/, '');
+    // Until the store has the closure, a press opens the till's own sheet, which has no Recount.
+    await expect(page.getByTestId(`${row}-unsynced`)).toHaveCount(0);
+    await page.getByTestId(`${row}-open`).click();
     await page.getByTestId('closure-panel-recount').click();
     await expect(page.getByTestId('recount-sheet')).toBeVisible();
   } },
