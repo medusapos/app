@@ -196,6 +196,14 @@ describe('CustomerAddressDialog', () => {
     expect(within(screen.getByTestId('customer-address-dialog')).getByRole('alert').textContent).toBe(text);
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    // Typed, sent and not answered, then put back: both go out again.
+    const typePhone = (value: string) => fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value } });
+    typePhone('2');
+    await saveCustomer();
+    typePhone('');
+    fireEvent.change(input('City'), { target: { value: 'London' } });
+    await saveCustomer();
+    expect(update).toHaveBeenLastCalledWith('ada', { phone: '', billing: stored });
   });
 
   it('a save that settles after the dialog closed reports nothing', async () => {

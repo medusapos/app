@@ -378,7 +378,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             </View>}
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
-          customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
+          customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping, unanswered) => {
             const created = editorSession.current!;
             if (editing === 'new') {
               let create = !created.current;
@@ -394,11 +394,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
                 setMessage(null);
                 setFailed(false);
                 readAgainAfterSave();
-              });
+              }, unanswered);
               toast.show(customer.name);
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
-                editing, values, billing, shipping, connector.getCustomer && ((id) => connector.getCustomer!(context, id)))
+                editing, values, billing, shipping, connector.getCustomer && ((id) => connector.getCustomer!(context, id)), unanswered)
                 .catch((error) => {
                   if (error instanceof CustomerGoneError) {
                     setList((list) => list.customers.some((customer) => customer.id === editing.id)

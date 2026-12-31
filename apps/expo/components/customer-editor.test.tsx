@@ -454,6 +454,65 @@ describe('CustomerEditor billing', () => {
   });
 });
 
+describe('Save again after a Save that failed', () => {
+  const shipping = { address1: '2 Dock Rd', city: 'Hull', country: 'GB' };
+  const limit = () => new CustomerServiceError('network', LIMIT_MESSAGE);
+  const refusal = () => new CustomerServiceError('invalid', 'refused');
+  const open = (error: Error, addresses: { billing?: CustomerAddress; shipping?: CustomerAddress }) => {
+    const save = vi.fn().mockRejectedValue(error);
+    render(<CustomerEditor customer={{ ...ada, phone: '1', ...addresses }} save={save} onUnauthorized={vi.fn()} />);
+    return save;
+  };
+  const phones = (...sent: string[]) => sent.map((phone) => expect.objectContaining({ phone }));
+
+  it.each([['the limit', limit()], ['a lost connection', new CustomerServiceError('network', 'offline')],
+    ['the limit on an address', new BillingNotSavedError(ada, limit())]])('passes what every unanswered Save sent: %s', async (_, error) => {
+    const save = open(error, {});
+    for (const phone of ['2', '3', '1']) {
+      changeForm('Phone number', phone);
+      await submit();
+    }
+    expect(save.mock.calls).toEqual([[...phones('2'), undefined, undefined], [...phones('3'), undefined, undefined, phones('2')],
+      [...phones('1'), undefined, undefined, phones('2', '3')]]);
+  });
+
+  it('keeps an unanswered Save through a refusal, and passes nothing of the refused one', async () => {
+    const save = open(refusal(), { billing: stored }).mockRejectedValueOnce(limit());
+    for (const [phone, city] of [['2', 'London'], ['3', 'Leeds'], ['1', 'London']]) {
+      changeForm('Phone number', phone);
+      change('City', city);
+      await submit();
+    }
+    expect(save.mock.calls[2]).toEqual([...phones('1'), undefined, undefined, phones('2')]);
+  });
+
+  it.each([['an unanswered Save', limit(), true], ['a refusal', refusal(), false]])('addresses put back after %s', async (_, error, again) => {
+    const save = open(error, { billing: stored, shipping });
+    for (const [city, shippingCity] of [['Leeds', 'Hull'], ['London', 'Beverley'], ['London', 'Hull']]) {
+      change('City', city);
+      change('Shipping city', shippingCity);
+      await submit();
+    }
+    expect(save.mock.calls.map((call) => call.slice(1, 3))).toEqual([[{ ...stored, city: 'Leeds' }, undefined],
+      [again ? stored : undefined, { ...shipping, city: 'Beverley' }], again ? [stored, shipping] : [undefined, undefined]]);
+  });
+
+  it('writes the billing address for shipping when Same as billing is put back, and nothing for a cleared address', async () => {
+    const save = open(limit(), {});
+    fireEvent.click(screen.getByTestId('customer-shipping-different'));
+    for (const [city, shippingCity] of [['Leeds', 'Hull'], ['', '']]) {
+      change('City', city);
+      change('Shipping city', shippingCity);
+      await submit();
+    }
+    change('City', 'London');
+    fireEvent.click(screen.getByTestId('customer-shipping-same'));
+    await submit();
+    expect(save.mock.calls.map((call) => call.slice(1, 3))).toEqual([[{ city: 'Leeds' }, { city: 'Hull' }], [undefined, undefined],
+      [{ city: 'London' }, { city: 'London' }]]);
+  });
+});
+
 describe('CustomerEditor shipping', () => {
   const shipping = { firstName: 'Ada', address1: '2 Dock Rd', city: 'Hull', postcode: 'HU1 1AA', country: 'GB' };
   const loaded = (addresses: { billing?: CustomerAddress; shipping?: CustomerAddress }) => async () => addresses;

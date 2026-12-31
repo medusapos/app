@@ -11,14 +11,15 @@ export async function saveNewCustomer(
   values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined,
   created: { current: Customer | null },
   onSaved?: (customer: Customer) => void,
+  unanswered: readonly CustomerFormValues[] = [], // As in saveCustomerEdits, once the customer is created.
 ): Promise<Customer> {
   const patch: CustomerPatch = {};
   const company = (values.company ?? '').trim();
   if (created.current) {
-    for (const field of ['firstName', 'lastName', 'email', 'phone'] as const) {
-      if (values[field].trim() !== (created.current[field] ?? '')) patch[field] = values[field].trim();
+    for (const field of ['firstName', 'lastName', 'email', 'phone', 'company'] as const) {
+      const value = (values[field] ?? '').trim();
+      if (value !== (created.current[field] ?? '') || unanswered.some((sent) => value !== (sent[field] ?? '').trim())) patch[field] = value;
     }
-    if (company !== (created.current.company ?? '')) patch.company = company;
   }
   const input = { email: values.email.trim(),
     ...(values.firstName.trim() ? { firstName: values.firstName.trim() } : {}),

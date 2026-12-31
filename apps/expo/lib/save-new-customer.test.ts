@@ -40,4 +40,15 @@ describe('saveNewCustomer', () => {
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledExactlyOnceWith('cus_1', { company: 'Acme Ltd' });
   });
+  it('patches a phone put back after an unanswered Save, once the customer is created', async () => {
+    const create = vi.fn(async () => customer);
+    const update = vi.fn(async () => customer);
+    const unanswered = [{ ...values, phone: '2' }];
+    await saveNewCustomer({ create, update }, values, undefined, undefined, { current: null }, undefined, unanswered);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    await saveNewCustomer({ create, update }, values, undefined, undefined, { current: customer }, undefined, unanswered);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledExactlyOnceWith('cus_1', { phone: '' });
+  });
 });

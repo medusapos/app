@@ -274,6 +274,19 @@ describe('CustomersScreen', () => {
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
   });
 
+  it('sends the opened phone when it is put back after an unanswered edit', async () => {
+    updateCustomer.mockImplementationOnce(unanswered);
+    await editAda();
+    changeField('Phone number', '+44 2');
+    await saveUntilTheLimit();
+    changeField('Phone number', '+44 1');
+    await saveCustomer();
+    expect(updateCustomer).toHaveBeenCalledTimes(2);
+    expect(updateCustomer).toHaveBeenLastCalledWith(context, 'ada', { phone: '+44 1' });
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+  });
+
   it('says after 30 seconds that unanswered addresses could not be loaded, and Retry reads them again', async () => {
     const answer = fetch;
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
@@ -905,6 +918,22 @@ describe('CustomersScreen', () => {
     expect(updateCustomer).toHaveBeenCalledOnce();
     expect(screen.getByTestId('customer-editor')).toBeTruthy();
     expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
+  });
+
+  it('sends a phone taken away again after an unanswered address of a new customer', async () => {
+    updateCustomer.mockRejectedValue(new CustomerServiceError('network', 'offline'));
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'new@example.com');
+    changeField('First name', 'Nia');
+    fireEvent.click(screen.getByTestId('customer-add-billing'));
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Leeds' } });
+    for (const phone of ['', '2', '']) {
+      changeField('Phone number', phone);
+      await saveCustomer();
+    }
+    expect(createCustomer).toHaveBeenCalledOnce();
+    expect(updateCustomer.mock.calls.map((call) => call[2].phone)).toEqual([undefined, '2', '']);
   });
 
   it('redirects to /login without a session', () => {
