@@ -244,6 +244,7 @@ export function closureVarianceMinor(row: Pick<Closure, 'variance'>): number {
 }
 
 type Figures = Pick<Closure, 'expected' | 'counted' | 'variance'>;
+export type StoreFigures = Partial<Figures>;
 
 /** The longer of two lists of one closure's corrections. They are only ever appended, so the longer one is the newer. */
 export function newerCorrections(a: Correction[] = [], b: Correction[] = []): Correction[] {
@@ -265,6 +266,12 @@ export function settledFigures({ expected, counted, variance }: Partial<Figures>
 /** A copy of the closure with its corrected figures, for Export CSV. The closure itself stays as filed, as print needs it. */
 export function settledClosure(row: Closure, corrections: Correction[] | undefined): Closure {
   return { ...row, ...settledFigures(row, corrections) };
+}
+
+/** A copy of the till's own closure with the figures the store filed for it, which may expect another amount (#2217); the closure
+ * itself when the store did not send both its own expected and the count. Never for print: the Z stays as filed. */
+export function withStoreFigures(own: Closure, { expected, counted, variance }: StoreFigures = {}): Closure {
+  return expected && counted ? { ...own, expected, counted, variance: variance ?? closureVariance(counted, expected) } : own;
 }
 
 /** `settledFigures` of a store history row. */
@@ -312,7 +319,7 @@ export function closureTableRow(row: Closure, registerNames: Record<string, stri
 export function historyTableRow(entry: ClosureHistoryEntry, registerName: string, cashierNames: Record<string, string>): ClosureTableRow {
   const expected = entry.expected ?? entry.tillExpected;
   const settled = settledHistoryFigures(entry);
-  const variance = entry.variance ?? (entry.counted && entry.tillExpected ? closureVariance(entry.counted, entry.tillExpected) : null);
+  const variance = entry.variance ?? (entry.counted && expected ? closureVariance(entry.counted, expected) : null);
   const countedMinor = entry.counted ? Object.values(entry.counted).reduce((total, amount) => total + amount, 0) : null;
   return {
     ...(entry.correctionsCount === undefined ? {} : { correctionsCount: entry.correctionsCount }),
@@ -398,7 +405,7 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
     id: entry.closureId, session_id: '', register_id: entry.registerId ?? '',
     ...(entry.businessDay ? { business_day: entry.businessDay } : {}), number: entry.number,
     opened_at: entry.openedAt, closed_at: entry.closedAt, till_expected: entry.tillExpected, expected: entry.expected ?? entry.tillExpected,
-    counted: entry.counted, variance: entry.variance ?? closureVariance(entry.counted, entry.tillExpected),
+    counted: entry.counted, variance: entry.variance ?? closureVariance(entry.counted, entry.expected ?? entry.tillExpected),
     period_sales_total_minor: entry.periodSalesTotalMinor, period_refunds_total_minor: 0, perpetual_sales_total_minor: 0,
     perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0, software_version: '', breakdowns: {},
     order_ids: [], movement_ids: [], print_count: 0,
@@ -406,14 +413,14 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
 }
 
 /**
- * The closure Export CSV writes for a store history row: the device's own copy when it holds one, else the store's
+ * The closure Export CSV writes for a store history row: the device's own copy (`withStoreFigures`) when it holds one, else the store's
  * figures with the register and closer as the table names them, with the entry's corrections applied. None without figures (`historyClosure`).
  */
 export function historyCsvClosure(entry: ClosureHistoryEntry, local: Closure[], registerName: string,
   cashierNames: Record<string, string>): Closure | null {
   const found = historyClosure(entry, local);
   if (!found) return null;
-  const closure = settledClosure(found.closure, entry.corrections);
+  const closure = settledClosure(found.frozen ? withStoreFigures(found.closure, entry) : found.closure, entry.corrections);
   if (found.frozen) return closure;
   const shown = historyTableRow(entry, registerName, cashierNames);
   return { ...closure, unsynced_count: entry.unsyncedCount ?? closure.unsynced_count, breakdowns: {
