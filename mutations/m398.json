@@ -1,0 +1,160 @@
+{
+ "kind": "app",
+ "sha": "2b2797924e2e7ea7862cb257effac1e14022df02",
+ "tests": [
+  "apps/expo/components/customer-editor.test.tsx",
+  "apps/expo/tests/customers-screen.test.tsx",
+  "apps/expo/tests/customer-dropdown.test.tsx",
+  "apps/expo/tests/customer-address-dialog.test.tsx",
+  "apps/expo/tests/new-customer-dialog.test.tsx",
+  "apps/expo/tests/save-customer-edits.test.ts",
+  "apps/expo/lib/save-new-customer.test.ts"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "cs-code",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "error.code === 'network' && error.message === LIMIT_MESSAGE",
+   "replace": "error.message === LIMIT_MESSAGE"
+  },
+  {
+   "name": "cs-message",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "error.code === 'network' && error.message === LIMIT_MESSAGE",
+   "replace": "error.code === 'network'"
+  },
+  {
+   "name": "cs-address",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "isUnanswered(error.cause) ? CUSTOMER_SAVE_UNANSWERED : ",
+   "replace": ""
+  },
+  {
+   "name": "cs-save",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "else if (isUnanswered(error)) setMessage(CUSTOMER_SAVE_UNANSWERED);",
+   "replace": ""
+  },
+  {
+   "name": "cs-customers",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "headers: authHeaders(session.token), fetch: readFetch }), [connector.id",
+   "replace": "headers: authHeaders(session.token) }), [connector.id"
+  },
+  {
+   "name": "cs-create",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "connector.createCustomer!(customerContext, input)",
+   "replace": "connector.createCustomer!(syncContext, input)"
+  },
+  {
+   "name": "cs-newaddress",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(customerContext, id, patch))}",
+   "replace": "update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(syncContext, id, patch))}"
+  },
+  {
+   "name": "cs-edit",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "update={(id, patch) => connector.updateCustomer!(customerContext, id, patch)}",
+   "replace": "update={(id, patch) => connector.updateCustomer!(syncContext, id, patch)}"
+  },
+  {
+   "name": "cs-load",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "connector.getCustomer!(customerContext, id)",
+   "replace": "connector.getCustomer!(syncContext, id)"
+  },
+  {
+   "name": "cs-addresses",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "loadCustomerAddresses(customerContext, id)",
+   "replace": "loadCustomerAddresses(syncContext, id)"
+  },
+  {
+   "name": "cs-cashier",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "? (q: string) => connector.searchCustomers!(customerContext, q)",
+   "replace": "? (q: string) => connector.searchCustomers!(syncContext, q)"
+  },
+  {
+   "name": "cs-keepany",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "cause instanceof CustomerServiceError && cause.code === 'network'",
+   "replace": "cause instanceof CustomerServiceError"
+  },
+  {
+   "name": "cs-keepaddr",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "const cause = error instanceof BillingNotSavedError ? error.cause : error;",
+   "replace": "const cause: unknown = error;"
+  },
+  {
+   "name": "cs-keeplast",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "unanswered.current.push(sent)",
+   "replace": "unanswered.current = [sent]"
+  },
+  {
+   "name": "cs-billagain",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "unanswered.current.some((earlier) => earlier.billing)",
+   "replace": "Math.random() < 0"
+  },
+  {
+   "name": "cs-shipagain",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": ": unanswered.current.some((earlier) => earlier.shipping)",
+   "replace": ": Math.random() < 0"
+  },
+  {
+   "name": "cs-billclear",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": " && (stored || hasBilling(fields))",
+   "replace": ""
+  },
+  {
+   "name": "cs-passed",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "...(unanswered.current.length ? [unanswered.current.map((earlier) => earlier.values)] : [])",
+   "replace": "...[]"
+  },
+  {
+   "name": "cs-edits",
+   "file": "apps/expo/lib/save-customer-edits.ts",
+   "find": " || unanswered.some((sent) => value !== (sent[field] ?? '').trim())",
+   "replace": ""
+  },
+  {
+   "name": "cs-new",
+   "file": "apps/expo/lib/save-new-customer.ts",
+   "find": " || unanswered.some((sent) => value !== (sent[field] ?? '').trim())",
+   "replace": ""
+  },
+  {
+   "name": "cs-scrnew",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "}, unanswered);",
+   "replace": "});"
+  },
+  {
+   "name": "cs-scredit",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "connector.getCustomer!(context, id)), unanswered)",
+   "replace": "connector.getCustomer!(context, id)))"
+  },
+  {
+   "name": "cs-dlgaddr",
+   "file": "apps/expo/components/customer-address-dialog.tsx",
+   "find": "getCustomer, unanswered);",
+   "replace": "getCustomer);"
+  },
+  {
+   "name": "cs-dlgnew",
+   "file": "apps/expo/components/new-customer-dialog.tsx",
+   "find": "}, unanswered);",
+   "replace": "});"
+  }
+ ]
+}
