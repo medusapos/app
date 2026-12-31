@@ -484,6 +484,40 @@ it.each([
   await waitFor(() => expect(shown(row)).toEqual(thirdCount));
 });
 
+it('a recount of one closure keeps the Corrected chip another one has from the list', async () => {
+  const { fetchImpl } = await mount(18);
+  const answer = fetchImpl.getMockImplementation()!;
+  let saved = false;
+  fetchImpl.mockImplementation(async (url, init) => {
+    if (init?.method === 'POST') { saved = true; return Response.json({}); }
+    const response = await answer(url, init);
+    if (!String(url).includes('/registers/reg/closures?')) return response;
+    const { closures } = await response.json();
+    return Response.json({ closures: [{ ...closures[0], closureId: 'stored', correctionsCount: 1, corrections: undefined }, ...closures], more: false });
+  });
+  for (const period of ['yesterday', 'today']) {
+    const reads = fetchImpl.mock.calls.length;
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId(`closures-period-${period}`));
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThan(reads));
+  }
+  await screen.findByTestId('closure-row-local-corrected');
+  fireEvent.click(await screen.findByTestId('earlier-closure-earlier-recount'));
+  await screen.findByTestId('closure-panel-figures');
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('closure-panel-recount'));
+    expect(screen.getByTestId('recount-sheet')).toBeTruthy();
+  });
+  fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: '13.00' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+  await waitFor(() => {
+    fireEvent.click(screen.getByTestId('recount-save'));
+    expect(saved).toBe(true);
+  });
+  await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
+  expect(screen.getByTestId('closure-row-local-corrected')).toBeTruthy();
+});
+
 it('V7: a pending close command offers no recount', async () => {
   await mount(16, true, 'pending');
   await screen.findByTestId('closure-row-applied');
