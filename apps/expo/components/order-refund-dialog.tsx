@@ -54,10 +54,11 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
 /**
  * Resume an unanswered refund (ADR 0026) on its original envelope. A rejection ends this attempt.
  */
-export function OrderRefundDialog({ order, tenders, refunds, resume, ownPayment, onApplied, onClose, notice }: {
+export function OrderRefundDialog({ order, tenders, refunds, resume, ownPayment, pluginContract, onApplied, onClose, notice }: {
   order: StoreOrder; tenders: PosOrder['payments']; refunds: PosRefundCollection; resume: PosRefund; onClose: () => void;
   onApplied: (record: PosRefund) => void;
   ownPayment?: boolean; // a web order's refund, which goes to the order's own payment
+  pluginContract?: number; // the store's, which decides how that payment is named
   /** Shown as the first error message: why a refund form handed this refund over unanswered. */
   notice?: string;
 }) {
@@ -75,7 +76,7 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, ownPayment,
   });
   const [rejected, setRejected] = useState(false);
   const inFlight = useRef(false);
-  const label = destination === 'cash' ? 'Cash' : ownPayment ? ownPaymentTitle(order)
+  const label = destination === 'cash' ? 'Cash' : ownPayment ? ownPaymentTitle(order, pluginContract)
     : [...new Set(tenders.filter((tender) => tender.method !== 'cash').map((tender) => paymentLabel(tender.method)))].join(', ') || 'Cash';
   const money = (amount: number) => formatMoney({ amount, currency: order.currency }) ?? '';
 

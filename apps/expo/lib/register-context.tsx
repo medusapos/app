@@ -107,6 +107,15 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     transport: commandTransport,
     deviceId,
   });
+  // The outbox stops after repeated 401s and sends nothing by itself, so each token gets one flush once it stopped. It
+  // waits while a request is on its way: that one may still carry the old token, and a flush would only join it.
+  const { authRequired, sending } = registerOutbox.state;
+  const flushedToken = useRef<string>(undefined);
+  useEffect(() => {
+    if (!authRequired || sending || !session?.token || flushedToken.current === session.token) return;
+    flushedToken.current = session.token;
+    registerOutbox.flush().catch(() => {});
+  }, [authRequired, sending, session?.token]);
   const [bound, setBound] = useState<Bound | null>(null);
   const [storeOpenFailed, setStoreOpenFailed] = useState(false);
   useEffect(() => {

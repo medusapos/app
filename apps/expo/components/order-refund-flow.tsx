@@ -88,7 +88,7 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   const gate = !!tenders && !!storeOrder && records !== null && refundsOffered(capabilities);
   const input = gate && tenders && storeOrder ? refundFormInput(storeOrder, tenders,
     { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown, ownPayment,
-      quote: refundQuoteOffered(capabilities) }) : null;
+      quote: refundQuoteOffered(capabilities), pluginContract: capabilities?.pluginContract }) : null;
   // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
   const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
   const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;
@@ -105,7 +105,7 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
       tenders={tenders} refunds={refunds} input={{ ...input, originalMethod: openedWith }} onApplied={onApplied} onClose={() => setRefunding(null)}
       onUnanswered={(message, record) => { setHandoff(message); setRefunding(record); }} /> : null}
     {refunding && typeof refunding === 'object' && tenders && storeOrder && refunds && records !== null ? <OrderRefundDialog key={refunding.id} order={storeOrder}
-      tenders={tenders} refunds={refunds} resume={refunding} ownPayment={ownPayment} notice={handoff || undefined} onApplied={onApplied}
+      tenders={tenders} refunds={refunds} resume={refunding} ownPayment={ownPayment} pluginContract={capabilities?.pluginContract} notice={handoff || undefined} onApplied={onApplied}
       onClose={() => { setRefunding(null); setHandoff(''); }} /> : null}
     {toast.text ? <RefundProcessedToast text={toast.text} /> : null}
   </>;
