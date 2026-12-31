@@ -1,0 +1,109 @@
+{
+ "kind": "app",
+ "sha": "9b8c00e1dfb4ed7b9c65c10420946878b633d30b",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts",
+  "apps/expo/tests/native-print-dialog.test.tsx",
+  "apps/expo/tests/closures-recount.test.tsx",
+  "apps/expo/tests/register-last-closure-row.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "zc-blind-ignored",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "counts: blind ? undefined : closureCounts(closure)",
+   "replace": "counts: closureCounts(closure)"
+  },
+  {
+   "name": "zc-voided-counted",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "type === 'no_sale' && !voided",
+   "replace": "type === 'no_sale'"
+  },
+  {
+   "name": "zc-any-movement",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "type === 'no_sale' && !voided",
+   "replace": "!voided"
+  },
+  {
+   "name": "zc-average-floor",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "Math.round(closure.period_sales_total_minor / figures.transactionCount)",
+   "replace": "Math.floor(closure.period_sales_total_minor / figures.transactionCount)"
+  },
+  {
+   "name": "zc-average-zero",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "averageSaleMinor: figures.transactionCount ?",
+   "replace": "averageSaleMinor: figures.transactionCount !== undefined ?"
+  },
+  {
+   "name": "zc-transactions-zero",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts.transactionCount !== undefined ? row(",
+   "replace": "counts.transactionCount ? row("
+  },
+  {
+   "name": "zc-items-zero",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts.itemsSold !== undefined ? row(",
+   "replace": "counts.itemsSold ? row("
+  },
+  {
+   "name": "zc-refunds-zero",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts.refundCount ? row(",
+   "replace": "counts.refundCount !== undefined ? row("
+  },
+  {
+   "name": "zc-discounts-zero",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts?.discountCount && counts.discountMinor !== undefined ?",
+   "replace": "counts && counts.discountMinor !== undefined ?"
+  },
+  {
+   "name": "zc-opened-always",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts && z.breakdowns.labels.opened_by_name ?",
+   "replace": "z.breakdowns.labels.opened_by_name ?"
+  },
+  {
+   "name": "zc-cashiers-raw",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "escapeHtml(counts.cashiers.map(({ name }) => name).join(', '))",
+   "replace": "counts.cashiers.map(({ name }) => name).join(', ')"
+  },
+  {
+   "name": "zc-cashiers-one",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "counts.cashiers.map(({ name }) => name)",
+   "replace": "counts.cashiers.slice(0, 1).map(({ name }) => name)"
+  },
+  {
+   "name": "zc-panel-blind",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "panelTarget.closure!, currency, { name: storeName, address: storeAddress }, register.blind)",
+   "replace": "panelTarget.closure!, currency, { name: storeName, address: storeAddress }, false)"
+  },
+  {
+   "name": "zc-sheet-blind",
+   "file": "apps/expo/components/register-close.tsx",
+   "find": "printClosure(closure, currency, store, register.blind)",
+   "replace": "printClosure(closure, currency, store, false)"
+  },
+  {
+   "name": "zc-close-blind",
+   "file": "apps/expo/components/register.tsx",
+   "find": "printClosure(closure, currency, printStore, register.blind)",
+   "replace": "printClosure(closure, currency, printStore, false)"
+  },
+  {
+   "name": "zc-reports-blind",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "addressLine }, register.blind)",
+   "replace": "addressLine }, false)"
+  }
+ ]
+}
