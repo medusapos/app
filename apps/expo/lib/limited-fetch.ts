@@ -1,8 +1,9 @@
 // As WCPOS v2's http client, which gives every request 30 seconds.
 export const READ_LIMIT_MS = 30_000;
+export const LIMIT_MESSAGE = 'The store did not answer in time.'; // All that the connector's error keeps of the limit's.
 
 // A fetch that ends 30 seconds after the call, answer body included, as a lost connection does.
-// Only for reads: a write whose answer never came may still have been done.
+// A write that ends this way may still have been done: use it only where the screen says so and a repeat with the same values is safe.
 export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
   return async (input, init) => {
     // By hand: Hermes has no AbortSignal.any or AbortSignal.timeout.
@@ -16,7 +17,7 @@ export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
     const onCallerAbort = () => end(caller?.reason);
     const limit = new Promise<never>((_resolve, reject) => { // For a fetch that ignores its signal.
       timer = setTimeout(() => {
-        const error = new Error('The store did not answer in time.');
+        const error = new Error(LIMIT_MESSAGE);
         reject(error);
         end(error);
       }, READ_LIMIT_MS);
@@ -32,5 +33,5 @@ export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
   };
 }
 
-// The one limited fetch the read contexts share, so they stay as stable as their other parts.
+// The one limited fetch the contexts share, so they stay as stable as their other parts.
 export const readFetch = limitFetch();
