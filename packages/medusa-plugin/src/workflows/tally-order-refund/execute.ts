@@ -75,7 +75,7 @@ export interface RefundOrder {
   payments: RefundPayment[]; terminalTenderIds: string[]
   /** The payments that paid the sale: the money a refund is priced against and paid from. `payments` is every live one. */
   salePayments: RefundPayment[]
-  /** Every payment of the sale is a reader payment whose capture failed for good; one still being checked is not. */
+  /** Every payment of the sale is a reader payment whose capture failed for good, also when it was cancelled after that; one still being checked is not. */
   cardPaymentsFailed: boolean
   shippingAddedLater: boolean
 }
@@ -164,7 +164,9 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
-    cardPaymentsFailed: salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed'),
+    // A cancelled payment is not in salePayments, but its reader row is still there (#2253).
+    cardPaymentsFailed: salePayments.length ? salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')
+      : rows.length > 0 && rows.every(row => row.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length,
   }
 }
