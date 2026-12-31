@@ -27,8 +27,9 @@ function SummaryTile({ testID, label, figure, line }: { testID: string; label: s
   </View>;
 }
 
-export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, cashierParked, openCarts, paidMinor }: {
+export function UserSheet({ session, displayName, storeName, storeAddress, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, cashierParked, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
+  storeAddress?: string; // On the hand-over slip only.
   online: boolean; paying: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
@@ -126,7 +127,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     setConfirm(attempt);
     printHandoverSlip({ session: registerSession, cashier: { name: displayName }, registerName: registerName ?? '',
       openedByName: opener ?? '', salesCount: register.salesCount, expected: register.expected, blind: register.blind,
-      outbox, context: closureContext(currency, { name: storeName }),
+      outbox, movements: register.movements, context: closureContext(currency, { name: storeName, address: storeAddress }),
     }).catch((error) => {
       console.warn('Could not print the hand-over slip:', error);
       const printError = error instanceof Error ? error.message : String(error);

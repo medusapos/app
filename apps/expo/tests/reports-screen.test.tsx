@@ -865,6 +865,26 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('reports-x-print').textContent).toBe('Print X-report');
   });
 
+  it.each([
+    ['another cashier', 'ana@store.test', 'Ana Silva'],
+    ['the signed-in cashier', 'admin@store.test', 'admin@store.test'],
+    ['nobody', undefined, undefined],
+  ])('the printed X-report names %s as the opener and lists the movements', async (_name, openedBy, printed) => {
+    rememberCashierName(localStorage, baseUrl, 'ana@store.test', 'Ana Silva');
+    openRegister();
+    const { register } = useRegister();
+    vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, opened_by: openedBy },
+      movements: [{ id: 'm1', session_id: 's1', type: 'paid_out', amountMinor: 500, reason: 'Petty cash', created_at_gmt: '2026-09-11T10:00:00Z' }] } });
+    mount();
+    fireEvent.click(screen.getByTestId('reports-x-print'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    const rows = Array.from(frame.contentDocument!.querySelectorAll('tr'), (tr) => [tr.cells[0].textContent, tr.cells[1].textContent]);
+    expect(rows.find(([label]) => label === 'Opened by')?.[1]).toBe(printed);
+    expect(rows.find(([label]) => label?.endsWith('Paid out'))?.[1]).toBe('€5.00 · Petty cash');
+  });
+
   it('a failed X-report print says why', async () => {
     document.getElementById('closure-print-frame')?.remove();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

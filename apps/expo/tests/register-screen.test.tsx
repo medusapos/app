@@ -389,7 +389,20 @@ describe('the register on the sale screen', () => {
     expect(panel.getByTestId('register-panel-opened-by').textContent).toMatch(/^opened \d{2}:\d{2} by/);
     await waitFor(() => expect(panel.getByTestId('register-panel-session-sales').textContent).toMatch(/1 sale$/));
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-print')); });
-    expect(printXReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ session, salesCount: 1 }));
+    expect(printXReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ session, salesCount: 1, openedByName: 'admin@store.test', movements: [] }));
+  });
+
+  it('hands the X-report the cash movements, and no opener when the session has none', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    const { movements, closures: closureRows } = registerCollections(store.orders);
+    await recordMovement(sessions(), movements, closureRows, { sessionId: session.id, type: 'paid_in', amountMinor: 500, reason: 'Change', actor: 'admin@store.test' });
+    await (await sessions().findOne(session.id).exec())!.incrementalPatch({ opened_by: null });
+    await mount();
+    const panel = await openPanel();
+    await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent).toContain('€105.00'));
+    await act(async () => { fireEvent.click(panel.getByTestId('register-panel-print')); });
+    expect(printXReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ openedByName: null,
+      movements: [expect.objectContaining({ session_id: session.id, type: 'paid_in', amountMinor: 500, reason: 'Change' })] }));
   });
 
   it('records a paid in of 5.00 from the panel, and Undo voids it', async () => {

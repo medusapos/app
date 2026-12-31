@@ -685,6 +685,23 @@ it('prints for the signed-in cashier without closing the confirm', async () => {
   expect(screen.getByTestId('switch-confirm')).toBeTruthy();
 });
 
+it('hands the slip the whole store address and the movements, and still shows only the store name', async () => {
+  const address = 'Street 1\n1165 Copenhagen\nDK';
+  const settings = { storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Main', countryCode: 'dk', receiptAddress: address } };
+  saveCachedSettings(localStorage, 'https://store.test', settings);
+  vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
+  const { register } = useRegister();
+  const movements = [{ id: 'm1', session_id: register.session!.id, type: 'paid_in', amountMinor: 500, reason: 'Change' }] as typeof register.movements;
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, movements } });
+  await mount('Ana'); open();
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toMatch(/^Test shop( ·|$)/);
+  expect(screen.getByTestId('cashier-sheet').textContent).not.toContain('Copenhagen');
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  fireEvent.click(screen.getByTestId('switch-confirm-handover'));
+  expect(printHandoverSlip).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ movements,
+    context: expect.objectContaining({ store: { name: 'Test shop', address } }) }));
+});
+
 it('shows why the slip did not print, and clears it on the next press', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const error = new Error(HANDOVER_PRINT_FAILED);
