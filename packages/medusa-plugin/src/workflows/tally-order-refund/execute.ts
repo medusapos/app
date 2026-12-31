@@ -136,9 +136,11 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
-  const addedLater: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+  const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
     .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+  // While the customer still owes something on the order, a refund would settle that debt too, so no line is marked.
+  const addedLater = later.length && MathBN.gt(await orderPendingDifference(knex, order.id) ?? 0, 0) ? [] : later
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,

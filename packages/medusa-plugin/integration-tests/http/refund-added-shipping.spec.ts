@@ -289,14 +289,33 @@ medusaIntegrationTestRunner({
     }
     const creditLines = async (sale: Sale) => (await db()('order_credit_line').where({ order_id: sale.orderId })).length
 
-    it.each([['P1: paid in Admin', 1], ['P3: not paid', 0], ['P4: partly paid in Admin', 0.5]])('till sale, product added by an order edit, %s', async (_name, share) => {
+    /** What the customer still owes on the order. */
+    const owes = async (sale: Sale) => (await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })).data.order.summary.pending_difference as number
+
+    it('P1: till sale, product added by an order edit and paid in Admin', async () => {
       const sale = await sell()
-      await addProduct(sale, share)
+      await addProduct(sale)
       await ask(sale, 1, 0, 1000)
       expect(await state(sale.orderId)).toEqual({ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] })
       expect(await creditLines(sale)).toBe(0)
       await ask(sale, 2, 0, 2000)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
+      expect(await creditLines(sale)).toBe(0)
+    })
+
+    it.each([['P3: not paid', 0], ['P4: partly paid in Admin', 0.5]])('till sale, product added by an order edit, %s, is refused until it is paid', async (_name, share) => {
+      const sale = await sell(), { product } = await addProduct(sale, share), owed = await owes(sale)
+      expect(owed).toBeGreaterThan(0)
+      expect((await ask(sale, 1, 0, drift)).error).toMatchObject({ code: 'order_state', data: { state: 'money_drift' } })
+      await ask(sale, 0, 0, drift, product)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+      expect(await db()('return').where({ order_id: sale.orderId })).toEqual([])
+      expect([await creditLines(sale), await owes(sale)]).toEqual([0, owed])
+      if (!share) return
+      // P4b: the other half is paid too.
+      await payInAdmin(sale.orderId, owed)
+      await ask(sale, 1, 0, 1000)
+      expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: { [sale.own]: 10 }, units: 1, rows: ['applied'] }, 0])
     })
 
     it('P2: the added product is refunded in Medusa Admin, also beside a sold unit', async () => {
@@ -448,10 +467,23 @@ medusaIntegrationTestRunner({
       await admin(`${base}/inbound/items`, { items, location_id: data.berlinId })
       await admin(`${base}/outbound/items`, { items: [{ variant_id: data.variantA, quantity: 1, unit_price: 10 }] })
       await admin(`${base}/request`)
-      // Both kept units and the replacement: today's refusal, not the sentence for a product added by an order edit.
-      await ask(sale, 0, 0, drift, { lines: [{ orderLineId: sale.lineId, quantity: 2, restock: true }, await lastLine(sale)], totalMinor: 3000 })
+      // Both kept units and the replacement: today's refusal, not the sentence for a product added by an order edit. The requested
+      // return counts as a returned unit, and a refund of a part has no drift check then.
+      await ask(sale, 0, 0, "The refund total differs from the store's.", { lines: [{ orderLineId: sale.lineId, quantity: 2, restock: true }, await lastLine(sale)], totalMinor: 3000 },
+        'The refund is more than the money the order has left to refund.')
       await ask(sale, 1, 0, 1000)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+    })
+
+    it('P12: an exchange begun and cancelled in Admin before the product was added keeps the refusal', async () => {
+      const sale = await sell(), { exchange } = await admin('exchanges', { order_id: sale.orderId })
+      await admin(`exchanges/${exchange.id}/inbound/items`, { items: [{ id: sale.lineId, quantity: 1 }], location_id: data.berlinId })
+      await api.delete(`/admin/exchanges/${exchange.id}/request`, { headers })
+      // Medusa keeps the row of the cancelled exchange, marked as deleted.
+      expect(await db()('order_exchange').where({ order_id: sale.orderId }).whereNotNull('deleted_at')).toHaveLength(1)
+      await addProduct(sale)
+      await ask(sale, 1, 0, drift)
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
     it('W3: a web order without shipping, shipping added by an order edit', async () => {

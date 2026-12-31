@@ -989,6 +989,10 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
     expect(price(order, [take('sold')], 1500, 500)).toEqual({ ...priced(take('sold'), 840, 160, 1500), soldLinesOnly })
   })
 
+  it('U12: a refusal other than drift is final', () => {
+    expect(price(sale, [take('sold', 4)], 4000)).toEqual({ ok: false, error: expect.objectContaining({ code: 'quantity_exceeds' }) })
+  })
+
   it('U11: without the mark (a web order, an exchange) the refusal stays', () => {
     expect(price({ ...sale, lines: [sold, unmarked] }, [take('sold')], 1000)).toEqual(drift)
   })
