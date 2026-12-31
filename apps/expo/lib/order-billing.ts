@@ -112,7 +112,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
       }
       if (latest === null || Date.parse(captured_at) > Date.parse(latest)) latest = captured_at;
     }
-    paid.set(order.id, latest);
+    // An order answered without its payments says nothing about when it was paid.
+    if ('payment_collections' in order) paid.set(order.id, latest);
     const cashier = order.metadata?.tally_cashier_ref;
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
     const register = order.metadata?.tally_register_id;

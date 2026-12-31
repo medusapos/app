@@ -154,6 +154,7 @@ describe('loadOrderRowDetails', () => {
       { id: 'partial', payment_collections: [{ payments: [first, { captured_at: null }] }] },
       { id: 'cancelled', payment_collections: [{ payments: [first, { canceled_at: last.captured_at }] }] },
       { id: 'none', payment_collections: [] },
+      { id: 'notAnswered' },
       { id: 'invalid', payment_collections: [{ payments: [{ captured_at: 'bad' }, last] }] },
     ];
     const { context } = contextWith(json({ orders }));
