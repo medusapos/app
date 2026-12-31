@@ -402,6 +402,17 @@ describe('the register on the sale screen', () => {
       }
     });
 
+    it('keeps the states of two registers apart', async () => {
+      DEFAULT_REGISTERS.push({ id: 'register-2', name: 'Register 2' });
+      try {
+        stubStates({ 'register-1': state('closed', 12), 'register-2': state('open') });
+        await mount();
+        await waitFor(() => expect([row(), row('register-2')]).toEqual(['Closed · Last closure #12', 'Open']));
+      } finally {
+        DEFAULT_REGISTERS.pop();
+      }
+    });
+
     it('R6: asks nothing while a register is bound', async () => {
       const asked = stubStates({ 'register-1': state('open') });
       await bindRegister(sessions(), baseUrl, DEFAULT_REGISTERS[0]);
