@@ -137,6 +137,13 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     .select('shipping_method_id', knex.raw('bool_or(coalesce(return_id, exchange_id, claim_id) is not null) as "ofReturn"')).min('version as first') : []
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
+  // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
+  const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+    .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
+    .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+  // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
+  // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
+  const addedLater = later.length && MathBN.gte(MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals), 0.5) ? [] : later
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,
@@ -151,7 +158,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       const sold = asSoldSplit(item as unknown as SoldItem, decimals)
       return { id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
         fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
-        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals) }
+        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals),
+        ...(addedLater.includes(item.id) && { addedLater: true }) }
     }),
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
@@ -238,10 +246,13 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
   const current = await loadRefundOrder(container, order.id) ?? order
   const roundingMinor = payload.cashRoundingMinor ?? 0
-  const refusal = refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
-    emptiesLines: takesEveryLine(current.lines, earlier, payload.lines),
+  const roundingRefusal = (lines: RefundableLine[]) => refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
+    emptiesLines: takesEveryLine(lines, earlier, payload.lines),
     earlierRoundingMinor: earlier.reduce((sum, entry) => sum + Number(entry.cash_rounding_minor), 0) })
-  if (refusal) return { ok: false, code: refusal.code, message: refusal.message, data: refusal.data }
+  // A refusal over all lines falls only when the sold lines alone pass and pricing ends with those (#2227).
+  const refusal = roundingRefusal(current.lines)
+  const refused = refusal && { ok: false as const, code: refusal.code, message: refusal.message, data: refusal.data }
+  if (refused && roundingRefusal(current.lines.filter(line => !line.addedLater))) return refused
   // An authorisation alone cannot fund a refund; refuse before writing the baseline or starting a return.
   if (!current.tillId && current.payment && current.payment.capturedMinor <= 0) {
     return { ok: false, code: 'nothing_to_refund', message: "This order's payment has no captured money to refund." }
@@ -280,6 +291,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     // Medusa refuses refunds above the captured amount on the order's own payment.
     refundableMoneyMinor: funding.length ? base - funding.reduce((sum, part) => sum + part.refundedMinor, 0) - pending.reduce((sum, part) => sum + part.totalMinor, 0) : null,
     request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
+  if (refused && !price.soldLinesOnly) return refused
   if (price.ok === false) {
     const { code, message, data } = price.error
     // The till's totals include the rounding that pricing excludes.
