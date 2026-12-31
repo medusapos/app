@@ -1,0 +1,35 @@
+{
+ "kind": "plugin",
+ "sha": "25998d875116ea98cd02efd55eeb2c5ebda51feb",
+ "suite": "http",
+ "tests": [
+  "closure-recount"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "rp-deleted",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "and deleted_at is null\n      order by sequence`, corrected)",
+   "replace": "\n      order by sequence`, corrected)"
+  },
+  {
+   "name": "rp-order",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "order by sequence`, corrected)",
+   "replace": "order by sequence desc`, corrected)"
+  },
+  {
+   "name": "rp-any-closure",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "correction => correction.closure_id === closure.id",
+   "replace": "correction => correction.closure_id !== ''"
+  },
+  {
+   "name": "rp-not-sent",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closure-history.ts",
+   "find": "...(stored.corrections?.length ? {",
+   "replace": "...(stored.corrections && stored.corrections.length > 99 ? {"
+  }
+ ]
+}
