@@ -351,3 +351,68 @@ it('a session token change neither restarts the register outbox nor keeps the ol
   expect(commandCalls().slice(afterSignIn).map(([, init]) => (init?.headers as Record<string, string>).Authorization))
     .not.toContain(`Bearer ${token}`);
 });
+
+const renewedToken = 'signed-in-again';
+const bearers = () => commandCalls().map(([, init]) => new Headers(init?.headers).get('Authorization')!.replace('Bearer ', ''));
+const quiet = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+const signInAgain = () => act(async () => { await session.signIn(baseUrl, 'admin@store.test', 'password'); });
+function storeAnswers(command: typeof fetch) {
+  fetchImpl.mockImplementation(async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === '/auth/user/emailpass') return new Response(JSON.stringify({ token: renewedToken }));
+    if (pathname === '/tally/v1/info') return new Response(JSON.stringify({ contracts: { 'order.create': [3], register: [1] } }));
+    if (pathname === '/admin/users/me') return new Response('{}', { status: 404 });
+    return command(url, init);
+  });
+}
+
+// Three 401s park the outbox; parked, the token it has gets its one flush too: four requests with the old token.
+it.each([
+  { when: 'after the outbox parked', held: 0, old: 4 },
+  { when: 'while the refused request that parks it is on its way', held: 3, old: 3 },
+  { when: 'while the one flush of the old token is on its way', held: 4, old: 4 },
+])('sends the waiting register update once with a token that comes $when', async ({ held, old }) => {
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  storeAnswers(async (url, init) => {
+    if (commandCalls().length === held) await gate;
+    return new Headers(init?.headers).get('Authorization') === `Bearer ${renewedToken}`
+      ? applied(url, init) : new Response(null, { status: 401 });
+  });
+  await mount();
+  await open();
+  await waitFor(() => expect(commandCalls()).toHaveLength(old), { timeout: 6000 });
+  if (!held) await waitFor(() => expect(context.registerOutbox.state).toMatchObject({ authRequired: true, sending: false }));
+  await signInAgain();
+  await act(async () => { answer(); });
+  await expectApplied(sent()[0].id);
+  await quiet();
+  expect(bearers()).toEqual([...Array(old).fill(token), renewedToken]);
+  expect(new Set(sent().map(({ id }) => id)).size).toBe(1);
+  expect(context.registerOutbox.state.authRequired).toBe(false);
+});
+
+it('sends a parked register update only once with a new token the store refuses too', async () => {
+  storeAnswers(async () => new Response(null, { status: 401 }));
+  const view = await mount();
+  await open();
+  await waitFor(() => expect(commandCalls()).toHaveLength(4), { timeout: 6000 });
+  await signInAgain();
+  await waitFor(() => expect(commandCalls()).toHaveLength(5));
+  for (let draw = 0; draw < 3; draw++) { await quiet(); view.rerender(providers()); }
+  await quiet();
+  expect(bearers()).toEqual([token, token, token, token, renewedToken]);
+  expect(context.registerOutbox.state).toMatchObject({ pending: 1, sending: false, authRequired: true });
+});
+
+it('a new token sends nothing by itself while the register outbox only waits to try again', async () => {
+  storeAnswers(async () => new Response(null, { status: 503, headers: { 'Retry-After': '60' } }));
+  await mount();
+  await open();
+  await waitFor(() => expect(context.registerOutbox.state.nextAttemptAt).toBeDefined());
+  await signInAgain();
+  await quiet();
+  expect(session.session?.token).toBe(renewedToken);
+  expect(bearers()).toEqual([token]);
+  expect(context.registerOutbox.state.pending).toBe(1);
+});
