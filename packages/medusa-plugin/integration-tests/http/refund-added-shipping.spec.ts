@@ -514,7 +514,7 @@ medusaIntegrationTestRunner({
       })
 
       it('Q66: the till refuses D after the prices of A and D change', async () => {
-        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryC, data.berlinId, 1)
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryC, data.berlinId, 5)
         const sale = await sell(0, 0, 1000, 1, 0, 0, 1000, false, 19, [data.variantC, data.variantD])
         const { items } = await read(sale.orderId)
         const c = items.find((item: Row) => item.variant_id === data.variantC).id
@@ -537,15 +537,16 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, notPaid, { totalMinor: 544 })
       })
 
-      it('Q68: the till pays 5.43 after refunding two products together', async () => {
+      it.each([[5, 0.008], [6, 0.0136]])('Q68: the till pays 5.43 after refunding two products together, %d of A sold', async (sold, open) => {
         await tax(7)
-        const sale = await sell(0, 0, 508, 6, 0, 0, 508, true, 7, [data.variantC])
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 10)
+        const sale = await sell(0, 0, 508, sold, 0, 0, 508, true, 7, [data.variantC])
         await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
         const { items } = await read(sale.orderId)
         const lines = items.filter((item: Row) => item.id !== sale.lineB).map((item: Row) => ({ orderLineId: item.id, quantity: 1, restock: true }))
         await ask(sale, 2, 0, 1088, { lines, totalMinor: 1088 })
-        await edit(sale, 7)
-        expect(await owes(sale)).toBeCloseTo(0.008, 6)
+        await edit(sale, sold + 1)
+        expect(await owes(sale)).toBeCloseTo(open, 6)
         await ask(sale, 1, 0, 543, { totalMinor: 543 })
       })
 
