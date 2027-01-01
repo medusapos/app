@@ -21,6 +21,7 @@ import { useAppliedClosures } from '../lib/use-applied-closures';
 import { usePeriodFollowsDay } from '../lib/use-local-day';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
+import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { loadCashierNames } from '../lib/cashiers';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
@@ -307,7 +308,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
         return state.refetch();
       }}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
-    {opened ? <ClosureSheet currency={currency} onDone={() => { setOpened(null); onClearClosure?.(); }}
+    {opened ? <ClosureSheet currency={currency} paymentMethods={TILL_PAYMENT_METHODS} onDone={() => { setOpened(null); onClearClosure?.(); }}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
       onPrint={canPrintHtml() && opened.frozen
         ? () => printClosure(opened.closure, currency, { name: storeName, address: storeAddress }, register.blind) : undefined} /> : null}

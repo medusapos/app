@@ -154,6 +154,7 @@ medusaIntegrationTestRunner({
           medusaVersion: MEDUSA_VERSION,
           customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
           terminal: { provider: 'stripe', currency: ['eur'] },
+          storeTime: expect.any(String),
         }])
       }
       expect((await info({})).status).toBe(401)
@@ -184,7 +185,22 @@ medusaIntegrationTestRunner({
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
         terminal: { provider: 'stripe', currency: ['eur'] },
+        storeTime: expect.any(String),
       })
+    })
+
+    it("/info answers the server's time at each request", async () => {
+      const ask = async () => {
+        const before = Date.now()
+        const { data: { storeTime } } = await api.get('/tally/v1/info', { headers })
+        expect(storeTime).toBe(new Date(storeTime).toISOString())
+        expect(Date.parse(storeTime)).toBeGreaterThanOrEqual(before - 5000)
+        expect(Date.parse(storeTime)).toBeLessThanOrEqual(Date.now() + 5000)
+        return Date.parse(storeTime)
+      }
+      const first = await ask()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(await ask()).toBeGreaterThan(first)
     })
 
     it('a batch with a version-13 command and a version-1 command rejects only the first, as unsupported_version, and applies the second', async () => {
