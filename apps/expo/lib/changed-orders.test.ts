@@ -17,7 +17,7 @@ function read(...answers: Response[]) {
 describe('changedOrders', () => {
   it('asks for the older orders changed since the instant, in every channel, with the context\'s headers and signal', async () => {
     const { fetch, signal, result } = read(json({ orders: [hit('1', { clientOrderId: undefined, refunds: [] })], hasMore: false, total: 1 }));
-    expect(await result).toEqual([{ id: '1', refunds: [] }]);
+    expect(await result).toEqual({ orders: [{ id: '1', refunds: [] }], complete: true });
     expect(fetch).toHaveBeenCalledOnce();
     const [url, init] = fetch.mock.calls[0];
     const { origin, pathname, searchParams } = new URL(String(url));
@@ -28,8 +28,71 @@ describe('changedOrders', () => {
 
   it('row 18: walks every page and gives an order that moved between pages once', async () => {
     const { fetch, result } = read(json({ orders: [hit('1'), hit('2')], hasMore: true }), json({ orders: [hit('2'), hit('3')], hasMore: false }));
-    expect((await result).map(({ id }) => id)).toEqual(['1', '2', '3']);
+    const { orders, complete } = await result;
+    expect(orders.map(({ id }) => id)).toEqual(['1', '2', '3']);
+    expect(complete).toBe(true);
     expect(fetch.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  const hundred = Array.from({ length: 100 }, (_, i) => hit(String(i + 1)));
+  const page = (orders: ReturnType<typeof hit>[], total: number | undefined, hasMore = false) => json({ orders, total, hasMore });
+
+  it('a: reads two pages once when both totals fit', async () => {
+    const { fetch, result } = read(page(hundred, 101, true), page([hit('101')], 101));
+    expect(await result).toEqual({ orders: [...hundred, hit('101')], complete: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('b: reads again when an order joins and pushes the hundredth onto page two', async () => {
+    const next = [hit('new'), ...hundred, hit('101')];
+    const { fetch, result } = read(page(hundred, 101, true), page([hit('100'), hit('101')], 102),
+      page(next.slice(0, 100), 102, true), page(next.slice(100), 102));
+    const answer = await result;
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('page'))).toEqual(['1', '2', '1', '2']);
+    expect(answer).toEqual({ orders: next, complete: true });
+  });
+
+  it('c: reads again when one leaves even though the last total fits, and drops the departed order', async () => {
+    const next = [...hundred.slice(1), hit('101'), hit('102')];
+    const { fetch, result } = read(page(hundred, 102, true), page([hit('102')], 101),
+      page(next.slice(0, 100), 101, true), page(next.slice(100), 101));
+    const answer = await result;
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(answer).toEqual({ orders: next, complete: true });
+  });
+
+  it('d: combines two short rounds once, keeping the later row', async () => {
+    const newer = hit('2', { refunds: [] });
+    const { fetch, result } = read(page([hit('1')], 3, true), page([hit('2')], 3),
+      page([newer], 3, true), page([hit('3')], 3));
+    const answer = await result;
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(answer).toEqual({ orders: [hit('1'), newer, hit('3')], complete: false });
+  });
+
+  it('e: stops at 20 pages even when more are promised', async () => {
+    const rows = hundred.slice(0, 21);
+    const { fetch, result } = read(...rows.map((row, i) => page([row], 21, i < 20)));
+    const answer = await result;
+    expect(fetch).toHaveBeenCalledTimes(20);
+    expect(answer).toEqual({ orders: rows.slice(0, 20), complete: false });
+  });
+
+  it.each([['no total', undefined], ['a total that fits what was read', 20]])('e: a list that stops at 20 pages with %s is not whole', async (_, total) => {
+    const rows = Array.from({ length: 20 }, (_, i) => hit(String(i + 1)));
+    const { fetch, result } = read(...rows.map((row) => page([row], total, true)));
+    expect(await result).toEqual({ orders: rows, complete: false });
+    expect(fetch).toHaveBeenCalledTimes(20);
+  });
+
+  it('f: takes one page with an odd total or a round missing any total as whole', async () => {
+    expect(await read(page([hit('1')], 99)).result).toEqual({ orders: [hit('1')], complete: true });
+    expect(await read(page([hit('1')], undefined, true), page([hit('2')], 3)).result)
+      .toEqual({ orders: [hit('1'), hit('2')], complete: true });
+  });
+
+  it('g: throws an error in the second round', async () => {
+    await expect(read(page([hit('1')], 3, true), page([hit('2')], 3), json({}, 500)).result).rejects.toThrow('HTTP 500');
   });
 
   it.each([['empty', []], ['repeated', [hit('1')]]])('fails when more is promised after an %s page', async (_, orders) => {

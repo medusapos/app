@@ -22,7 +22,7 @@ import { PRINT_FAILED, printHtml, printXReport, salesSummaryHtml, SUMMARY_PRINT_
 import { openerName } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, unreadableOrders, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
+import { INCOMPLETE_ORDERS, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, unreadableOrders, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
 import { catalogueLineJoin, countedSales, downloadCsv, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
@@ -138,6 +138,8 @@ export default function ReportsScreen() {
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
   const olderSales = refundsRead.state === 'ready' ? refundsRead.olderSales : undefined;
   const unreadable = refundsRead.state === 'ready' ? refundsRead.unreadable : 0;
+  const incomplete = refundsRead.state === 'ready' && refundsRead.incomplete;
+  const skipped = incomplete ? INCOMPLETE_ORDERS : unreadable > 0 ? unreadableOrders(unreadable) : undefined;
   let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders, olderSales) : null;
   const otherCurrencies = currency ? otherCurrencyFigures(sales, filters, currency, join) : [];
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
@@ -160,7 +162,8 @@ export default function ReportsScreen() {
   const cashierName = (id: string) => cashierOptions.find((option) => option.value === id)?.label;
   const panel = openCard && ctx && summary
     ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, refunds: summary.periodRefunds, ctx, today, leftOut: leftOutOrders,
-      refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined, refundsUnreadable: unreadable }) : null;
+      refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined,
+      refundsUnreadable: unreadable, refundsIncomplete: incomplete }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X-report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
   const canPrint = canPrintHtml();
@@ -264,7 +267,7 @@ export default function ReportsScreen() {
                         label: (cashierOptions.find(({ value }) => value === key)?.label ?? (key || 'No cashier')).split('@')[0] })),
                       period, scope: summaryScope, refundsNote: refundsRead.state === 'failed'
                         ? REFUNDS_FAILED_NOTE : refundsRead.state === 'reading' ? REFUNDS_READING_NOTE
-                          : unreadable > 0 ? `${unreadableOrders(unreadable)}, so the Refunded figure may be short.` : undefined }),
+                          : skipped ? `${skipped}, so the Refunded figure may be short.` : undefined }),
                   });
                 }}>
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
@@ -291,8 +294,8 @@ export default function ReportsScreen() {
             {refundsRead.state === 'reading' ? <Text testID="reports-refunds-reading" className="text-sm text-muted-foreground">
               Refunds are still being read from the store, so the Refunds card may be short.
             </Text> : null}
-            {unreadable > 0 ? <Text role="alert" testID="reports-refunds-skipped" className="text-sm text-muted-foreground">
-              {`${unreadableOrders(unreadable)}, so the Refunds card may be short.`}
+            {skipped ? <Text role="alert" testID="reports-refunds-skipped" className="text-sm text-muted-foreground">
+              {`${skipped}, so the Refunds card may be short.`}
             </Text> : null}
             {/* Unread web orders: Where sold keeps this till's "In store" rows (not while the read is still running). */}
             {summary.onlineUnread && refundsRead.state !== 'reading' ? <Text testID="report-where-sold-online-note"
