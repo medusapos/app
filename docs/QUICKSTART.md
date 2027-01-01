@@ -126,10 +126,12 @@ creates its `locking` table.
       script finds the mark on one role and the old name on another, it
       changes nothing, ends with an error and says what to do. Follow its
       steps in their order, because a role without the POS name and the mark
-      isn't limited, and neither is a role built on it. Nobody should still
-      have the other role when you rename it or take its mark off. Where the
-      message names a `POST` request, send it with the token of an owner's
-      admin login.
+      isn't limited, and neither is a role built on it. If the message tells
+      you to choose between two roles, nobody should still have the other one,
+      or an open invitation with it, when you rename it or take its mark off,
+      and the people you moved must have signed in again. Where the message
+      names a `POST` request, send it with the token of an owner's admin
+      login.
 
       A role that gets permissions from a POS role above it has the same
       limits on what it may edit; to allow more, give the login a second

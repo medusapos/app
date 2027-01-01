@@ -74,7 +74,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
         conflicts.push(`tally_pos roles: ${JSON.stringify(marked.name)} (${marked.id}) has the ${mark} mark, but ${JSON.stringify(named.name)} (${named.id}) has the original name. Nothing was changed. ` +
           'Only one of them can be the POS role, and Medusa Admin lists the users of each. ' +
           'Choose the right one, give it to everyone who has the other one, and remove them from the other one. They must sign in again. ' +
-          'Check that the other one has no users left: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +
+          'Check that the other one has no users and no open invitations left, that no role is built on it, and that everyone you moved has signed in again: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +
           `If ${JSON.stringify(marked.name)} is the right one, give ${JSON.stringify(named.name)} another name. ` +
           `If ${JSON.stringify(named.name)} is the right one, an owner must take the mark off with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}. Then run the script again.`)
       }
