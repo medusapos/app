@@ -46,6 +46,15 @@ export function extraAfterUndone({ rows, extraMinor, owedMinor, pendingMinor, un
   const limit = MathBN.max(0, leftMinor, MathBN.sub(unrepaid, repaid, unpaidMinor))
   if (MathBN.lte(MathBN.sub(extraMinor, limit), 0.5)) return null
   const limitMinor = Number(limit.toFixed(0))
-  return "Something added to this order in Medusa Admin isn't paid yet. " + (limitMinor === 0 ? "Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu."
-    : `Until it is, the till can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`)
+  const openMinor = Number(MathBN.max(0, MathBN.sub(unrepaid, repaid)).toFixed(0))
+  const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
+  if (limitMinor === 0) {
+    if (openMinor === 0) return unpaid + "By the till's count the undone card refund has already been paid back, or a refund of it is still waiting. Check the order's refunds in Medusa Admin and at the till before anything is collected or paid."
+    const open = minorToMajor(openMinor, decimals)
+    return unpaid + `Collect that first. By the till's count ${open} of the undone card refund is still open, and the till can pay it back then. If the customer doesn't have to pay for what was added, a manager can refund up to ${open} in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
+  }
+  const atMost = unpaid + `Until it is, the till can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods and the sale's own shipping.`
+  if (openMinor <= limitMinor) return atMost
+  const other = minorToMajor(openMinor - limitMinor, decimals)
+  return atMost + ` Pay that back at the till first. By the till's count another ${other} of the undone card refund is still open after that. If the customer doesn't have to pay for what was added, a manager can then refund the ${other} in Medusa Admin, once: open the order and choose Refund in the payment's own menu.`
 }
