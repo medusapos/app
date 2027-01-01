@@ -61,21 +61,23 @@ export function reportScope(filters: SalesFilters, registers: { id: string; name
 }
 
 /** The store's refunds on the till's own sales, by the till's local `PosOrder.id`. Without `at` a refund counts at its sale's instant. */
-export type StoreRefunds = ReadonlyMap<string, ReadonlyArray<{ id: string; amountMinor: number; at?: string }>>;
+export type StoreRefunds = ReadonlyMap<string, ReadonlyArray<{ id: string; amountMinor: number; at?: string; reason?: string }>>;
+/** A refund the period counts, with its sale; without `at` its own instant isn't known. */
+export type PeriodRefund = { id: string; amountMinor: number; at?: string; reason?: string; order: PosOrder };
 
 /** A store order is a till sale's when it carries the sale's id, or the sale carries the store order's id. `dated` keeps the refunds' own dates. */
 export function storeRefundsByLocalOrder(local: readonly PosOrder[], store: readonly StoreOrder[], dated = false): StoreRefunds {
   const byId = new Map(local.map((order) => [order.id, order]));
   const byStoreId = new Map(local.filter((order) => order.storeOrderId).map((order) => [order.storeOrderId!, order]));
-  const refunds = new Map<string, Array<{ id: string; amountMinor: number; at?: string }>>();
+  const refunds = new Map<string, Array<{ id: string; amountMinor: number; at?: string; reason?: string }>>();
   for (const order of store) {
     if (!order.refunds?.length) continue;
     const sale = (order.clientOrderId ? byId.get(order.clientOrderId) : undefined) ?? byStoreId.get(order.id);
     if (!sale) continue;
     const list = refunds.get(sale.id) ?? [];
-    for (const { id, amountMinor, refundedAt } of order.refunds) {
+    for (const { id, amountMinor, refundedAt, reason } of order.refunds) {
       const at = dated && refundedAt && !Number.isNaN(Date.parse(refundedAt)) ? { at: new Date(refundedAt).toISOString() } : {};
-      list.push({ id, amountMinor: Math.abs(amountMinor), ...at });
+      list.push({ id, amountMinor: Math.abs(amountMinor), ...at, ...(reason ? { reason } : {}) });
     }
     refunds.set(sale.id, list);
   }
@@ -130,7 +132,7 @@ export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: num
 /** `older` are the till's sales from before `orders` that `refunds` names: they count for their refunds only. */
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
   productCategoryId?: string | null, leftOut?: ReadonlySet<string>, web?: readonly StoreOrder[] | null, older: readonly PosOrder[] = []): {
-  figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; periodOrders: PosOrder[];
+  figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; periodOrders: PosOrder[]; periodRefunds: PeriodRefund[];
   byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[]; onlineUnread: boolean;
 } {
   const matches = (order: PosOrder) => order.currency.toUpperCase() === currency.toUpperCase()
@@ -157,9 +159,9 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   // Without store refunds no `refunds` key at all, so the report keeps its embedded basis.
   const inHand = new Set(orders.map((order) => order.id)); // whatever the filters say of them
   const olderCounted = older.filter((order) => !inHand.has(order.id) && matches(order) && !leftOut?.has(order.id) && saleFigures(order).counts);
-  const dated: ReportRefund[] | undefined = refunds && [...counted.map((sale) => sale.order), ...olderCounted]
-    .flatMap((order) => (refunds.get(order.id) ?? [])
-      .map(({ id, amountMinor, at = order.createdAt }) => ({ id, orderId: order.id, at, amountMinor })));
+  const listed = refunds && [...counted.map((sale) => sale.order), ...olderCounted]
+    .flatMap((order) => (refunds.get(order.id) ?? []).map((refund): PeriodRefund => ({ ...refund, order })));
+  const dated = listed?.map(({ id, amountMinor, order, at = order.createdAt }): ReportRefund => ({ id, orderId: order.id, at, amountMinor }));
   // TallyUI ignores the hourly bucket for multi-day ranges.
   const options = { range: filters.range, compare, timezone: 'device', bucket: 'hour', ...(dated ? { refunds: dated } : {}) } as const;
   const groupRows = (field: 'registerId' | 'cashierRef'): SummaryGroupRow[] => {
@@ -183,6 +185,7 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   if (counted.length !== sales.length) {
     figures.payments = salesFigures({ ...options, orders: sales.map((sale) => sale.report) }).payments;
   }
+  const inPeriod = new Set(figures.refunds.rows); // the very objects of `dated`
   return {
     byRegister: groupRows('registerId'), byCashier: groupRows('cashierRef'),
     figures: web && webCounts ? withWebOrders(figures, web.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
@@ -194,6 +197,9 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     notSentCount: matching.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
     periodOrders: matching.filter((order) => inRange(order.createdAt, filters.range, 'device'))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
+    // Newest first; those without an instant of their own last, as their sales stand in the Orders panel.
+    periodRefunds: (listed ?? []).filter((_, index) => inPeriod.has(dated![index])).sort((a, b) => Number(!a.at) - Number(!b.at)
+      || Date.parse(b.at ?? b.order.createdAt) - Date.parse(a.at ?? a.order.createdAt)),
   };
 }
 

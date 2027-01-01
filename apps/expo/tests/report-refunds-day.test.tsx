@@ -76,16 +76,17 @@ const urls = () => fetchMock.mock.calls.map(([url]) => new URL(String(url)));
 
 describe('a refund counts on its day: the reads', () => {
   it('row 4: the extra read finds a sale of 40 days ago, and only its refund counts', async () => {
-    const old = storeOrder('store-old', 'old', [refund('r1')]);
+    const old = storeOrder('store-old', 'old', [{ ...refund('r1'), reason: 'Too small' }]);
     fetchMock.mockImplementation(async () => answer([old]));
     getOrders.mockResolvedValue([old]);
     const view = await mount([sale('old', 40), sale('new', 0)]);
     await view.settled('ready');
-    const { figures, periodOrders, notSentCount } = view.figures();
+    const { figures, periodOrders, periodRefunds, notSentCount } = view.figures();
     expect(figures.refunds).toMatchObject({ count: 1, amountMinor: 400, orders: 1 });
     expect(figures.totals).toMatchObject({ orderCount: 1, grossMinor: 1000 });
     expect(periodOrders.map(({ id }) => id)).toEqual(['new']);
     expect(notSentCount).toBe(0);
+    expect(periodRefunds).toMatchObject([{ order: { id: 'old' }, at: now, reason: 'Too small', amountMinor: 400 }]);
     // It starts where the range read does, so the two leave no gap and never overlap.
     const [url] = urls();
     const start = localDayStartIso(day(1));
