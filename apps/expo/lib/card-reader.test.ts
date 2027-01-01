@@ -288,6 +288,39 @@ describe('shared store terminal', () => {
     expect(connect).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again and shows the new readers after 30 seconds without an answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(info()).mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([back])));
+      vi.stubGlobal('fetch', fetchImpl);
+      const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(result.current).toMatchObject({ on: true, readers: null });
+      await act(() => rereadStoreTerminal(session.baseUrl));
+      expect(fetchImpl.mock.calls.map(([url]) => String(url).split('/tally/v1/')[1])).toEqual(['info', 'terminal/readers', 'info', 'terminal/readers']);
+      expect(result.current?.readers).toEqual(hardware([back]));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps the previous readers and ignores a late answer', async () => {
+    vi.useFakeTimers();
+    try {
+      let answerLate!: (response: Response) => void;
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
+        .mockResolvedValueOnce(info(23)).mockReturnValueOnce(new Promise<Response>((resolve) => { answerLate = resolve; })));
+      const { result } = renderHook(() => useStoreTerminal(session, 'EUR', null));
+      await act(() => rereadStoreTerminal(session.baseUrl));
+      await act(async () => {
+        void rereadStoreTerminal(session.baseUrl);
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(result.current).toMatchObject({ contract: 23, readers: hardware([front]) });
+      await act(async () => { answerLate(Response.json(hardware([back]))); });
+      expect(result.current?.readers).toEqual(hardware([front]));
+    } finally { vi.useRealTimers(); }
+  });
+
   it('a failed re-read keeps the last readers and the flag, and can be asked for again', async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(info()).mockResolvedValueOnce(Response.json(hardware([front])))
       .mockResolvedValueOnce(info()).mockResolvedValueOnce(new Response(null, { status: 500 }))
