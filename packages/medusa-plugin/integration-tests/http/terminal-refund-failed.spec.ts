@@ -1055,11 +1055,13 @@ medusaIntegrationTestRunner({
         await sweep()
         if (!after && amount) await refundCardInAdmin(sale, amount)
         out.push(`owes ${await balance(sale)}`)
+        await close(sale)
         await undo(id)
+        const again = await reopen(sale)
         if (after && amount) await refundCardInAdmin(sale, amount)
         if (shipping) await addShipping(sale)
         out.push(`undone, owes ${await balance(sale)} card ${await refundedOnCard(sale)}`)
-        return sale
+        return again
       }
       async function ask(out: unknown[], sale: Sale, quantity: number, extra: number) {
         out.push(`${quantity}u+${extra}: ${short(await giveBack(sale, quantity, extra, { unitMinor: 1000 }))} owes ${await balance(sale)} card ${await refundedOnCard(sale)}`)
