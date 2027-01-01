@@ -625,11 +625,12 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     allBack = back > 0 && back === total && !canceled
     if (allBack) return
     if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.${restIncludes(row)}`, 'goods_returned')
+    const advised = await advisedRow(knex, row), stays = advised !== row
     if (ownStatus === 'received' && !own.deleted_at) {
-      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? `Leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}` : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
+      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${stays ? `Leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}` : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
     if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
-      const next = back ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}`
+      const next = stays ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}`
         : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
     }
@@ -641,7 +642,6 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
       return
     }
-    const advised = advisedRow(row, outside), stays = advised !== row
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.status === 'fulfillment') return `Fulfillment ${r.id} with units of this refund's lines was cancelled.`

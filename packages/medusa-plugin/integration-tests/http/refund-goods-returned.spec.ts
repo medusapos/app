@@ -158,7 +158,7 @@ medusaIntegrationTestRunner({
       const message = await parked(sale, item, run)
       if (test === 'J3') {
         expect(message).toContain(`Return ${id} is received.`)
-        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
         expect(message).not.toMatch(/other(?! goods)/)
       } else directions(message, item, id, 'received')
       if (test !== 'G1') {
@@ -2266,6 +2266,76 @@ medusaIntegrationTestRunner({
         expect(printed).toContain(`If some of its units are this refund's goods, don't resume: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
       }
       await staysParked(sale, item, own, printed)
+    })
+
+    it('G1 (#2239): an own return marked other still holds one of the two units', async () => {
+      const sale = await sell(5, 1000, 0), start = await stock(), item = await stop(sale, refund(sale, 2, 2000))
+      const own = await adminReturn(sale, 2, 1, sale.lineId, { tally_refund_id: (await row(item.id)).id })
+      expect(await parked(sale, item)).toContain(`return ${own} other`)
+      await mark(sale, item, own, 'other')
+      const other = await adminReturn(sale), message = await parked(sale, item)
+      expect(message).not.toContain(own)
+      expect(message).toContain(`Return ${other} is received. It holds only part of this refund's units.`)
+      expect(message).toContain(`leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      await staysParked(sale, item, own, message)
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 10 })
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, money: [[expect.any(String), 10]], stripe: [] })
+    })
+
+    it('G2 (#2239): both units came back on the own return while another return waits', async () => {
+      const sale = await sell(5, 1000, 0), start = await stock(), item = await stop(sale, refund(sale, 2, 2000))
+      const own = await adminReturn(sale, 2, 2, sale.lineId, { tally_refund_id: (await row(item.id)).id })
+      const waiting = await adminReturn(sale, 1, 0), message = await parked(sale, item)
+      expect(message).toContain(`Return ${waiting} is requested.`)
+      expect(message).toContain(`leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      expect(message).not.toContain(' end <who>')
+      await expect(resolve(item.id, 'end', 'Dana', 'settled')).rejects.toThrow(`can't be ended: its own return ${own} brought back 2 of its 2 units.`)
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin' })
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'received'], [waiting, 'requested']].sort(),
+        money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    it('G3 (#2239): other for a partly received return keeps the warning about the own return', async () => {
+      const sale = await twoLines(), start = await stock(), item = await stop(sale, refund(sale, 2, 2000), 'receive')
+      const own = (await row(item.id)).return_id
+      await receive(own, sale.lineId, 1)
+      const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
+      await post(`/admin/returns/${id}/request-items`, { items: [sale.lineId, sale.secondLine!].map(id => ({ id, quantity: 1 })) })
+      await post(`/admin/returns/${id}/request`)
+      await receive(id, sale.lineId, 1)
+      expect(await parked(sale, item)).toContain('1 of its 2 units are back.')
+      const printed = await mark(sale, item, id, 'other')
+      for (const text of [printed, (await ledger(item.id)).needs_admin_reason.message]) {
+        expect(text).toContain(`don't resume: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+        expect(text).not.toContain(' end <who>')
+      }
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received'], [id, 'partially_received']].sort(),
+        money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    it.each(['received', 'partially_received'])('G4 (#2239): only another line came back on the own return (%s)', async status => {
+      const sale = await twoLines(), start = await stock(), request = steps().requestReturn
+      // Admin adds items to the open request before the till confirms it.
+      jest.spyOn(steps(), 'requestReturn').mockImplementationOnce(async (...args) => {
+        const lines = status === 'received' ? [sale.secondLine!] : [sale.secondLine!, sale.lineId]
+        await post(`/admin/returns/${args[1].returnId}/request-items`, { items: lines.map(id => ({ id, quantity: 1 })) })
+        await request(...args)
+      })
+      const item = await stop(sale, unit(sale), 'receive'), own = (await row(item.id)).return_id
+      await receive(own, sale.secondLine!, 1)
+      const message = await parked(sale, item)
+      expect(message).toMatch(/leave this refund parked and settle the rest in Medusa Admin\./i)
+      expect(message).not.toContain(' end <who>')
+      const entry = await ledger(item.id), prior = await row(item.id), before = await returns(sale).where({ id: own }).first()
+      expect(before.status).toBe(status)
+      await expect(resolve(item.id, 'end', 'Dana', 'settled')).rejects.toThrow(
+        `Refund ${prior.id} can't be ended: its own return ${own} brought back units of other lines. Receive the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} resume. If the rest does not come back, leave this refund parked and settle the rest in Medusa Admin. Nothing written.`)
+      expect(await returns(sale).where({ id: own }).first()).toEqual(before)
+      expect(await ledger(item.id)).toEqual(entry)
+      expect(await row(item.id)).toEqual(prior)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[own, status]], money: [], stripe: [] })
     })
   },
 })
