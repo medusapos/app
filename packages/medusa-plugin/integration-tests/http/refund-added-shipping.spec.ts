@@ -562,20 +562,37 @@ medusaIntegrationTestRunner({
       })
 
       // The goods sold are the order's first version: here version 3 already has six A.
-      it('Q85: the till pays 5.43 when A was raised before anything came back', async () => {
+      it('Q85: measure', async () => {
         await tax(7)
-        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 10)
-        const sale = await sell(0, 0, 508, 5, 0, 0, 508, true, 7, [data.variantC])
-        await edit(sale, 6)
-        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
-        await returnInAdmin(sale, false)
-        const { items } = await read(sale.orderId)
-        const lines = items.filter((item: Row) => item.id !== sale.lineB).map((item: Row) => ({ orderLineId: item.id, quantity: 1, restock: true }))
-        await ask(sale, 2, 0, 1087, { lines, totalMinor: 1087 })
-        await edit(sale, 7)
-        expect(await creditLines(sale)).toBe(0)
-        expect(await owes(sale)).toBeCloseTo(0.008, 6)
-        await ask(sale, 1, 0, 543, { totalMinor: 543 })
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 90)
+        const out: string[] = []
+        const rows = async (orderId: string) => JSON.stringify({
+          version: (await db()('order').where({ id: orderId }).first('version')).version,
+          items: (await db()('order_item').where({ order_id: orderId }).whereNull('deleted_at').orderBy('version').select('item_id', 'version', 'quantity'))
+            .map((row: Row) => `${row.version}:${row.item_id.slice(-3)}=${Number(row.quantity)}`).join(' '),
+          changes: (await db()('order_change').where({ order_id: orderId }).orderBy('created_at').select('change_type', 'version', 'status'))
+            .map((row: Row) => `${row.change_type}/${row.version}/${row.status}`).join(' ') })
+        const refund = async (sale: Sale, units: number) => {
+          const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+            lines: [{ orderLineId: sale.lineId, quantity: units, restock: true }], totalMinor: 1, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt }
+          const quoted = (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })).data
+          const total = quoted.totalMinor ?? quoted.data?.serverMinor ?? quoted.serverMinor
+          if (total == null) { out.push('QUOTE ' + JSON.stringify(quoted).slice(0, 300)); return }
+          const answer = await send('order.refund', { ...payload, totalMinor: total }, 1, randomUUID()), result = answer.results?.[0] ?? answer
+          out.push(`refund ${units} ${total} ${result.status} ${result.error?.code ?? result.code ?? ''}`)
+        }
+        for (const [sold, first, units] of [[3, true, 1], [5, true, 1], [5, true, 2], [6, true, 2], [7, true, 3], [8, true, 1], [8, true, 3], [9, true, 2], [10, true, 1]] as const) {
+          const sale = await sell(0, 0, 508, sold, 0, 0, 508, true, 7)
+          out.push(`CASE sold ${sold} units ${units}`)
+          if (first) await edit(sale, sold + 1)
+          await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+          out.push(`before ${(await owes(sale)).toFixed(4)}`)
+          await refund(sale, units)
+          out.push(`after ${(await owes(sale)).toFixed(4)} credit ${await creditLines(sale)}`)
+          if (sold === 3) out.push(await rows(sale.orderId))
+          await refund(sale, 1)
+        }
+        throw new Error('MEAS ' + out.join(' ; '))
       })
 
       it('Q69: the till pays 5.43 when half the sale was paid by card', async () => {
