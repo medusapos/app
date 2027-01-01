@@ -717,7 +717,7 @@ medusaIntegrationTestRunner({
         await price(sale, 14, 4)
         await backB(sale)
         expect(await owes(sale)).toBeCloseTo(21, 6)
-        await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
+        await refusedUntilPaid(sale, 1, { totalMinor: 1401 }) // Net and tax of one unit of four each round up.
       })
 
       it('Q82: A was raised after B came back and the till refunded one A, so the till waits before refunding the next', async () => {
