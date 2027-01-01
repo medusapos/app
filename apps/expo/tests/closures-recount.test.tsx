@@ -247,11 +247,11 @@ it('V5: saves counted minor units and refetches the new correction', async () =>
   expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ counted: { cash: 1125 }, reason: 'Second count', correctionId: expect.any(String), afterRecount: 1 });
 });
 
-it('sends zero for the first recount and the saved id for the next one', async () => {
+it('sends zero for the first recount and the newest saved id for each one after it', async () => {
   const { fetchImpl } = await mount(16, true, undefined, 0, false);
   fireEvent.click(screen.getByTestId('closure-row-local-recount'));
   await screen.findByTestId('closure-panel-figures');
-  for (const id of [1, 2]) {
+  for (const id of [1, 2, 3]) {
     fireEvent.click(screen.getByTestId('closure-panel-recount'));
     fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: `1${id}.00` } });
     fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: `Count ${id}` } });
@@ -260,7 +260,7 @@ it('sends zero for the first recount and the saved id for the next one', async (
     await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
   }
   const saves = fetchImpl.mock.calls.filter(([, init]) => init?.method === 'POST');
-  expect(saves.map(([, init]) => JSON.parse(String(init?.body)).afterRecount)).toEqual([0, 1]);
+  expect(saves.map(([, init]) => JSON.parse(String(init?.body)).afterRecount)).toEqual([0, 1, 2]);
 });
 
 it('uses the recount before a late sale and does not reread after approval_invalid', async () => {
