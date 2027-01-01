@@ -1,0 +1,17 @@
+{
+ "kind": "plugin",
+ "sha": "f4d97b6ff580f5f450a577d1a68b60b24816a933",
+ "tests": [
+  "closure-recount"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rc-anyclosure",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "where closure_id = ? and type = 'recount' and deleted_at is null and sequence >",
+   "replace": "where (closure_id = ? or true) and type = 'recount' and deleted_at is null and sequence >"
+  }
+ ],
+ "suite": "http"
+}
