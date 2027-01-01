@@ -1,0 +1,113 @@
+{
+  "kind": "plugin",
+  "sha": "b8438fe400acab2d734492e3a5ce3ff7c7eafb0b",
+  "suite": "unit",
+  "tests": [
+    "price.unit"
+  ],
+  "perJob": 10,
+  "mutations": [
+    {
+      "name": "rq-ignored",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.shipping || unpaid.raised) && input",
+      "replace": "unpaid.shipping && input"
+    },
+    {
+      "name": "rq-noshipping",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.shipping || unpaid.raised) && input",
+      "replace": "unpaid.raised && input"
+    },
+    {
+      "name": "rq-lines",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "unpaid.raised) && input.request.lines.length > 0 && price",
+      "replace": "unpaid.raised) && price"
+    },
+    {
+      "name": "rq-zero",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "input.request.lines.length > 0 && price.totalMinor > 0\n",
+      "replace": "input.request.lines.length > 0\n"
+    },
+    {
+      "name": "rq-driftraised",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.product || unpaid.shipping) && price",
+      "replace": "(unpaid.product || unpaid.shipping || unpaid.raised) && price"
+    },
+    {
+      "name": "rq-driftproduct",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.product || unpaid.shipping) && price",
+      "replace": "unpaid.shipping && price"
+    },
+    {
+      "name": "rq-driftshipping",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.product || unpaid.shipping) && price",
+      "replace": "unpaid.product && price"
+    },
+    {
+      "name": "rr-cap3",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "MathBN.max(-2, MathBN.min(2, ",
+      "replace": "MathBN.max(-2, MathBN.min(3, "
+    },
+    {
+      "name": "rr-cap1",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "MathBN.max(-2, MathBN.min(2, ",
+      "replace": "MathBN.max(-2, MathBN.min(1, "
+    },
+    {
+      "name": "rr-nolower",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "MathBN.max(-2, MathBN.min(2, ",
+      "replace": "MathBN.max(-200, MathBN.min(2, "
+    },
+    {
+      "name": "rr-noless",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "MathBN.max(-2, MathBN.min(2, ",
+      "replace": "MathBN.max(0, MathBN.min(2, "
+    },
+    {
+      "name": "rr-floor",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "return MathBN.max(0, total)",
+      "replace": "return MathBN.max(-9, total)"
+    },
+    {
+      "name": "rr-tax",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "[entry.netMinor, entry.taxMinor]",
+      "replace": "[entry.netMinor]"
+    },
+    {
+      "name": "rr-units",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "taken.map(entry => entry.quantity)",
+      "replace": "taken.map(() => 1)"
+    },
+    {
+      "name": "rr-line",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "entries.filter(entry => entry.orderLineId === id)",
+      "replace": "entries.filter(entry => entry && id)"
+    },
+    {
+      "name": "rr-decimals",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "MathBN.mult(grossMajor, 10 ** decimals)",
+      "replace": "MathBN.mult(grossMajor, 10 ** 2)"
+    },
+    {
+      "name": "rr-zero",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "if (grossMajor === undefined || quantity === 0) continue",
+      "replace": "if (grossMajor === undefined) continue"
+    }
+  ]
+}
