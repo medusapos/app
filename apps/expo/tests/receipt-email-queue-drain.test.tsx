@@ -40,7 +40,7 @@ it('H2: concurrent mounts and explicit triggers send once and notify both mounte
   const first = renderHook(() => useReceiptEmailQueueDrain(true, 1, true, args));
   const second = renderHook(() => useReceiptEmailQueueDrain(true, 1, true, other));
   await act(async () => { first.result.current(); second.result.current(); });
-  expect(args.send).toHaveBeenCalledExactlyOnceWith('order_123', email);
+  expect(args.send).toHaveBeenCalledExactlyOnceWith('order_123', email, undefined);
   expect(args.onSent).toHaveBeenCalledExactlyOnceWith(row);
   expect(other.onSent).toHaveBeenCalledExactlyOnceWith(row);
 });

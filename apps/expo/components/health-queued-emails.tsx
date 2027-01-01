@@ -44,7 +44,7 @@ export function QueuedEmailsPanel({ session, onUnauthorized }: { session: Sessio
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
     [connector.id, session.baseUrl, session.token]);
-  const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
+  const send = (orderId: string, email: string, clientEmailId?: string) => connector.emailReceipt!(context, orderId, email, { clientEmailId });
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     rows.some(row => row.status === 'pending'), { storage, baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });

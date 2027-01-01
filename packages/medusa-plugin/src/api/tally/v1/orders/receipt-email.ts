@@ -8,8 +8,14 @@ export const RECEIPT_EMAIL_TEMPLATE = 'tally-pos-receipt'
 export const RECEIPT_EMAIL_TRIGGER = 'tally.receipt_email'
 // The longest address SMTP allows (RFC 5321 path limit).
 export const MAX_EMAIL_LENGTH = 254
+export const MAX_CLIENT_EMAIL_ID_LENGTH = 64
+// A send without a result after this long stopped half way, so the next try sends again: well past the till's 30-second limit.
+export const RECEIPT_EMAIL_PENDING_MS = 5 * 60_000
 
-export type ReceiptEmailRequest = { email: string; saveToBilling: boolean }
+export type ReceiptEmailRequest = { email: string; saveToBilling: boolean; clientEmailId?: string }
+/** What the keys of one email's tries start with; the number of the try follows. As JSON, no id can pass for the start of another. */
+export const receiptEmailKeyPrefix = (orderId: string, to: string, clientEmailId: string) =>
+  `${RECEIPT_EMAIL_TRIGGER}:${JSON.stringify([orderId, to, clientEmailId])}:`
 
 export function parseReceiptEmailBody(body: unknown): { ok: true; value: ReceiptEmailRequest } | { ok: false; message: string } {
   const plain = typeof body === 'object' && body !== null &&
@@ -22,8 +28,12 @@ export function parseReceiptEmailBody(body: unknown): { ok: true; value: Receipt
   }
   if (!validEmail) errors.push('email: expected an email address of at most 254 characters')
   if ('saveToBilling' in payload && typeof payload.saveToBilling !== 'boolean') errors.push('saveToBilling: expected a boolean')
+  const { clientEmailId } = payload
+  if ('clientEmailId' in payload && !(typeof clientEmailId === 'string' && clientEmailId.length > 0 &&
+    clientEmailId.length <= MAX_CLIENT_EMAIL_ID_LENGTH)) errors.push('clientEmailId: expected a string of 1 to 64 characters')
   if (errors.length) return { ok: false, message: errors.join('; ') }
-  return { ok: true, value: { email: payload.email as string, saveToBilling: (payload.saveToBilling ?? false) as boolean } }
+  return { ok: true, value: { email: payload.email as string, saveToBilling: (payload.saveToBilling ?? false) as boolean,
+    ...(clientEmailId !== undefined && { clientEmailId: clientEmailId as string }) } }
 }
 
 type Raw = { value: string | number }
@@ -133,7 +143,7 @@ function soldFigures(order: ReceiptOrder, exponent: number) {
 }
 
 export function buildReceiptNotification(order: ReceiptOrder, to: string,
-  uncapturedPaymentIds: string[] = []): CreateNotificationDTO & { data: ReceiptEmailData } {
+  uncapturedPaymentIds: string[] = [], idempotencyKey?: string): CreateNotificationDTO & { data: ReceiptEmailData } {
   const exponent = currencyDecimals(order.currency_code)
   const metadata = order.metadata ?? {}
   const totals = metadata.tally_pos_totals
@@ -142,7 +152,7 @@ export function buildReceiptNotification(order: ReceiptOrder, to: string,
     .filter(payment => payment.canceled_at == null).flatMap(payment => present(payment.refunds))
   return {
     to, channel: 'email', template: RECEIPT_EMAIL_TEMPLATE, trigger_type: RECEIPT_EMAIL_TRIGGER,
-    resource_id: order.id, resource_type: 'order',
+    resource_id: order.id, resource_type: 'order', ...(idempotencyKey !== undefined && { idempotency_key: idempotencyKey }),
     data: {
       order: {
         id: order.id, displayId: String(order.display_id), clientOrderId: metadata.tally_client_id as string,

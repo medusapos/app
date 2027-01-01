@@ -96,7 +96,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     [connector.id, session.baseUrl, session.token]);
   // Order edits stay on `context`: no answer in time doesn't say whether a write was done. `emailReceipt` has its own limit.
   const readContext = useMemo(() => ({ ...context, fetch: readFetch }), [context]);
-  const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
+  const send = (orderId: string, email: string, clientEmailId?: string) => connector.emailReceipt!(context, orderId, email, { clientEmailId });
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
   const drain = useReceiptEmailQueueDrain(storeOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
     emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,

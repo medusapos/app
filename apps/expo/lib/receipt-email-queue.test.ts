@@ -60,13 +60,13 @@ function fixture() {
   const storage = { getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
   const now = vi.fn(() => 1000);
-  const send = vi.fn<(id: string, email: string) => Promise<void>>().mockResolvedValue(undefined);
+  const send = vi.fn<(id: string, email: string, clientEmailId?: string) => Promise<void>>().mockResolvedValue(undefined);
   const resolveOrderId = vi.fn<(id: string) => Promise<string | undefined>>(async id => `store-${id}`);
   const onSent = vi.fn();
   const onUnauthorized = vi.fn();
   return { storage, now, send, resolveOrderId, onSent, onUnauthorized,
-    enqueue: (id = 'one', email = address, attempted = false, orderId?: string) =>
-      enqueueReceiptEmail(storage, baseUrl, id, email, now(), attempted, orderId),
+    enqueue: (id = 'one', email = address, attempted = false, orderId?: string, clientEmailId?: string) =>
+      enqueueReceiptEmail(storage, baseUrl, id, email, now(), attempted, orderId, clientEmailId),
     load: () => loadReceiptEmailQueue(storage, baseUrl),
     drain: () => drainReceiptEmailQueue({ baseUrl, storage, now, send, resolveOrderId, onSent, onUnauthorized }) };
 }
@@ -203,7 +203,7 @@ it('D1: sends resolved rows oldest first, removes them and reports each sent row
   now.mockReturnValue(500);
   const [, earlier] = enqueue('earlier');
   await drain();
-  expect(send.mock.calls).toEqual([['store-earlier', address], ['store-later', address]]);
+  expect(send.mock.calls).toEqual([['store-earlier', address, undefined], ['store-later', address, undefined]]);
   expect(load()).toEqual([]);
   expect(onSent.mock.calls).toEqual([[earlier], [later]]);
 });
@@ -213,7 +213,7 @@ it('O1: sends a row with a store order id to it without asking the outbox, and s
   enqueue('elsewhere', address, false, 'order_9');
   enqueue('two');
   await drain();
-  expect(send.mock.calls).toEqual([['order_9', address], ['store-two', address]]);
+  expect(send.mock.calls).toEqual([['order_9', address, undefined], ['store-two', address, undefined]]);
   expect(resolveOrderId.mock.calls).toEqual([['two']]);
   expect(load()).toEqual([]);
 });
@@ -233,7 +233,7 @@ it('O3: a refused row keeps its store order id through Send again', async () => 
   expect(retryQueuedReceiptEmail(storage, baseUrl, load()[0])).toBe(true);
   expect(load()).toMatchObject([{ status: 'pending', orderId: 'order_9' }]);
   await drain();
-  expect(send).toHaveBeenLastCalledWith('order_9', address);
+  expect(send).toHaveBeenLastCalledWith('order_9', address, undefined);
   expect(resolveOrderId).not.toHaveBeenCalled();
 });
 
@@ -243,13 +243,44 @@ it('O4: an email already waiting without a store order id takes the one given la
   expect(enqueue('one', address, false, 'order_9')).toEqual([{ ...row, orderId: 'order_9' }]);
 });
 
+it('E1: every try of a row, Send again included, sends the id the row was stored with', async () => {
+  const { enqueue, storage, load, now, drain, send } = fixture();
+  enqueue('one', address, true, undefined, 'press-1');
+  now.mockReturnValue(31_000);
+  send.mockRejectedValueOnce(new CustomerServiceError('network', 'Offline'));
+  await drain();
+  now.mockReturnValue(load()[0].nextAttemptAt);
+  send.mockRejectedValueOnce(new CustomerServiceError('invalid', failed.lastError, { status: 400 }));
+  await drain();
+  expect(retryQueuedReceiptEmail(storage, baseUrl, load()[0])).toBe(true);
+  await drain();
+  expect(send.mock.calls).toEqual(Array(3).fill(['store-one', address, 'press-1']));
+  expect(load()).toEqual([]);
+});
+
+it.each([undefined, '', 'a'.repeat(65), 7, null])('E2: a stored row whose id is %j is sent without one', async (clientEmailId) => {
+  const { storage, load, drain, send } = fixture();
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([{ ...pending, clientEmailId }]));
+  expect(load()).toEqual([pending]);
+  await drain();
+  expect(send).toHaveBeenCalledExactlyOnceWith('store-one', address, undefined);
+  expect(load()).toEqual([]);
+});
+
+it('E3: a second Send while a row waits leaves the row with its own id', () => {
+  const { enqueue } = fixture();
+  const original = enqueue('one', address, false, undefined, 'press-1');
+  expect(original).toMatchObject([{ clientEmailId: 'press-1' }]);
+  expect(enqueue('one', address, true, undefined, 'press-2')).toEqual(original);
+});
+
 it('D2: skips an unresolved sale without spending an attempt and sends the next one', async () => {
   const { enqueue, load, resolveOrderId, drain, send } = fixture();
   const unresolved = enqueue();
   enqueue('two');
   resolveOrderId.mockResolvedValueOnce(undefined);
   await drain();
-  expect(send).toHaveBeenCalledExactlyOnceWith('store-two', address);
+  expect(send).toHaveBeenCalledExactlyOnceWith('store-two', address, undefined);
   expect(load()).toEqual(unresolved);
 });
 
@@ -259,14 +290,14 @@ it('D3: a network failure spends one attempt, defers even a requested extra pass
   enqueue('two');
   send.mockRejectedValueOnce(new CustomerServiceError('network', 'Offline'));
   await Promise.all([drain(), drain()]);
-  expect(send).toHaveBeenCalledExactlyOnceWith('store-one', address);
+  expect(send).toHaveBeenCalledExactlyOnceWith('store-one', address, undefined);
   expect(load()[0]).toMatchObject({ status: 'pending', attempts: 1, nextAttemptAt: 31_000 });
   now.mockReturnValue(30_999);
   await drain();
-  expect(send.mock.calls).toEqual([['store-one', address], ['store-two', address]]);
+  expect(send.mock.calls).toEqual([['store-one', address, undefined], ['store-two', address, undefined]]);
   now.mockReturnValue(31_000);
   await drain();
-  expect(send).toHaveBeenNthCalledWith(3, 'store-one', address);
+  expect(send).toHaveBeenNthCalledWith(3, 'store-one', address, undefined);
   expect(load()).toEqual([]);
 });
 
@@ -292,7 +323,7 @@ it('D5: keeps a refused row with the store message and continues to the next sal
   send.mockRejectedValueOnce(new CustomerServiceError('invalid', 'Invalid email address.', { status: 400 }));
   await drain();
   expect(load()).toMatchObject([{ saleId: 'one', status: 'failed', lastError: 'Invalid email address.' }]);
-  expect(send).toHaveBeenNthCalledWith(2, 'store-two', address);
+  expect(send).toHaveBeenNthCalledWith(2, 'store-two', address, undefined);
 });
 
 it('D6: a 401 signals unauthorized and ends the pass without changing the queue', async () => {
@@ -321,7 +352,7 @@ it('D7: concurrent drains share their promise and coalesce into one extra pass',
   await running;
   expect(joined).toHaveLength(2);
   for (const promise of joined) expect(promise).toBe(running);
-  expect(send.mock.calls).toEqual([['store-one', address], ['store-two', address], ['store-three', address]]);
+  expect(send.mock.calls).toEqual(['store-one', 'store-two', 'store-three'].map(id => [id, address, undefined]));
   expect(resolveOrderId.mock.calls.filter(([id]) => id === 'unresolved')).toHaveLength(2);
 });
 

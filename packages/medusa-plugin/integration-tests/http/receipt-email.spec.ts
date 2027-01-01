@@ -191,6 +191,92 @@ medusaIntegrationTestRunner({
       expect(await container.resolve(Modules.NOTIFICATION).listNotifications({ resource_id: orderId })).toEqual([])
     })
 
+    describe('clientEmailId', () => {
+      const to = 'buyer@example.com'
+      type Provider = { send(notification: { to: string }): Promise<object> }
+      let orderId: string
+      let provider: jest.SpyInstance
+      beforeEach(async () => {
+        ({ orderId } = await sale())
+        // The provider itself: its calls are the emails that go out, and a failed send is this provider refusing one.
+        const { notificationProviderService_: providers } = container.resolve(Modules.NOTIFICATION) as unknown as {
+          notificationProviderService_: { retrieveProviderRegistration(id: string): Provider } }
+        provider = jest.spyOn(providers.retrieveProviderRegistration('local'), 'send')
+      })
+      const press = async (clientEmailId?: string, address = to, order = orderId) => {
+        const { status, data: body } = await email(order, { email: address, clientEmailId })
+        return { status, id: body.notificationId, code: body.code }
+      }
+      const change = (id: string, minutesAgo: number) => container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('notification')
+        .where({ id }).update({ status: 'pending', created_at: new Date(Date.now() - minutesAgo * 60_000) })
+
+      it('sends one receipt per id, however many receipts the order already has', async () => {
+        await container.resolve(Modules.NOTIFICATION).createNotifications(Array.from({ length: 20 }, () => (
+          { to, channel: 'email', template: 'tally-pos-receipt', trigger_type: 'tally.receipt_email', resource_id: orderId, data: {} })))
+        provider.mockClear()
+        const first = await press('K')
+        expect(first).toMatchObject({ status: 202, id: expect.any(String) })
+        expect(await press('K')).toEqual(first)
+        expect(provider).toHaveBeenCalledTimes(1)
+        const second = await press('L')
+        expect(second.status).toBe(202)
+        expect(second.id).not.toBe(first.id)
+        expect(provider).toHaveBeenCalledTimes(2)
+      })
+
+      it.each([1, 2])('sends again after the provider refused it %s time(s), then no more', async refusals => {
+        for (let count = 0; count < refusals; count++) {
+          provider.mockRejectedValueOnce(new Error('provider down'))
+          expect(await press('K')).toMatchObject({ status: 502, code: 'receipt_email_failed' })
+        }
+        const sent = await press('K')
+        expect(sent.status).toBe(202)
+        expect(await container.resolve(Modules.NOTIFICATION).retrieveNotification(sent.id)).toMatchObject({ status: 'success' })
+        expect(await press('K')).toEqual(sent)
+        expect(provider).toHaveBeenCalledTimes(refusals + 1)
+      })
+
+      it('waits for a send that is under way, and sends again once it is older than 5 minutes', async () => {
+        const first = await press('K')
+        await change(first.id, 4)
+        expect(await press('K')).toMatchObject({ status: 502, code: 'receipt_email_failed' })
+        expect(provider).toHaveBeenCalledTimes(1)
+        await change(first.id, 6)
+        const again = await press('K')
+        expect(again.status).toBe(202)
+        expect(again.id).not.toBe(first.id)
+        expect(await press('K')).toEqual(again)
+        expect(provider).toHaveBeenCalledTimes(2)
+      })
+
+      it('keeps one id apart for another address, another order and a longer id', async () => {
+        const other = (await sale()).orderId
+        const presses = [['abcd'], ['abcd', 'other@example.com'], ['abcd', to, other], ['abc']] as const
+        const sent: Awaited<ReturnType<typeof press>>[] = []
+        for (const args of presses) sent.push(await press(...args))
+        expect(sent.map(answer => answer.status)).toEqual([202, 202, 202, 202])
+        expect(new Set(sent.map(answer => answer.id)).size).toBe(4)
+        expect(provider.mock.calls.map(([notification]) => notification.to)).toEqual([to, 'other@example.com', to, to])
+        for (const [index, args] of presses.entries()) expect(await press(...args)).toEqual(sent[index])
+        expect(provider).toHaveBeenCalledTimes(4)
+      })
+
+      it('sends every time without an id', async () => {
+        const sent = [await press(), await press()]
+        expect(sent.map(answer => answer.status)).toEqual([202, 202])
+        expect(provider).toHaveBeenCalledTimes(2)
+        for (const { id } of sent) {
+          expect(await container.resolve(Modules.NOTIFICATION).retrieveNotification(id)).toMatchObject({ idempotency_key: null })
+        }
+      })
+
+      it('answers 502 and sends nothing when the earlier tries cannot be read', async () => {
+        jest.spyOn(container.resolve(Modules.NOTIFICATION), 'listNotifications').mockRejectedValueOnce(new Error('database down'))
+        expect(await press('K')).toMatchObject({ status: 502, code: 'receipt_email_failed' })
+        expect(provider).not.toHaveBeenCalled()
+      })
+    })
+
     it('answers 404 for an unknown order', async () => {
       const response = await email('order_unknown', { email: 'buyer@example.com' })
       expect(response.status).toBe(404)
