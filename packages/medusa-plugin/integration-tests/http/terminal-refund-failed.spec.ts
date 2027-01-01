@@ -943,5 +943,15 @@ medusaIntegrationTestRunner({
       expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied', byMethod: { external: 524 } })
       expect(await balance(sale)).toBeCloseTo(0, 6)
     })
+    it("V10 money kept from an earlier refund doesn't hide the unpaid shipping", async () => {
+      let sale = await sell(4, 1000, 1000)
+      expect(await giveBack(sale, 1, -500, { unitMinor: 1000, destination: 'cash' })).toMatchObject({ answer: 'applied', byMethod: { cash: 500 } })
+      sale = await undoneCard(sale, { unitMinor: 1000 })
+      expect(await balance(sale)).toBe(15)
+      await addShipping(sale)
+      expect(await balance(sale)).toBe(10.24)
+      await refusesExtra(sale, 0, 1200, atMost.replace('5.24', '10.24'))
+      expect(await giveBack(sale, 0, 1024, { destination: 'cash' })).toMatchObject({ answer: 'applied', byMethod: { cash: 1024 } })
+    })
   },
 })

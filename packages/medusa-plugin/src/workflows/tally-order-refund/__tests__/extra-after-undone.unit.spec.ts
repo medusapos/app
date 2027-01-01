@@ -1,7 +1,7 @@
 import type { RefundRow } from '../execute'
 import { extraAfterUndone } from '../extra-after-undone'
 
-const before = new Date('2026-01-02T09:00:00Z'), failedAt = '2026-01-02T10:00:00.000Z', after = new Date('2026-01-02T11:00:00Z')
+const earlier = new Date('2026-01-02T08:00:00Z'), before = new Date('2026-01-02T09:00:00Z'), failedAt = '2026-01-02T10:00:00.000Z', after = new Date('2026-01-02T11:00:00Z')
 const row = (totalMinor: number, goodsMinor: number, startedAt: Date | null, undoneAt?: string) => ({ total_minor: String(totalMinor), money_started_at: startedAt,
   lines: goodsMinor ? [{ orderLineId: 'line', quantity: 1, restock: true, netMinor: goodsMinor - 160, taxMinor: 160 }] : [],
   medusa_refunds: [{ paymentId: 'pay', totalMinor, startedAt: startedAt && startedAt.toISOString(), refundId: startedAt && 'ref', ...(undoneAt && { failedAt: undoneAt }) }],
@@ -47,6 +47,15 @@ describe('extraAfterUndone', () => {
     ['b8 8.00 of 8.00, 2.00 of goodwill undone too', 800, 800, null, { first: [row(1200, 1000, before, failedAt)], uncapturedMinor: 500 }],
     ['b8 8.01 of 8.00, 2.00 of goodwill undone too', 801, 800, atMost('8.00'), { first: [row(1200, 1000, before, failedAt)], uncapturedMinor: 500 }],
     ['b9 6.01 of 6.00, 12.00 repaid, then 10.00 undone again', 601, 600, atMost('6.00'), { rows: [row(1200, 0, after), row(1000, 1000, new Date('2026-01-02T11:30:00Z'), '2026-01-02T12:00:00.000Z')] }],
+    ['c1 11.00 of 11.00, 5.00 deducted from a refund before', 1100, 1100, null, { first: [row(500, 1000, earlier), undone] }],
+    ['c1 11.01 of 11.00, 5.00 deducted from a refund before', 1101, 1100, atMost('11.00'), { first: [row(500, 1000, earlier), undone] }],
+    ['c2 16.00 of 15.00, 5.00 deducted before, nothing unpaid was added', 1600, 1500, null, { first: [row(500, 1000, earlier), undone] }],
+    ['c3 6.01 of 6.00, 1.00 deducted before, less than the 5.00 never captured', 601, 600, atMost('6.00'), { first: [row(900, 1000, earlier), undone], uncapturedMinor: 500 }],
+    ['c4 7.01 of 7.00, 6.00 deducted before, more than the 5.00 never captured', 701, 700, atMost('7.00'), { first: [row(400, 1000, earlier), undone], uncapturedMinor: 500 }],
+    ['c5 12.00 of 11.00, 6.00 deducted before, nothing unpaid was added', 1200, 1100, null, { first: [row(400, 1000, earlier), undone], uncapturedMinor: 500 }],
+    ['c6 6.01 of 6.00, a refund with 1.00 deducted undone', 601, 600, atMost('6.00'), { first: [row(900, 1000, before, failedAt)] }],
+    ['c7 7.01 of 7.00, 1.00 deducted after the undoing', 701, 700, atMost('7.00'), { rows: [row(900, 1000, after)] }],
+    ['c7/17 1.00 deducted after the undone money was repaid takes nothing off that', 100, -300, null, { rows: [row(1000, 0, after), row(900, 1000, new Date('2026-01-02T12:00:00Z'))] }],
     ['8.00 of 10.00, 3.00 still waits, nothing unpaid was added', 800, 1000, null, { rows: [row(300, 0, null)], pendingMinor: 300 }],
     ['22 6.00 of 6.004', 600, 600.4, null],
     ['22 6.01 of 6.004', 601, 600.4, atMost('6.00')],
