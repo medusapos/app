@@ -588,7 +588,7 @@ medusaIntegrationTestRunner({
           let quoted = await quote()
           if (quoted.code === 'amount_mismatch') {
             out.push(`quote ${JSON.stringify(quoted.data)}`)
-            payload.totalMinor = quoted.data.totalMinor ?? quoted.data.expectedMinor ?? quoted.data.expectedTotalMinor ?? guess
+            payload.totalMinor = quoted.data.serverMinor
             quoted = await quote()
           }
           const answer = await send('order.refund', payload), result = answer.results?.[0] ?? answer
