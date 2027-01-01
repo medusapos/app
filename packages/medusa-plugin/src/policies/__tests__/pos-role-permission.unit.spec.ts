@@ -10,9 +10,10 @@ const posCashier = async () => ({ data: [{ name: 'POS cashier' }] })
 /** Runs the check; `policies` answers Medusa's permission read, `names` the role lookup. */
 async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }), words, fields, body }: {
   words?: string, fields?: string[], body?: object,
-  actions?: { resource: string, operation: string }[], roles?: string[] | null, rbac?: boolean, policies?: () => Promise<unknown>, names?: () => Promise<unknown>,
+  actions?: { resource: string, operation: string }[], roles?: string[] | null, rbac?: boolean,
+  policies?: (id: string) => Promise<unknown>, names?: (ids: string[]) => Promise<unknown>,
 }) {
-  const graph = jest.fn(({ fields }: { fields: string[] }) => fields.includes('policies.*') ? policies() : names())
+  const graph = jest.fn(({ fields, filters }) => fields.includes('name') ? names(filters.id) : policies(filters.id))
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.FEATURE_FLAG_ROUTER]: { isFeatureEnabled: () => rbac },
     [ContainerRegistrationKeys.QUERY]: { graph },
@@ -49,7 +50,7 @@ describe('requirePosRolePermission', () => {
   it('looks up every role of the login, wherever the POS role stands in the list', async () => {
     const roles = ['role_merchant', 'role_pos']
     const { graph } = await run({ roles })
-    expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['name'], filters: { id: roles } })
+    expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['id', 'name', 'metadata', 'policies.*'], filters: { id: roles } })
   })
 
   it("passes on for a merchant's own role", async () => {
@@ -113,7 +114,7 @@ describe('limitPosRoleBody', () => {
     const policies = async () => ({ data: [{ policies: granted ? [update] : [] }] })
     const { error, next, graph } = await run({ fields: [], roles, names, policies })
     expect(graph.mock.calls.flat()).toEqual([
-      { entity: 'rbac_role', fields: ['id', 'name'], filters: { id: roles } },
+      { entity: 'rbac_role', fields: ['id', 'name', 'metadata', 'policies.*'], filters: { id: roles } },
       { entity: 'rbac_role', fields: ['id', 'policies.*'], filters: { id: merchant.id } },
     ])
     if (granted) expect(next.mock.calls).toEqual([[]])
@@ -127,4 +128,89 @@ describe('limitPosRoleBody', () => {
     expect(error.message).toBe(message)
     expect(next).not.toHaveBeenCalled()
   })
+})
+
+describe.each([
+  { guard: 'requirePosRolePermission', fields: undefined, message: 'A POS role may not do this. Required permission: product:create, product:update' },
+  { guard: 'limitPosRoleBody', fields: [], message: 'A POS role may not do this' },
+])('$guard', ({ fields, message }) => {
+  const input = { fields, actions: [create, update] }
+  const shop = { id: 'shop', name: 'Shop' }
+  const child = { id: 'role_1', name: 'Senior', policies: [
+    { ...update, inherited_from_role_id: null }, { ...remove, inherited_from_role_id: 'parent' },
+  ] }
+  const policies = async (id: string) => ({ data: [{ policies: id === shop.id ? [create, update] : [update] }] })
+
+  it.each(['cashier', 'manager'])('limits a marked %s role under its current name', async mark => {
+    const names = jest.fn(async () => ({ data: [{ ...child, metadata: { tally_pos_role: mark } }] }))
+    const { error, next } = await run({ ...input, names, policies })
+    expect(error).toMatchObject({ type: 'forbidden', message })
+    expect(next).not.toHaveBeenCalled()
+    expect(names).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes a shop role with other metadata in one lookup', async () => {
+    const names = jest.fn(async () => ({ data: [{ ...shop, metadata: { tally_pos_role: 'other' },
+      policies: [{ ...update, inherited_from_role_id: null }] }] }))
+    const { error, next } = await run({ ...input, roles: [shop.id], names })
+    expect(error).toBeNull()
+    expect(next.mock.calls).toEqual([[]])
+    expect(names).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { id: 'parent', name: 'Register', metadata: { tally_pos_role: 'cashier' } },
+    { id: 'parent', name: 'POS manager' },
+  ])('limits a role built on $name', async parent => {
+    const names = jest.fn(async (ids: string[]) => ({ data: ids.includes(parent.id) ? [parent] : [child] }))
+    const { error, next, graph } = await run({ ...input, names, policies })
+    expect(error).toMatchObject({ type: 'forbidden', message })
+    expect(next).not.toHaveBeenCalled()
+    expect(names.mock.calls).toEqual([[[child.id]], [[parent.id]]])
+    expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['id', 'name', 'metadata'], filters: { id: [parent.id] } })
+  })
+
+  it('limits a role built on a POS role and a shop role', async () => {
+    const parents = [{ id: 'parent', name: 'POS cashier' }, { id: 'store', name: 'Store' }]
+    const both = { ...child, policies: [...child.policies, { ...update, inherited_from_role_id: 'store' }] }
+    const names = async (ids: string[]) => ({ data: [both, ...parents].filter(role => ids.includes(role.id)) })
+    const { error, next } = await run({ ...input, names, policies })
+    expect(error).toMatchObject({ type: 'forbidden', message })
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('honours the permissions of a separate shop role', async () => {
+    const parents = [{ id: 'parent', name: 'POS cashier' }, { id: 'store', name: 'Store' }]
+    const roles = [child, { ...shop, policies: [{ ...update, inherited_from_role_id: 'store' }] }]
+    const names = jest.fn(async (ids: string[]) => ({ data: [...roles, ...parents].filter(role => ids.includes(role.id)) }))
+    const { error, next, graph } = await run({ ...input, roles: [child.id, shop.id], names, policies })
+    expect(error).toBeNull()
+    expect(next.mock.calls).toEqual([[]])
+    if (fields) {
+      expect(names.mock.calls).toEqual([[[child.id, shop.id]], [['parent', 'store']]])
+      expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['id', 'policies.*'], filters: { id: shop.id } })
+    } else expect(names).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unreadable parent role list', async () => {
+    const names = async (ids: string[]) => ids.includes('parent') ? {} : { data: [child] }
+    const { error, next } = await run({ ...input, names })
+    expect(error.message).toBe("The login's roles could not be read")
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('refuses when no login role is returned', async () => {
+    const { error, next } = await run(input)
+    expect(error).toMatchObject({ type: 'forbidden', message })
+    expect(next).not.toHaveBeenCalled()
+  })
+})
+
+it.each([true, false])('limitPosRoleBody uses the returned role’s update permission (%s)', async granted => {
+  const names = async () => ({ data: [{ id: 'shop', name: 'Shop' }] })
+  const policies = jest.fn(async () => ({ data: [{ policies: granted ? [update] : [] }] }))
+  const { error, next } = await run({ fields: [], roles: ['shop', 'missing'], names, policies })
+  expect(policies.mock.calls).toEqual([['shop']])
+  if (granted) expect(next.mock.calls).toEqual([[]])
+  else expect(error).toMatchObject({ type: 'forbidden', message: 'A POS role may not do this' })
 })
