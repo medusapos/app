@@ -581,9 +581,11 @@ medusaIntegrationTestRunner({
           const answer = await send('order.refund', { ...payload, totalMinor: total }, 1, randomUUID()), result = answer.results?.[0] ?? answer
           out.push(`refund ${units} ${total} ${result.status} ${result.error?.code ?? result.code ?? ''}`)
         }
+        try {
         for (const [sold, first, units] of [[3, true, 1], [5, true, 1], [5, true, 2], [6, true, 2], [7, true, 3], [8, true, 1], [8, true, 3], [9, true, 2], [10, true, 1]] as const) {
           const sale = await sell(0, 0, 508, sold, 0, 0, 508, true, 7)
           out.push(`CASE sold ${sold} units ${units}`)
+          await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 500)
           if (first) await edit(sale, sold + 1)
           await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
           out.push(`before ${(await owes(sale)).toFixed(4)}`)
@@ -592,6 +594,7 @@ medusaIntegrationTestRunner({
           if (sold === 3) out.push(await rows(sale.orderId))
           await refund(sale, 1)
         }
+        } catch (error) { out.push('STOPPED ' + String(error).slice(0, 200)) }
         throw new Error('MEAS ' + out.join(' ; '))
       })
 
