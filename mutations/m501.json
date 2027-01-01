@@ -1,0 +1,60 @@
+{
+ "kind": "plugin",
+ "sha": "cb2a9b6b064cef8b0f1e3d64593db6a842d413a7",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "2307",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rp-none",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)",
+   "replace": "(Math.random() < 0)"
+  },
+  {
+   "name": "rp-gte",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)",
+   "replace": "MathBN.gte((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)"
+  },
+  {
+   "name": "rp-lt",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)",
+   "replace": "MathBN.lt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)"
+  },
+  {
+   "name": "rp-nofallback",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "coalesce(i.unit_price, l.unit_price) as unit_price",
+   "replace": "i.unit_price as unit_price"
+  },
+  {
+   "name": "rp-onlyline",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "coalesce(i.unit_price, l.unit_price) as unit_price",
+   "replace": "l.unit_price as unit_price"
+  },
+  {
+   "name": "rp-noquantity",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt(item.quantity, row.quantity)",
+   "replace": "(Math.random() < 0)"
+  },
+  {
+   "name": "rp-anyversion",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.version === 1 && order.items?.some(item => item?.id === row.item_id\n",
+   "replace": "order.items?.some(item => item?.id === row.item_id\n"
+  },
+  {
+   "name": "rp-lastversion",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".orderBy('i.version')",
+   "replace": ".orderBy('i.version', 'desc')"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "kind": "app",
+ "sha": "5133b8da96522ca2426810964387b2fc1265aa46",
+ "tests": [
+  "apps/expo/lib/approval.test.ts",
+  "apps/expo/lib/session.test.ts"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "ap-owndropped",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "eitherSignal(controller.signal, init?.signal)",
+   "replace": "controller.signal"
+  },
+  {
+   "name": "ap-approvaldropped",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "eitherSignal(controller.signal, init?.signal)",
+   "replace": "init?.signal ?? controller.signal"
+  },
+  {
+   "name": "ap-noown",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "if (!own) return approval;",
+   "replace": "if (!own) return new AbortController().signal;"
+  },
+  {
+   "name": "ap-approvalended",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "if (approval.aborted) onApproval(); else ",
+   "replace": ""
+  },
+  {
+   "name": "ap-ownended",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "if (own.aborted) onOwn(); else ",
+   "replace": ""
+  },
+  {
+   "name": "ap-noapprovallistener",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "else approval.addEventListener('abort', onApproval, { once: true });",
+   "replace": ""
+  },
+  {
+   "name": "ap-noownlistener",
+   "file": "apps/expo/lib/approval.ts",
+   "find": "else own.addEventListener('abort', onOwn, { once: true });",
+   "replace": ""
+  }
+ ]
+}
