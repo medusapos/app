@@ -1,81 +1,10 @@
-import { MathBN } from '@medusajs/framework/utils'
-import { connectorSplit, medusaSumMinor, priceRefund, refundMoneyMinor, refundRoundingMinor, takesEveryLine, type PriceRefundInput } from '../price'
+import { connectorSplit, medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PriceRefundInput } from '../price'
 
 const request = (overrides: Partial<PriceRefundInput['request']>): PriceRefundInput['request'] =>
   ({ lines: [], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 0, ...overrides })
 const line = { id: 'ordli_1', quantity: 3, returnedQuantity: 0, netMinor: 1000, taxMinor: 190 }
 // The order's payment: the line's 1190 gross and 500 shipping.
 const base: Omit<PriceRefundInput, 'request'> = { lines: [line], linesMoneyMinor: 1190, shippingMinor: 500, earlier: [], paidMinor: 1690, outsideRefundsMinor: 0, unrecorded: [], refundableMoneyMinor: 1690 }
-
-describe('refundRoundingMinor', () => {
-  const a = { id: 'a', quantity: 3, grossMajor: '30.00' }
-  const b = { id: 'b', quantity: 1, grossMajor: '5.00' }
-  const over = { orderLineId: a.id, quantity: 1, restock: false, netMinor: 841, taxMinor: 160 }
-  const even = { ...over, netMinor: 840 }
-  const other = { ...over, orderLineId: b.id, netMinor: 420, taxMinor: 81 }
-
-  it('Q36: one cent over before a quantity increase leaves the unpaid five well above the threshold', () => {
-    const earlier = [{ lines: [{ ...over, quantity: 2, netMinor: 1681, taxMinor: 320 }] }]
-    const rounding = refundRoundingMinor(earlier, [{ ...a, quantity: 4, grossMajor: '40.00' }], 2)
-    expect(rounding.toNumber()).toBe(1)
-    expect(MathBN.gt(MathBN.sub(500, rounding), 0.5)).toBe(true)
-  })
-
-  it('Q37: paying 16.80 for a unit worth 16.805 gives no excess', () => {
-    const earlier = [{ lines: [{ ...over, netMinor: 1520 }] }]
-    expect(refundRoundingMinor(earlier, [{ ...a, quantity: 2, grossMajor: '33.61' }], 2).toNumber()).toBe(0)
-  })
-
-  it('Q38: a cent over on one line cancels a cent under on another', () => {
-    const earlier = [{ lines: [over, { ...other, taxMinor: 79 }] }]
-    expect(refundRoundingMinor(earlier, [a, b], 2).toNumber()).toBe(0)
-  })
-
-  it('Q39: a cent over on each of two lines adds up to two', () => {
-    expect(refundRoundingMinor([{ lines: [over, other] }], [a, b], 2).toNumber()).toBe(2)
-  })
-
-  it('Q40: lowering the price from 1000 to 600 after a refund counts at most two', () => {
-    expect(refundRoundingMinor([{ lines: [even] }], [{ ...a, grossMajor: '18.00' }], 2).toNumber()).toBe(2)
-  })
-
-  it('Q41: raising the price from 1000 to 1400 offsets a cent over on another line', () => {
-    const earlier = [{ lines: [even, other] }]
-    expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '42.00' }, b], 2).toNumber()).toBe(0)
-  })
-
-  it('Q46: a raised price takes at most two off the cents over on other lines', () => {
-    const c = { ...b, id: 'c' }
-    const d = { ...b, id: 'd' }
-    const earlier = [{ lines: [even, other, { ...other, orderLineId: c.id }, { ...other, orderLineId: d.id }] }]
-    expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '42.00' }, b, c, d], 2).toNumber()).toBe(1)
-  })
-
-  it('Q47: a line with no units left doesn\'t take anything off another line', () => {
-    expect(refundRoundingMinor([{ lines: [even, other] }], [{ ...a, quantity: 0 }, b], 2).toNumber()).toBe(1)
-  })
-
-  it('Q42: an unknown gross, zero quantity or a missing line contributes nothing', () => {
-    const earlier = [{ lines: [over] }]
-    expect(refundRoundingMinor(earlier, [{ id: a.id, quantity: 3 }], 2).toNumber()).toBe(0)
-    expect(refundRoundingMinor(earlier, [{ ...a, quantity: 0 }], 2).toNumber()).toBe(0)
-    expect(refundRoundingMinor(earlier, [b], 2).toNumber()).toBe(0)
-  })
-
-  it('Q43: the excess is in minor units for zero and three decimal currencies', () => {
-    const earlier = [{ lines: [over] }]
-    expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '3000' }], 0).toNumber()).toBe(1)
-    expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '3.000' }], 3).toNumber()).toBe(1)
-  })
-
-  it('Q44: refunds of 1000 and 1001 on separate rows count together for the same line', () => {
-    expect(refundRoundingMinor([{ lines: [even] }, { lines: [over] }], [a], 2).toNumber()).toBe(1)
-  })
-
-  it('Q45: paying 1001 for a unit worth 10.005 leaves exactly half a cent', () => {
-    expect(refundRoundingMinor([{ lines: [over] }], [{ ...a, grossMajor: '30.015' }], 2).toNumber()).toBe(0.5)
-  })
-})
 
 describe('takesEveryLine', () => {
   const lines = [line, { ...line, id: 'other', quantity: 1 }]

@@ -8,6 +8,18 @@ export async function orderPendingDifference(db: Knex, orderId: string): Promise
   return totals.raw_pending_difference?.value ?? totals.pending_difference
 }
 
+export async function orderCredit(db: Knex, orderId: string): Promise<string> {
+  const { rows } = await db.raw(`select coalesce(sum((c.raw_amount->>'value')::numeric), 0)::text as credit
+    from order_credit_line c join "order" o on o.id = c.order_id and o.version = c.version
+    where c.order_id = ? and c.deleted_at is null`, [orderId])
+  return rows[0].credit
+}
+
+export function smallCreditMinor(creditMajor: string, decimals: number): ReturnType<typeof MathBN.convert> {
+  const creditMinor = MathBN.mult(creditMajor, MathBN.exp(10, decimals))
+  return MathBN.lte(MathBN.abs(creditMinor), 1) ? creditMinor : MathBN.convert(0)
+}
+
 /** What refunds on the order's payments still lack on the order, in major units: Medusa records the refund first and lowers the
  * balance in a second step, which can fail (#1994). Amounts are compared per refund, because the next refund on the same payment
  * books a missing one with its own amount. One booked too high never makes up for another. */

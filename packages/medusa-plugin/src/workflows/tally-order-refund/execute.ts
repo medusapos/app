@@ -19,12 +19,12 @@ import { refundPayloadErrors } from './payload-shape'
 import { extraAfterUndone, unpaidMinor } from './extra-after-undone'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
 import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
-import { medusaSumMinor, priceRefund, refundMoneyMinor, refundRoundingMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
+import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { givenBack, splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
 import { advisedRow, CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
-import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
+import { orderCredit, orderPendingDifference, smallCreditMinor, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
@@ -158,10 +158,9 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
     fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...asSoldSplit(item as unknown as SoldItem, decimals),
   }))
-  // Rounding up earlier goods refunds can leave a small balance even when every addition is paid.
-  const earlier = MathBN.gte(owedMinor, 0.5) ? await knex('tally_refund').where({ order_id: order.id })
-    .whereIn('status', COUNTED_REFUND_STATUSES).select('lines') : []
-  const adjustedMinor = earlier.length ? MathBN.sub(owedMinor, refundRoundingMinor(earlier, lines, decimals)) : owedMinor
+  // A credit of at most one minor unit is rounding from earlier refunds, not something the customer still has to pay.
+  const adjustedMinor = MathBN.gte(owedMinor, 0.5)
+    ? MathBN.sub(owedMinor, smallCreditMinor(await orderCredit(knex, order.id), decimals)) : owedMinor
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
   const addedLater = MathBN.gte(adjustedMinor, 0.5) ? [] : later
