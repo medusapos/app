@@ -515,6 +515,7 @@ medusaIntegrationTestRunner({
 
       it('Q66: the till refuses D after the prices of A and D change', async () => {
         await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryC, data.berlinId, 5)
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryD, data.berlinId, 5)
         const sale = await sell(0, 0, 1000, 1, 0, 0, 1000, false, 19, [data.variantC, data.variantD])
         const { items } = await read(sale.orderId)
         const c = items.find((item: Row) => item.variant_id === data.variantC).id
