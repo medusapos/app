@@ -460,6 +460,17 @@ describe('reportPanelCsv and reportPanelHtml', () => {
 
 describe('the Refunds panel with orders left out', () => {
   const rows = [refundOf('order-aaaaaaaa', 400)];
+  it('m: the CSV and print warn of an incomplete read in place of any unreadable count', () => {
+    const note = 'Not every changed order could be read from the store, so refunds may be missing here.';
+    for (const refunds of [rows, []]) {
+      const result = reportPanel('refunds', { figures: figures(), orders: [], refunds, ctx, today, refundsIncomplete: true, refundsUnreadable: 1 });
+      expect(reportPanelCsv(result).split('\r\n').at(-1)).toBe(`"${note}"`);
+      const html = page(reportPanelHtml(result, htmlInput));
+      expect(html.querySelector('p[role="alert"]')?.textContent).toBe(note);
+      expect(html.body.textContent).not.toContain('None in this period');
+    }
+  });
+
   it.each([
     [1, "1 order couldn't be read from the store, so refunds may be missing here."],
     [3, "3 orders couldn't be read from the store, so refunds may be missing here."],

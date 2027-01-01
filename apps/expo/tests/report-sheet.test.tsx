@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
+import { salesFigures } from '@tallyui/pos';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ReportSheet } from '../components/report-sheet';
-import type { ReportPanel } from '../lib/report-panels';
+import { reportPanel, type ReportPanel } from '../lib/report-panels';
 
 const viewport = vi.hoisted(() => ({ width: 390 }));
 vi.mock('react-native', async (importOriginal) => {
@@ -187,6 +188,16 @@ it('shows neither once there is nothing to try again', () => {
   render(<><ReportSheet {...props} panel={refunds} /><PortalHost /></>);
   expect(screen.queryByTestId('report-sheet-refunds-unread')).toBeNull();
   expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
+});
+
+it('m: an incomplete Refunds sheet warns instead of claiming there were no refunds', () => {
+  const figures = salesFigures({ orders: [], range: base.range, timezone: 'device' });
+  const panel = reportPanel('refunds', { figures, orders: [], today: base.range.to, refundsIncomplete: true,
+    ctx: { formatMoney: (amount) => amount, exponent: 2, locale: 'en-GB' } });
+  render(<><ReportSheet {...props} panel={panel} /><PortalHost /></>);
+  expect(screen.getByTestId('report-sheet-refunds-skipped').textContent)
+    .toBe('Not every changed order could be read from the store, so refunds may be missing here.');
+  expect(screen.queryByText('None in this period')).toBeNull();
 });
 
 it.each([390, 1024])('at %i px says above its rows, or in their place, how many orders are left out, with no Try again', (width) => {

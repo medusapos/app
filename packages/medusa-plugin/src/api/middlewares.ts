@@ -30,7 +30,7 @@ const tallyCors = (method: 'GET' | 'POST') => (req: MedusaRequest, res: MedusaRe
 
 // Customer display (TallyUI ADR-085): the till side carries its device in two headers; the display side has no
 // login and carries its token in one header, so its routes take CORS only.
-type Verb = 'GET' | 'POST' | 'PUT' | 'DELETE'
+type Verb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 const displayCors = (method: Verb, headers: string[]) => (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
   const config = req.scope.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE)
   return cors({
@@ -52,6 +52,9 @@ const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
 // What a login with a POS role needs on Medusa's own admin routes: the deletes of three records, every write of a
 // product, a variant, their images or a product file, and the routes that run a workflow. A POS role's product:update
 // grants only a product's title, status and categories: other fields, image links, batch and import need it from another role.
+// For a customer a POS role may send only the details and address fields below. Every other write at or below a
+// customer's address, whether Medusa has a route there or not, needs customer:update from another role; the two
+// deletes need their own permission.
 // The POS roles only read orders and draft orders; `*` right after the name also covers the list's own address.
 // The till doesn't read an order's list of changes, its line items or its shipping options at Medusa's own addresses.
 // Always `middlewares`, never `policies`: a `policies` entry would bind every role in the store.
@@ -64,9 +67,32 @@ const posRoleRoute = (method: Verb, matcher: string, ...permissions: string[]): 
 })
 const productUpdate = { resource: 'product', operation: 'update' }
 const productUpdateRoute = (matcher: string, ...fields: string[]): MiddlewareRoute => ({
-  matcher, methods: ['POST'], middlewares: [requirePosRolePermission(productUpdate), limitPosRoleBody(productUpdate, fields)],
+  matcher, methods: ['POST'], middlewares: [requirePosRolePermission(productUpdate), limitPosRoleBody(productUpdate, "A POS role may change only a product's", fields)],
 })
+const customerUpdate = { resource: 'customer', operation: 'update' }
+const customerFields = ['email', 'first_name', 'last_name', 'phone', 'company_name']
+const addressFields = ['address_name', 'is_default_shipping', 'is_default_billing', 'company', 'first_name', 'last_name',
+  'address_1', 'address_2', 'city', 'country_code', 'province', 'postal_code', 'phone']
+const addressRoute = (matcher: string, operation: 'create' | 'update'): MiddlewareRoute => {
+  const action = { resource: 'customer_address', operation }
+  return { matcher, methods: ['POST'], middlewares: [
+    requirePosRolePermission(action), limitPosRoleBody(action, "A POS role may set only an address's", addressFields),
+  ] }
+}
+/** Every customer write but those with an entry of their own; `matcher` leaves those out. */
+const otherCustomerWrites = (matcher: RegExp, ...methods: Verb[]): MiddlewareRoute =>
+  ({ matcher, methods, middlewares: [limitPosRoleBody(customerUpdate)] })
 const posRoleRoutes: MiddlewareRoute[] = [
+  { matcher: '/admin/customers/:id', methods: ['POST'], middlewares: [
+    requirePosRolePermission(customerUpdate), limitPosRoleBody(customerUpdate, "A POS role may change only a customer's", customerFields),
+  ] },
+  addressRoute('/admin/customers/:id/addresses', 'create'),
+  addressRoute('/admin/customers/:id/addresses/:address_id', 'update'),
+  posRoleRoute('DELETE', '/admin/customers/:id', 'customer:delete'),
+  posRoleRoute('DELETE', '/admin/customers/:id/addresses/:address_id', 'customer_address:delete'),
+  otherCustomerWrites(/^\/admin\/customers\/[^/]+\/(?!addresses(\/[^/]+)?\/?$)./i, 'POST'),
+  otherCustomerWrites(/^\/admin\/customers\/[^/]+\/(?!addresses\/[^/]+\/?$)./i, 'DELETE'),
+  otherCustomerWrites(/^\/admin\/customers\/[^/]+(\/|$)/i, 'PUT', 'PATCH'),
   posRoleRoute('DELETE', '/admin/inventory-items/:id', 'inventory_item:delete'),
   posRoleRoute('DELETE', '/admin/price-lists/:id', 'price_list:delete'),
   posRoleRoute('DELETE', '/admin/tax-rates/:id', 'tax_rate:delete'),

@@ -5,7 +5,7 @@ import { POS_ROLE_NAMES } from '../policies/tally-pos'
 // App and TallyUI connector: /admin/products, /admin/product-variants, /admin/product-types, /admin/inventory-items,
 // /admin/stores, /admin/sales-channels/:id with stock locations, /admin/regions,
 // /admin/price-preferences, /admin/tax-regions, /admin/api-keys?type=publishable,
-// /admin/users/me, /admin/customers (read and create), and /admin/orders (read).
+// /admin/users/me, /admin/customers (read, create, and edit with addresses), and /admin/orders (read).
 export const POS_CASHIER_POLICIES = [
   'tally_pos:use',
   'tally_pos:pair_display',
@@ -34,6 +34,10 @@ export const POS_CASHIER_POLICIES = [
   'user:read',
   'customer:read',
   'customer:create',
+  // The till's "Edit customer" form. What these open for a POS role is limited in src/api/middlewares.ts.
+  'customer:update',
+  'customer_address:create',
+  'customer_address:update',
   'order:read',
 ]
 
