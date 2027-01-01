@@ -14,7 +14,7 @@ import { storeConfig } from './config';
 import { demoRegisterFor, isDemoAccount } from './demo';
 import { draftsCollection, refundsCollection, registerCollections, type RegisterCollections } from './order-store';
 import { refusedForPosAccess } from './pos-access';
-import { authHeaders } from './pos-connector';
+import { authHeaders, createPosConnector } from './pos-connector';
 import { refusedRegisterUpdates, type RefusedRegisterRow } from './refused-register-updates';
 import { closeErrorText } from './register-error-text';
 import { defaultStorage } from './session';
@@ -169,6 +169,12 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     sessions: collections?.sessions ?? null, movements: collections?.movements ?? null, closures: collections?.closures ?? null,
     commands: collections?.commands ?? null, capabilities: session?.capabilities,
     deviceName: tillName ?? getDeviceName(),
+    // Asked at every Open, with the token as it is then: TallyUI compares this device's clock with the store's.
+    readStoreClock: async () => {
+      if (!storeKey) return undefined;
+      const connector = createPosConnector();
+      return connector.storeClock?.({ connectorId: connector.id, baseUrl: storeKey, headers: authHeaders(tokenRef.current ?? '') });
+    },
     expectedCloseTime: closeAt ?? undefined,
     orders, drafts: draftsCollection(orders) ?? null,
     liveSale: () => liveSale.current?.() ?? { takenLegs: [], saving: false },

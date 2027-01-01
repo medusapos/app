@@ -49,5 +49,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   // TallyUI apps read saleChannel to count and tax at the plugin's sale location (#1345).
   ...(saleChannel ? { saleChannel } : {}),
   // TallyUI reads terminal to offer the store's Stripe reader for card legs (ADR 0027).
-  ...(terminal ? { terminal } : {}) })
+  ...(terminal ? { terminal } : {}),
+  // TallyUI reads storeTime to check the device's clock when a register is opened.
+  storeTime: new Date().toISOString() })
 }

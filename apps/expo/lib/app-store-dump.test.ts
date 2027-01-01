@@ -47,8 +47,8 @@ describe('dumpAppStore', () => {
       expect(dump.rxdbVersion).toBe('17.5.0');
       expect(dump.stored).toStrictEqual([
         { name: 'cash_movements', version: 0 }, { name: 'closures', version: 0 }, { name: 'drafts', version: 0 },
-        { name: 'pos_orders', version: 37 }, { name: 'pos_refunds', version: 3 }, { name: 'printer_profiles', version: 1 },
-        { name: 'register_commands', version: 0 }, { name: 'register_sessions', version: 3 },
+        { name: 'pos_orders', version: 39 }, { name: 'pos_refunds', version: 3 }, { name: 'printer_profiles', version: 1 },
+        { name: 'register_commands', version: 0 }, { name: 'register_sessions', version: 4 },
         { name: 'request_metrics', version: 0 },
       ]);
       for (const name of Object.keys(inserted) as (keyof typeof inserted)[]) {

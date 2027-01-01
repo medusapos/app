@@ -50,8 +50,9 @@ export const LONE_SURROGATE = /\p{Cs}/u
 const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5 })
 const SHIPPING_FIELDS = since<OrderCreateShipping>({ clientShippingId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5, methodId: 5 })
 const CUSTOM_FIELDS = since<OrderCreateCustomLine>({ name: 5, sku: 5, taxClass: 5, taxStatus: 5 })
+// TallyUI adds noSession after order.create 17. This plugin does not accept it, so it stays unknown at every version.
 const PAYMENT_FIELDS = since<OrderCreatePayment>({ clientPaymentId: 1, method: 1, amountMinor: 1, tenderedMinor: 1,
-  changeMinor: 1, reference: 1, methodId: 10, sessionId: 17 })
+  changeMinor: 1, reference: 1, methodId: 10, sessionId: 17, noSession: Infinity })
 const CUSTOMER_FIELDS = since<NonNullable<OrderCreatePayloadV3['customer']>>({ email: 1, customerId: 3, billing: 8, shipping: 8, taxIds: 12 })
 const ADDRESS_FIELDS = since<NonNullable<NonNullable<OrderCreatePayloadV3['customer']>['billing']>>({ firstName: 11, lastName: 11,
   company: 11, address1: 11, address2: 11, city: 11, state: 11, postcode: 11, country: 11, phone: 11 })

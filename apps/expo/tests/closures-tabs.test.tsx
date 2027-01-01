@@ -90,7 +90,7 @@ beforeEach(async () => {
   vi.mocked(useOutboxContext).mockReturnValue({
     orders: store.orders, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [],
     record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined),
-    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
+    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), correctTender: vi.fn(), checkTenderCorrection: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
   });
   openRegister();
 });
@@ -522,6 +522,16 @@ describe('Closures tabs and the open session row', () => {
     expect(cashierMenu()).toEqual(['All cashiers', 'ana@store.test', 'Ben']);
     await closures.insert(closure({ id: 'c2', number: 2, closed_by: 'ana@store.test', breakdowns: { closed_by_name: 'Ana Diaz' } }));
     await waitFor(() => expect(cashierMenu()).toEqual(['All cashiers', 'Ana Diaz', 'Ben']));
+  });
+
+  it("a closing report names the payment methods a sale's payment changed between", async () => {
+    const changed = { order_id: 'o1', sale: 'A-1', payment_id: 'p1', amount_minor: 1000, from_method: 'cash', to_method: 'external',
+      by: 'ana@store.test', at: new Date().toISOString() };
+    await registerCollections(store.orders).closures.insert(closure({ breakdowns: { tender_corrections: [changed] } }));
+    await mountClosures();
+    fireEvent.click(await screen.findByTestId('closure-row-c1-open'));
+    const sheet = within(await screen.findByTestId('closure-sheet'));
+    expect(sheet.getByTestId('closure-tender-changes').textContent).toContain('Cash to Card terminal');
   });
 
   it.each([['Ana Diaz', 'Ana Diaz'], [null, 'ana@store.test']])('a chosen cashier who left the list (remembered as %s) reads as %s', async (name, shown) => {

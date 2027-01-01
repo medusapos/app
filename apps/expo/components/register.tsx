@@ -8,6 +8,7 @@ import { formatMoney } from '@tallyui/core';
 import {
   formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
+import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { loadCartSettings } from '../lib/cart-settings';
 import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
@@ -365,7 +366,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {/* As high as the card, and no higher; on a low screen it shrinks and the card scrolls, as v2's does. */}
     {showOpenCard ? <ScrollView testID="open-register-scroll" style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
-      <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
+      {/* Keyed by register: a clock question and a typed amount never show for another one. */}
+      <OpenRegisterCard key={boundRegisterId} className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
         openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
       }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} />
     </ScrollView> : null}
@@ -415,6 +417,6 @@ export function RegisterClosedSheet({ currency, store }: { currency: string; sto
   const { register, close } = useRegister();
   if (!close.shown || register.lastClosure?.id !== close.shown) return null;
   const closure = register.lastClosure;
-  return <ClosureSheet presentation="side" register={register} currency={currency} onDone={close.dismiss}
+  return <ClosureSheet presentation="side" register={register} currency={currency} paymentMethods={TILL_PAYMENT_METHODS} onDone={close.dismiss}
     onPrint={canPrintHtml() ? () => printClosure(closure, currency, store, register.blind) : undefined} />;
 }
