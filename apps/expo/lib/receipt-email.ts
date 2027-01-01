@@ -10,8 +10,8 @@ export type EmailReceiptRequest = (context: Parameters<NonNullable<TallyConnecto
 export const emailReceipt: EmailReceiptRequest = async (context, orderId, email, options) => {
   let response: Response;
   try {
-    // A write, yet with the 30-second limit: the next try has the same clientEmailId, so the store sends one receipt. More than
-    // one can arrive only with an older plugin, or when the store stopped half way: better than none, as in WCPOS v2.
+    // A write, yet with the 30-second limit: the next try has the same clientEmailId, so the store doesn't send a sent receipt
+    // again. More than one can arrive with an older plugin, or when the store or its provider reported no result: better than none, as in WCPOS v2.
     response = await limitFetch()(`${context.baseUrl.replace(/\/+$/, '')}/tally/v1/orders/${encodeURIComponent(orderId)}/receipt-email`, {
       method: 'POST',
       headers: { ...context.headers, 'Content-Type': 'application/json' },

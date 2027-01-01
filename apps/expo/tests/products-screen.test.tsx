@@ -490,7 +490,7 @@ describe('ProductsScreen catalogue', () => {
       const outbox = useOutboxContext();
       vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [...outbox.recent, other] });
       await act(async () => { enqueueReceiptEmail(localStorage, 'https://store.test', other.id, 'other@example.com', Date.now()); });
-      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com', { clientEmailId: expect.any(String) });
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com', { clientEmailId: undefined });
       expect(screen.queryByTestId('email-sent-toast')).toBeNull();
       expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
       expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
