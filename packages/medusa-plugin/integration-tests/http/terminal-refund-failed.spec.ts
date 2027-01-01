@@ -801,7 +801,7 @@ medusaIntegrationTestRunner({
     const stock = async () => Number((await db()('inventory_level').whereNull('deleted_at').sum('stocked_quantity as units').first())!.units)
     async function giveBack(sale: Sale, quantity: number, extraMinor: number, { unitMinor = 400, rounding = 0, destination = 'original_method' } = {}) {
       const item = refund(sale, quantity, quantity * unitMinor + extraMinor + rounding, destination, rounding)
-      Object.assign(item.payload, { adjustmentMinor: extraMinor })
+      Object.assign(item.payload, { adjustmentMinor: extraMinor, ...(!quantity && { lines: [] }) })
       const calls = fakeStripe.refunds().length, answer = (await send(item)).results?.[0], stored = await row(item.id)
       const { expected } = await require(`${built}/workflows/tally-register-command/figures`).loadSessionFigures(container, sale.sessionId)
       return { answer: answer?.status, reason: answer?.error?.data?.reason, status: stored?.status, byMethod: stored?.by_method,
@@ -830,6 +830,73 @@ medusaIntegrationTestRunner({
       const sale = await undoneCard(await sell(2, 500, 500, 0, false, true, 500), { unitMinor: 500 })
       expect(await giveBack(sale, 1, 200, { unitMinor: 500 })).toEqual({ answer: 'applied', status: 'applied',
         byMethod: { external: 700 }, reader: [500, 200], expected: { cash: 100, external: -700 } })
+    })
+
+    // Shipping of 4.76 is added in Medusa Admin after the undoing and isn't paid: an extra amount stays within what the order still owes.
+    async function admin(url: string, body: Record<string, unknown> = {}) {
+      const response = await api.post(`/admin/${url}`, body, { headers, validateStatus: () => true })
+      expect({ url, status: response.status, message: response.data.message }).toEqual({ url, status: 200, message: undefined })
+      return response.data
+    }
+    /** What the order owes the customer. */
+    const balance = async (sale: Sale) => -Number((await summary(sale)).pending_difference)
+    async function undoneThenShipping() {
+      const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
+      expect(await balance(sale)).toBeCloseTo(10, 6)
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/shipping-method`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+      await admin(`order-edits/${sale.orderId}/confirm`)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      return sale
+    }
+    const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
+    const atMost = `${unpaid}Until that is settled there, this order can pay back at most 5.24 besides returned goods.`
+    const noExtra = `${unpaid}Settle that in Medusa Admin first, then refund an extra amount here.`
+    /** The quote and the command both refuse, and nothing changes. */
+    async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
+      const item = refund(sale, quantity, quantity * 1000 + extraMinor)
+      Object.assign(item.payload, { adjustmentMinor: extraMinor, ...(!quantity && { lines: [] }) })
+      const state = async () => ({ ...await snapshot(sale), stock: await stock(), creditLines: await liveLines(sale.orderId), reader: fakeStripe.refunds().length })
+      const before = await state(), error = { code: 'order_state', message, data: { reason: 'added_not_paid' } }
+      const quoted = (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, item.payload, { headers, validateStatus: () => true })).data
+      expect(await result(item)).toMatchObject({ status: 'rejected', error })
+      expect(quoted).toMatchObject({ ok: false, ...error })
+      expect(await state()).toEqual(before)
+    }
+    it('V1 two units go back in full while the added shipping is unpaid', async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 2, 0, { unitMinor: 1000 })).toEqual({ answer: 'applied', status: 'applied',
+        byMethod: { external: 1500, cash: 500 }, reader: [1500], expected: { cash: -400, external: -1500 } })
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      expect(await liveLines(sale.orderId)).toEqual([])
+    })
+    it('V2 an amount without goods is refused above what the order owes, paid up to it, and refused after that', async () => {
+      const sale = await undoneThenShipping()
+      await refusesExtra(sale, 0, 1000, atMost)
+      expect(await giveBack(sale, 0, 524)).toEqual({ answer: 'applied', status: 'applied',
+        byMethod: { external: 524 }, reader: [524], expected: { cash: 100, external: -524 } })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+      expect(await liveLines(sale.orderId)).toEqual([])
+      await refusesExtra(sale, 0, 100, noExtra)
+    })
+    it('V3 a unit with an extra amount above what the order owes is refused, with a smaller one it is paid', async () => {
+      const sale = await undoneThenShipping()
+      await refusesExtra(sale, 1, 1000, atMost)
+      expect(await giveBack(sale, 1, 200, { unitMinor: 1000 })).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1200 }, reader: [1200] })
+      expect(await balance(sale)).toBeCloseTo(3.24, 6)
+      expect(await liveLines(sale.orderId)).toEqual([])
+    })
+    it('V4 once the added shipping is paid in Medusa Admin, the undone money is paid without goods', async () => {
+      const sale = await undoneThenShipping()
+      const { payment_collection: { id } } = await admin('payment-collections', { order_id: sale.orderId, amount: 4.76 })
+      await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
+      expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1000 }, reader: [1000] })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+    })
+    it('V5 with nothing added, the undone money is paid without goods', async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
+      expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1000 }, reader: [1000] })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
     })
   },
 })

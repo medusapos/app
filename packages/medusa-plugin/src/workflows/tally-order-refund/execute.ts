@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from '@medusajs/framework/mikro-orm/knex'
-import type { MedusaContainer } from '@medusajs/framework/types'
+import type { BigNumberInput, MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MathBN, MedusaError, generateEntityId } from '@medusajs/framework/utils'
 import type { CommandEnvelope } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
@@ -16,6 +16,7 @@ import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 import { clientTimeStageErrors } from '../client-time'
 import { refundPayloadErrors } from './payload-shape'
+import { extraAfterUndone } from './extra-after-undone'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
 import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
@@ -80,6 +81,8 @@ export interface RefundOrder {
   shippingAddedLater: boolean
   /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
   addedUnpaid?: { product: boolean; shipping: boolean }
+  /** Set when a till sale has something added later: what the customer owes on the order (below zero: the order owes them), and the sale's card money never captured. */
+  addedLaterBalance?: { owedMinor: BigNumberInput; uncapturedMinor: number }
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -177,6 +180,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     cardPaymentsFailed: salePayments.length ? salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')
       : rows.length > 0 && rows.every(row => row.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length, addedUnpaid,
+    ...((later.length || shippingLater) && { addedLaterBalance: { owedMinor, uncapturedMinor } }),
   }
 }
 
@@ -357,6 +361,12 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     catch (error) { return { ok: false, code: 'order_state', message: error.message, data: { reason: 'card_payment_missing' } } }
     refunds = placement.refunds
     byMethod = placement.byMethod
+    // Last, so every other refusal keeps its own sentence.
+    if (extraMinor > 0 && current.addedLaterBalance && earlier.some(entry => entry.medusa_refunds?.some(part => part.failedAt))) {
+      const message = extraAfterUndone({ rows: earlier, extraMinor, ...current.addedLaterBalance, decimals: current.decimals,
+        pendingMinor: pending.reduce((sum, entry) => sum + entry.totalMinor, 0), unbookedMajor: await unbookedRefunds(trx, current.id) })
+      if (message) return { ok: false, code: 'order_state', message, data: { reason: 'added_not_paid' } }
+    }
   } else {
     refunds = price.totalMinor > 0 ? [{ paymentId: current.payment!.id, method: current.payment!.providerId, totalMinor: price.totalMinor }] : []
     byMethod = {}
