@@ -1,0 +1,17 @@
+{
+  "kind": "plugin",
+  "sha": "7c5817a230e8a7352931ef3655d9721b3e198588",
+  "suite": "unit",
+  "tests": [
+    "payload-shape.unit"
+  ],
+  "perJob": 4,
+  "mutations": [
+    {
+      "name": "pn-nosession",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-create/payload-shape.ts",
+      "find": "noSession: Infinity",
+      "replace": "noSession: 17"
+    }
+  ]
+}

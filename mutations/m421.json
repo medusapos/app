@@ -1,0 +1,54 @@
+{
+ "kind": "app",
+ "sha": "7c5817a230e8a7352931ef3655d9721b3e198588",
+ "tests": [
+  "apps/expo/tests/register-clock.test.tsx",
+  "apps/expo/tests/closures-tabs.test.tsx",
+  "apps/expo/lib/order-detail.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "pn-token",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "headers: authHeaders(tokenRef.current ?? '') });\n    },",
+   "replace": "headers: authHeaders('') });\n    },"
+  },
+  {
+   "name": "pn-nostore",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "      if (!storeKey) return undefined;\n      const connector",
+   "replace": "      const connector"
+  },
+  {
+   "name": "pn-noclock",
+   "file": "apps/expo/lib/register-context.tsx",
+   "find": "return connector.storeClock?.(",
+   "replace": "return undefined; connector.storeClock?.("
+  },
+  {
+   "name": "pn-key",
+   "file": "apps/expo/components/register.tsx",
+   "find": "<OpenRegisterCard key={boundRegisterId} ",
+   "replace": "<OpenRegisterCard "
+  },
+  {
+   "name": "pn-methods-view",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "currency={currency} paymentMethods={TILL_PAYMENT_METHODS} onDone",
+   "replace": "currency={currency} onDone"
+  },
+  {
+   "name": "pn-methods-close",
+   "file": "apps/expo/components/register.tsx",
+   "find": "currency={currency} paymentMethods={TILL_PAYMENT_METHODS} onDone",
+   "replace": "currency={currency} onDone"
+  },
+  {
+   "name": "pn-sendat",
+   "file": "apps/expo/lib/order-detail.ts",
+   "find": "Date.parse(order.sendAt ?? order.createdAt)",
+   "replace": "Date.parse(order.createdAt)"
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "kind": "plugin",
+ "sha": "7c5817a230e8a7352931ef3655d9721b3e198588",
+ "suite": "http",
+ "tests": [
+  "commands"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "pn-oldtime",
+   "file": "packages/medusa-plugin/src/api/tally/v1/info/route.ts",
+   "find": "storeTime: new Date().toISOString() })",
+   "replace": "storeTime: new Date(0).toISOString() })"
+  },
+  {
+   "name": "pn-notime",
+   "file": "packages/medusa-plugin/src/api/tally/v1/info/route.ts",
+   "find": "storeTime: new Date().toISOString() })",
+   "replace": "storeTime: undefined })"
+  },
+  {
+   "name": "pn-once",
+   "file": "packages/medusa-plugin/src/api/tally/v1/info/route.ts",
+   "find": "storeTime: new Date().toISOString() })",
+   "replace": "storeTime: ((globalThis as any).mutTime ??= new Date().toISOString()) })"
+  }
+ ],
+ "testName": "info"
+}

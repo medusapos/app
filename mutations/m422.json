@@ -1,0 +1,101 @@
+{
+ "kind": "plugin",
+ "sha": "b45ab429f4ed8058cdb2276864f9e158ea6ffc83",
+ "suite": "unit",
+ "tests": [
+  "price.unit"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "ap-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (input.addedUnpaid && (price.ok ?",
+   "replace": "if (Math.random() < 0 && input.addedUnpaid && (price.ok ?"
+  },
+  {
+   "name": "ap-product",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.addedUnpaid.shipping && input.request.lines.length > 0",
+   "replace": "input.request.lines.length > 0"
+  },
+  {
+   "name": "ap-lines",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.addedUnpaid.shipping && input.request.lines.length > 0 &&",
+   "replace": "input.addedUnpaid.shipping &&"
+  },
+  {
+   "name": "ap-zero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.request.lines.length > 0 && price.totalMinor > 0",
+   "replace": "input.request.lines.length > 0"
+  },
+  {
+   "name": "ap-any",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": ": price.error.data?.state === 'money_drift')",
+   "replace": ": true)"
+  },
+  {
+   "name": "ap-fit",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "const checked = capped || (exact && (input.addedUnpaid?.product || input.lines.some(line => line.addedLater)))",
+   "replace": "const checked = capped"
+  },
+  {
+   "name": "ap-fitall",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(exact && (input.addedUnpaid?.product || input.lines.some(line => line.addedLater)))",
+   "replace": "exact"
+  },
+  {
+   "name": "ap-fitowed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.addedUnpaid?.product || input.lines.some(line => line.addedLater)",
+   "replace": "input.lines.some(line => line.addedLater)"
+  },
+  {
+   "name": "ap-fitlater",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.addedUnpaid?.product || input.lines.some(line => line.addedLater)",
+   "replace": "input.addedUnpaid?.product"
+  },
+  {
+   "name": "ap-floor",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "  if (capped && !takesAll) {",
+   "replace": "  if (checked && !takesAll) {"
+  },
+  {
+   "name": "af-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (sold.ok || sold.error.data?.state !== 'money_drift') return { ...sold, soldLinesOnly: true }",
+   "replace": "if (Math.random() >= 0) return { ...sold, soldLinesOnly: true }"
+  },
+  {
+   "name": "af-any",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "if (sold.ok || sold.error.data?.state !== 'money_drift') return",
+   "replace": "if (sold.ok) return"
+  },
+  {
+   "name": "af-marks",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "lines: input.lines.map(line => ({ ...line, addedLater: false }))",
+   "replace": "lines: input.lines"
+  },
+  {
+   "name": "af-flag",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? unmarked : { ...sold, soldLinesOnly: true }",
+   "replace": "return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? { ...unmarked, soldLinesOnly: true } : { ...sold, soldLinesOnly: true }"
+  },
+  {
+   "name": "af-nofit",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? unmarked : { ...sold, soldLinesOnly: true }",
+   "replace": "return unmarked"
+  }
+ ]
+}
