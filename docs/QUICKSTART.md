@@ -121,13 +121,21 @@ creates its `locking` table.
       change everything Medusa allows with them. If you renamed the two roles,
       give them their old names back too.
 
-      The script marks the two roles, so you may rename them afterwards.
-      Don't give their old names to other roles: when the script finds the
-      mark on one role and the old name on another, it changes nothing, ends
-      with an error and says what to do. A role that gets
-      permissions from a POS role above it has the same limits on what it
-      may edit; to allow more, give the login a second role. It deletes
-      only what its permissions say, as the POS roles do.
+      The script marks the two roles, so you may rename them once it has run
+      without an error. Don't give their old names to other roles: when the
+      script finds the mark on one role and the old name on another, it
+      changes nothing, ends with an error and says what to do. Follow its
+      steps in their order, because a role without the POS name and the mark
+      isn't limited. If the error keeps coming back: when the right role has
+      its old name, an owner can put the mark on it by hand, with
+      `POST /admin/rbac/roles/<role id>` and
+      `{"metadata":{"tally_pos_role":"cashier"}}` (or `"manager"`); of two
+      marked roles the script takes the older one. When the right role was
+      renamed, rename the other one and give the right role its old name back.
+
+      A role that gets permissions from a POS role above it has the same
+      limits on what it may edit; to allow more, give the login a second
+      role. It deletes only what its permissions say, as the POS roles do.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to

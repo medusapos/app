@@ -66,11 +66,15 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       const named = roles.find(role => role.name === name)
       const other = mark === POS_ROLE_MARK.cashier ? POS_ROLE_MARK.manager : POS_ROLE_MARK.cashier
       if (marked && named && marked.id !== named.id) {
-        conflicts.push(`tally_pos roles: ${marked.name} (${marked.id}) has the ${mark} mark, but ${name} (${named.id}) has the original name. Nothing was changed. ` +
-          `To keep the marked role, rename ${name} (${named.id}) and run the script again. ` +
-          `To keep the role with the original name, an owner must remove the mark with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}, then run the script again.`)
+        conflicts.push(`tally_pos roles: ${JSON.stringify(marked.name)} (${marked.id}) has the ${mark} mark, but ${JSON.stringify(named.name)} (${named.id}) has the original name. Nothing was changed. ` +
+          'The right role is the one your staff have. Medusa Admin lists the users of each role. ' +
+          'First, give everyone who has the other role the right role. Then take all permissions away from the other role. ' +
+          'Without the POS name and the mark, the plugin no longer limits it. ' +
+          `If the marked role is the right one, rename ${JSON.stringify(named.name)} (${named.id}) and run the script again. ` +
+          `If the role with the original name is the right one, an owner must remove the mark with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}, then run the script again.`)
       } else if (!marked && named?.metadata?.[POS_ROLE_MARK.key] === other) {
-        conflicts.push(`tally_pos roles: ${name} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. Give it another name and run the script again.`)
+        conflicts.push(`tally_pos roles: ${JSON.stringify(named.name)} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. Give it another name and run the script again. ` +
+          `People who have this role keep it as POS ${other}. The script then creates a new ${name} role. Give it to the people who need it.`)
       }
       return { ...target, existing: marked ?? named }
     })
@@ -88,7 +92,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       const found = new Set(policies.map(policy => policy.key))
       const missing = keys.filter(key => !found.has(key))
       if (missing.length) {
-        logger.error(`tally_pos roles: ${role.name} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
+        logger.error(`tally_pos roles: ${JSON.stringify(role.name)} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
         process.exitCode = 1
         continue
       }
@@ -98,7 +102,8 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       if (additions.length) {
         await rbac.createRbacRolePolicies(additions.map(policy => ({ role_id: role.id, policy_id: policy.id })))
       }
-      logger.info(`tally_pos roles: ${role.name} ${state}, ${additions.length} policies added`)
+      const byMark = existing && existing.name !== name ? ` (found by its mark, ${role.id})` : ''
+      logger.info(`tally_pos roles: ${JSON.stringify(role.name)} ${state}, ${additions.length} policies added${byMark}`)
     }
   } catch (error) {
     logger.error(`tally_pos roles: failed: ${error}`)
