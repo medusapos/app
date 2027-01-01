@@ -83,9 +83,13 @@ describe('saveCustomerEdits', () => {
   });
 });
 
-it("the installed connector ends an update the store never answers as a 'network' error with the limit's words", async () => {
+it.each([
+  ['the store never answers', () => new Promise(() => {}), { code: 'network', message: LIMIT_MESSAGE }],
+  ['the store answers with 200 but the body never ends', async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }),
+    { code: 'server', status: 200 }],
+] as const)('the installed connector reports the update error when %s', async (_, reply, expected) => {
   vi.useFakeTimers();
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  vi.stubGlobal('fetch', vi.fn(reply));
   try {
     const connector = createMedusaAdminUserConnector();
     const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: {}, fetch: readFetch };
@@ -94,7 +98,7 @@ it("the installed connector ends an update the store never answers as a 'network
     await vi.advanceTimersByTimeAsync(READ_LIMIT_MS);
     const error = await ended;
     expect(error).toBeInstanceOf(CustomerServiceError);
-    expect(error).toMatchObject({ code: 'network', message: LIMIT_MESSAGE });
+    expect(error).toMatchObject(expected);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

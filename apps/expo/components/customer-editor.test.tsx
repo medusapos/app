@@ -70,6 +70,10 @@ it('reports an unchanged form as unsaved while its save is pending', async () =>
 
 it.each([
   ['a save the store never answered may already be saved', new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED],
+  ['an unreadable 200 may already be saved', new CustomerServiceError('server', 'unexpected response', { status: 200 }), CUSTOMER_SAVE_UNANSWERED],
+  ['an unreadable 201 may already be saved', new CustomerServiceError('server', 'unexpected response', { status: 201 }), CUSTOMER_SAVE_UNANSWERED],
+  ['a 500 is a failed save', new CustomerServiceError('server', 'HTTP 500', { status: 500 }), CUSTOMER_SAVE_FAILED],
+  ['a server error without a status is a failed save', new CustomerServiceError('server', 'unexpected response'), CUSTOMER_SAVE_FAILED],
   ['a lost connection keeps its own message', new CustomerServiceError('network', 'offline'), NETWORK_ERROR_TEXT],
   ['the limit’s words in another kind of error are not the limit', new CustomerServiceError('server', LIMIT_MESSAGE), CUSTOMER_SAVE_FAILED],
 ])('%s', async (_, error, text) => {
@@ -442,6 +446,7 @@ describe('CustomerEditor billing', () => {
   it.each([[new Error('offline'), BILLING_NOT_SAVED, 0], [new CustomerServiceError('network', 'offline'), BILLING_NOT_SAVED, 0],
     [new ConnectorUnauthorizedError('expired', 401), BILLING_NOT_SAVED, 1], [forbidden(), ADDRESS_FORBIDDEN, 0],
     [new CustomerServiceError('network', LIMIT_MESSAGE), CUSTOMER_SAVE_UNANSWERED, 0],
+    [new CustomerServiceError('server', 'unexpected response', { status: 200 }), CUSTOMER_SAVE_UNANSWERED, 0],
   ] as const)('shows a partial save error: %s', async (cause, text, signedOut) => {
     const onUnauthorized = vi.fn();
     const error = new BillingNotSavedError(ada, cause);
@@ -474,6 +479,15 @@ describe('Save again after a Save that failed', () => {
     }
     expect(save.mock.calls).toEqual([[...phones('2'), undefined, undefined], [...phones('3'), undefined, undefined, phones('2')],
       [...phones('1'), undefined, undefined, phones('2', '3')]]);
+  });
+
+  it('passes the earlier phone after an unreadable 200 when the original phone is put back', async () => {
+    const save = open(new CustomerServiceError('server', 'unexpected response', { status: 200 }), {});
+    changeForm('Phone number', '2');
+    await submit();
+    changeForm('Phone number', '1');
+    await submit();
+    expect(save.mock.calls).toEqual([[...phones('2'), undefined, undefined], [...phones('1'), undefined, undefined, phones('2')]]);
   });
 
   it('keeps an unanswered Save through a refusal, and passes nothing of the refused one', async () => {

@@ -158,7 +158,7 @@ medusaIntegrationTestRunner({
       const message = await parked(sale, item, run)
       if (test === 'J3') {
         expect(message).toContain(`Return ${id} is received.`)
-        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
         expect(message).not.toMatch(/other(?! goods)/)
       } else directions(message, item, id, 'received')
       if (test !== 'G1') {
@@ -442,6 +442,12 @@ medusaIntegrationTestRunner({
       expect(await effects(sale)).toEqual(medusaBefore)
     }
 
+    const twice = (units: number) => units === 1 ? 'Resume will return one more unit and pay for it. Receive will return one more unit too, and pay nothing.'
+      : `Resume will return ${units} more units and pay for them. Receive will return ${units} more units too, and pay nothing.`
+    const broughtBack = (units: number) => `the customer brought back ${units === 1 ? 'a second unit' : `${units} other units`}`
+    const inNone = (units: number) => `the customer brought back ${units === 1 ? 'one more unit, which is' : `${units} more units, which are`} in none of them`
+    const STANDS = "all of this refund's units are part of another fulfillment that still stands"
+
     async function mark(sale: Sale, item: Item, id: string, goods: 'same' | 'other') {
       const prior = await row(item.id), reason = (await ledger(item.id)).needs_admin_reason
       const before = await effects(sale)
@@ -471,14 +477,14 @@ medusaIntegrationTestRunner({
         }
       } else expect(entry.needs_admin_reason).toEqual(reason)
       const units = prior.lines.reduce((sum, line) => sum + line.quantity, 0)
-      const warning = goods === 'same' ? 'Before you resume, check that the customer was not already paid another way.'
-        : id.startsWith('ful_') ? `Resume will return ${units === 1 ? 'one more unit and pay for it' : `${units} more units and pay for them`}. Use other only when all of this refund's units are part of another fulfillment that still stands.`
-        : units === 1 ? 'Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.'
-        : `Resume will return ${units} more units and pay for them.`
+      const warning = goods === 'same' ? 'Before you resume, check that the customer was not already paid another way.' : twice(units)
       for (const text of [id, goods === 'same' ? 'Goods recorded from return' : 'recorded as other goods', 'moved no money and no stock', resume, warning])
         expect(log).toHaveBeenCalledWith(expect.stringContaining(text))
       const printed = log.mock.calls.map(([text]) => text).join('\n')
       log.mockRestore()
+      // O1 to O6 check which of the two sentences about the customer's units is used.
+      const conditions = id.startsWith('ful_') ? [STANDS] : [broughtBack(units), inNone(units)]
+      if (goods === 'other') expect(conditions.filter(text => printed.includes(`se other only when ${text}.`))).toHaveLength(1)
       if (reason?.reason === 'goods_returned' && goods === 'other')
         expect(entry.needs_admin_reason.message).toBe(printed.split('This command moved no money and no stock. ')[1])
       return printed
@@ -979,7 +985,7 @@ medusaIntegrationTestRunner({
       }
       partialDirections(await parked(sale, item), item, id)
       await refused(sale, item.id, /Do not use other for it if some of its units are this refund's goods/, id, 'same')
-      expect(await mark(sale, item, id, 'other')).toContain(`If some of its units are this refund's goods, don't resume: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+      expect(await mark(sale, item, id, 'other')).toContain(`If some of its units are this refund's goods, run neither resume nor receive: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
       await applied(sale, item, 2, 1)
       expect(await stock()).toBe(start + (shared ? 4 : 3))
       await pending(sale, -10)
@@ -1000,7 +1006,7 @@ medusaIntegrationTestRunner({
       }
       const partly = await cashSale(), part = await start(partly, 2), one = await adminReturn(partly)
       check(await parked(partly, part.item), `If some are, use neither command and never run resume: ${first}${part.rest} ${REST}`)
-      check(await mark(partly, part.item, one, 'other'), `If some of its units are this refund's goods, don't resume: ${first}${part.rest} ${REST}`)
+      check(await mark(partly, part.item, one, 'other'), `If some of its units are this refund's goods, run neither resume nor receive: ${first}${part.rest} ${REST}`)
 
       const empty = await sell(1, 1000, 0), none = await start(empty, 1), last = await adminReturn(empty)
       check(await parked(empty, none.item), `return ${last} same. If not, ${first}${none.rest} ${REST}`)
@@ -2001,7 +2007,7 @@ medusaIntegrationTestRunner({
       await cancelFulfillment(sale, id)
       await fulfill(sale, 3)
       cancelledDirections(await parked(sale, item), item, [id])
-      expect(await mark(sale, item, id, 'other')).toContain("Resume will return 2 more units and pay for them. Use other only when all of this refund's units are part of another fulfillment that still stands.")
+      expect(await mark(sale, item, id, 'other')).toContain(`${twice(2)} Use other only when ${STANDS}.`)
       await applied(sale, item, 2)
     })
 
@@ -2263,9 +2269,156 @@ medusaIntegrationTestRunner({
         await refused(sale, item.id, new RegExp(`^${printed.replace(/\./g, '\\.')}$`), own, goods)
       } else {
         printed = await mark(sale, item, own, goods)
-        expect(printed).toContain(`If some of its units are this refund's goods, don't resume: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+        expect(printed).toContain(`If some of its units are this refund's goods, run neither resume nor receive: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
       }
       await staysParked(sale, item, own, printed)
+    })
+
+    it('G1 (#2239): an own return marked other still holds one of the two units', async () => {
+      const sale = await sell(5, 1000, 0), start = await stock(), item = await stop(sale, refund(sale, 2, 2000))
+      const own = await adminReturn(sale, 2, 1, sale.lineId, { tally_refund_id: (await row(item.id)).id })
+      expect(await parked(sale, item)).toContain(`return ${own} other`)
+      await mark(sale, item, own, 'other')
+      const other = await adminReturn(sale), message = await parked(sale, item)
+      expect(message).not.toContain(own)
+      expect(message).toContain(`Return ${other} is received. It holds only part of this refund's units.`)
+      expect(message).toContain(`leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      await staysParked(sale, item, own, message)
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 10 })
+      expect(await effects(sale)).toMatchObject({ stock: start + 2, money: [[expect.any(String), 10]], stripe: [] })
+    })
+
+    it('G2 (#2239): both units came back on the own return while another return waits', async () => {
+      const sale = await sell(5, 1000, 0), start = await stock(), item = await stop(sale, refund(sale, 2, 2000))
+      const own = await adminReturn(sale, 2, 2, sale.lineId, { tally_refund_id: (await row(item.id)).id })
+      const waiting = await adminReturn(sale, 1, 0), message = await parked(sale, item)
+      expect(message).toContain(`Return ${waiting} is requested.`)
+      expect(message).toContain(`leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+      expect(message).not.toContain(' end <who>')
+      await expect(resolve(item.id, 'end', 'Dana', 'settled')).rejects.toThrow(`can't be ended: its own return ${own} brought back 2 of its 2 units.`)
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin' })
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'received'], [waiting, 'requested']].sort(),
+        money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    it('G3 (#2239): other for a partly received return keeps the warning about the own return', async () => {
+      const sale = await twoLines(), start = await stock(), item = await stop(sale, refund(sale, 2, 2000), 'receive')
+      const own = (await row(item.id)).return_id
+      await receive(own, sale.lineId, 1)
+      const { return: { id } } = await post('/admin/returns', { order_id: sale.orderId, location_id: location })
+      await post(`/admin/returns/${id}/request-items`, { items: [sale.lineId, sale.secondLine!].map(id => ({ id, quantity: 1 })) })
+      await post(`/admin/returns/${id}/request`)
+      await receive(id, sale.lineId, 1)
+      expect(await parked(sale, item)).toContain('1 of its 2 units are back.')
+      const printed = await mark(sale, item, id, 'other')
+      for (const text of [printed, (await ledger(item.id)).needs_admin_reason.message]) {
+        expect(text).toContain(`run neither resume nor receive: leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
+        expect(text).not.toContain(' end <who>')
+      }
+      await post(`/admin/payments/${sale.system}/refund`, { amount: 20 })
+      expect(await effects(sale)).toEqual({ stock: start + 2, returns: [[own, 'partially_received'], [id, 'partially_received']].sort(),
+        money: [[expect.any(String), 20]], stripe: [] })
+    })
+
+    it.each(['received', 'partially_received'])('G4 (#2239): only another line came back on the own return (%s)', async status => {
+      const sale = await twoLines(), start = await stock(), request = steps().requestReturn
+      // Admin adds items to the open request before the till confirms it.
+      jest.spyOn(steps(), 'requestReturn').mockImplementationOnce(async (...args) => {
+        const lines = status === 'received' ? [sale.secondLine!] : [sale.secondLine!, sale.lineId]
+        await post(`/admin/returns/${args[1].returnId}/request-items`, { items: lines.map(id => ({ id, quantity: 1 })) })
+        await request(...args)
+      })
+      const item = await stop(sale, unit(sale), 'receive'), own = (await row(item.id)).return_id
+      await receive(own, sale.secondLine!, 1)
+      const message = await parked(sale, item)
+      expect(message).toMatch(/leave this refund parked and settle the rest in Medusa Admin\./i)
+      expect(message).not.toContain(' end <who>')
+      const entry = await ledger(item.id), prior = await row(item.id), before = await returns(sale).where({ id: own }).first()
+      expect(before.status).toBe(status)
+      await expect(resolve(item.id, 'end', 'Dana', 'settled')).rejects.toThrow(
+        `Refund ${prior.id} can't be ended: its own return ${own} brought back units of other lines. Receive the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} resume. If the rest does not come back, leave this refund parked and settle the rest in Medusa Admin. Nothing written.`)
+      expect(await returns(sale).where({ id: own }).first()).toEqual(before)
+      expect(await ledger(item.id)).toEqual(entry)
+      expect(await row(item.id)).toEqual(prior)
+      expect(await effects(sale)).toEqual({ stock: start + 1, returns: [[own, status]], money: [], stripe: [] })
+    })
+
+    /** What `other` keeps in the ledger for these ids; `mark` checks that it prints the same. */
+    async function keeps(item: Item, warning: string) {
+      const run = `tally-ledger-resolve ${item.id}`
+      expect((await ledger(item.id)).needs_admin_reason.message)
+        .toBe(`Run ${run} resume, or ${run} receive if the customer was already paid: it records the goods and pays nothing. ${warning}`)
+    }
+    const someOfIts = (item: Item) => `f some of its units are this refund's goods, run neither resume nor receive: settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>.`
+
+    it.each([1, 2])('O1 (#2239): other says what resume and receive do (refund of %i)', async units => {
+      const sale = await sell(5, 1000, 0), item = await stop(sale, refund(sale, units, units * 1000)), id = await adminReturn(sale, units)
+      await parked(sale, item)
+      const warning = `${twice(units)} Use other only when ${broughtBack(units)}.`
+      expect(await mark(sale, item, id, 'other')).toContain(warning)
+      await keeps(item, warning)
+    })
+
+    it('O2 (#2239): the kept reason names both returns noted as other goods', async () => {
+      const sale = await cashSale(), item = await stop(sale), one = await adminReturn(sale), two = await adminReturn(sale)
+      await parked(sale, item)
+      await mark(sale, item, one, 'other')
+      await keeps(item, `${twice(1)} Use other only when ${broughtBack(1)}.`)
+      for (const id of [two, two, one]) {
+        await mark(sale, item, id, 'other')
+        await keeps(item, `${twice(1)} For return ${one} and return ${two}: use other only when ${inNone(1)}.`)
+      }
+      await applied(sale, item)
+    })
+
+    it('O3 (#2239): the warning about a return with only part of the units stays after a second note', async () => {
+      const sale = await sell(6, 1000, 0), item = await stop(sale, refund(sale, 2, 2000)), part = await adminReturn(sale), full = await adminReturn(sale, 2)
+      await parked(sale, item)
+      await mark(sale, item, part, 'other')
+      await keeps(item, `${twice(2)} Use other only when ${broughtBack(2)}. I${someOfIts(item)} ${REST}`)
+      await mark(sale, item, full, 'other')
+      await keeps(item, `${twice(2)} For return ${part} and return ${full}: use other only when ${inNone(2)}. For return ${part}: i${someOfIts(item)} ${REST}`)
+      const again = await adminReturn(sale)
+      await mark(sale, item, again, 'other')
+      await keeps(item, `${twice(2)} For return ${part} and return ${full} and return ${again}: use other only when ${inNone(2)}. For return ${part}: i${someOfIts(item)} For return ${again}: i${someOfIts(item)} ${REST}`)
+    })
+
+    it('O4 (#2239): a noted return that was cancelled since is not named', async () => {
+      const sale = await cashSale(), item = await stop(sale), one = await adminReturn(sale, 1, 0), two = await adminReturn(sale)
+      await parked(sale, item)
+      await mark(sale, item, one, 'other')
+      await post(`/admin/returns/${one}/cancel`)
+      expect(await mark(sale, item, two, 'other')).not.toContain(one)
+      await keeps(item, `${twice(1)} Use other only when ${broughtBack(1)}.`)
+      await applied(sale, item)
+    })
+
+    it('O5 (#2239): a cancelled fulfillment and a return each keep their own condition', async () => {
+      const { sale, item, y } = await halfCancelled(1), id = await adminReturn(sale)
+      await parked(sale, item)
+      await mark(sale, item, y, 'other')
+      await mark(sale, item, id, 'other')
+      await keeps(item, `${twice(1)} For fulfillment ${y}: use other only when ${STANDS}. For return ${id}: use other only when ${broughtBack(1)}.`)
+    })
+
+    it('O6 (#2239): a return and an order edit share the condition that the unit is in none of them', async () => {
+      const sale = await cashSale(), item = await stop(sale)
+      const { data: [order] } = await getContainer().resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+        fields: ['fulfillments.id'], filters: { id: sale.orderId } })
+      // Medusa requires the fulfillment to be cancelled before the edit can reduce the sold quantity.
+      await post(`/admin/orders/${sale.orderId}/fulfillments/${order.fulfillments![0]!.id}/cancel`)
+      await post('/admin/order-edits', { order_id: sale.orderId })
+      await post(`/admin/order-edits/${sale.orderId}/items/item/${sale.lineId}`, { quantity: 2 })
+      await post(`/admin/order-edits/${sale.orderId}/confirm`)
+      await post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: location, ...items(sale.lineId, 2) })
+      const { id: edit } = await db()('order_change').where({ order_id: sale.orderId, change_type: 'edit', status: 'confirmed' }).first()
+      const id = await adminReturn(sale)
+      await parked(sale, item)
+      await mark(sale, item, id, 'other')
+      await keeps(item, `${twice(1)} Use other only when ${broughtBack(1)}.`)
+      await mark(sale, item, edit, 'other')
+      await keeps(item, `${twice(1)} For return ${id} and order edit ${edit}: use other only when ${inNone(1)}.`)
     })
   },
 })

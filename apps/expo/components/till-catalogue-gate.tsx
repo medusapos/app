@@ -12,6 +12,7 @@ import { FrameMenuButton } from './app-frame';
 import { EarlierSaleNote } from './earlier-sale-note';
 import { UpdateRequired, usePluginContract } from './update-required';
 import { demoTillChoice, isDemoAccount } from '../lib/demo';
+import { readFetch } from '../lib/limited-fetch';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { defaultStorage, type Session } from '../lib/session';
@@ -25,7 +26,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 const SETTINGS_RETRYING = "Can't reach the store's settings yet. Retrying…";
 // The till setup screen: its navigation header and its own title say the same words.
 const TILL_SETUP_TITLE = 'Set up this till';
-// The settings reads have no time limit of their own, so a loading message this old offers Sign out.
+// Offer Sign out after 5 seconds, before the 30-second limit on each settings request.
 const SLOW_LOADING_MS = 5000;
 const SETUP_PAGE_NAMES: Record<StoreSetupPage, string> = { store: 'Store', locations: 'Locations', regions: 'Regions' };
 const MENU_HEADER = { headerLeft: () => <FrameMenuButton /> };
@@ -195,7 +196,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   const store = useStoreSettings({
     // A sale in progress holds TallyUI's settings and tax index too (6.31.0).
     hold: busy,
-    connector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
+    connector, context: useMemo(() => ({ ...context, fetch: readFetch }), [context]), loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
   });

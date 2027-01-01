@@ -61,7 +61,7 @@ describe('splitRefund (ADR 0026 decision 4)', () => {
 
 describe('splitRefund with what the payment outside the reader has left (#2244)', () => {
   type Given = [id: string, minor: number]
-  const typed = (minor: number) => ({ id: 'T', method: 'external', amountMinor: minor })
+  const typed = (minor: number, id = 'T') => ({ id, method: 'external', amountMinor: minor })
   const reader = (minor: number, id = 'R') => ({ id, method: 'external', amountMinor: minor, capMinor: minor })
   const drawer = (minor: number) => ({ id: 'C', method: 'cash', amountMinor: minor })
   const entries = (given: Given[]) => given.map(([id, totalMinor]) => ({ paymentId: id === 'cash' ? 'o:cash' : id, method: ['cash', 'C'].includes(id) ? 'cash' : 'external', totalMinor }))
@@ -81,6 +81,9 @@ describe('splitRefund with what the payment outside the reader has left (#2244)'
     ['S11: to cash', even, [], 1000, 1000, [['cash', 1000]], 'cash'],
     ['S11b: to cash is never limited', even, [], 1000, 0, [['cash', 1000]], 'cash'],
     ['S12: one cent is left', even, [['cash', 999]], 1001, 1, [['T', 1], ['R', 1000]]],
+    ['S13: to cash is one entry, also above what is left', three, [], 1700, 700, [['C', 1700]], 'cash'],
+    ['S14: two typed cards share what is left', [typed(600, 'T1'), typed(600, 'T2'), reader(1000)], [['cash', 300]], 1200, 900, [['T1', 600], ['T2', 300], ['R', 300]]],
+    ['S15: the first typed card takes the rest of what is left', [typed(600, 'T1'), typed(600, 'T2'), reader(1000)], [['cash', 700]], 1000, 500, [['T1', 500], ['R', 500]]],
   ])('%s', (_name, tenders, earlier, totalMinor, otherLeftMinor, expected, destination = 'original_method') => {
     expect(splitRefund({ orderId: 'o', tenders, earlier: entries(earlier), totalMinor, destination, otherLeftMinor }).refunds).toEqual(entries(expected))
   })

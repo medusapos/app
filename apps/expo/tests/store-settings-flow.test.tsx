@@ -9,6 +9,7 @@ import { FrameMenuButton } from '../components/app-frame';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';
 import { DEMO_ACCOUNTS } from '../lib/demo';
+import { READ_LIMIT_MS } from '../lib/limited-fetch';
 import { PortalHost } from '@tallyui/primitives';
 import { setWindowWidth } from './window-width';
 import { confirmOfflineTake, pickMethod, take, takeLeg, tenderBalance, tenderLegs } from './tender-pane';
@@ -1343,6 +1344,48 @@ describe('Sign out while the till cannot open (AUDIT 28)', () => {
   };
 
   afterEach(() => { vi.useRealTimers(); });
+
+  it('F1: opens the till with saved settings and pricing at 30 seconds when nothing answers', async () => {
+    const actual = await vi.importActual<typeof import('../lib/store-settings')>('../lib/store-settings');
+    const connector = await vi.importActual<typeof posConnector>('../lib/pos-connector');
+    const create = vi.spyOn(posConnector, 'createPosConnector').mockImplementation(connector.createPosConnector);
+    onTestFinished(() => { create.mockRestore(); });
+    vi.mocked(fetchStoreSettings).mockImplementation(actual.fetchStoreSettings);
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', never);
+    await openGate();
+    await wait(READ_LIMIT_MS - 1);
+    expect(screen.queryByTestId('till')).toBeNull();
+    await wait(1);
+    expect(screen.getByTestId('till')).toBeTruthy();
+  });
+
+  it('F2: keeps the stored regions and cash rounding when only /admin/regions never answers', async () => {
+    const actual = await vi.importActual<typeof import('../lib/store-settings')>('../lib/store-settings');
+    vi.mocked(fetchStoreSettings).mockImplementation(actual.fetchStoreSettings);
+    storeSettings.mockResolvedValue(pricing);
+    const saved = { ...settings, regions: [{ ...regions[0], cashRoundingIncrement: '0.05' }, regions[1]] };
+    saveCachedSettings(localStorage, session.baseUrl, saved);
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn<typeof fetch>(async (url) => {
+      const { pathname } = new URL(String(url));
+      if (pathname === '/admin/regions') return never();
+      if (pathname === '/admin/stores') return Response.json({ stores: [{ name: settings.storeName, default_sales_channel_id: 'sc_1',
+        supported_currencies: [{ currency_code: 'eur', is_default: true }] }] });
+      if (pathname === '/admin/sales-channels/sc_1') return Response.json({ sales_channel: { stock_locations: [
+        { id: 'loc', name: 'Copenhagen', address: { country_code: 'dk' } },
+      ] } });
+      return Response.json({});
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    await openGate();
+    await wait(READ_LIMIT_MS);
+    expect(fetchImpl).toHaveBeenCalledWith(expect.stringContaining('/admin/regions?'), expect.anything());
+    expect(screen.getByTestId('till')).toBeTruthy();
+    expect(loadCachedSettings(localStorage, session.baseUrl)).toEqual(saved);
+  });
 
   it.each<[string, string[], () => void]>([
     ['Store unreachable', ['Retry'], failedRead],

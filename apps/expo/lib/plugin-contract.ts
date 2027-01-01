@@ -159,12 +159,14 @@ export async function readPluginTerminal(session: Pick<Session, 'baseUrl' | 'tok
 async function readInfo(session: Pick<Session, 'baseUrl' | 'token'>, fetchImpl: typeof fetch, timeoutMs: number): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const controller = new AbortController();
+    const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(() => { controller.abort(); resolve(undefined); }, timeoutMs); });
     const response = await Promise.race([
-      fetchImpl(`${session.baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(session.token) }),
-      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+      fetchImpl(`${session.baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(session.token), signal: controller.signal }),
+      timeout,
     ]);
     if (!response || !response.ok) return undefined;
-    return await response.json();
+    return await Promise.race([response.json(), timeout]);
   } catch {
     return undefined;
   } finally { clearTimeout(timer); }

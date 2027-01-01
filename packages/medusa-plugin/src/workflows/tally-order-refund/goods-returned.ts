@@ -5,7 +5,7 @@ import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
 import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
 import { plainReturn } from './money-not-sent'
-import { cancelUnreceivedReturn, receiptsSql, requestedReturnUnits, unitsBack } from './workflow'
+import { cancelUnreceivedReturn, ownReturnFacts, receiptsSql, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
 const CLOCK_SKEW_MINUTES = 5
@@ -18,8 +18,10 @@ const CAME_BACK = ', only for the units that came back and any shipping or adjus
 export const settleInAdmin = (row: RefundRow, commandId: string, check = '', rest = false) => plainReturn(row as RefundRow & Parameters<typeof plainReturn>[0])
   ? `${check}settle ${rest ? 'the rest in Medusa Admin' : `this refund in Medusa Admin${CAME_BACK}`}, then run tally-ledger-resolve ${commandId} end <who> <reason>.`
   : `leave this refund parked${check && `, ${check.trimEnd()}`} and settle ${rest ? 'the rest in Medusa Admin' : `it in Medusa Admin${CAME_BACK}`}.`
-/** The refund for `settleInAdmin`: without lines, so parked, when its own return received some units. `end` refuses then, unless that return was deleted (#2239). */
-export const advisedRow = (row: RefundRow, found: { tag: string; hasReceipts: boolean; short?: object }[]) => found.some(r => r.tag === row.id && r.hasReceipts && r.short) ? { ...row, lines: [] } : row
+// Advice also counts this refund's units on a deleted tagged return that end would ignore (#2239).
+const mayEnd = async (db: Knex, row: RefundRow) => !row.received_at && !moneyStarted(row) &&
+  !(await ownReturnFacts(db, row)).some(r => r.back > 0 || (r.live && r.hasReceipts))
+export const advisedRow = async (db: Knex, row: RefundRow) => await mayEnd(db, row) ? row : { ...row, lines: [] }
 export const CHECK_PAID = 'check that the customer was not already paid, '
 export const moneyStarted = (row: RefundRow) => row.money_started_at || row.medusa_refund_id || row.medusa_refunds.some(part => part.startedAt || part.refundId)
 /** `restIncludes` follows the advice to settle "the rest", `REQUESTED_ONLY` one that looks for a return holding the goods: once per message. */
@@ -167,12 +169,12 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         if (r.hasReceipts) {
           const direction = r.units.some(u => u.received > 0) ? `Return ${returnId} has too few received units of ${short.orderLineId}. Receive only those still missing in Medusa.`
             : `Receive return ${returnId} in Medusa first, and receive only those still missing.`
-          throw new Error(`${direction} If they did not come back, ${settleInAdmin(advisedRow(row, [r]), commandId, CHECK_PAID)} Nothing written.`)
+          throw new Error(`${direction} If they did not come back, ${settleInAdmin(await advisedRow(trx, row), commandId, CHECK_PAID)} Nothing written.`)
         }
         throw new Error(`Receive return ${returnId} in Medusa first; nothing written`)
       }
       if (short) throw new Error(`Return ${returnId} has too few received units of ${short.orderLineId}; nothing written. Do not use other for it if some of its units are this refund's goods.${
-        r.deleted ? ` If the rest did not come back, ${settleInAdmin(row, commandId, CHECK_PAID)}` : ''}`)
+        r.deleted ? ` If the rest did not come back, ${settleInAdmin(await advisedRow(trx, row), commandId, CHECK_PAID)}` : ''}`)
       for (const prior of own) if (!prior.deleted_at) await cancelUnreceivedReturn(container, prior.id)
       // Node's clock, which also writes Medusa's receipts: receiptsLeft compares the two times.
       await trx('tally_refund').where({ id: row.id }).update({ return_id: returnId, received_at: new Date(), updated_at: trx.fn.now() })
@@ -184,15 +186,30 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     } else {
       const order = await loadRefundOrder(container, orderId)
       if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
-      const { noRoom } = await goodsReturned(container, order, row)
+      const { noRoom, outside } = await goodsReturned(container, order, row, true)
       if (noRoom.length) throw new Error(`Order line ${noRoom[0].orderLineId} has ${noRoom[0].left} ${noRoom[0].left === 1 ? 'unit' : 'units'} left; this refund's units do not fit; nothing written`)
       if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
         await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
-      const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
-        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
-      warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
-      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(advisedRow(row, [r]), commandId, '', true)}${restIncludes(row)}`
+      const noted = new Set([...(r.notes ?? []).filter(n => n.refundId === row.id && n.goods === 'other').map(n => n.returnId), returnId])
+      const kept = [...noted].flatMap(id => (id === returnId ? r : outside.find(other => other.id === id)) ?? [])
+      const about = (ids: typeof kept, text: string) => kept.length > 1
+        ? ` For ${ids.map(k => `${k.status === 'edit' ? 'order edit' : k.status === 'fulfillment' ? 'fulfillment' : 'return'} ${k.id}`).join(' and ')}: ${text}`
+        : ` ${text[0].toUpperCase()}${text.slice(1)}`
+      const more = count === 1 ? 'one more unit' : `${count} more units`
+      warning = `Resume will return ${more} and pay for ${count === 1 ? 'it' : 'them'}. Receive will return ${more} too, and pay nothing.`
+      for (const fulfillment of new Set(kept.map(k => k.status === 'fulfillment'))) {
+        const ids = kept.filter(k => (k.status === 'fulfillment') === fulfillment)
+        // With several returns or edits, "a second unit" is also true when one of them holds this refund's own unit.
+        const broughtBack = ids.length > 1 ? `${more}, which ${count === 1 ? 'is' : 'are'} in none of them` : count === 1 ? 'a second unit' : `${count} other units`
+        warning += about(ids, `use other only when ${fulfillment ? "all of this refund's units are part of another fulfillment that still stands" : `the customer brought back ${broughtBack}`}.`)
+      }
+      const partial = kept.filter(k => !uncounted(k) && k.partial && !k.owner)
+      if (partial.length) {
+        const settle = settleInAdmin(await advisedRow(trx, row), commandId, '', true)
+        for (const k of partial) warning += about([k], `if some of its units are this refund's goods, run neither resume nor receive: ${settle}`)
+        warning += restIncludes(row)
+      }
     }
 
     const note = { refundId: row.id, returnId, goods }

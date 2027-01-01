@@ -5,7 +5,7 @@ import { majorToMinor, minorToMajor } from '../tally-order-create/money'
 import { loadRefundOrder, probe, recordedRefundsMinor, refundCreditLines, takeOrderLock, type RefundRow } from './execute'
 import { CLOCK_SKEW_MS, otherTillRepayments, plainReturn } from './money-not-sent'
 import { goodsReturned, moneyStarted, ownReturns, REQUESTED_ONLY } from './goods-returned'
-import { cancelUnreceivedReturn, unitsBack } from './workflow'
+import { cancelUnreceivedReturn, ownReturnFacts } from './workflow'
 
 const TILL_MESSAGE = 'A manager ended this refund in the store. Nothing was paid or returned for it. If the customer is still owed money, start a new refund.'
 
@@ -31,11 +31,11 @@ export async function endRefund(container: MedusaContainer, commandId: string, w
     if (moneyStarted(row))
       throw refuse('its money has started or been recorded', `Run ${run} resume. If Medusa shows its money, run ${run} apply <medusaRefundId>; if only Stripe does, run ${run} adopt-stripe <re_id> <who>.`)
 
-    const own = await trx('return').where({ order_id: orderId }).where(found => found.where({ id: row.return_id })
-      .orWhere(tagged => tagged.whereNull('deleted_at').whereRaw("metadata->>'tally_refund_id' = ?", [row.id])))
-    for (const found of own) {
-      const { back, total } = await unitsBack(trx, found.id, row.lines)
-      if (back) throw refuse(`its own return ${found.id} brought back ${back} of its ${total} units`, back === total ? `Run ${run} resume: it pays, or ${run} receive: it only records the goods.`
+    const own = (await ownReturnFacts(trx, row)).filter(r => !r.deleted_at || r.id === row.return_id)
+    const found = own.find(r => r.back > 0) ?? own.find(r => r.live && r.hasReceipts)
+    if (found) {
+      const { back, total } = found
+      throw refuse(`its own return ${found.id} brought back ${back ? `${back} of its ${total} units` : 'units of other lines'}`, back && back === total ? `Run ${run} resume: it pays, or ${run} receive: it only records the goods.`
         : found.deleted_at ? 'That return was deleted: leave this refund parked and settle the rest in Medusa Admin.'
         : `Receive the rest in Medusa Admin, then run ${run} resume. If the rest does not come back, leave this refund parked and settle the rest in Medusa Admin.`)
     }

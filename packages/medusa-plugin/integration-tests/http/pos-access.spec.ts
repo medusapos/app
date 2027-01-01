@@ -731,7 +731,7 @@ medusaIntegrationTestRunner({
         const info = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
         try {
           await tallyPosRoles({ container, args: [] })
-          expect(info).toHaveBeenCalledWith('tally_pos roles: POS cashier existing, 3 policies added')
+          expect(info).toHaveBeenCalledWith('tally_pos roles: "POS cashier" existing, 3 policies added')
         } finally {
           info.mockRestore()
         }
