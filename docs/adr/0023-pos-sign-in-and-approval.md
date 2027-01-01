@@ -80,6 +80,7 @@ A new route: **`POST /tally/v1/register-approvals`**, behind the same `authentic
 
      Device-clear approvals (`POST /tally/v1/device-clear-approvals`, #495) count against the same per-actor and per-email budget, and both routes decide admission under the same two advisory locks, on the actor and then the email. Their failures are held in the server process's memory, because a device clear has no register session to store a row against. Known limit: that half resets when the server restarts and is per server instance.
      2026-12-25: `POST /tally/v1/release-approvals` checks `tally_pos:approve_variance` for a parked refund or a reader payment the till can't check or cancel. It shares the device-clear attempt budget and returns the manager's id and display name.
+     2027-01-01: For device clears, closure recounts and release approvals, a running manager password check counts for 60 seconds, a wrong answer counts for 15 minutes from the answer and a check that throws stops counting immediately, while approvals for register differences keep the earlier rule.
   3. **The credential.** `authModuleService.authenticate('emailpass', …)`, server side. Failure is 401 `approval_invalid_credentials`. An `mfaChallenge` is 401 `approval_mfa_unsupported`.
   4. **The permission.** The identity's `app_metadata.user_id` must be a user whose live roles grant `tally_pos:approve_variance`. Otherwise 403 `approval_forbidden`.
   5. **Issue.** 32 random bytes, base64url, are the proof. The store keeps only their sha256.

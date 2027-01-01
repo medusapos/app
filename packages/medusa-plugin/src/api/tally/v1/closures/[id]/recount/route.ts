@@ -31,12 +31,11 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       budget => deviceClearAttempts.admit(actorId, username, budget))
     if (!attempt) return res.status(429).json({ code: 'approval_locked',
       message: 'Too many failed approvals. Try again in a few minutes.' })
-    const checked = await checkApprover(req.scope, username, password, userId => mayApproveVariance(req.scope, userId))
+    const checked = await attempt.check(() => checkApprover(req.scope, username, password, userId => mayApproveVariance(req.scope, userId)))
     if (!checked.ok && checked.reason === 'forbidden') return res.status(403).json({ code: 'approval_forbidden',
       message: "This user can't approve a closure recount." })
     if (!checked.ok) return res.status(401).json({ code: 'approval_invalid',
       message: "The manager's email or password is not correct, or the login needs a second step." })
-    attempt.succeed()
     approver = checked
   }
   const actorName = userDisplayName(await req.scope.resolve(Modules.USER).retrieveUser(actorId))
