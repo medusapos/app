@@ -310,12 +310,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const token = useRef(session.token);
   token.current = session.token;
   const discountCodes = useMemo(() => createMedusaDiscountCodes({ baseUrl: session.baseUrl, token: () => token.current }), [session.baseUrl]);
-  // Only for the customer dropdown's reads: `syncContext` also serves writes.
-  const dropdownContext = useMemo(() => ({ ...syncContext, fetch: readFetch }), [syncContext]);
+  // For the customer dropdown, the cashier search and both customer forms. `syncContext` has no time limit: it also serves other writes.
+  const customerContext = useMemo(() => ({ ...syncContext, fetch: readFetch }), [syncContext]);
   const { customer: savedDefaultCustomer } = useDefaultCustomer(defaultStorage(), session.baseUrl);
   // v2's "Default customer is cashier": the Medusa customer with the signed-in admin's email, else the picked default.
   const cashierSearch = useMemo(() => connector.searchCustomers
-    ? (q: string) => connector.searchCustomers!(syncContext, q) : undefined, [connector, syncContext]);
+    ? (q: string) => connector.searchCustomers!(customerContext, q) : undefined, [connector, customerContext]);
   const { customer: cashierCustomer, status: cashierStatus } = useCashierCustomer(defaultStorage(), session, cashierSearch,
     (error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); });
   const defaultCustomer = cashierCustomer ?? savedDefaultCustomer;
@@ -1066,10 +1066,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           ? { billing: sale.order.customer.billing, shipping: sale.order.customer.shipping }
           : undefined)}
         search={(q, page) => connector.searchCustomersPage
-          ? connector.searchCustomersPage(dropdownContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
+          ? connector.searchCustomersPage(customerContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
           // A connector without searchCustomersPage can only search the first page.
-          : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(dropdownContext, q)}
-        {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(dropdownContext, '',
+          : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(customerContext, q)}
+        {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(customerContext, '',
           { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
         onSelect={(c) => { if (sale.stage.kind !== 'cart') return; sale.setCustomer(c ? saleCustomer(c) : null); }}
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}
@@ -1371,14 +1371,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <RegisterClosedSheet currency={pricing.currency} store={receiptStore} />
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}
         defaultCountry={settings.location.countryCode}
-        create={(input) => connector.createCustomer!(syncContext, input)}
-        update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(syncContext, id, patch))}
+        create={(input) => connector.createCustomer!(customerContext, input)}
+        update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(customerContext, id, patch))}
         onSaved={(c) => { customerGeneration.current++; sale.setCustomer(saleCustomer(c)); }}
         onAdded={(c) => customerSaved.show(c.name)} onUnauthorized={onUnauthorized} />}
       {connector.getCustomer && connector.updateCustomer && <CustomerAddressDialog customerId={sale.stage.kind === 'cart' ? addressCustomerId : null}
-        onClose={() => setAddressCustomerId(null)} getCustomer={(id) => connector.getCustomer!(syncContext, id)}
-        loadAddresses={(id) => loadCustomerAddresses(syncContext, id)}
-        update={(id, patch) => connector.updateCustomer!(syncContext, id, patch)}
+        onClose={() => setAddressCustomerId(null)} getCustomer={(id) => connector.getCustomer!(customerContext, id)}
+        loadAddresses={(id) => loadCustomerAddresses(customerContext, id)}
+        update={(id, patch) => connector.updateCustomer!(customerContext, id, patch)}
         taxIds={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {
           value: sale.order.customer?.taxIds ?? [], onChange: (next) => sale.setTaxIds(next), types: MEDUSA_TAX_ID_TYPES,
         } : undefined}

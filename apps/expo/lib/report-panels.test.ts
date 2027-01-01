@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createClosureContext, formatClosureDate, type GroupRow, type Margin, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { includedRows, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS } from './report-panels';
+import type { PeriodRefund } from './reports';
 
 const today = '2026-11-18';
 const ctx = { formatMoney: (value: string) => `€${value}`, exponent: 2, locale: 'en-GB' };
@@ -26,6 +27,12 @@ const row = (key: string, name: string, quantity: number, netMinor: number, marg
   ({ key, name, quantity, netMinor, margin });
 const panel = (card: Parameters<typeof reportPanel>[0], f: SalesFigures, orders: PosOrder[] = []) =>
   reportPanel(card, { figures: f, orders, ctx, today });
+/** The Refunds panel over `refunds`, with the figures the report has for them. */
+const refundsPanel = (refunds: PeriodRefund[], overrides: Partial<SalesFigures> = {}, refundsState?: 'failed' | 'reading') => reportPanel('refunds', {
+  figures: figures({ refunds: { count: refunds.length, amountMinor: refunds.reduce((sum, { amountMinor }) => sum + amountMinor, 0),
+    orders: new Set(refunds.map(({ order }) => order.id)).size }, ...overrides }), orders: [], refunds, ctx, today, refundsState });
+const refundOf = (orderId: string, amountMinor: number, more: Partial<PeriodRefund> = {}): PeriodRefund =>
+  ({ id: `r-${orderId}`, amountMinor, order: { id: orderId } as PosOrder, ...more });
 
 describe('reportPanel', () => {
   it('isPanelCard refuses the cards with no panel', () => {
@@ -148,25 +155,44 @@ describe('reportPanel', () => {
     expect(result.rows).toEqual([['VAT 23%', '€10.00', '€2.30', '€12.30'], ['Tax', '—', '€0.50', '—']]);
   });
 
-  it('lists refunds as one row only when there are any', () => {
-    expect(panel('refunds', figures()).rows).toEqual([]);
-    const result = panel('refunds', figures({ refunds: { count: 2, amountMinor: 700, orders: 2 } }));
-    expect(result.rows).toEqual([['Refunds', '2', '€7.00']]);
+  it('lists each refund with its order, time, reason and amount, and the total in the CSV and the print', () => {
+    expect(refundsPanel([]).rows).toEqual([]);
+    const result = refundsPanel([refundOf('order-aaaaaaaa', 400, { at: new Date(2026, 10, 18, 15, 30).toISOString() }),
+      refundOf('order-bbbbbbbb', 300, { at: new Date(2026, 10, 18, 9, 5).toISOString(), reason: 'Too small' })]);
+    expect(result.columns).toEqual([{ label: 'Order', align: 'left' }, { label: 'Time', align: 'left' },
+      { label: 'Reason', align: 'left' }, { label: 'Amount', align: 'right' }]);
+    expect(result.rows).toEqual([['aaaaaaaa', '15:30', '—', '€4.00'], ['bbbbbbbb', '09:05', 'Too small', '€3.00']]);
+    expect(result.table).toMatchObject({ types: ['text', 'text', 'text', 'money'], total: ['Refunded', '', '', '€7.00'], totalRaw: ['Refunded', '', '', 7] });
+    expect(result).toMatchObject({ more: 0, status: '2 orders · €12.00', filename: `refunds-${today}-${today}.csv` });
     expect(result.empty).toBeUndefined();
   });
-  it('shows one order and the sum of both refunds in the sheet and CSV for two refunds on one order', () => {
-    const result = panel('refunds', figures({ refunds: { count: 2, amountMinor: 500, orders: 1 } }));
-    expect(result.rows).toEqual([['Refunds', '1', '€5.00']]);
-    expect(reportPanelCsv(result)).toBe('"Refunds","Orders","Amount"\r\n"Refunds","1","€5.00"');
+  it('paints 60 of 61 refunds, and exports and prints all of them with the total', () => {
+    const result = refundsPanel(Array.from({ length: 61 }, (_, i) => refundOf(`order-${String(i).padStart(8, '0')}`, 100)));
+    expect(result.rows).toHaveLength(60);
+    expect(result.more).toBe(1);
+    const csv = reportPanelCsv(result).split('\r\n');
+    expect(csv).toHaveLength(63);
+    expect(csv.slice(-2)).toEqual(['"00000060","—","—","€1.00"', '"Refunded","","","€61.00"']);
+    const doc = page(reportPanelHtml(result, htmlInput));
+    expect(doc.querySelectorAll('tbody tr')).toHaveLength(61);
+    expect(Array.from(doc.querySelectorAll('tfoot td'), (td) => td.textContent)).toEqual(['Refunded', '', '', '€61.00']);
+  });
+  it('keeps a typed reason intact in the CSV and escapes it in the print', () => {
+    const reason = 'Torn, "badly"\n<b>twice</b>';
+    const result = refundsPanel([refundOf('order-aaaaaaaa', 400, { reason })]);
+    expect(reportPanelCsv(result)).toBe('"Order","Time","Reason","Amount"\r\n'
+      + '"aaaaaaaa","—","Torn, ""badly""\n<b>twice</b>","€4.00"\r\n"Refunded","","","€4.00"');
+    const html = reportPanelHtml(result, htmlInput);
+    expect(page(html).querySelectorAll('tbody td')[2].textContent).toBe(reason);
+    expect(html).not.toContain('<b>');
   });
   it('the refunds panel says the refunds could not be read when the read failed', () => {
     const unread = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' });
     expect(unread).toMatchObject({ rows: [], empty: "Refunds couldn't be read from the store." });
     expect(panel('refunds', figures()).empty).toBeUndefined();
     // Refunds that were counted still show; another card's empty text is never changed.
-    const counted = reportPanel('refunds', { figures: figures({ refunds: { count: 1, amountMinor: 300, orders: 1 } }), orders: [],
-      ctx, today, refundsState: 'failed' });
-    expect(counted.rows).toEqual([['Refunds', '1', '€3.00']]);
+    const counted = refundsPanel([refundOf('order-aaaaaaaa', 300)], {}, 'failed');
+    expect(counted.rows).toEqual([['aaaaaaaa', '—', '—', '€3.00']]);
     expect(counted.empty).toBeUndefined();
     expect(reportPanel('products', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' }).empty).toBeUndefined();
   });
@@ -285,7 +311,7 @@ describe('reportPanel', () => {
     const none = figures({ whereSold: { channel } });
     none.totals = { ...none.totals, grossMinor: 0 };
     expect(panel('where-sold', none).table.total[3]).toBe('100.0%');
-    expect(panel('refunds', figures()).table).toMatchObject({ total: ['', '', ''], totalRaw: ['', '', ''] });
+    expect(panel('refunds', figures()).table).toMatchObject({ total: ['', '', '', ''], totalRaw: ['', '', '', ''] });
   });
 
   it('adds a Rounding row to the taxes table but not to the panel, so each column adds up to its total', () => {
@@ -406,20 +432,16 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     const html = reportPanelHtml(unread, htmlInput);
     expect(page(html).querySelector('p[role="alert"]')?.textContent).toBe("Refunds couldn't be read from the store.");
     expect(html).toContain('<p role="alert"><strong>Refunds couldn\'t be read from the store.</strong></p>');
-    expect(Array.from(page(html).querySelectorAll('thead th')).map((th) => th.textContent)).toEqual(['Refunds', 'Orders', 'Amount']);
+    expect(Array.from(page(html).querySelectorAll('thead th')).map((th) => th.textContent)).toEqual(['Order', 'Time', 'Reason', 'Amount']);
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
-    expect(reportPanelCsv(unread).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds couldn\'t be read from the store."']);
+    expect(reportPanelCsv(unread).split('\r\n')).toEqual(['"Order","Time","Reason","Amount"', '"Refunds couldn\'t be read from the store."']);
   });
   it('a Refunds panel still being read prints and exports the reading note, not an empty table', () => {
     const reading = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'reading' });
     const html = reportPanelHtml(reading, htmlInput);
     expect(page(html).querySelector('p[role="alert"]')?.textContent).toBe('Refunds are still being read from the store.');
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
-    expect(reportPanelCsv(reading).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds are still being read from the store."']);
-  });
-  it('exports the Refunds header and row without a blank total', () => {
-    const refunds = panel('refunds', figures({ refunds: { count: 1, amountMinor: 300, orders: 1 } }));
-    expect(reportPanelCsv(refunds)).toBe('"Refunds","Orders","Amount"\r\n"Refunds","1","€3.00"');
+    expect(reportPanelCsv(reading).split('\r\n')).toEqual(['"Order","Time","Reason","Amount"', '"Refunds are still being read from the store."']);
   });
   it('an empty Refunds panel without a note exports only the header', () => {
     const none = panel('refunds', figures());
@@ -427,7 +449,7 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     const html = reportPanelHtml(none, htmlInput);
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(page(html).querySelector('p[role="alert"]')).toBeNull();
-    expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"');
+    expect(reportPanelCsv(none)).toBe('"Order","Time","Reason","Amount"');
     // A note never replaces rows that are there.
     const listed = { ...products, empty: 'None read' };
     expect(reportPanelHtml(listed, htmlInput)).toBe(reportPanelHtml(products, htmlInput));

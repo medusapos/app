@@ -157,8 +157,8 @@ it('at 599 px still shows phone rows without a table', () => {
 
 const refunds: ReportPanel = {
   ...base, card: 'refunds', title: 'Refunds',
-  columns: [{ label: 'Refunds', align: 'left' }, { label: 'Orders', align: 'right' }, { label: 'Amount', align: 'right' }],
-  rows: [['Refunds', '1', '€5.00']],
+  columns: [{ label: 'Order', align: 'left' }, { label: 'Time', align: 'left' }, { label: 'Reason', align: 'left' }, { label: 'Amount', align: 'right' }],
+  rows: [['1a2b3c4d', '15:30', 'Too small', '€5.00']],
 };
 
 it.each([390, 1024])('at %i px says above its own rows that the refunds could not be read, and offers Try again', (width) => {

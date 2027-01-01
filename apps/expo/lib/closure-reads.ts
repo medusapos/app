@@ -47,7 +47,8 @@ export function toStoreClosure(detail: unknown): StoreClosure {
 }
 
 export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
-  // Not for the recount: no answer in time doesn't say whether it was recorded.
+  // For the recount too, though it writes: saving the same values again keeps their correction id, so the store
+  // answers with the record it has.
   const readFetch = limitFetch(fetchImpl);
   return {
     async get(context, id) {
@@ -65,7 +66,7 @@ export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
     },
     async recount(context, id, { correctionId, counted, reason, approval }) {
       try {
-        const response = await fetchImpl(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}/recount`, {
+        const response = await readFetch(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}/recount`, {
           method: 'POST', headers: { ...context.headers, 'content-type': 'application/json' }, signal: context.signal,
           body: JSON.stringify({ correctionId, counted, reason, ...(approval ? { approval } : {}) }),
         });

@@ -15,17 +15,21 @@ async function openNewestSale(page: Page) {
 // A shown amount in minor units (the e2e store's currency has two decimals), whatever its symbol and separators.
 const minorOf = (text: string | null) => Number((text ?? '').replace(/\D/g, ''));
 
-// The Refunds card's amount and its panel's count; the card reads "None in this period" until there is a refund.
-async function refundsShown(page: Page): Promise<{ count: number; amountMinor: number }> {
+// The Refunds card's amount and its panel's rows, one per refund, which add up to it; the card reads "None in this period" until there is a refund.
+async function refundsShown(page: Page, reason?: string): Promise<{ count: number; amountMinor: number }> {
   const card = page.getByTestId('card-refunds');
   await expect(card).toBeVisible();
   if (await card.getByTestId('card-refunds-none').count() > 0) return { count: 0, amountMinor: 0 };
   const amountMinor = minorOf(await card.getByTestId('card-refunds-figure').textContent());
   await page.getByTestId('card-refunds-open').click();
   const sheet = page.getByTestId('report-sheet');
-  const cells = sheet.getByTestId('report-sheet-row').getByRole('cell');
-  const count = Number(await cells.nth(1).textContent());
-  expect(minorOf(await cells.nth(2).textContent())).toBe(amountMinor);
+  const rows = sheet.getByTestId('report-sheet-row');
+  await expect(rows.first()).toBeVisible();
+  const count = await rows.count();
+  let listedMinor = 0;
+  for (const row of await rows.all()) listedMinor += minorOf(await row.getByRole('cell').nth(3).textContent());
+  expect(listedMinor).toBe(amountMinor);
+  if (reason) await expect(rows.filter({ hasText: reason })).toHaveCount(1);
   await sheet.getByTestId('report-sheet-close').click();
   await expect(sheet).toHaveCount(0);
   return { count, amountMinor };
@@ -262,7 +266,7 @@ test.describe('at 1280 × 800', () => {
       await openArea(page, 'Reports');
       await expect.poll(async () => minorOf(await page.getByTestId('card-refunds-figure').textContent()), { timeout: 15_000 })
         .toBe(before.amountMinor + refundMinor);
-      expect(await refundsShown(page)).toEqual({ count: before.count + 1, amountMinor: before.amountMinor + refundMinor });
+      expect(await refundsShown(page, 'e2e reports refund')).toEqual({ count: before.count + 1, amountMinor: before.amountMinor + refundMinor });
       await expect(hero).toHaveText(grossBefore ?? '');
     } finally {
       const now = await inventoryLevel(token, 'E2E-1');

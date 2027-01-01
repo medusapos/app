@@ -19,7 +19,7 @@ import { refundPayloadErrors } from './payload-shape'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
 import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
-import { splitRefund, type SplitEntry, type TillTender } from './split'
+import { givenBack, splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
 import { advisedRow, CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
@@ -339,7 +339,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
       const held = pending.reduce((sum, entry) => sum + (entry.paymentId === payment?.id ? entry.totalMinor : 0), 0)
       return { ...tender, capMinor: Math.max(0, tender.capMinor - held) }
     })
-    let split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
+    let split = splitRefund({ orderId: order.id, tenders, earlier: givenBack(earlier, current.payments),
       totalMinor: price.totalMinor, destination: payload.destination,
       ...(system && tenders.some(tender => tender.capMinor !== undefined) && { otherLeftMinor: Math.max(0, systemLeftMinor) }) }).refunds
     const place = () => placeRounding({ orderId: order.id, refunds: split, roundings: current.cashRoundings, roundingMinor, terminalTenderIds: current.terminalTenderIds })

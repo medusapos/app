@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Customer, CustomerPatch } from '@tallyui/core';
+import { createMedusaAdminUserConnector } from '@tallyui/connector-medusa';
+import { CustomerServiceError, type Customer, type CustomerPatch } from '@tallyui/core';
+import { LIMIT_MESSAGE, READ_LIMIT_MS, readFetch } from '../lib/limited-fetch';
 import { saveCustomerEdits } from '../lib/save-customer-edits';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
@@ -63,4 +65,38 @@ describe('saveCustomerEdits', () => {
     expect(await saveCustomerEdits(update, ada, same, undefined, undefined)).toBeNull();
     expect(update).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['the opened phone put back', '+44 1', ['+44 2'], { phone: '+44 1' }],
+    ['the unanswered phone again', ' +44 2 ', ['+44 2'], { phone: '+44 2' }],
+    ['the opened phone after two unanswered Saves', '+44 1', ['+44 2', '+44 3'], { phone: '+44 1' }],
+  ])('after an unanswered Save sends %s', async (_, phone, sent, patch) => {
+    const update = fakeUpdate();
+    await saveCustomerEdits(update, ada, { ...same, phone }, undefined, undefined, undefined, sent.map((phone) => ({ ...same, phone })));
+    expect(update).toHaveBeenCalledExactlyOnceWith('ada', patch);
+  });
+
+  it('returns null when an unanswered Save held the opened values, spaces aside', async () => {
+    const update = fakeUpdate();
+    expect(await saveCustomerEdits(update, ada, same, undefined, undefined, undefined, [{ ...same, phone: ' +44 1 ' }])).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
+it("the installed connector ends an update the store never answers as a 'network' error with the limit's words", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  try {
+    const connector = createMedusaAdminUserConnector();
+    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: {}, fetch: readFetch };
+    const ended = saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch), ada, { ...same, phone: '+44 2' },
+      undefined, undefined).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS);
+    const error = await ended;
+    expect(error).toBeInstanceOf(CustomerServiceError);
+    expect(error).toMatchObject({ code: 'network', message: LIMIT_MESSAGE });
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

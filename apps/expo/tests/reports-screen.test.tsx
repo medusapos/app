@@ -1984,7 +1984,7 @@ describe('the Refunds card', () => {
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
-      .toEqual([`Refunds1${ctx.formatMoney('5.00')}`]);
+      .toEqual([`sale-1——${ctx.formatMoney('5.00')}`]);
     expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
   });
 
@@ -2315,7 +2315,7 @@ describe('the Refunds card', () => {
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
     fireEvent.click(screen.getByTestId('card-refunds-open'));
-    expect((await screen.findByTestId('report-sheet-row')).textContent).toBe(`Refunds1${ctx.formatMoney('5.00')}`);
+    expect((await screen.findByTestId('report-sheet-row')).textContent).toBe(`sale-1——${ctx.formatMoney('5.00')}`);
     expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
   });
 
@@ -2347,7 +2347,7 @@ describe('the Refunds card', () => {
     await waitFor(() => expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull());
     expect(screen.getByTestId('report-sheet-empty').textContent).toBe('Refunds are still being read from the store.');
     await act(async () => { answer({ orders: [refunded()], hasMore: false }); });
-    await waitFor(() => expect(screen.getByTestId('report-sheet-row').textContent).toBe(`Refunds1${ctx.formatMoney('5.00')}`));
+    await waitFor(() => expect(screen.getByTestId('report-sheet-row').textContent).toBe(`sale-1——${ctx.formatMoney('5.00')}`));
     expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
   });
 
@@ -2419,7 +2419,7 @@ describe('the Refunds card', () => {
       expect(screen.queryByTestId('report-sheet-print-waiting')).toBeNull();
       expect(screen.getByTestId('report-sheet-print').getAttribute('aria-disabled')).not.toBe('true');
       await second.resolve(page(refundOf(900)));
-      await waitFor(() => expect(screen.getByTestId('report-sheet-row').textContent).toBe(`Refunds1${ctx.formatMoney('9.00')}`));
+      await waitFor(() => expect(screen.getByTestId('report-sheet-row').textContent).toBe(`sale-1——${ctx.formatMoney('9.00')}`));
     });
 
     it.each([

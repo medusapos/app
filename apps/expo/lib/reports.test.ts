@@ -7,6 +7,7 @@ import { createPosConnector } from './pos-connector';
 import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayHeading, closureDayLabel, closureDays, closureDayTotal, closurePanelLine, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, completeCorrections, countedSales, csvLabel, downloadCsv, historyClosure, historyCsvClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, reportScope, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders, withStoreFigures } from './reports';
 import { closureContext } from '../components/register-close';
 import { closureReportHtml } from './closure-print';
+import { reportPanel } from './report-panels';
 import { fetchClosureHistory, type ClosureHistoryEntry } from './closure-history';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -972,7 +973,7 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     ] });
     expect(figures.totals.orderCount).toBe(2);
   });
-  it('a refund counts on its sale\'s day, not in a later period', () => {
+  it('a refund without a date counts on its sale\'s day, not in a later period', () => {
     const yesterday = order({ id: 'yesterday', createdAt: new Date(2026, 10, 9, 12, 0).toISOString() });
     const refunds = storeRefundsByLocalOrder([yesterday], [storeOrder({ clientOrderId: 'yesterday', refunds: [{ id: 'r1', amountMinor: 400 }] })]);
     const { figures } = salesRoomFigures([yesterday], filters, 'EUR', refunds);
@@ -1053,6 +1054,159 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     for (const key of ['grossMinor', 'netMinor', 'taxMinor', 'orderCount'] as const) expect(withRefunds.totals[key]).toBe(without.totals[key]);
     expect(withRefunds.payments).toEqual(without.payments);
     expect(withRefunds.taxes).toEqual(without.taxes);
+  });
+});
+
+describe('salesRoomFigures counts a refund on its own day (plugin contract 23)', () => {
+  const at = (day: number, hour = 12, minute = 0) => new Date(2026, 10, day, hour, minute).toISOString();
+  const TODAY = 10, YESTERDAY = 9, OLD = -30; // 40 days before 10 November
+  const on = (day: number, more: Partial<SalesFilters> = {}): SalesFilters => {
+    const date = localDay(new Date(2026, 10, day));
+    return { preset: 'custom', range: { from: date, to: date }, compare: 'previous', status: 'all', cashierId: null, registerId: null, ...more };
+  };
+  const sale = (day: number, more: Partial<PosOrder> = {}) =>
+    order({ id: 'S', totalMinor: 1000, registerId: 'B', cashierRef: 'ben', createdAt: at(day), ...more });
+  const other = order({ id: 'other', totalMinor: 700, registerId: 'A', cashierRef: 'ana', createdAt: at(TODAY, 9) });
+  const refund = (amountMinor: number, refundedAt?: string, id = `r${amountMinor}`) => ({ id, amountMinor, refundedAt });
+  type Refund = ReturnType<typeof refund>;
+  /** The page's split: sales from the day before the period on are its own, S from before that comes with the refunds. */
+  function figuresOf(s: PosOrder, refunds: Refund[], filters: SalesFilters, { dated = true, leftOut }: { dated?: boolean; leftOut?: Set<string> } = {}) {
+    const old = s.createdAt < at(YESTERDAY, 0);
+    const [sales, older] = old ? [[other], [s]] : [[other, s], []];
+    const store = storeRefundsByLocalOrder([...older, ...sales], [storeOrder({ clientOrderId: 'S', refunds })], dated);
+    const run = (map?: typeof store) => salesRoomFigures(sales, filters, 'EUR', map, undefined, undefined, leftOut, undefined, map && older);
+    return { ...run(store), without: run() };
+  }
+  const refunded = (result: ReturnType<typeof figuresOf>) => [result.figures.refunds.amountMinor, result.figures.refunds.orders];
+
+  it.each<[string, PosOrder, Refund[], number, [number, number]]>([
+    ['1: sold and refunded today', sale(TODAY), [refund(400, at(TODAY))], TODAY, [400, 1]],
+    ['2: sold yesterday, refunded today, on today', sale(YESTERDAY), [refund(400, at(TODAY))], TODAY, [400, 1]],
+    ['3: sold yesterday, refunded today, on yesterday', sale(YESTERDAY), [refund(400, at(TODAY))], YESTERDAY, [0, 0]],
+    ['4: sold 40 days ago, refunded today', sale(OLD), [refund(400, at(TODAY))], TODAY, [400, 1]],
+    ['5: sold 40 days ago, refunded 20 days ago and today', sale(OLD), [refund(400, at(-10)), refund(100, at(TODAY))], TODAY, [100, 1]],
+  ])('row %s; no sale figure changes', (_, s, refunds, day, expected) => {
+    const result = figuresOf(s, refunds, on(day));
+    expect(refunded(result)).toEqual(expected);
+    const { figures, without } = result;
+    for (const key of ['grossMinor', 'netMinor', 'taxMinor', 'discountMinor', 'orderCount'] as const)
+      expect(figures.totals[key]).toBe(without.figures.totals[key]);
+    for (const key of ['payments', 'taxes', 'products', 'categories', 'cashiers', 'whereSold'] as const) expect(figures[key]).toEqual(without.figures[key]);
+    for (const key of ['periodOrders', 'notSentCount', 'byRegister', 'byCashier'] as const) expect(result[key]).toEqual(without[key]);
+  });
+
+  it('row 4: the older sale is in no list and no count, also when it is not sent yet', () => {
+    const result = figuresOf(sale(OLD, { syncStatus: 'pending' }), [refund(400, at(TODAY))], on(TODAY));
+    expect(refunded(result)).toEqual([400, 1]);
+    expect(result.periodOrders.map(({ id }) => id)).toEqual(['other']);
+    expect(result.figures.totals).toMatchObject({ orderCount: 1, grossMinor: 700, grossAfterRefundsMinor: 300 });
+    expect(result.notSentCount).toBe(0);
+  });
+
+  it.each([['without a date', undefined], ['with a date nobody can read', 'soon']])('row 6: a refund %s counts on its sale\'s day', (_, refundedAt) => {
+    expect(refunded(figuresOf(sale(YESTERDAY), [refund(400, refundedAt)], on(TODAY)))).toEqual([0, 0]);
+    expect(refunded(figuresOf(sale(YESTERDAY), [refund(400, refundedAt)], on(YESTERDAY)))).toEqual([400, 1]);
+  });
+
+  it('row 7: below contract 23 a dated refund counts on its sale\'s day, the comparison included', () => {
+    const result = figuresOf(sale(YESTERDAY), [refund(400, at(TODAY))], on(TODAY), { dated: false });
+    expect(refunded(result)).toEqual([0, 0]);
+    expect(result.figures.comparison?.totals).toMatchObject({ grossMinor: 1000, grossAfterRefundsMinor: 600 });
+    expect(refunded(figuresOf(sale(YESTERDAY), [refund(400, at(TODAY))], on(YESTERDAY), { dated: false }))).toEqual([400, 1]);
+  });
+
+  it.each<[string, Partial<PosOrder>, Partial<SalesFilters>, number]>([
+    ['8: another register', {}, { registerId: 'A' }, 0], ['8: its register', {}, { registerId: 'B' }, 400],
+    ['9: another cashier', {}, { cashierId: 'ana' }, 0], ['9: its cashier', {}, { cashierId: 'ben' }, 400],
+    ['10: another currency', { currency: 'USD' }, {}, 0],
+    ['rule 6: another status', {}, { status: 'pending' }, 0], ['rule 6: its status', {}, { status: 'applied' }, 400],
+  ])('row %s, on a sale from 40 days ago', (_, more, filters, amountMinor) => {
+    expect(refunded(figuresOf(sale(OLD, more), [refund(400, at(TODAY))], on(TODAY, filters)))[0]).toBe(amountMinor);
+  });
+
+  it('row 14: an older sale that does not count, or is left out, brings no refund', () => {
+    const failed = sale(OLD, { payments: [{ id: 'card', method: 'external', methodId: 'card', amountMinor: 1000 }],
+      warnings: [{ code: 'payment_capture_failed', clientPaymentId: 'card', paymentIntentId: 'pi', holdReleased: true }] });
+    expect(countedSales([failed])).toEqual([failed]); // the look-up hands it over; the figures leave it out
+    expect(refunded(figuresOf(failed, [refund(400, at(TODAY))], on(TODAY)))).toEqual([0, 0]);
+    expect(refunded(figuresOf(sale(OLD), [refund(400, at(TODAY))], on(TODAY), { leftOut: new Set(['S']) }))).toEqual([0, 0]);
+  });
+
+  it('row 15: a refund of yesterday is in the comparison only', () => {
+    const result = figuresOf(sale(YESTERDAY), [refund(400, at(YESTERDAY, 15))], on(TODAY));
+    expect(refunded(result)).toEqual([0, 0]);
+    expect(result.figures.comparison?.totals).toMatchObject({ grossMinor: 1000, grossAfterRefundsMinor: 600 });
+    expect(result.figures.totals.grossAfterRefundsMinor).toBe(700);
+  });
+
+  it('row 16: near midnight a refund is on the local day of its instant', () => {
+    const refunds = [refund(300, at(YESTERDAY, 23, 59)), refund(100, at(TODAY, 0, 0))];
+    expect(refunded(figuresOf(sale(OLD), refunds, on(YESTERDAY)))).toEqual([300, 1]);
+    expect(refunded(figuresOf(sale(OLD), refunds, on(TODAY)))).toEqual([100, 1]);
+    // The same instant written with another offset is the same day.
+    const local = new Date(at(TODAY, 0, 0)).getTime() + 5 * 3_600_000;
+    expect(refunded(figuresOf(sale(OLD), [refund(100, new Date(local).toISOString().replace('Z', '+05:00'))], on(TODAY)))).toEqual([100, 1]);
+  });
+
+  it('a sale that is in the period\'s list too counts its refund once', () => {
+    const s = sale(TODAY);
+    const refunds = storeRefundsByLocalOrder([s, s], [storeOrder({ clientOrderId: 'S', refunds: [refund(400, at(TODAY))] })], true);
+    expect(salesRoomFigures([s], on(TODAY), 'EUR', refunds, undefined, undefined, undefined, undefined, [s]).figures.refunds)
+      .toMatchObject({ count: 1, amountMinor: 400 });
+    // Its own filters decide, not the older copy.
+    expect(salesRoomFigures([s], on(TODAY, { registerId: 'A' }), 'EUR', refunds, undefined, undefined, undefined, undefined, [s]).figures.refunds.count).toBe(0);
+  });
+
+  describe('the Refunds report lists each refund', () => {
+    const S = sale(TODAY, { id: 'sale-0000000S' }), T = sale(TODAY, { id: 'sale-0000000T', registerId: 'A', createdAt: at(TODAY, 9) });
+    /** The report's cells; every row's amount together is the card's figure. */
+    function cells(sales: PosOrder[], refunds: Record<string, (Refund & { reason?: string })[]>, filters: SalesFilters, { dated = true, older = [] as PosOrder[] } = {}) {
+      const store = Object.entries(refunds).map(([clientOrderId, list]) => storeOrder({ id: `store-${clientOrderId}`, clientOrderId, refunds: list }));
+      const { figures, periodRefunds, periodOrders } = salesRoomFigures(sales, filters, 'EUR',
+        storeRefundsByLocalOrder([...sales, ...older], store, dated), undefined, undefined, undefined, undefined, older);
+      expect(periodRefunds.reduce((sum, { amountMinor }) => sum + amountMinor, 0)).toBe(figures.refunds.amountMinor);
+      return reportPanel('refunds', { figures, refunds: periodRefunds, orders: periodOrders, today,
+        ctx: { formatMoney: (value) => `€${value}`, exponent: 2, locale: 'en-GB' } }).table;
+    }
+
+    it('two refunds on two orders, the newest first', () => {
+      const table = cells([S, T], { [S.id]: [{ ...refund(400, at(TODAY, 13, 5)), reason: 'Too small' }], [T.id]: [refund(100, at(TODAY, 15, 30))] }, on(TODAY));
+      expect(table.rows.map((row) => row.cells)).toEqual([['0000000T', '15:30', '—', '€1.00'], ['0000000S', '13:05', 'Too small', '€4.00']]);
+      expect(table.total).toEqual(['Refunded', '', '', '€5.00']);
+    });
+
+    it('two refunds on one order are two rows', () => {
+      const table = cells([S], { [S.id]: [refund(400, at(TODAY, 13)), refund(100, at(TODAY, 14))] }, on(TODAY));
+      expect(table.rows.map((row) => row.cells)).toEqual([['0000000S', '14:00', '—', '€1.00'], ['0000000S', '13:00', '—', '€4.00']]);
+      expect(table.total).toEqual(['Refunded', '', '', '€5.00']);
+    });
+
+    it('a week shows the date, with the year, of the refund and not of its sale', () => {
+      const week = on(TODAY, { range: { from: '2026-11-09', to: '2026-11-15' } });
+      const table = cells([S], { [S.id]: [refund(400, at(12, 9, 5))] }, week);
+      // The comma after an English weekday depends on the runtime's own language data.
+      expect(table.rows.map((row) => row.cells.map((cell) => cell.replace(',', '')))).toEqual([['0000000S', 'Thu 12 Nov 2026 09:05', '—', '€4.00']]);
+    });
+
+    it('a refund of today on a sale from before the period has that sale\'s reference', () => {
+      const old = sale(OLD, { id: 'sale-0000000O', serverRefs: { orderId: 'store-7', displayId: '7', totalMinor: 1000 } });
+      expect(cells([S], { [old.id]: [refund(400, at(TODAY, 13))] }, on(TODAY), { older: [old] }).rows.map((row) => row.cells))
+        .toEqual([['0000000O · #7', '13:00', '—', '€4.00']]);
+    });
+
+    it('a refund without a date of its own has a dash and stands last, in the order of the sales', () => {
+      const refunds = { [T.id]: [{ ...refund(100), reason: 'Torn' }, refund(300, at(TODAY, 8))], [S.id]: [{ ...refund(400), reason: 'Too small' }] };
+      expect(cells([T, S], refunds, on(TODAY)).rows.map((row) => row.cells))
+        .toEqual([['0000000T', '08:00', '—', '€3.00'], ['0000000S', '—', 'Too small', '€4.00'], ['0000000T', '—', 'Torn', '€1.00']]);
+      // Below plugin contract 23 no refund's own date is used.
+      expect(cells([S], { [S.id]: [{ ...refund(400, at(TODAY, 13)), reason: 'Too small' }] }, on(TODAY), { dated: false }).rows.map((row) => row.cells))
+        .toEqual([['0000000S', '—', 'Too small', '€4.00']]);
+    });
+
+    it('leaves out a refund of another day and one on another register\'s sale', () => {
+      const refunds = { [S.id]: [refund(400, at(TODAY, 13)), refund(200, at(TODAY + 1))], [T.id]: [refund(100, at(TODAY, 15))] };
+      expect(cells([S, T], refunds, on(TODAY, { registerId: 'B' })).rows.map((row) => row.cells)).toEqual([['0000000S', '13:00', '—', '€4.00']]);
+    });
   });
 });
 

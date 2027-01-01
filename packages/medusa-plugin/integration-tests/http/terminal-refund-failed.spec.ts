@@ -44,21 +44,23 @@ medusaIntegrationTestRunner({
     const liveLines = (orderId: string) => db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').orderBy('id')
     const creditLineRefusal = /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/
 
-    async function sell(quantity = 3, unitPriceMinor = 400, cardMinor = 600, rounding = 0, failCapture = false, pricesIncludeTax = true) {
+    async function sell(quantity = 3, unitPriceMinor = 400, cardMinor = 600, rounding = 0, failCapture = false, pricesIncludeTax = true, secondCardMinor = 0) {
       const sessionId = randomUUID(), registerId = randomUUID(), clientLineId = randomUUID(), cashId = randomUUID(), cardId = randomUUID()
       expect(await result(command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
       const lineMinor = quantity * unitPriceMinor, exact = pricesIncludeTax ? lineMinor : Math.round(lineMinor * 1.19)
       const totalMinor = exact + rounding, subtotalMinor = pricesIncludeTax ? Math.round(exact / 1.19) : lineMinor, taxMinor = exact - subtotalMinor
       const payments: Record<string, unknown>[] = []
-      if (cardMinor) {
-        const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
+      for (const [clientPaymentId, amountMinor] of [[cardId, cardMinor], [randomUUID(), secondCardMinor]] as const) {
+        if (!amountMinor) continue
+        const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
         expect(collect).toMatchObject({ ok: true, state: 'pending' })
         fakeStripe.present('tmr_A', '4242424242424242')
-        const query = new URLSearchParams({ clientPaymentId: cardId, paymentIntentId: collect.paymentIntentId })
+        const query = new URLSearchParams({ clientPaymentId, paymentIntentId: collect.paymentIntentId })
         expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
-        payments.push({ clientPaymentId: cardId, method: 'external', amountMinor: cardMinor, reference: collect.paymentIntentId })
+        payments.push({ clientPaymentId, method: 'external', amountMinor, reference: collect.paymentIntentId })
       }
-      if (totalMinor > cardMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: totalMinor - cardMinor })
+      const restMinor = totalMinor - cardMinor - secondCardMinor
+      if (restMinor > 0) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: restMinor })
       if (rounding) await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
       if (failCapture) fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'canceled' })
       const sale = await result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax, sessionId,
@@ -87,8 +89,8 @@ medusaIntegrationTestRunner({
       await db()('refund').where({ id: refundId }).update({ created_at: db().raw("created_at - ? * interval '1 second'", [seconds]) })
       fakeStripe.setRefundCreated(stripeRefund.id, stripeRefund.created - seconds)
     }
-    async function issue(sale: Sale, status: string, quantity = 1, ageSeconds = 0) {
-      const item = refund(sale, quantity, quantity * 400)
+    async function issue(sale: Sale, status: string, quantity = 1, ageSeconds = 0, unitMinor = 400) {
+      const item = refund(sale, quantity, quantity * unitMinor)
       expect(await result(item)).toMatchObject({ status: 'applied' })
       const paymentIntent = await intent(sale), refunds = fakeStripe.refunds().filter(entry => entry.payment_intent === paymentIntent)
       expect(refunds[refunds.length - 1].status).toBe('succeeded')
@@ -730,6 +732,53 @@ medusaIntegrationTestRunner({
         expect(await db()('refund').where({ id: refundId }).first('deleted_at')).toEqual({ deleted_at: expect.any(Date) })
       }
       expect(fakeStripe.refunds().find(refund => refund.id === own.id)?.status).toBe(status)
+    })
+
+    // #2278: the reader's payment has the money of an undone card refund again, so the next refund asks the reader for it.
+    async function reopen(sale: Sale): Promise<Sale> {
+      const sessionId = randomUUID(), registerId = randomUUID()
+      expect(await result(command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
+      return { ...sale, sessionId, registerId }
+    }
+    async function undoneCard(sale: Sale, { quantity = 1, ageSeconds = 0, unitMinor = 400 } = {}) {
+      const id = await issue(sale, 'failed', quantity, ageSeconds, unitMinor)
+      await sweep()
+      await close(sale)
+      await undo(id)
+      return reopen(sale)
+    }
+    const stock = async () => Number((await db()('inventory_level').whereNull('deleted_at').sum('stocked_quantity as units').first())!.units)
+    async function giveBack(sale: Sale, quantity: number, extraMinor: number, { unitMinor = 400, rounding = 0, destination = 'original_method' } = {}) {
+      const item = refund(sale, quantity, quantity * unitMinor + extraMinor + rounding, destination, rounding)
+      Object.assign(item.payload, { adjustmentMinor: extraMinor })
+      const calls = fakeStripe.refunds().length, answer = (await send(item)).results?.[0], stored = await row(item.id)
+      const { expected } = await require(`${built}/workflows/tally-register-command/figures`).loadSessionFigures(container, sale.sessionId)
+      return { answer: answer?.status, reason: answer?.error?.data?.reason, status: stored?.status, byMethod: stored?.by_method,
+        reader: fakeStripe.refunds().slice(calls).map(entry => entry.amount), expected }
+    }
+    it.each<[string, number, number]>([
+      ['U1 two units', 0, 200], ['U2 two units and an extra amount', 200, 400],
+    ])('%s after an undone card refund: the reader gives all it has, the drawer the rest', async (_, extraMinor, cash) => {
+      expect(await giveBack(await undoneCard(await sell()), 2, extraMinor)).toEqual({ answer: 'applied', status: 'applied',
+        byMethod: { external: 600, cash }, reader: [600], expected: { cash: 100 - cash, external: -600 } })
+    })
+    it('U3 a second card refund fails and is undone too: the third asks the reader for no more than its payment holds', async () => {
+      const second = await undoneCard(await sell(), { ageSeconds: 3600 })
+      await sweep()
+      expect(await giveBack(await undoneCard(second), 1, 400)).toEqual({ answer: 'applied', status: 'applied',
+        byMethod: { external: 600, cash: 200 }, reader: [600], expected: { cash: -100, external: -600 } })
+    })
+    it('U4 a refund whose cash rounding only the reader could carry is refused before the goods and the money move', async () => {
+      const sale = await undoneCard(await sell(3, 400, 600, -2))
+      expect(await giveBack(sale, 1, 200, { destination: 'cash' })).toMatchObject({ answer: 'applied', byMethod: { cash: 600 } })
+      const before = { ...await snapshot(sale), stock: await stock() }
+      expect(await giveBack(sale, 1, 0, { rounding: -2 })).toEqual({ answer: 'rejected', reason: 'cash_rounding_unpayable', reader: [], expected: { cash: -500 } })
+      expect({ ...await snapshot(sale), stock: await stock() }).toEqual(before)
+    })
+    it('U5 a sale paid on two readers: the undone money of the first covers a refund the second is too small for', async () => {
+      const sale = await undoneCard(await sell(2, 500, 500, 0, false, true, 500), { unitMinor: 500 })
+      expect(await giveBack(sale, 1, 200, { unitMinor: 500 })).toEqual({ answer: 'applied', status: 'applied',
+        byMethod: { external: 700 }, reader: [500, 200], expected: { cash: 100, external: -700 } })
     })
   },
 })
