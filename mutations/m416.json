@@ -1,0 +1,56 @@
+{
+ "kind": "app",
+ "sha": "0a5f1d307dd4d06f93b7fe5ccf4cfeb75f90aa92",
+ "tests": [
+  "apps/expo/lib/report-panels.test.ts",
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/tests/report-sheet.test.tsx",
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rl-all",
+   "file": "apps/expo/lib/reports.ts",
+   "find": ".filter((_, index) => inPeriod.has(dated![index]))",
+   "replace": ""
+  },
+  {
+   "name": "rl-saletime",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "at ? time(new Date(at)) : UNKNOWN",
+   "replace": "time(new Date(at ?? order.createdAt))"
+  },
+  {
+   "name": "rl-noreason",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "...(reason ? { reason } : {})",
+   "replace": ""
+  },
+  {
+   "name": "rl-undated",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "Number(!a.at) - Number(!b.at)\n      || ",
+   "replace": ""
+  },
+  {
+   "name": "rl-oldest",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "Date.parse(b.at ?? b.order.createdAt) - Date.parse(a.at ?? a.order.createdAt)",
+   "replace": "Date.parse(a.at ?? a.order.createdAt) - Date.parse(b.at ?? b.order.createdAt)"
+  },
+  {
+   "name": "rl-nocut",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "Math.max(0, rows.length - ORDERS_LISTED));",
+   "replace": "0);"
+  },
+  {
+   "name": "rl-gross",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "['Refunded', '', '', m(figures.refunds.amountMinor)]",
+   "replace": "['Refunded', '', '', m(totals.grossMinor)]"
+  }
+ ]
+}
