@@ -36,6 +36,22 @@ describe('refundNoteToAppend', () => {
   it('ignores a later entry for another payment', () => {
     expect(refundNoteToAppend([flagged, { ...settled, paymentId: 'pay_2' }], match, at)).toEqual({ ...match, at })
   })
+  const resolved = { ...flagged, resolved: 'refund_failed', resolvedAt: new Date(60_000).toISOString() }
+  it('notes the same mismatch again after the latest entry was resolved', () => {
+    expect(refundNoteToAppend([resolved], mismatch, at)).toEqual({ ...mismatch, at })
+  })
+  it('settles a resolved mismatch', () => {
+    expect(refundNoteToAppend([resolved], match, at)).toEqual({ ...match, at })
+  })
+  it('skips a match after a resolved mismatch was settled', () => {
+    expect(refundNoteToAppend([resolved, settled], match, at)).toBeNull()
+  })
+  it('skips the same mismatch when an open entry follows the resolved one', () => {
+    expect(refundNoteToAppend([resolved, flagged], mismatch, at)).toBeNull()
+  })
+  it('ignores a resolved entry for another payment', () => {
+    expect(refundNoteToAppend([flagged, { ...resolved, paymentId: 'pay_2' }], mismatch, at)).toBeNull()
+  })
   it('ignores non-object entries', () => {
     expect(refundNoteToAppend([flagged, null, 'invalid'], match, at)).toEqual({ ...match, at })
   })

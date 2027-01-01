@@ -53,7 +53,8 @@ export function refundNoteToAppend(notes: unknown[], figures: {
   }
   if (kind === 'match') {
     if (!latest || latest.kind === 'match') return null
-  } else if (latest?.kind === kind && latest.stripeMinor === stripeMinor && latest.medusaMinor === medusaMinor) return null
+    // A resolved note is done with: the same figures after it are a new mismatch.
+  } else if (latest?.kind === kind && !('resolved' in latest) && latest.stripeMinor === stripeMinor && latest.medusaMinor === medusaMinor) return null
   return { paymentId, stripeMinor, medusaMinor, paymentIntentId, kind, at }
 }
 
@@ -72,7 +73,8 @@ async function reconcileCandidates<T extends Candidate>(container: MedusaContain
       if (!payment) continue
       const refunds = payment.refunds ?? []
       if (refunds.some(refund => new Date(refund!.created_at).getTime() > settledBefore)) continue
-      const medusaMinor = medusaSumMinor(currencyDecimals(payment.currency_code), refunds.map(refund => (refund!.raw_amount as unknown as { value: string }).value))
+      const decimals = currencyDecimals(payment.currency_code)
+      const medusaMinor = medusaSumMinor(decimals, refunds.map(refund => (refund!.raw_amount as unknown as { value: string }).value))
       const kind = compareRefunds(stripeMinor, medusaMinor)
       if (kind === 'unknown' || stripeMinor === null) continue
       const paymentId = payment.id
@@ -83,6 +85,9 @@ async function reconcileCandidates<T extends Candidate>(container: MedusaContain
         if (!lock.locked) return false
         const order = await trx('order').where({ id: orderId }).forUpdate().first('metadata')
         if (!order) return false
+        // A refund may have been recorded or undone since the read above. Then the next sweep compares again.
+        const live = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')
+        if (medusaSumMinor(decimals, live.map(refund => refund.raw_amount.value)) !== medusaMinor) return false
         const note = refundNoteToAppend(order.metadata?.tally_refund_mismatches ?? [], { paymentId, paymentIntentId, stripeMinor, medusaMinor, kind }, now)
         if (!note) return false
         const count = await trx('order').where({ id: orderId })

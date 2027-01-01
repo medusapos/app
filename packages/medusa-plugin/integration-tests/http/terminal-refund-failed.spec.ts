@@ -130,6 +130,57 @@ medusaIntegrationTestRunner({
       await undo(id)
       expect((await api.get('/tally/v1/refund-checks', { headers })).data.checks).toEqual([])
     })
+    const notes = async (sale: Sale) => (await db()('order').where({ id: sale.orderId }).first('metadata')).metadata?.tally_refund_mismatches
+    const refundedOnCard = async (sale: Sale) => Number((await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').sum('amount as total').first())!.total)
+    it('flags a second failed refund of the same amount when no sweep ran after the first was undone', async () => {
+      const { sale, id } = await flagged('failed', 3600)
+      await close(sale)
+      await undo(id)
+      const before = await refundedOnCard(sale), next = { ...sale, sessionId: randomUUID(), registerId: randomUUID() }
+      expect(await result(command('register.session.open', { sessionId: next.sessionId, registerId: next.registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
+      const second = await issue(next, 'failed')
+      await sweep()
+      expect((await row(second)).stripe_mismatch_at).not.toBeNull()
+      const figures = { paymentId: sale.card, kind: 'stripe_less', stripeMinor: 0, medusaMinor: 400 }, both = await notes(sale)
+      expect(both).toEqual([expect.objectContaining({ ...figures, resolved: 'refund_failed' }), expect.objectContaining(figures)])
+      expect(both[1]).not.toHaveProperty('resolved')
+      await sweep()
+      expect(await notes(sale)).toEqual(both)
+      await close(next)
+      expect(await undo(second)).toMatchObject({ amountMinor: 400 })
+      expect(await refundedOnCard(sale)).toBe(before)
+    })
+    it('adds no note when an undo finishes while the sweep compares', async () => {
+      const { sale, id } = await flagged()
+      await close(sale)
+      const query: any = container.resolve(ContainerRegistrationKeys.QUERY), graph = query.graph.bind(query)
+      let undoneInSweep = false
+      const spy = jest.spyOn(query, 'graph').mockImplementation(async (...args) => {
+        const read = await graph(...args)
+        spy.mockRestore()
+        await undo(id)
+        undoneInSweep = true
+        return read
+      })
+      await sweep()
+      expect(undoneInSweep).toBe(true)
+      expect(await notes(sale)).toEqual([expect.objectContaining({ medusaMinor: 400, resolved: 'refund_failed' })])
+    })
+    it('adds no note when a refund is recorded just before the sweep takes the lock, and compares afresh next time', async () => {
+      const sale = await sell(3, 400, 1200), id = await issue(sale, 'failed', 1, 3600), client: any = db().client, transaction = client.transaction.bind(client)
+      let later: string | undefined
+      const spy = jest.spyOn(client, 'transaction').mockImplementation(async (...args) => {
+        spy.mockRestore()
+        later = await issue(sale, 'succeeded')
+        return transaction(...args)
+      })
+      await sweep()
+      expect(later).toBeDefined()
+      expect(await notes(sale)).toBeUndefined()
+      expect((await row(id)).stripe_mismatch_at).toBeNull()
+      await sweep()
+      expect(await notes(sale)).toEqual([expect.objectContaining({ kind: 'stripe_less', stripeMinor: 400, medusaMinor: 800 })])
+    })
     const collection = async (sale: Sale) => (await db()('payment').where({ id: sale.card }).first('payment_collection_id')).payment_collection_id
     const refunded = async (sale: Sale) => Number((await container.resolve(Modules.PAYMENT).retrievePaymentCollection(await collection(sale))).refunded_amount)
     const summary = async (sale: Sale) => JSON.parse(JSON.stringify((await container.resolve(Modules.ORDER).retrieveOrder(sale.orderId, { relations: ['summary'] })).summary))
