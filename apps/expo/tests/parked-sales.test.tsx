@@ -200,6 +200,16 @@ it('a sale with an edited price is recorded with that unitPriceMinor', async () 
   expect(order.totalMinor).toBe(1250);
 });
 
+it('a typed price stays when the sale is set aside and opened again, and is recorded', async () => {
+  await mount(); add(); price();
+  await park();
+  await resume();
+  await waitFor(() => expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€10.00', '€10.00']));
+  const order = await complete();
+  expect(order.lines).toEqual([expect.objectContaining({ unitPriceMinor: 1000, quantity: 1 })]);
+  expect(order.totalMinor).toBe(1250);
+});
+
 it('logs the price change with from and to (the price popover asks no reason)', async () => {
   await mount(); add(); price();
   await park();

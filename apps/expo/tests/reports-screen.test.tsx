@@ -2242,7 +2242,9 @@ describe('the Refunds card', () => {
       .toBe("1 order couldn't be read from the store, so the Refunds card may be short.");
     expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
     expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
-    expect(await printedSummaryWarnings()).toEqual(["1 order couldn't be read from the store, so the Refunded figure may be short."]);
+    // The page can read once more while it mounts: print again until that read is done too.
+    await vi.waitFor(async () => expect(await printedSummaryWarnings())
+      .toEqual(["1 order couldn't be read from the store, so the Refunded figure may be short."]), { timeout: 5_000 });
     fireEvent.click(screen.getByTestId('card-refunds-open'));
     expect((await screen.findByTestId('report-sheet-refunds-skipped')).textContent)
       .toBe("1 order couldn't be read from the store, so refunds may be missing here.");

@@ -39,7 +39,7 @@ export async function changedOrders(context: SyncContext, instant: string): Prom
       if (found.size === before) throw new Error('Changed orders: a page brought no new order');
       if (page === MAX_PAGES) { capped = true; break; }
     }
-    // If one order leaves as another joins, all totals can fit despite a missed order. The next read finds it.
+    // If one order leaves as another joins, all totals can fit despite a missed order. The next read finds it, if there is one.
     if (!capped && (totals.length === 1 || totals.some((total) => typeof total !== 'number') || totals.every((total) => total === found.size)))
       return { orders: [...found.values()], complete: true };
     for (const [id, order] of found) combined.set(id, order);
