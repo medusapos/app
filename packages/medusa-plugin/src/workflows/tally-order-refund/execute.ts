@@ -147,11 +147,14 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
-  const firstItems: { item_id: string; version: number; quantity: string }[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+  const firstItems: { item_id: string; version: number; quantity: string; unit_price: string }[] = tillId ? await knex('order_item as i').join('order_line_item as l', 'l.id', 'i.item_id')
+    .where({ 'i.order_id': order.id }).whereNull('i.deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
-    .distinctOn('item_id').orderBy('item_id').orderBy('version').select('item_id', 'version', 'quantity') : []
+    .distinctOn('i.item_id').orderBy('i.item_id').orderBy('i.version')
+    .select('i.item_id', 'i.version', 'i.quantity', knex.raw('coalesce(i.unit_price, l.unit_price) as unit_price')) : []
   const later = firstItems.filter(row => row.version > 1).map(row => row.item_id)
-  const raised = firstItems.some(row => row.version === 1 && order.items?.some(item => item?.id === row.item_id && MathBN.gt(item.quantity, row.quantity)))
+  const raised = firstItems.some(row => row.version === 1 && order.items?.some(item => item?.id === row.item_id
+    && (MathBN.gt(item.quantity, row.quantity) || MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price))))
   const addedMethods = versions.filter(row => row.first > 1 && !row.ofReturn && !row.swapped)
   const shippingLater = !!tillId && addedMethods.length > 0
   const owedMinor = later.length || shippingLater || raised ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
