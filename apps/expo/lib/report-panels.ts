@@ -41,6 +41,7 @@ const UNKNOWN = '—';
 // What an empty Refunds panel says while the store's refunds are unread, so it never reads as "none in this period".
 export const REFUNDS_PANEL_FAILED = "Refunds couldn't be read from the store.";
 export const REFUNDS_PANEL_READING = 'Refunds are still being read from the store.';
+export const INCOMPLETE_ORDERS = 'Not every changed order could be read from the store';
 /** How every note on left-out orders starts: under the cards, in the sheet and in print. */
 export const unreadableOrders = (count: number) => `${count} ${count === 1 ? 'order' : 'orders'} couldn't be read from the store`;
 
@@ -73,6 +74,7 @@ export function reportPanel(card: PanelCardId, input: {
   refundsState?: 'failed' | 'reading';
   /** The orders left out of the store's refunds because they can't be read: the Refunds panel says so. */
   refundsUnreadable?: number;
+  refundsIncomplete?: boolean;
 }): ReportPanel {
   const { figures, orders, ctx } = input;
   const { totals, range } = figures;
@@ -179,7 +181,8 @@ export function reportPanel(card: PanelCardId, input: {
         [orderReference(order), at ? time(new Date(at)) : UNKNOWN, reason ?? UNKNOWN, m(amountMinor)]);
       const refunds = panel('Refunds', 'refunds', [left('Order'), left('Time'), left('Reason'), right('Amount')], rows,
         rows.length > 0 ? ['Refunded', '', '', m(figures.refunds.amountMinor)] : undefined, Math.max(0, rows.length - ORDERS_LISTED));
-      if (input.refundsUnreadable) refunds.note = `${unreadableOrders(input.refundsUnreadable)}, so refunds may be missing here.`;
+      const skipped = input.refundsIncomplete ? INCOMPLETE_ORDERS : input.refundsUnreadable && unreadableOrders(input.refundsUnreadable);
+      if (skipped) refunds.note = `${skipped}, so refunds may be missing here.`;
       if (refunds.rows.length > 0 || !input.refundsState) return refunds;
       return { ...refunds, empty: input.refundsState === 'failed' ? REFUNDS_PANEL_FAILED : REFUNDS_PANEL_READING };
     }

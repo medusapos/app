@@ -40,7 +40,7 @@ function storeOrder(id: string, clientOrderId: string | undefined, refunds: Refu
 }
 /** What the plugin's list says of an order: no refund date. */
 const hit = ({ id, clientOrderId, refunds }: StoreOrder) => ({ id, clientOrderId, refunds: refunds!.map(({ id, amountMinor }) => ({ id, amountMinor })) });
-const answer = (orders: StoreOrder[], hasMore = false) => new Response(JSON.stringify({ orders: orders.map(hit), hasMore, total: orders.length }));
+const answer = (orders: StoreOrder[], hasMore = false, total = orders.length) => new Response(JSON.stringify({ orders: orders.map(hit), hasMore, total }));
 
 let n = 0;
 let baseUrl: string;
@@ -109,6 +109,7 @@ describe('a refund counts on its day: the reads', () => {
     listOrders.mockResolvedValue({ orders: [storeOrder('store-y', 'yesterday', [refund('r1')], 1)], hasMore: false });
     const view = await mount([sale('yesterday', 1)], { days, pluginContract: 22 });
     await view.settled('ready');
+    expect(view.result.current).toMatchObject({ incomplete: false });
     expect(view.refunded()).toBe(amountMinor);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getOrders).not.toHaveBeenCalled();
@@ -178,12 +179,29 @@ describe('a refund counts on its day: the reads', () => {
 
   it('row 18: both pages of the extra read count', async () => {
     const orders = [storeOrder('store-a', 'a', [refund('r1')]), storeOrder('store-b', 'b', [refund('r2', 100)])];
-    fetchMock.mockImplementation(async (url) => new URL(String(url)).searchParams.get('page') === '1' ? answer([orders[0]], true) : answer([orders[1]]));
+    fetchMock.mockImplementation(async (url) => new URL(String(url)).searchParams.get('page') === '1' ? answer([orders[0]], true, 2) : answer([orders[1]], false, 2));
     getOrders.mockImplementation(async (_, ids) => orders.filter(({ id }) => ids.includes(id)));
     const view = await mount([sale('a', 40), sale('b', 41)]);
     await view.settled('ready');
     expect(view.refunded()).toBe(500);
     expect(urls()).toHaveLength(2);
+  });
+
+  it('h: keeps the refund found in an incomplete quiet read until a whole read takes its place', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true }); // waitFor looks again on setInterval
+    const old = storeOrder('store-old', 'old', [refund('r1')]);
+    getOrders.mockResolvedValue([old]);
+    const view = await mount([sale('old', 40)]);
+    await view.settled('ready');
+    expect(view.refunded()).toBe(0);
+    fetchMock.mockImplementation(async (url) => new URL(String(url)).searchParams.get('page') === '1' ? answer([old], true, 2) : answer([], false, 2));
+    await act(async () => { vi.advanceTimersByTime(REPORT_REFRESH_MS); });
+    await waitFor(() => expect(view.refunded()).toBe(400));
+    expect(view.result.current).toMatchObject({ incomplete: true });
+    fetchMock.mockImplementation(async () => answer([old]));
+    await act(async () => { vi.advanceTimersByTime(600_000); });
+    await waitFor(() => expect(view.result.current).toMatchObject({ incomplete: false }));
+    expect(view.refunded()).toBe(400);
   });
 
   it('row 19: a reopened sale of today, its order found by every read, counts once', async () => {
