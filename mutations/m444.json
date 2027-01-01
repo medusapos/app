@@ -1,0 +1,24 @@
+{
+  "kind": "plugin",
+  "sha": "39849ac18637075739b7af2cc50e8e775b6f3228",
+  "tests": [
+    "terminal-refund-failed"
+  ],
+  "suite": "http",
+  "perJob": 5,
+  "mutations": [
+    {
+      "name": "uh-otherrefunds",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "other.flatMap(part => (part.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)), decimals)",
+      "replace": "[], decimals)"
+    },
+    {
+      "name": "uh-allshipping",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "methods.filter(method => addedMethods.some(row => row.shipping_method_id === method.id))",
+      "replace": "methods"
+    }
+  ],
+  "testName": "V"
+}
