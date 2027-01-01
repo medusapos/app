@@ -574,6 +574,11 @@ medusaIntegrationTestRunner({
     })
 
     describe('price measured', () => {
+      const rows: string[] = []
+      const row = (name: string, run: () => Promise<void>) => it(name, async () => {
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 90)
+        await run().catch((cause: Error) => { rows.push(`FAILED ${name} ${cause.message.replace(/\s+/g, ' ').slice(0, 400)}`) })
+      })
       async function price(sale: Sale, unit: number, quantity = 3, lineId = sale.lineId) {
         await admin('order-edits', { order_id: sale.orderId })
         await admin(`order-edits/${sale.orderId}/items/item/${lineId}`, { quantity, unit_price: unit })
@@ -595,10 +600,10 @@ medusaIntegrationTestRunner({
           const answer = await send('order.refund', payload), result = answer.results?.[0] ?? answer
           out.push(`${quoted.ok ? quoted.totalMinor : quoted.code + ':' + quoted.message} / ${result.status} ${result.refund?.totalMinor ?? result.error?.message} owes ${await owes(sale)}`)
         }
-        console.log(`MEASURE ${name} ${JSON.stringify(out)} PAID ${JSON.stringify(Object.values((await state(sale.orderId)).paid))}`)
+        rows.push(`MEASURE ${name} ${JSON.stringify(out)} PAID ${JSON.stringify(Object.values((await state(sale.orderId)).paid))}`)
       }
       const start = () => sell(0, 0, 1000, 3, 0, 0, 500)
-      it('row 1 and 2', async () => {
+      row('row 1 and 2', async () => {
         const sale = await start()
         await price(sale, 14); await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
         await look('1', sale, 1)
@@ -607,7 +612,7 @@ medusaIntegrationTestRunner({
         await payInAdmin(other.orderId, 7)
         await look('2', other, 3, 1400)
       })
-      it('row 3 and 4', async () => {
+      row('row 3 and 4', async () => {
         const sale = await start()
         await price(sale, 14)
         await look('3', sale, 1)
@@ -615,7 +620,7 @@ medusaIntegrationTestRunner({
         await price(other, 14); await payInAdmin(other.orderId, 12)
         await look('4', other, 3, 1400)
       })
-      it('row 5 and 6', async () => {
+      row('row 5 and 6', async () => {
         const sale = await start()
         await price(sale, 8)
         await look('5', sale, 3, 800)
@@ -623,7 +628,7 @@ medusaIntegrationTestRunner({
         await price(other, 14); await price(other, 10)
         await look('6', other, 3)
       })
-      it('row 7 and 8', async () => {
+      row('row 7 and 8', async () => {
         const sale = await start()
         await price(sale, 14); await price(sale, 1, 1, sale.lineB!)
         await look('7', sale, 1)
@@ -631,7 +636,7 @@ medusaIntegrationTestRunner({
         await price(other, 11); await returnInAdmin({ ...other, lineId: other.lineB! }, false)
         await look('8', other, 3, 1100)
       })
-      it('row 11, 13 and 14', async () => {
+      row('row 11, 13 and 14', async () => {
         const sale = await start()
         await price(sale, 14); await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
         await look('11', sale, 1, 100, { lines: [], adjustmentMinor: 100 })
@@ -641,13 +646,14 @@ medusaIntegrationTestRunner({
         await price(both, 14, 4); await returnInAdmin({ ...both, lineId: both.lineB! }, false)
         await look('14', both, 1)
       })
-      it('row 17', async () => {
+      row('row 17', async () => {
         const sale = await start()
         await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
         await ask(sale, 1, 0, 1000)
         await price(sale, 14)
         await look('17', sale, 2)
       })
+      it('zz figures', () => { throw new Error(rows.join('\n')) })
     })
 
     it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
