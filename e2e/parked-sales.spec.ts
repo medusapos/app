@@ -257,6 +257,33 @@ test('an edited unit price settles in Medusa at the till\'s total with no warnin
   expect(Math.round(orders[0].total * 100)).toBe(720);
 });
 
+// The store's price of E2E-1 is 2.00 net. Going back to a sale takes up the store's current prices, but not over a price typed on the till.
+test('a typed price stays when the cashier goes to another sale and back, and the store takes the order at it', async ({ page }) => {
+  const token = await adminToken();
+  const commands = captureCommands<Sale>(page);
+  await signIn(page);
+  await addE2E1(page);
+  const price = cartLine(page, 'E2E product 1').getByTestId('price-popover-trigger');
+  await price.click();
+  for (const key of ['3', 'decimal', '2', '0']) await page.getByTestId(`price-popover-keypad-key-${key}`).click();
+  await page.getByTestId('price-popover-done').click();
+  await expect(price).toHaveText('€3.20');
+  await page.getByTestId('new-sale-tab').click();
+  await expect(page.getByTestId('cart-empty')).toBeVisible();
+  await saleTabs(page).click();
+  await expect(price).toHaveText('€3.20');
+  await expect(page.getByTestId('cart-checkout')).toContainText('4.00');
+  const applied = appliedResponse(page);
+  expect(await sellBySku(page, [], 'exact')).toBe(4);
+  await applied;
+  await expectSalesSynced(page);
+  expect(commands).toHaveLength(1);
+  const { payload } = commands[0];
+  expect(payload.lines).toEqual([expect.objectContaining({ unitPriceMinor: 320, quantity: 1 })]);
+  const orders = (await ordersByClientId(token)).filter((order) => order.metadata.tally_client_id === payload.clientOrderId);
+  expect(orders.map((order) => Math.round(order.total * 100))).toEqual([400]);
+});
+
 // v2's Open orders (row 08.4): the count shows at the strip's start only once the tabs overflow it; it opens the list in
 // the cart's place, and a row switches to its sale. Adds E2E-1 to carts only (no stock moves) and completes no sale.
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {

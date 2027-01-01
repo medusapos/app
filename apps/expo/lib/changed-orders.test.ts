@@ -78,6 +78,13 @@ describe('changedOrders', () => {
     expect(answer).toEqual({ orders: rows.slice(0, 20), complete: false });
   });
 
+  it.each([['no total', undefined], ['a total that fits what was read', 20]])('e: a list that stops at 20 pages with %s is not whole', async (_, total) => {
+    const rows = Array.from({ length: 20 }, (_, i) => hit(String(i + 1)));
+    const { fetch, result } = read(...rows.map((row) => page([row], total, true)));
+    expect(await result).toEqual({ orders: rows, complete: false });
+    expect(fetch).toHaveBeenCalledTimes(20);
+  });
+
   it('f: takes one page with an odd total or a round missing any total as whole', async () => {
     expect(await read(page([hit('1')], 99)).result).toEqual({ orders: [hit('1')], complete: true });
     expect(await read(page([hit('1')], undefined, true), page([hit('2')], 3)).result)
