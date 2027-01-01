@@ -551,6 +551,16 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 543, { totalMinor: 543 })
       })
 
+      it('Q59: the till pays 5.44 and 5.43 when A is raised first and B comes back for it', async () => {
+        await tax(7)
+        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await edit(sale, 4)
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 544, { totalMinor: 544 })
+        expect(await owes(sale)).toBeCloseTo(0.0068, 6)
+        await ask(sale, 1, 0, 543, { totalMinor: 543 })
+      })
+
       it('Q69: the till pays 5.43 when half the sale was paid by card', async () => {
         const sale = await refundA(1087)
         await edit(sale, 4)
