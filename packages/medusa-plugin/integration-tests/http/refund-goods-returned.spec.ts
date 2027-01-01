@@ -479,6 +479,8 @@ medusaIntegrationTestRunner({
         expect(log).toHaveBeenCalledWith(expect.stringContaining(text))
       const printed = log.mock.calls.map(([text]) => text).join('\n')
       log.mockRestore()
+      if (reason?.reason === 'goods_returned' && goods === 'other')
+        expect(entry.needs_admin_reason.message).toBe(printed.split('This command moved no money and no stock. ')[1])
       return printed
     }
 
