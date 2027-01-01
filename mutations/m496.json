@@ -1,0 +1,60 @@
+{
+ "kind": "plugin",
+ "sha": "4991f5f986a04f412d8c9ad84c6cefee4d9d441f",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "testName": "2239",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "ow-newest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "const noted = new Set([...(r.notes ?? [])",
+   "replace": "const noted = new Set([...(r.notes ?? []).slice(0, 0)"
+  },
+  {
+   "name": "ow-receive",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": " Receive will return ${more} too, and pay nothing.`",
+   "replace": "`"
+  },
+  {
+   "name": "ow-gone",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": ": outside.find(other => other.id === id)) ?? [])",
+   "replace": ": outside.find(other => other.id === id)) ?? { ...r, id })"
+  },
+  {
+   "name": "ow-noprefix",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "kept.length > 1",
+   "replace": "kept.length > 9"
+  },
+  {
+   "name": "ow-prefix",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "kept.length > 1",
+   "replace": "kept.length > 0"
+  },
+  {
+   "name": "ow-list",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "goodsReturned(container, order, row, true)",
+   "replace": "goodsReturned(container, order, row)"
+  },
+  {
+   "name": "ow-part",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "const partial = kept.filter(",
+   "replace": "const partial = [r].filter("
+  },
+  {
+   "name": "ow-refund",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "n.refundId === row.id && n.goods === 'other'",
+   "replace": "n.goods === 'other'"
+  }
+ ]
+}
