@@ -843,11 +843,18 @@ medusaIntegrationTestRunner({
     async function undoneThenShipping() {
       const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
       expect(await balance(sale)).toBeCloseTo(10, 6)
+      await addShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      return sale
+    }
+    async function addShipping(sale: Sale) {
       await admin('order-edits', { order_id: sale.orderId })
       await admin(`order-edits/${sale.orderId}/shipping-method`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
       await admin(`order-edits/${sale.orderId}/confirm`)
-      expect(await balance(sale)).toBeCloseTo(5.24, 6)
-      return sale
+    }
+    async function payShipping(sale: Sale) {
+      const { payment_collection: { id } } = await admin('payment-collections', { order_id: sale.orderId, amount: 4.76 })
+      await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
     const atMost = `${unpaid}Until that is settled there, this order can pay back at most 5.24 besides returned goods.`
@@ -888,14 +895,52 @@ medusaIntegrationTestRunner({
     })
     it('V4 once the added shipping is paid in Medusa Admin, the undone money is paid without goods', async () => {
       const sale = await undoneThenShipping()
-      const { payment_collection: { id } } = await admin('payment-collections', { order_id: sale.orderId, amount: 4.76 })
-      await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
+      await payShipping(sale)
       expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1000 }, reader: [1000] })
       expect(await balance(sale)).toBeCloseTo(0, 6)
     })
     it('V5 with nothing added, the undone money is paid without goods', async () => {
       const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
       expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1000 }, reader: [1000] })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+    })
+    it("V6 a repayment that isn't in the order's balance yet takes its money off the limit", async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 0, 200)).toMatchObject({ answer: 'applied' })
+      const { refundId } = (await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at', 'desc').first()).medusa_refunds[0]
+      expect(await db()('order_transaction').where({ reference_id: refundId }).update({ deleted_at: db().fn.now() })).toBe(1)
+      await db()('order_summary').where({ order_id: sale.orderId }).update({ totals: db().raw(
+        `totals || '{"pending_difference": -5.24, "raw_pending_difference": {"value": "-5.24", "precision": 20}}'::jsonb`) })
+      await refusesExtra(sale, 0, 400, atMost.replace('5.24', '3.24'))
+    })
+    it("V7 a repayment that hasn't started takes its money off the limit", async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 0, 200)).toMatchObject({ answer: 'applied' })
+      const paid = await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at', 'desc').first()
+      await db()('tally_refund').insert({ ...paid, id: `tref_${randomUUID()}`, client_refund_id: randomUUID(), command_id: randomUUID(), status: 'needs_admin',
+        money_started_at: null, medusa_refund_id: null, lines: JSON.stringify(paid.lines), refunds: JSON.stringify(paid.refunds), by_method: JSON.stringify(paid.by_method),
+        medusa_refunds: JSON.stringify([{ ...paid.medusa_refunds[0], startedAt: null, refundId: null }]) })
+      await refusesExtra(sale, 0, 200, atMost.replace('5.24', '1.24'))
+    })
+    async function undoneBesideUncaptured() {
+      const sold = await sell(3, 1000, 500, 0, true, true, 1000)
+      const second = await db()('tally_terminal_payment').whereNot({ client_payment_id: sold.cardId }).orderBy('created_at', 'desc').first()
+      return undoneCard({ ...sold, cardId: second.client_payment_id }, { unitMinor: 1000 })
+    }
+    it("V8 the sale's own card payment that was never captured isn't taken for something unpaid", async () => {
+      const sale = await undoneBesideUncaptured()
+      expect(await balance(sale)).toBeCloseTo(10, 6)
+      await addShipping(sale)
+      await payShipping(sale)
+      expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 1000 }, reader: [1000] })
+    })
+    it("V9 a card payment that was never captured, once used up by the goods that came back, doesn't hide the unpaid shipping", async () => {
+      const sale = await undoneBesideUncaptured()
+      expect(await balance(sale)).toBeCloseTo(10, 6)
+      await addShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      await refusesExtra(sale, 0, 1000, atMost)
+      expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied', byMethod: { external: 524 } })
       expect(await balance(sale)).toBeCloseTo(0, 6)
     })
   },
