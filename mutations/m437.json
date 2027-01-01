@@ -1,0 +1,34 @@
+{
+ "kind": "app",
+ "sha": "6dfd1704550f125a1b85e28541f8cae868d644c0",
+ "tests": [
+  "apps/expo/tests/register-approval.test.tsx"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "rl-links",
+   "file": "apps/expo/components/register.tsx",
+   "find": "replacedOrderIds(sales, links)",
+   "replace": "replacedOrderIds(sales)"
+  },
+  {
+   "name": "rl-wait",
+   "file": "apps/expo/components/register.tsx",
+   "find": "if (!links) return [];\n    const replaced = replacedOrderIds(sales, links);",
+   "replace": "const replaced = replacedOrderIds(sales, links ?? []);"
+  },
+  {
+   "name": "rl-selector",
+   "file": "apps/expo/components/register.tsx",
+   "find": "{ selector: { syncStatus: 'rejected' } }).subscribe(setLinks)",
+   "replace": "{ selector: { syncStatus: 'rejected', sessionId } }).subscribe(setLinks)"
+  },
+  {
+   "name": "rl-reset",
+   "file": "apps/expo/components/register.tsx",
+   "find": "setLinks(null);\n    if (!orders || !sessionId) return;",
+   "replace": "if (!orders || !sessionId) return;"
+  }
+ ]
+}

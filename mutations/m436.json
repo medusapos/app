@@ -1,0 +1,54 @@
+{
+ "kind": "plugin",
+ "sha": "704e19b6986fc120bc2602a6721e74a31ce9d8fc",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "suite": "http",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "uh-call",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "if (message) return { ok: false, code: 'order_state', message, data: { reason: 'added_not_paid' } }",
+   "replace": "void message"
+  },
+  {
+   "name": "uh-total",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "extraAfterUndone({ rows: earlier, extraMinor, ",
+   "replace": "extraAfterUndone({ rows: earlier, extraMinor: price.totalMinor, "
+  },
+  {
+   "name": "uh-pending",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "pendingMinor: pending.reduce((sum, entry) => sum + entry.totalMinor, 0), unbooked",
+   "replace": "pendingMinor: 0, unbooked"
+  },
+  {
+   "name": "uh-unbooked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "unbookedMajor: await unbookedRefunds(trx, current.id) })\n      if (message)",
+   "replace": "unbookedMajor: 0 })\n      if (message)"
+  },
+  {
+   "name": "uh-uncaptured",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "addedLaterBalance: { owedMinor, uncapturedMinor }",
+   "replace": "addedLaterBalance: { owedMinor, uncapturedMinor: 0 }"
+  },
+  {
+   "name": "uh-shipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "((later.length || shippingLater) && { addedLaterBalance",
+   "replace": "(later.length && { addedLaterBalance"
+  },
+  {
+   "name": "uh-deduct",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "extra: extraMinorOf(row), undone",
+   "replace": "extra: Math.max(0, extraMinorOf(row)), undone"
+  }
+ ],
+ "testName": "V"
+}
