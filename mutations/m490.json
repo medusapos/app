@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "7cd4dee5a223b54592a4158d472acf9a47f020f5",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "price measured",
+ "perJob": 1,
+ "mutations": [
+  {
+   "name": "measure-only",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.lt(adjustedMinor, 1.5)",
+   "replace": "MathBN.lt(adjustedMinor, 2)"
+  }
+ ]
+}
