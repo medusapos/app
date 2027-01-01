@@ -1,0 +1,131 @@
+{
+ "kind": "plugin",
+ "sha": "d4a21d9da6af06b0f29da4e3cb35ed1389900db9",
+ "tests": [
+  "extra-after-undone.unit"
+ ],
+ "suite": "unit",
+ "perJob": 10,
+ "mutations": [
+  {
+   "name": "ud-minboth",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.min(MathBN.sub(outstanding, netOther), MathBN.sub(full, grossOther))",
+   "replace": "MathBN.sub(outstanding, netOther)"
+  },
+  {
+   "name": "ud-minfull",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.min(MathBN.sub(outstanding, netOther), MathBN.sub(full, grossOther))",
+   "replace": "MathBN.sub(full, grossOther)"
+  },
+  {
+   "name": "ud-refunds",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(grossOther, ...refunds)",
+   "replace": "grossOther"
+  },
+  {
+   "name": "ud-decimals",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(full, grossOther))), 10 ** decimals)",
+   "replace": "MathBN.sub(full, grossOther))), 100)"
+  },
+  {
+   "name": "ud-deduct",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "repaid: Math.max(0, Number(row.adjustment_minor))",
+   "replace": "repaid: Number(row.adjustment_minor)"
+  },
+  {
+   "name": "ud-notstarted",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "row.money_started_at?.getTime() ?? Infinity",
+   "replace": "row.money_started_at?.getTime() ?? 0"
+  },
+  {
+   "name": "ud-tie",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "|| a.undone - b.undone",
+   "replace": "|| b.undone - a.undone"
+  },
+  {
+   "name": "ud-order",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "a.at - b.at",
+   "replace": "b.at - a.at"
+  },
+  {
+   "name": "ud-floor",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "Math.max(0, due - repaid) + undone",
+   "replace": "due - repaid + undone"
+  },
+  {
+   "name": "ud-unpaidzero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "extraMinor <= 0 || MathBN.lt(unpaidMinor, 0.5)",
+   "replace": "extraMinor <= 0"
+  },
+  {
+   "name": "ud-unrepaidzero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "if (unrepaid < 0.5) return null",
+   "replace": ""
+  },
+  {
+   "name": "ud-tillrefund",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "!till.has(refund.id) && ",
+   "replace": ""
+  },
+  {
+   "name": "ud-beforefirst",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": " && new Date(refund.created_at).getTime() > first",
+   "replace": ""
+  },
+  {
+   "name": "ud-rowrefund",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "[row.medusa_refund_id, ...",
+   "replace": "[null, ..."
+  },
+  {
+   "name": "ud-pending",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "pendingMinor, MathBN.mult(unbookedMajor",
+   "replace": "0, MathBN.mult(unbookedMajor"
+  },
+  {
+   "name": "ud-unbooked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.mult(unbookedMajor, 10 ** decimals)",
+   "replace": "0"
+  },
+  {
+   "name": "ud-left",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.max(0, leftMinor, ",
+   "replace": "MathBN.max(0, "
+  },
+  {
+   "name": "ud-norepaid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(unrepaid, repaid, unpaidMinor)",
+   "replace": "MathBN.sub(unrepaid, unpaidMinor)"
+  },
+  {
+   "name": "ud-nounpaid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(unrepaid, repaid, unpaidMinor)",
+   "replace": "MathBN.sub(unrepaid, repaid)"
+  },
+  {
+   "name": "ud-halfcent",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(extraMinor, limit), 0.5)",
+   "replace": "MathBN.sub(extraMinor, limit), 0)"
+  }
+ ]
+}

@@ -1,0 +1,72 @@
+{
+ "kind": "plugin",
+ "sha": "d4a21d9da6af06b0f29da4e3cb35ed1389900db9",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "suite": "http",
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "uh-ownshipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const asked = extraMinor - payload.shippingMinor",
+   "replace": "const asked = extraMinor"
+  },
+  {
+   "name": "uh-otherrefunds",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "other.flatMap(part => (part.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)), decimals)",
+   "replace": "[], decimals)"
+  },
+  {
+   "name": "uh-othercaptures",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "other.flatMap(part => (part.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value))",
+   "replace": "[]"
+  },
+  {
+   "name": "uh-adminrepaid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "adminRepaid: live.filter(part => saleIds.has(part.id))",
+   "replace": "adminRepaid: live.filter(() => Math.random() > 2)"
+  },
+  {
+   "name": "uh-products",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "filter(item => item && later.includes(item.id)) as",
+   "replace": "filter(item => item && Math.random() > 2) as"
+  },
+  {
+   "name": "uh-shipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "methods.filter(method => addedMethods.some(row => row.shipping_method_id === method.id))",
+   "replace": "methods.filter(() => Math.random() > 2)"
+  },
+  {
+   "name": "uh-allshipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "methods.filter(method => addedMethods.some(row => row.shipping_method_id === method.id))",
+   "replace": "methods"
+  },
+  {
+   "name": "uh-allpayments",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "live.filter(part => !saleIds.has(part.id))",
+   "replace": "live"
+  },
+  {
+   "name": "uh-pending",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "pendingMinor: pending.reduce((sum, entry) => sum + entry.totalMinor, 0), unbooked",
+   "replace": "pendingMinor: 0, unbooked"
+  },
+  {
+   "name": "uh-unbooked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "unbookedMajor: await unbookedRefunds(trx, current.id)",
+   "replace": "unbookedMajor: 0"
+  }
+ ],
+ "testName": "V"
+}
