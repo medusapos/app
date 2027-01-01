@@ -648,7 +648,7 @@ medusaIntegrationTestRunner({
         await payInAdmin(sale.orderId, 7)
         expect(await owes(sale)).toBeCloseTo(0, 6)
         await oneByOne(sale, [1400, 1400], { [sale.own]: 29 })
-        await ask(sale, 1, 0, overMoney, { totalMinor: 1400 })
+        await ask(sale, 1, 0, overMoney, { totalMinor: 1400 }, "The refund total differs from the store's.")
       })
 
       it('Q73: A went from 10.00 to 14.00 and nothing came back, so the till asks for an admin check, also once it is paid', async () => {
