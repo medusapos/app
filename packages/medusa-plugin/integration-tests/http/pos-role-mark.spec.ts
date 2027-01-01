@@ -380,7 +380,7 @@ medusaIntegrationTestRunner({
           await rbac().softDeleteRbacRoles([cashier.id])
           await rbac().updateRbacRoles({ id: manager.id, metadata: { [MARK]: 'cashier' } })
           const message = await expectStopped([manager.id])
-          expect(message).toBe(`tally_pos roles: "POS manager" (${manager.id}) has the POS manager name and the POS cashier mark. Nothing was changed. Don't move anyone to another role. If the people who have it are managers, an owner must take the mark off with POST /admin/rbac/roles/${manager.id} and {"metadata":{"tally_pos_role":""}}. If they are cashiers, give the role another name. Then run the script again.`)
+          expect(message).toBe(`tally_pos roles: "POS manager" (${manager.id}) has the POS manager name and the POS cashier mark. Nothing was changed. Don't move anyone to another role. If the people who have it are managers, an owner must take the mark off with POST /admin/rbac/roles/${manager.id} and {"metadata":{"tally_pos_role":""}}. If they are cashiers, give the role another name. The script takes no permissions away. Then run the script again.`)
           expect((await send('POST', `/admin/rbac/roles/${manager.id}`, { name: 'Kasse' }, admin)).status).toBe(200)
           process.exitCode = undefined
           await script()
@@ -397,7 +397,7 @@ medusaIntegrationTestRunner({
           await rbac().softDeleteRbacRoles([manager.id])
           await rbac().updateRbacRoles({ id: cashier.id, metadata: { [MARK]: 'manager' } })
           const message = await expectStopped([cashier.id])
-          expect(message).toBe(`tally_pos roles: "POS cashier" (${cashier.id}) has the POS cashier name and the POS manager mark. Nothing was changed. Don't move anyone to another role. If the people who have it are cashiers, an owner must take the mark off with POST /admin/rbac/roles/${cashier.id} and {"metadata":{"tally_pos_role":""}}. If they are managers, give the role another name. Then run the script again.`)
+          expect(message).toBe(`tally_pos roles: "POS cashier" (${cashier.id}) has the POS cashier name and the POS manager mark. Nothing was changed. Don't move anyone to another role. If the people who have it are cashiers, an owner must take the mark off with POST /admin/rbac/roles/${cashier.id} and {"metadata":{"tally_pos_role":""}}. If they are managers, give the role another name. The script takes no permissions away. Then run the script again.`)
         })
       })
 
