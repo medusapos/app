@@ -1,4 +1,4 @@
-import { splitRefund, type SplitEntry, type TillTender } from '../split'
+import { givenBack, splitRefund, type SplitEntry, type TillTender } from '../split'
 
 const cardAndCash = [{ id: 'pay-card', method: 'card', amountMinor: 3000 }, { method: 'cash', amountMinor: 2000 }]
 
@@ -116,5 +116,39 @@ describe('splitRefund with what the payment outside the reader has left (#2244)'
       for (const entry of refunds) expect(entry.totalMinor).toBeLessThanOrEqual(capOf(entry) ?? otherLeftMinor)
       expect(refunds.every(entry => entry.totalMinor > 0)).toBe(true)
     }
+  })
+})
+
+describe('the split after a card refund failed and was undone (#2278)', () => {
+  type Part = [id: string, minor: number, undone?: 'undone']
+  const reader = (amountMinor: number, capMinor = amountMinor, id = 'R') => ({ id, method: 'external', amountMinor, capMinor })
+  const typed = { id: 'T', method: 'external', amountMinor: 106 }, drawer = (amountMinor = 600) => ({ id: 'C', method: 'cash', amountMinor })
+  const entries = (parts: Part[]) => parts.map(([id, totalMinor]) => ({ paymentId: id === 'cash' ? 'o:cash' : id, method: ['cash', 'C'].includes(id) ? 'cash' : 'external', totalMinor }))
+  const payments = ['R', 'A', 'B'].map(id => ({ id: `medusa-${id}`, providerId: 'pp_tally-terminal', amountMinor: 0, capturedMinor: 0, refundedMinor: 0, terminalClientPaymentId: id }))
+  const refund = (...parts: Part[]) => ({ refunds: entries(parts), medusa_refunds: parts.map(([id, totalMinor, undone]) => ({
+    paymentId: ['R', 'A', 'B'].includes(id) ? `medusa-${id}` : 'medusa-own', totalMinor, startedAt: 'then', refundId: 'refund', ...(undone && { failedAt: 'later' }) })) })
+  const half = [reader(600), drawer()], two = [reader(500, 500, 'A'), reader(500, 500, 'B')]
+
+  // A reader's cap is what its Medusa payment holds: an undone refund is back in it, a good one and a planned one are not.
+  it.each<[string, TillTender[], ReturnType<typeof refund>[], number, number, Part[]]>([
+    ['1: the reader covers it', [reader(1525), typed], [refund(['R', 1333, 'undone'])], 1010, 106, [['R', 1010]]],
+    ['2: the reader gives all it has, the drawer the rest', half, [refund(['R', 400, 'undone'])], 800, 600, [['R', 600], ['C', 200]]],
+    ['3: the same with more from the drawer', half, [refund(['R', 400, 'undone'])], 1000, 600, [['R', 600], ['C', 400]]],
+    ['4: a refund that stands is still counted', [reader(600, 200), drawer()], [refund(['R', 400])], 800, 600, [['R', 200], ['C', 600]]],
+    ['5: one undone, then one that stands', [reader(600, 200), drawer()], [refund(['R', 400, 'undone']), refund(['R', 400])], 400, 600, [['R', 200], ['C', 200]]],
+    ['6: only the card part of a refund was undone', half, [refund(['R', 600, 'undone'], ['C', 200])], 1000, 400, [['R', 600], ['C', 400]]],
+    ['6b: the typed card part of that refund still counts', [reader(600), { ...typed, amountMinor: 300 }, drawer(300)], [refund(['R', 600, 'undone'], ['T', 200])], 1000, 400, [['R', 600], ['T', 100], ['C', 300]]],
+    ['7: two readers', two, [refund(['A', 500, 'undone'])], 700, 0, [['A', 500], ['B', 200]]],
+    ['7b: two readers in one refund, one part undone', [two[0], reader(500, 200, 'B')], [refund(['A', 500, 'undone'], ['B', 300])], 700, 0, [['A', 500], ['B', 200]]],
+    ['8: another refund is planned on the reader', [reader(600, 300), drawer()], [refund(['R', 400, 'undone']), refund(['R', 300])], 500, 600, [['R', 300], ['C', 200]]],
+    ['9: a part was refunded in Medusa Admin', [reader(600, 300), drawer()], [refund(['R', 400, 'undone'])], 600, 600, [['R', 300], ['C', 300]]],
+    ['12: everything that is left, before its rounding', [reader(600), drawer(601)], [refund(['R', 400, 'undone'])], 1201, 601, [['R', 600], ['C', 601]]],
+  ])('%s', (_name, tenders, earlier, totalMinor, otherLeftMinor, expected) => {
+    expect(splitRefund({ orderId: 'o', tenders, earlier: givenBack(earlier, payments), totalMinor, destination: 'original_method', otherLeftMinor }).refunds).toEqual(entries(expected))
+  })
+
+  it('only the undone card part itself stops counting', () => {
+    const rows = [refund(['A', 500, 'undone'], ['B', 300], ['T', 50], ['C', 20]), refund(['A', 100])]
+    expect(givenBack(rows, payments)).toEqual(entries([['B', 300], ['T', 50], ['C', 20], ['A', 100]]))
   })
 })

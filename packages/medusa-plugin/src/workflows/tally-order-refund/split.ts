@@ -1,6 +1,14 @@
+import type { MoneyEntry, RefundPayment } from './money-plan'
+
 /** A till tender as order.create stores it in order.metadata.tally_payments (tally-order-create/plan.ts). */
 export interface TillTender { id?: unknown; method: string; amountMinor: number; tenderedMinor?: number; changeMinor?: number; capMinor?: number }
 export interface SplitEntry { paymentId: string; method: string; totalMinor: number }
+
+/** What earlier refunds gave back per tender. A reader refund that failed and was undone gave nothing: the reader's payment has that money again (#2278). */
+export const givenBack = (rows: { refunds: SplitEntry[]; medusa_refunds: MoneyEntry[] }[], payments: RefundPayment[]): SplitEntry[] => rows.flatMap(row => {
+  const undone = row.medusa_refunds.filter(part => part.failedAt).map(part => part.paymentId)
+  return row.refunds.filter(entry => !payments.some(payment => payment.terminalClientPaymentId === entry.paymentId && undone.includes(payment.id)))
+})
 
 /**
  * Splits a refund over the sale's tenders (ADR 0026 decision 4). A tender can give back its amountMinor less what
