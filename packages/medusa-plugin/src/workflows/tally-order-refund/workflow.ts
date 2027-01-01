@@ -74,11 +74,22 @@ export const receiptsSql = `(select coalesce(jsonb_agg(jsonb_build_object('units
  * with it and leaves their units counted, so those count here too; an item deleted from a live return does not.
  */
 export async function unitsBack(db: Knex, returnId: string, lines: { orderLineId: string; quantity: number }[]) {
+  const { back, total } = await returnUnits(db, returnId, lines)
+  return { back, total }
+}
+async function returnUnits(db: Knex, returnId: string, lines: { orderLineId: string; quantity: number }[]) {
   const items: { item_id: string; units: string }[] = await db('return_item as i').join('return as r', 'r.id', 'i.return_id').where('r.id', returnId)
     .where(item => item.whereNull('i.deleted_at').orWhereNotNull('r.deleted_at')).groupBy('i.return_id', 'i.item_id')
     .select('i.item_id', db.raw(`${receivedUnitsSql} as units`))
   return { total: lines.reduce((sum, line) => sum + line.quantity, 0),
+    hasReceipts: items.some(item => Number(item.units) > 0),
     back: lines.reduce((sum, line) => sum + Math.min(line.quantity, Math.max(0, Number(items.find(item => item.item_id === line.orderLineId)?.units ?? 0))), 0) }
+}
+
+export async function ownReturnFacts(db: Knex, row: import('./execute').RefundRow) {
+  const own: { id: string; deleted_at: Date | null; canceled_at: Date | null; status: string }[] = await db('return').where({ order_id: row.order_id })
+    .where(found => found.where({ id: row.return_id }).orWhereRaw("metadata->>'tally_refund_id' = ?", [row.id]))
+  return Promise.all(own.map(async r => ({ ...r, live: !r.deleted_at && !r.canceled_at && r.status !== 'canceled', ...await returnUnits(db, r.id, row.lines) })))
 }
 
 /**
