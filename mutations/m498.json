@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "3922317946fb2e05c21606b81d29d8aacf05e75e",
+ "suite": "http",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "testName": "before undo measured",
+ "perJob": 1,
+ "mutations": [
+  {
+   "name": "measure-only",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.lt(adjustedMinor, 1.5)",
+   "replace": "MathBN.lt(adjustedMinor, 2)"
+  }
+ ]
+}
