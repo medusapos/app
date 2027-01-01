@@ -124,12 +124,22 @@ function useUnsentSaleCount(sessionId: string | undefined): number {
 
 /**
  * The session's sales the store refused, read from the till's pos_orders: TallyUI's drawer rule (`replacedOrderIds` over
- * the session's sales), so a sale a successor replaced is left out, and the rest still count their cash in the drawer.
+ * the session's sales, linked by the refused orders of every session), so a sale a successor replaced is left out, also
+ * through a copy refused in another session, and the rest still count their cash in the drawer. Empty until both are read.
  */
 function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
+  const { orders } = useOutboxContext();
   const sales = useSessionSales(sessionId);
+  const [links, setLinks] = useState<PosOrder[] | null>(null);
+  useEffect(() => {
+    setLinks(null);
+    if (!orders || !sessionId) return;
+    const subscription = watchFresh(orders, { selector: { syncStatus: 'rejected' } }).subscribe(setLinks);
+    return () => subscription.unsubscribe();
+  }, [orders, sessionId]);
   return useMemo(() => {
-    const replaced = replacedOrderIds(sales);
+    if (!links) return [];
+    const replaced = replacedOrderIds(sales, links);
     return sales.filter((order) => order.syncStatus === 'rejected' && !replaced.has(order.id)).map((order) => ({
       id: order.id, reference: orderReference(order), code: order.error?.code ?? 'no code',
       // The cash this till took; a payment already on the store (storePaymentId) never reached this drawer.
@@ -137,7 +147,7 @@ function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
         .filter((payment) => payment.method === 'cash' && payment.storePaymentId === undefined)
         .reduce((total, payment) => total + payment.amountMinor, 0) }) ?? '',
     }));
-  }, [sales]);
+  }, [sales, links]);
 }
 
 /**
