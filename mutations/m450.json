@@ -1,0 +1,23 @@
+{
+  "kind": "plugin",
+  "sha": "bf1e4ef5b0be514e52751b3049c9d1bb5ae3330a",
+  "tests": [
+    "refund-added-shipping"
+  ],
+  "suite": "http",
+  "perJob": 4,
+  "mutations": [
+    {
+      "name": "rh-first",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "row.version === 1 && order.items",
+      "replace": "order.items"
+    },
+    {
+      "name": "rh-sameitem",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+      "find": "item?.id === row.item_id && MathBN",
+      "replace": "item && MathBN"
+    }
+  ]
+}

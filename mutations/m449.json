@@ -1,0 +1,17 @@
+{
+  "kind": "plugin",
+  "sha": "bf1e4ef5b0be514e52751b3049c9d1bb5ae3330a",
+  "tests": [
+    "price.unit"
+  ],
+  "suite": "unit",
+  "perJob": 10,
+  "mutations": [
+    {
+      "name": "rq-driftshipping",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+      "find": "(unpaid.product || unpaid.shipping) && price",
+      "replace": "unpaid.product && price"
+    }
+  ]
+}
