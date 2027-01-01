@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- **A second failed card refund of the same amount on one payment is flagged too**, also when the 15-minute check didn't run between the two. Before, without a check in between, it was taken for the first one, which had already been undone, and the second could not be undone (#2289).
 - When a stopped refund's own return already received some of its units, the advice now says to leave the refund parked. Before, it said to run `end`, which refuses such a refund. When the advice is to leave a refund parked because some units did not come back, it now also says to check that the customer was not already paid (#2239).
 - The advice for a stopped refund also says to return the units that are part of a fulfillment that still stands when a fulfillment was cancelled and an exchange or a claim is listed, or too few units are left on the order. Before, it only said to settle the rest, and nothing said to return them. A return of the refund's own that already received units now counts as holding them (#2239).
 - The advice for a stopped refund no longer reads as "pay the whole refund" when only some of its units came back, and, when a fulfillment was cancelled too, says to receive a return that is only requested only if all its units are part of another fulfillment that still stands (#2211, #2212).
