@@ -40,6 +40,12 @@ describe('refundNoteToAppend', () => {
   it('notes the same mismatch again after the latest entry was resolved', () => {
     expect(refundNoteToAppend([resolved], mismatch, at)).toEqual({ ...mismatch, at })
   })
+  it('notes other figures after the latest entry was resolved', () => {
+    expect(refundNoteToAppend([resolved], { ...mismatch, medusaMinor: mismatch.medusaMinor + 400 }, at)).toEqual({ ...mismatch, medusaMinor: mismatch.medusaMinor + 400, at })
+  })
+  it('notes the same mismatch after a resolved one while another payment has an open entry', () => {
+    expect(refundNoteToAppend([resolved, { ...flagged, paymentId: 'pay_2' }], mismatch, at)).toEqual({ ...mismatch, at })
+  })
   it('settles a resolved mismatch', () => {
     expect(refundNoteToAppend([resolved], match, at)).toEqual({ ...match, at })
   })
