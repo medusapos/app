@@ -109,6 +109,17 @@ async function postApproval(fetchWith: typeof fetch, baseUrl: string, route: str
   return answer;
 }
 
+// A request's signal: the approval's, or one that follows both it and the request's own. By hand, as `limitFetch`.
+function eitherSignal(approval: AbortSignal, own?: AbortSignal | null): AbortSignal {
+  if (!own) return approval;
+  const controller = new AbortController();
+  const onApproval = () => controller.abort(approval.reason);
+  const onOwn = () => { approval.removeEventListener('abort', onApproval); controller.abort(own.reason); };
+  if (approval.aborted) onApproval(); else approval.addEventListener('abort', onApproval, { once: true });
+  if (own.aborted) onOwn(); else own.addEventListener('abort', onOwn, { once: true });
+  return controller.signal;
+}
+
 // Both approvals' abort, timeout and Cancel, as `requestApproval` describes them.
 async function settleApproval<T>(run: (fetchWith: typeof fetch) => Promise<T>, { signal, fetchImpl = globalThis.fetch,
   timeoutMs = APPROVAL_TIMEOUT_MS }: ApprovalOptions): Promise<T> {
@@ -124,7 +135,7 @@ async function settleApproval<T>(run: (fetchWith: typeof fetch) => Promise<T>, {
     if (controller.signal.aborted) stop(); else controller.signal.addEventListener('abort', stop, { once: true });
   });
   aborted.catch(() => {}); // Settled by the race below, or not at all once the request has won it.
-  const fetchWith = ((input, init) => fetchImpl(input, { ...init, signal: controller.signal })) as typeof fetch;
+  const fetchWith = ((input, init) => fetchImpl(input, { ...init, signal: eitherSignal(controller.signal, init?.signal) })) as typeof fetch;
   try {
     return await Promise.race([run(fetchWith), aborted]);
   } catch (error) {

@@ -86,6 +86,62 @@ describe('requestApproval', () => {
     expect(await result).toMatchObject({ code: 'cancelled' });
     expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
+
+  // The sign-in's two short reads, each with its own 3-second signal. The connector's own read of /info comes first.
+  const reads = [["whether this login may use the POS", '/tally/v1/info', 2], ["the cashier's name", '/admin/users/me', 1]] as const;
+  /** The store, where the nth request to `path` never answers: only its signal ends it. */
+  const hungRead = (path: string, nth: number) => {
+    const store = medusa({ user: { id: 'user_mgr', first_name: 'Mia' } });
+    const signals: AbortSignal[] = [];
+    let seen = 0;
+    const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(url)).pathname !== path || ++seen !== nth) return store(url, init);
+      const signal = init!.signal!;
+      signals.push(signal);
+      return new Promise<Response>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+    });
+    return { fetch, signals };
+  };
+
+  it.each(reads)('ends the read of %s at its own 3 seconds and goes on', async (_read, path, nth) => {
+    vi.useFakeTimers();
+    try {
+      const { fetch, signals } = hungRead(path, nth);
+      const result = request('mia@store.test', 'pw', fetch);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signals[0].aborted).toBe(true);
+      await expect(result).resolves.toEqual({ approvedBy: 'user_mgr', approvedByName: 'Mia' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(reads)('a Cancel during the read of %s ends it and rejects as cancelled', async (_read, path, nth) => {
+    const { fetch, signals } = hungRead(path, nth);
+    const controller = new AbortController();
+    const result = request('mia@store.test', 'pw', fetch, { signal: controller.signal }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0].aborted).toBe(false);
+    controller.abort();
+    expect(signals[0].aborted).toBe(true);
+    expect(await result).toMatchObject({ code: 'cancelled' });
+  });
+
+  it('a request that starts after its own signal or the approval has ended is aborted at once', async () => {
+    const cancelled = medusa({});
+    await expect(request('mia@store.test', 'pw', cancelled, { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(cancelled.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    vi.useFakeTimers();
+    try {
+      // The sign-in gives up after 15 seconds; its answer at 16 still makes the connector read /info with the ended signal.
+      const late = medusa({}, () => new Promise((resolve) => { setTimeout(() => resolve(json({ token: 'late' })), 16_000); }));
+      const result = request('mia@store.test', 'pw', late, { timeoutMs: 20_000 }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(await result).toMatchObject({ code: 'failed' });
+      expect(late.mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.signal?.aborted]))
+        .toEqual([['/auth/user/emailpass', true], ['/tally/v1/info', true]]);
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe('requestStoreApproval', () => {
