@@ -19,7 +19,7 @@ import { refundPayloadErrors } from './payload-shape'
 import { extraAfterUndone, unpaidMinor } from './extra-after-undone'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
 import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
-import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
+import { medusaSumMinor, priceRefund, refundMoneyMinor, refundRoundingMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { givenBack, splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
@@ -154,13 +154,21 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const addedMethods = versions.filter(row => row.first > 1 && !row.ofReturn && !row.swapped)
   const shippingLater = !!tillId && addedMethods.length > 0
   const owedMinor = later.length || shippingLater || raised ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
+  const lines = (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => ({
+    id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
+    fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...asSoldSplit(item as unknown as SoldItem, decimals),
+  }))
+  // Rounding up earlier goods refunds can leave a small balance even when every addition is paid.
+  const earlier = MathBN.gte(owedMinor, 0.5) ? await knex('tally_refund').where({ order_id: order.id })
+    .whereIn('status', COUNTED_REFUND_STATUSES).select('lines') : []
+  const adjustedMinor = earlier.length ? MathBN.sub(owedMinor, refundRoundingMinor(earlier, lines, decimals)) : owedMinor
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
-  const addedLater = MathBN.gte(owedMinor, 0.5) ? [] : later
+  const addedLater = MathBN.gte(adjustedMinor, 0.5) ? [] : later
   // The sale's own card money that was never captured is owed for the sale, not for what was added.
   const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
     - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
-  const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
+  const addedUnpaid = MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
   let addedLaterBalance: RefundOrder['addedLaterBalance']
   if (later.length || shippingLater) {
     const saleIds = new Set(salePayments.map(part => part.id))
@@ -185,13 +193,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       const id = tender.clientPaymentId ?? tender.id, card = payments.find(candidate => candidate.terminalClientPaymentId && candidate.terminalClientPaymentId === id)
       return { ...tender, id, ...(card ? { capMinor: card.capturedMinor - card.refundedMinor } : {}) } as TillTender
     }),
-    lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => {
-      const sold = asSoldSplit(item as unknown as SoldItem, decimals)
-      return { id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
-        fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
-        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals),
-        ...(addedLater.includes(item.id) && { addedLater: true }) }
-    }),
+    lines: lines.map(line => ({ ...line, grossMajor: line.grossMajor ?? minorToMajor(line.netMinor + line.taxMinor, decimals),
+      ...(addedLater.includes(line.id) && { addedLater: true }) })),
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),

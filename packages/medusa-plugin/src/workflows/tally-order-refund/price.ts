@@ -1,3 +1,4 @@
+import { MathBN } from '@medusajs/framework/utils'
 import type { OrderRefundPayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
 
 /** A decimal as digits × 10^-scale, exactly: @tallyui/connector-medusa 4.1.0 decimal() (dist/index.js:991), also for raw strings. */
@@ -104,6 +105,21 @@ export interface PriceRefundInput {
   /** The payment less Medusa's refunds and earlier refunds not yet sent; null when the order has no payment. */
   refundableMoneyMinor: number | null
   request: Pick<OrderRefundPayload, 'lines' | 'shippingMinor' | 'adjustmentMinor' | 'totalMinor'>
+}
+
+export function refundRoundingMinor(earlier: { lines: PricedLine[] }[], lines: Pick<RefundableLine, 'id' | 'quantity' | 'grossMajor'>[],
+  decimals: number): ReturnType<typeof MathBN.max> {
+  const entries = earlier.flatMap(row => row.lines)
+  let total = MathBN.convert(0)
+  for (const { id, quantity, grossMajor } of lines) {
+    if (grossMajor === undefined || quantity === 0) continue
+    const taken = entries.filter(entry => entry.orderLineId === id)
+    const paid = MathBN.sum(...taken.flatMap(entry => [entry.netMinor, entry.taxMinor]))
+    const units = MathBN.sum(...taken.map(entry => entry.quantity))
+    const exact = MathBN.div(MathBN.mult(MathBN.mult(grossMajor, 10 ** decimals), units), quantity)
+    total = MathBN.add(total, MathBN.max(-2, MathBN.min(2, MathBN.sub(paid, exact))))
+  }
+  return MathBN.max(0, total)
 }
 
 /** Counts earlier and requested quantities to identify the refund that takes the last units. */
