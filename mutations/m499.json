@@ -1,0 +1,71 @@
+{
+ "kind": "app",
+ "sha": "e4ce6782594ac70f746dda7b100c79721cb2c1f9",
+ "tests": [
+  "apps/expo/tests/plugin-contract.test.ts",
+  "apps/expo/lib/session.test.ts"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "pc-noabort",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": "controller.abort(); resolve(undefined);",
+   "replace": "resolve(undefined);"
+  },
+  {
+   "name": "pc-nosignal",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": ", signal: controller.signal }),",
+   "replace": "}),"
+  },
+  {
+   "name": "pc-early",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": "setTimeout(() => { controller.abort(); resolve(undefined); }, timeoutMs)",
+   "replace": "setTimeout(() => { controller.abort(); resolve(undefined); }, timeoutMs - 1)"
+  },
+  {
+   "name": "pr-noabort",
+   "file": "apps/expo/lib/session.ts",
+   "find": "probeController.abort(); resolve(null);",
+   "replace": "resolve(null);"
+  },
+  {
+   "name": "pr-nosignal",
+   "file": "apps/expo/lib/session.ts",
+   "find": ", signal: probeController.signal })",
+   "replace": "})"
+  },
+  {
+   "name": "pf-noabort",
+   "file": "apps/expo/lib/session.ts",
+   "find": "profileController.abort(); resolve(null);",
+   "replace": "resolve(null);"
+  },
+  {
+   "name": "pf-nosignal",
+   "file": "apps/expo/lib/session.ts",
+   "find": ", signal: profileController.signal,",
+   "replace": ","
+  },
+  {
+   "name": "pc-noclear",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": "await Promise.race([response.json(), timeout]);\n  } catch {\n    return undefined;\n  } finally { clearTimeout(timer);",
+   "replace": "await Promise.race([response.json(), timeout]);\n  } catch {\n    return undefined;\n  } finally { "
+  },
+  {
+   "name": "pr-noclear",
+   "file": "apps/expo/lib/session.ts",
+   "find": "clearTimeout(probeTimer);",
+   "replace": ""
+  },
+  {
+   "name": "pf-noclear",
+   "file": "apps/expo/lib/session.ts",
+   "find": "finally { clearTimeout(timer); }\n  return session;",
+   "replace": "finally { }\n  return session;"
+  }
+ ]
+}
