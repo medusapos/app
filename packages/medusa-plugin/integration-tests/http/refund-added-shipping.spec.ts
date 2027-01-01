@@ -561,16 +561,18 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 543, { totalMinor: 543 })
       })
 
-      // The goods sold are the order's first version: the later versions already have four A. No credit line is written here, so the check of the goods runs.
-      it('Q85: the till pays 5.43 when A was raised before B came back and A and C were refunded together', async () => {
+      // The goods sold are the order's first version: here version 4 already has three A. D keeps the order in credit, so the refund writes no credit line.
+      it('Q85: the till pays 5.43 when A was raised before anything came back', async () => {
         await tax(7)
-        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7, [data.variantC])
-        await edit(sale, 4)
-        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
-        expect(await owes(sale)).toBeCloseTo(-0.002, 6)
+        const sale = await sell(0, 0, 508, 2, 0, 0, 508, true, 7, [data.variantC, data.variantD])
+        await edit(sale, 3)
         const { items } = await read(sale.orderId)
-        const lines = items.filter((item: Row) => item.id !== sale.lineB).map((item: Row) => ({ orderLineId: item.id, quantity: 1, restock: true }))
+        const line = (variant: string) => items.find((item: Row) => item.variant_id === variant).id
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await returnInAdmin({ ...sale, lineId: line(data.variantD) }, false)
+        const lines = [sale.lineId, line(data.variantC)].map(orderLineId => ({ orderLineId, quantity: 1, restock: true }))
         await ask(sale, 2, 0, 1088, { lines, totalMinor: 1088 })
+        await edit(sale, 4)
         expect(await creditLines(sale)).toBe(0)
         expect(await owes(sale)).toBeCloseTo(0.0068, 6)
         await ask(sale, 1, 0, 543, { totalMinor: 543 })
