@@ -578,6 +578,37 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 543, { totalMinor: 543 })
       })
 
+      it('Q86: measure', async () => {
+        const out: string[] = []
+        const look = async (sale: Sale, units: number, total: number, label: string) => {
+          const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+            lines: [{ orderLineId: sale.lineId, quantity: units, restock: true }], totalMinor: total, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt }
+          const quoted = (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })).data
+          const answer = await send('order.refund', payload, 1, randomUUID()), result = answer.results?.[0] ?? answer
+          out.push(`${label} owes ${await owes(sale)} QUOTE ${JSON.stringify(quoted).slice(0, 260)} COMMAND ${result.status} ${JSON.stringify(result.error ?? null).slice(0, 260)}`)
+        }
+        try {
+          for (const [amount, units] of [[3, 1], [3, 3], [0.5, 1]] as const) {
+            await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 50)
+            const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+            const payment = (await state(sale.orderId)).paid
+            await admin(`payments/${Object.keys(payment)[0] ?? sale.own}/refund`, { amount })
+            await look(sale, units, units * 1000, `GIVEN ${amount} x${units}`)
+          }
+          for (const step of [1, 2]) {
+            await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryC, data.berlinId, 50)
+            const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+            await admin('order-edits', { order_id: sale.orderId })
+            await admin(`order-edits/${sale.orderId}/items`, { items: [{ variant_id: data.variantC, quantity: 3 - step, unit_price: 5 }] })
+            await admin(`order-edits/${sale.orderId}/confirm`)
+            const { items } = await read(sale.orderId)
+            if (step === 2) await edit({ ...sale, lineId: items.find((item: Row) => item.variant_id === data.variantC).id }, 2)
+            await look(sale, 1, 1000, `ADDED in ${step}`)
+          }
+        } catch (error) { out.push('STOPPED ' + String(error).slice(0, 400)) }
+        throw new Error('MEAS ' + out.join(' ; ').replace(/\n/g, ' '))
+      })
+
       it('Q69: the till pays 5.43 when half the sale was paid by card', async () => {
         const sale = await refundA(1087)
         await edit(sale, 4)
