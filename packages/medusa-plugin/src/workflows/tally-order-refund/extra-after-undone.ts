@@ -1,52 +1,51 @@
 import type { BigNumberInput } from '@medusajs/framework/types'
 import { MathBN } from '@medusajs/framework/utils'
 import { minorToMajor } from '../tally-order-create/money'
-import type { RefundRow } from './execute'
+import { asSoldSplit, type SoldItem } from './as-sold'
+import type { RefundOrder, RefundRow } from './execute'
 
-type Row = Pick<RefundRow, 'lines' | 'total_minor' | 'money_started_at' | 'medusa_refunds'>
+type Row = Pick<RefundRow, 'adjustment_minor' | 'money_started_at' | 'medusa_refunds' | 'medusa_refund_id'>
 
-/** What a refund's returned goods are worth. */
-const goodsMinor = (row: Row) => (row.lines ?? []).reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
-/** What a refund paid besides its returned goods. Below zero with a deduction: the order still owes the customer that much. */
-const extraMinorOf = (row: Row) => Number(row.total_minor) - goodsMinor(row)
-
-/** What the order should owe the customer when nothing was added later, below zero when the customer owes: the sale's card money never
- * captured, then every refund and every undoing in the order they happened (at the same instant the refund first, one not started last). */
-function expectedMinor(rows: Row[], uncapturedMinor: number): number {
-  return rows.flatMap(row => [
-    { at: row.money_started_at?.getTime() ?? Infinity, goods: goodsMinor(row), extra: extraMinorOf(row), undone: 0 },
-    ...(row.medusa_refunds ?? []).filter(part => part.failedAt).map(part => ({ at: Date.parse(part.failedAt!), goods: 0, extra: 0, undone: part.totalMinor })),
-  ]).sort((a, b) => a.at - b.at || a.undone - b.undone)
-    // Returned goods first pay off what the customer owes. An extra amount lowers what the order owes them, and never makes them owe.
-    // A deduction raises what the order owes them, after paying off what they owe.
-    .reduce((owed, { goods, extra, undone }) => (owed >= extra ? owed - extra : Math.min(0, owed + goods)) + undone, -uncapturedMinor)
+/** Count only what is unpaid both on the additions that remain and on everything added before any refunds. */
+export function unpaidMinor(items: SoldItem[], shipping: string[], captures: string[], refunds: string[], decimals: number) {
+  const outstanding = MathBN.sum(...shipping, ...items.map(item => item.raw_total.value))
+  const full = MathBN.sum(...shipping, ...items.map(item => {
+    const sold = asSoldSplit(item, decimals)
+    return sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals)
+  }))
+  const grossOther = MathBN.sum(...captures), netOther = MathBN.sub(grossOther, ...refunds)
+  return MathBN.mult(MathBN.max(0, MathBN.min(MathBN.sub(outstanding, netOther), MathBN.sub(full, grossOther))), 10 ** decimals)
 }
 
-/** Why an extra amount (money besides returned goods) is refused on a till sale with an undone refund and something added later, or
- * null when it may be paid. An undone refund leaves its money owed to the customer. What was added later takes its own price off that
- * until it is paid, so while it isn't, an extra amount stays within what the order still owes the customer. */
-export function extraAfterUndone({ rows, extraMinor, owedMinor, pendingMinor, unbookedMajor, uncapturedMinor, decimals }: {
+/** What is still due from undone refunds. Goodwill cannot repay money undone later, even at the same instant. */
+function unrepaidMinor(rows: Row[]): number {
+  return rows.flatMap(row => [
+    { at: row.money_started_at?.getTime() ?? Infinity, repaid: Math.max(0, Number(row.adjustment_minor)), undone: 0 },
+    ...(row.medusa_refunds ?? []).filter(part => part.failedAt).map(part => ({ at: Date.parse(part.failedAt!), repaid: 0, undone: part.totalMinor })),
+  ]).sort((a, b) => a.at - b.at || a.undone - b.undone)
+    .reduce((due, { repaid, undone }) => Math.max(0, due - repaid) + undone, 0)
+}
+
+/** Limit only the amount besides returned goods and the sale's own shipping. */
+export function extraAfterUndone({ rows, extraMinor, owedMinor, pendingMinor, unbookedMajor, unpaidMinor, adminRepaid, decimals }: {
   rows: Row[]; extraMinor: number
-  /** What the customer owes on the order, below zero when the order owes the customer. */
-  owedMinor: BigNumberInput
   /** Money of earlier refunds that isn't given back yet, and money given back that isn't in the order's balance yet. */
   pendingMinor: number; unbookedMajor: BigNumberInput
-  uncapturedMinor: number; decimals: number
-}): string | null {
+  decimals: number
+} & NonNullable<RefundOrder['addedLaterBalance']>): string | null {
+  if (extraMinor <= 0 || MathBN.lt(unpaidMinor, 0.5)) return null
+  const unrepaid = unrepaidMinor(rows)
+  if (unrepaid < 0.5) return null
   const undone = rows.flatMap(row => row.medusa_refunds ?? []).filter(part => part.failedAt)
-  if (extraMinor <= 0 || !undone.length) return null
   const first = Math.min(...undone.map(part => Date.parse(part.failedAt!)))
-  // Only an extra amount gives undone money back: returned goods are paid for by their own return, and a deduction takes nothing off it.
-  // A refund that hasn't started will.
-  const repaidMinor = rows.filter(row => !row.money_started_at || row.money_started_at.getTime() > first).reduce((sum, row) =>
-    sum + Math.max(0, extraMinorOf(row)), 0)
-  const unrepaidMinor = Math.max(0, undone.reduce((sum, part) => sum + part.totalMinor, 0) - repaidMinor)
+  const till = new Set(rows.flatMap(row => [row.medusa_refund_id, ...(row.medusa_refunds ?? []).map(part => part.refundId)]))
+  const repaid = MathBN.sum(...adminRepaid.filter(refund => !till.has(refund.id) && new Date(refund.created_at).getTime() > first)
+    .map(refund => refund.amountMinor))
   const leftMinor = MathBN.sub(MathBN.mult(owedMinor, -1), pendingMinor, MathBN.mult(unbookedMajor, 10 ** decimals))
-  // No undone money left, or the order owes what it should without the addition: nothing added later is unpaid.
-  if (unrepaidMinor < 0.5 || MathBN.lt(MathBN.sub(expectedMinor(rows, uncapturedMinor), leftMinor), 0.5)) return null
-  const limit = MathBN.max(0, leftMinor)
+  // Where the two amounts differ, let the till pay the larger to avoid holding back money still due.
+  const limit = MathBN.max(0, leftMinor, MathBN.sub(unrepaid, repaid, unpaidMinor))
   if (MathBN.lte(MathBN.sub(extraMinor, limit), 0.5)) return null
   const limitMinor = Number(limit.toFixed(0))
-  return "Something added to this order in Medusa Admin isn't paid yet. " + (limitMinor === 0 ? 'Settle that in Medusa Admin first, then refund an extra amount here.'
-    : `Until that is settled there, this order can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods.`)
+  return "Something added to this order in Medusa Admin isn't paid yet. " + (limitMinor === 0 ? 'Settle that in Medusa Admin, or refund the extra amount there.'
+    : `Until that is settled there, this order can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods and its own shipping.`)
 }

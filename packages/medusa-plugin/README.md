@@ -472,7 +472,7 @@ It also undoes a till refund that went back to a web order's Stripe payment, onc
 
 The order's refunded total and transaction total move back by the refund. Its pending difference goes down by the refund, because the store still owes that money to the customer.
 
-**Paying it back afterwards.** Refund an extra amount without goods at the till, or refund in Medusa Admin. If something was added to the order in Medusa Admin and isn't paid yet, settle that first. The customer is then owed what the order's balance shows, not always the whole undone amount. Until it is settled, the till refuses an extra amount above that balance with `order_state` and `{ reason: 'added_not_paid' }`. Don't go by the balance when shipping or goodwill was refunded after the undoing: work out what the customer is owed by hand.
+**Paying it back afterwards.** Refund an extra amount without goods at the till, or refund in Medusa Admin. If something was added to the order in Medusa Admin and isn't paid yet, settle that first. Until then the till pays back at most the undone amount less what is still unpaid, and refuses more with `order_state` and `{ reason: 'added_not_paid' }`. Returned goods and the sale's own shipping don't count towards this limit. What was already paid back, as an extra amount at the till or in Medusa Admin, lowers it. If the order owes the customer more for another reason, the limit is that amount.
 
 **When it refuses.** Any of the following makes the command refuse and write nothing.
 

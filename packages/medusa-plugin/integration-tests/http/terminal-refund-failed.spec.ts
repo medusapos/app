@@ -44,11 +44,13 @@ medusaIntegrationTestRunner({
     const liveLines = (orderId: string) => db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').orderBy('id')
     const creditLineRefusal = /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/
 
-    async function sell(quantity = 3, unitPriceMinor = 400, cardMinor = 600, rounding = 0, failCapture = false, pricesIncludeTax = true, secondCardMinor = 0) {
+    async function sell(quantity = 3, unitPriceMinor = 400, cardMinor = 600, rounding = 0, failCapture = false, pricesIncludeTax = true, secondCardMinor = 0, shippingMinor = 0) {
       const sessionId = randomUUID(), registerId = randomUUID(), clientLineId = randomUUID(), cashId = randomUUID(), cardId = randomUUID()
       expect(await result(command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
-      const lineMinor = quantity * unitPriceMinor, exact = pricesIncludeTax ? lineMinor : Math.round(lineMinor * 1.19)
-      const totalMinor = exact + rounding, subtotalMinor = pricesIncludeTax ? Math.round(exact / 1.19) : lineMinor, taxMinor = exact - subtotalMinor
+      const lineMinor = quantity * unitPriceMinor, exact = (pricesIncludeTax ? lineMinor : Math.round(lineMinor * 1.19)) + shippingMinor
+      const totalMinor = exact + rounding, subtotalMinor = pricesIncludeTax ? Math.round(lineMinor / 1.19) : lineMinor
+      const netMinor = pricesIncludeTax ? Math.round(exact / 1.19) : lineMinor, taxMinor = exact - netMinor
+      const shipping = { clientShippingId: randomUUID(), name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
       const payments: Record<string, unknown>[] = []
       for (const [clientPaymentId, amountMinor] of [[cardId, cardMinor], [randomUUID(), secondCardMinor]] as const) {
         if (!amountMinor) continue
@@ -64,10 +66,11 @@ medusaIntegrationTestRunner({
       if (rounding) await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
       if (failCapture) fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'canceled' })
       const sale = await result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax, sessionId,
-        lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor }], subtotalMinor, taxMinor, totalMinor, payments,
+        lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor, taxMinor, totalMinor, payments,
         ...(rounding && { cashRoundings: [{ paymentId: cashId, minor: rounding }] }), display: { currency: 'EUR', exponent: 2, taxInclusive: pricesIncludeTax,
-          subtotalMinor: lineMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: lineMinor, discounts: [] }] },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: subtotalMinor, taxMinor, grossMinor: exact }] }, 3))
+          subtotalMinor: lineMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: lineMinor, discounts: [] }],
+          ...(shippingMinor && { shipping: [{ clientShippingId: shipping.clientShippingId, amountMinor: shippingMinor }] }) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exact }] }, shippingMinor ? 5 : 3))
       expect(sale).toMatchObject({ status: 'applied', serverRefs: { totalMinor: exact } })
       const orderId: string = sale.serverRefs.orderId
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId },
@@ -799,9 +802,9 @@ medusaIntegrationTestRunner({
       return reopen(sale)
     }
     const stock = async () => Number((await db()('inventory_level').whereNull('deleted_at').sum('stocked_quantity as units').first())!.units)
-    async function giveBack(sale: Sale, quantity: number, extraMinor: number, { unitMinor = 400, rounding = 0, destination = 'original_method' } = {}) {
-      const item = refund(sale, quantity, quantity * unitMinor + extraMinor + rounding, destination, rounding)
-      Object.assign(item.payload, { adjustmentMinor: extraMinor, ...(!quantity && { lines: [] }) })
+    async function giveBack(sale: Sale, quantity: number, extraMinor: number, { unitMinor = 400, rounding = 0, destination = 'original_method', shippingMinor = 0 } = {}) {
+      const item = refund(sale, quantity, quantity * unitMinor + shippingMinor + extraMinor + rounding, destination, rounding)
+      Object.assign(item.payload, { shippingMinor, adjustmentMinor: extraMinor, ...(!quantity && { lines: [] }) })
       const calls = fakeStripe.refunds().length, answer = (await send(item)).results?.[0], stored = await row(item.id)
       const { expected } = await require(`${built}/workflows/tally-register-command/figures`).loadSessionFigures(container, sale.sessionId)
       return { answer: answer?.status, reason: answer?.error?.data?.reason, status: stored?.status, byMethod: stored?.by_method,
@@ -852,13 +855,14 @@ medusaIntegrationTestRunner({
       await admin(`order-edits/${sale.orderId}/shipping-method`, { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
       await admin(`order-edits/${sale.orderId}/confirm`)
     }
-    async function payShipping(sale: Sale) {
-      const { payment_collection: { id } } = await admin('payment-collections', { order_id: sale.orderId, amount: 4.76 })
+    async function payShipping(sale: Sale, amount = 4.76) {
+      const { payment_collection: { id } } = await admin('payment-collections', { order_id: sale.orderId, amount })
       await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
+      return id
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-    const atMost = `${unpaid}Until that is settled there, this order can pay back at most 5.24 besides returned goods.`
-    const noExtra = `${unpaid}Settle that in Medusa Admin first, then refund an extra amount here.`
+    const atMost = `${unpaid}Until that is settled there, this order can pay back at most 5.24 besides returned goods and its own shipping.`
+    const noExtra = `${unpaid}Settle that in Medusa Admin, or refund the extra amount there.`
     /** The quote and the command both refuse, and nothing changes. */
     async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
       const item = refund(sale, quantity, quantity * 1000 + extraMinor)
@@ -952,6 +956,73 @@ medusaIntegrationTestRunner({
       expect(await balance(sale)).toBe(10.24)
       await refusesExtra(sale, 0, 1200, atMost.replace('5.24', '10.24'))
       expect(await giveBack(sale, 0, 1024, { destination: 'cash' })).toMatchObject({ answer: 'applied', byMethod: { cash: 1024 } })
+    })
+    it('V11 the undone money can be paid after the payment for added shipping was refunded in Medusa Admin', async () => {
+      const sale = await undoneThenShipping()
+      const id = await payShipping(sale)
+      const payment = await db()('payment').where({ payment_collection_id: id }).first()
+      await refundPaymentWorkflow(container).run({ input: { payment_id: payment.id, amount: 4.76 } })
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      expect(await giveBack(sale, 0, 1000)).toMatchObject({ answer: 'applied', status: 'applied', reader: [1000] })
+    })
+    it('V12 paying part of the added shipping raises the limit by that much', async () => {
+      const sale = await undoneThenShipping()
+      await payShipping(sale, 2)
+      expect(await balance(sale)).toBeCloseTo(7.24, 6)
+      await refusesExtra(sale, 0, 1000, atMost.replace('5.24', '7.24'))
+      expect(await giveBack(sale, 0, 724)).toMatchObject({ answer: 'applied', status: 'applied', reader: [724] })
+    })
+    it("V13 at the limit the sale's own shipping can still be refunded and leaves the limit at zero", async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500, 0, false, true, 0, 500), { unitMinor: 1000 })
+      await addShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied', status: 'applied', reader: [524] })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+      await refusesExtra(sale, 0, 100, noExtra)
+      expect(await giveBack(sale, 0, 0, { shippingMinor: 500 })).toMatchObject({ answer: 'applied', status: 'applied', reader: [500] })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+      await refusesExtra(sale, 0, 476, noExtra)
+    })
+    it("V14 the sale's own shipping can go back together with an extra amount at the limit", async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500, 0, false, true, 0, 500), { unitMinor: 1000 })
+      await addShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      expect(await giveBack(sale, 0, 524, { shippingMinor: 500 })).toMatchObject({ answer: 'applied', status: 'applied', reader: [1024] })
+    })
+    async function refundCardInAdmin(sale: Sale, amount: number) {
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount } })
+      const { id } = await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').first()
+      await require(`${built}/scripts/tally-refunds`).default({ container, args: ['baseline', sale.orderId, id, 'test reason'] })
+    }
+    it('V15 paying back the rest of the undone money in Medusa Admin leaves no extra amount', async () => {
+      const sale = await undoneThenShipping()
+      await refundCardInAdmin(sale, 5.24)
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+      await refusesExtra(sale, 0, 524, noExtra)
+    })
+    it('V16 after a full repayment in Medusa Admin and paid shipping, goodwill is still paid', async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
+      await refundCardInAdmin(sale, 10)
+      await addShipping(sale)
+      await payShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+      expect(await giveBack(sale, 0, 100)).toMatchObject({ answer: 'applied', status: 'applied', reader: [100] })
+    })
+    it('V17 goodwill between two undone refunds does not pay back the second one', async () => {
+      const first = await undoneCard(await sell(5, 1000, 1500), { unitMinor: 1000, ageSeconds: 3600 })
+      expect(await giveBack(first, 0, 2000, { destination: 'cash' })).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { cash: 2000 } })
+      const sale = await undoneCard(first, { unitMinor: 1000 })
+      await addShipping(sale)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      await refusesExtra(sale, 0, 1000, atMost)
+    })
+    it('V18 an unpaid product also limits the extra amount', async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/items`, { items: [{ variant_id: data.variantB, quantity: 1, unit_price: 4 }] })
+      await admin(`order-edits/${sale.orderId}/confirm`)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      await refusesExtra(sale, 0, 1000, atMost)
     })
   },
 })
