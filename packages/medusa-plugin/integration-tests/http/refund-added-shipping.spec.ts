@@ -571,7 +571,7 @@ medusaIntegrationTestRunner({
         await returnInAdmin(sale, false)
         const { items } = await read(sale.orderId)
         const lines = items.filter((item: Row) => item.id !== sale.lineB).map((item: Row) => ({ orderLineId: item.id, quantity: 1, restock: true }))
-        await ask(sale, 2, 0, 1088, { lines, totalMinor: 1088 })
+        await ask(sale, 2, 0, 1087, { lines, totalMinor: 1087 })
         await edit(sale, 7)
         expect(await creditLines(sale)).toBe(0)
         expect(await owes(sale)).toBeCloseTo(0.008, 6)
