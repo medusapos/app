@@ -1,0 +1,75 @@
+import { extraAfterUndone, unpaidMinor } from '../extra-after-undone'
+
+describe('unpaidMinor', () => {
+  const item = (value: string, sold = value) => ({ id: 'item', quantity: 1, raw_total: { value }, raw_tax_total: { value: '0' }, raw_unit_price: { value: sold } })
+  it.each<[string, ReturnType<typeof item>[], string[], string[], string[], number, string]>([
+    ['what remains of a product, less the payment still kept', [item('4', '10')], ['1'], ['3'], ['1'], 2, '300'],
+    ['the full product less all payments', [item('4', '5')], ['1'], ['3'], ['2'], 2, '300'],
+    ['refunding the payment for shipping leaves nothing unpaid', [], ['4.76'], ['4.76'], ['4.76'], 2, '0'],
+    ['a payment above the price leaves nothing unpaid', [item('1')], [], ['2'], [], 2, '0'],
+    ['fractions add up before comparison', [item('1.004'), item('1.004')], ['0.003', '0.003'], ['0.004', '0.004'], [], 2, '200.6'],
+    ['no decimals', [], ['4.76'], ['2'], [], 0, '2.76'],
+    ['three decimals', [item('0.0105')], [], ['0.01'], [], 3, '0.5'],
+  ])('%s', (_, items, shipping, captures, refunds, decimals, amount) => {
+    expect(unpaidMinor(items, shipping, captures, refunds, decimals).toString()).toBe(amount)
+  })
+})
+
+const before = new Date('2026-01-02T09:00:00Z'), failedAt = '2026-01-02T10:00:00.000Z', after = new Date('2026-01-02T11:00:00Z')
+const row = (adjustment: number, start: Date | null, totalMinor = adjustment, undoneAt?: string) => ({
+  adjustment_minor: String(adjustment), money_started_at: start, total_minor: totalMinor, shipping_minor: 0, medusa_refund_id: start && 'single',
+  medusa_refunds: [{ paymentId: 'pay', totalMinor, startedAt: start && start.toISOString(), refundId: start && 'part', failedAt: undoneAt }],
+})
+const undone = row(0, before, 1000, failedAt)
+const second = row(0, after, 1000, '2026-01-02T12:00:00.000Z')
+const admin = (created_at: Date, id = 'admin', amountMinor = 524) => ({ created_at, id, amountMinor })
+const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
+const atMost = (amount: string) => `${unpaid}Until that is settled there, this order can pay back at most ${amount} besides returned goods and its own shipping.`
+const nothing = `${unpaid}Settle that in Medusa Admin, or refund the extra amount there.`
+/** `balance` is what the order owes the customer, in minor units. */
+const answer = (extraMinor: number, balance: number, { rows = [undone], pendingMinor = 0, unbookedMajor = '0', unpaidMinor = 476,
+  adminRepaid = [] as ReturnType<typeof admin>[], decimals = 2 } = {}) =>
+  extraAfterUndone({ rows, extraMinor, owedMinor: -balance, pendingMinor, unbookedMajor, unpaidMinor, adminRepaid, decimals })
+
+describe('extraAfterUndone', () => {
+  it.each<[string, number, number, string | null, Parameters<typeof answer>[2]?]>([
+    ['at the limit', 524, 524, null],
+    ['above the limit', 525, 524, atMost('5.24')],
+    ['nothing extra', 0, 0, null],
+    ['a deduction', -300, 0, null],
+    ['nothing undone', 1000, 0, null, { rows: [row(100, after)] }],
+    ['the addition is paid', 1200, 0, null, { unpaidMinor: 0 }],
+    ['less than half a cent unpaid', 1001, 0, null, { unpaidMinor: 0.499 }],
+    ['half a cent unpaid', 1001, 0, atMost('10.00'), { unpaidMinor: 0.5 }],
+    ['less than half a cent unrepaid', 1, 0, null, { rows: [row(0, before, 0.499, failedAt)] }],
+    ['half a cent unrepaid', 1, 0, nothing, { rows: [row(0, before, 0.5, failedAt)] }],
+    ['less than half a cent above', 601, 600.501, null],
+    ['half a cent above', 601, 600.5, null],
+    ['just over half a cent above', 601, 600.499, atMost('6.00')],
+    ['less than half a cent left', 1, 0.4, nothing, { unpaidMinor: 1000 }],
+    ['the addition exceeds the undone money', 300, -176, nothing, { rows: [row(0, before, 300, failedAt)] }],
+    ['the order owes more', 1100, 1024, atMost('10.24')],
+    ['the order owes less', 600, 100, atMost('5.24')],
+    ['an earlier repayment used the limit', 100, 0, nothing, { rows: [undone, row(524, after)] }],
+    ['all undone money was repaid', 100, 0, null, { rows: [undone, row(1000, after)] }],
+    ['a repayment at the same time comes first', 600, 0, atMost('5.24'), { rows: [undone, row(1000, new Date(failedAt))] }],
+    ['a repayment still waiting comes last', 400, 524, atMost('3.24'), { rows: [row(200, null), undone], pendingMinor: 200 }],
+    ['goodwill before the undoing', 600, 0, atMost('5.24'), { rows: [undone, row(2000, before)] }],
+    ['goodwill between two undoings', 1000, 0, atMost('5.24'), { rows: [second, row(2000, after), undone] }],
+    ['two undoings add up', 1600, 0, atMost('15.24'), { rows: [second, undone] }],
+    ['a deduction repays nothing', 600, 0, atMost('5.24'), { rows: [undone, row(-100, after, 900)] }],
+    ['returned goods with goodwill', 500, 0, atMost('3.24'), { rows: [undone, row(200, after, 1200)] }],
+    ["the sale's own shipping alone", 600, 0, atMost('5.24'), { rows: [undone, { ...row(0, after, 500), shipping_minor: 500 }] }],
+    ['an undone repayment', 525, 0, atMost('5.24'), { rows: [undone, row(524, after, 524, '2026-01-02T12:00:00.000Z')] }],
+    ['Admin refund before', 600, 0, atMost('5.24'), { adminRepaid: [admin(before)] }],
+    ['Admin refund at the same time', 600, 0, atMost('5.24'), { adminRepaid: [admin(new Date(failedAt))] }],
+    ['Admin refund after', 524, 0, nothing, { adminRepaid: [admin(after)] }],
+    ['Admin refunds since the first undoing', 1000, 0, atMost('8.00'), { rows: [second, undone], adminRepaid: [admin(after), admin(after, 'more', 200)] }],
+    ['a refund already on a part', 600, 0, atMost('5.24'), { adminRepaid: [admin(after, 'part')] }],
+    ['a refund already on a row', 600, 0, atMost('5.24'), { adminRepaid: [admin(after, 'single')] }],
+    ['no decimals, an earlier refund still due', 1000, 800, atMost('600'), { decimals: 0, pendingMinor: 200 }],
+    ['three decimals, 0.1 already paid back', 1000, 800, atMost('0.700'), { decimals: 3, unbookedMajor: '0.1' }],
+  ])('%s', (_, extraMinor, balance, message, more = {}) => {
+    expect(answer(extraMinor, balance, more)).toBe(message)
+  })
+})

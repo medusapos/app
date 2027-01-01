@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from '@medusajs/framework/mikro-orm/knex'
-import type { MedusaContainer } from '@medusajs/framework/types'
+import type { BigNumberInput, MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MathBN, MedusaError, generateEntityId } from '@medusajs/framework/utils'
 import type { CommandEnvelope } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
@@ -16,6 +16,7 @@ import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 import { clientTimeStageErrors } from '../client-time'
 import { refundPayloadErrors } from './payload-shape'
+import { extraAfterUndone, unpaidMinor } from './extra-after-undone'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
 import { placeRounding, refundRoundingRefusal, ROUNDING_UNPAYABLE_MESSAGE, storedCashRoundings, takeRoundingFromReaders, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
@@ -35,7 +36,7 @@ import { paymentsOfSale, soldWithOrder } from './sold-with'
 
 type Raw = { value: string }
 export type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
-  status: 'in_progress' | 'applied' | 'needs_admin'; lines: PricedLine[]; shipping_minor: string | number
+  status: 'in_progress' | 'applied' | 'needs_admin'; lines: PricedLine[]; shipping_minor: string | number; adjustment_minor: string | number
   cash_rounding_minor: string | number; medusa_refunds: MoneyEntry[]
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
@@ -80,6 +81,9 @@ export interface RefundOrder {
   shippingAddedLater: boolean
   /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
   addedUnpaid?: { product: boolean; shipping: boolean }
+  /** What the customer owes, what remains unpaid on additions, and refunds of the sale's payments. */
+  addedLaterBalance?: { owedMinor: BigNumberInput; unpaidMinor: BigNumberInput
+    adminRepaid: { id: string; amountMinor: BigNumberInput; created_at: Date | string }[] }
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -93,6 +97,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     'items.raw_tax_total', 'items.metadata', 'shipping_methods.id', 'shipping_methods.created_at', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
     'payment_collections.payments.id', 'payment_collections.payments.created_at', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
     'payment_collections.payments.payment_session_id', 'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
+    'payment_collections.payments.refunds.id', 'payment_collections.payments.refunds.created_at',
     'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.detail.fulfilled_quantity', 'items.raw_unit_price',
     'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
   ], filters: { id: orderId } })
@@ -144,7 +149,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
     .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
-  const shippingLater = !!tillId && versions.some(row => row.first > 1 && !row.ofReturn && !row.swapped)
+  const addedMethods = versions.filter(row => row.first > 1 && !row.ofReturn && !row.swapped)
+  const shippingLater = !!tillId && addedMethods.length > 0
   const owedMinor = later.length || shippingLater ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
@@ -153,6 +159,20 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
     - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
   const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater } : undefined
+  let addedLaterBalance: RefundOrder['addedLaterBalance']
+  if (later.length || shippingLater) {
+    const saleIds = new Set(salePayments.map(part => part.id))
+    const other = live.filter(part => !saleIds.has(part.id))
+    addedLaterBalance = { owedMinor,
+      unpaidMinor: unpaidMinor((order.items ?? []).filter(item => item && later.includes(item.id)) as unknown as SoldItem[],
+        methods.filter(method => addedMethods.some(row => row.shipping_method_id === method.id)).map(method => (method.raw_total as unknown as Raw).value),
+        other.flatMap(part => (part.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value)),
+        other.flatMap(part => (part.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)), decimals),
+      adminRepaid: live.filter(part => saleIds.has(part.id)).flatMap(part => (part.refunds ?? []).flatMap(refund => refund ? [{
+        id: refund.id, created_at: refund.created_at, amountMinor: MathBN.mult((refund.raw_amount as unknown as Raw).value, 10 ** decimals),
+      }] : [])),
+    }
+  }
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings,
@@ -177,6 +197,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     cardPaymentsFailed: salePayments.length ? salePayments.every(part => rows.find(row => row.client_payment_id === part.terminalClientPaymentId)?.capture_state === 'failed')
       : rows.length > 0 && rows.every(row => row.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length, addedUnpaid,
+    ...(addedLaterBalance && { addedLaterBalance }),
   }
 }
 
@@ -248,7 +269,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   // Every refund of the order already started counts, so a refund still running or parked is never priced twice. The
   // order is read again under the lock, so its refunded money includes a refund that finished while this one waited.
   const earlier = await trx('tally_refund').where({ order_id: order.id }).whereIn('status', COUNTED_REFUND_STATUSES)
-    .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor',
+    .select('command_id', 'lines', 'shipping_minor', 'adjustment_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor',
       'return_id', 'received_at', 'medusa_refunds') as RefundRow[]
   // Earlier rows' units not yet in Medusa's returned quantity (no return, or its request change not confirmed) are not
   // free either. A request confirmed between reads over-refuses. An Admin cancel or failed-confirm undo can under-count;
@@ -357,6 +378,13 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     catch (error) { return { ok: false, code: 'order_state', message: error.message, data: { reason: 'card_payment_missing' } } }
     refunds = placement.refunds
     byMethod = placement.byMethod
+    // Last, so every other refusal keeps its own sentence.
+    const asked = extraMinor - payload.shippingMinor
+    if (asked > 0 && current.addedLaterBalance && earlier.some(entry => entry.medusa_refunds?.some(part => part.failedAt))) {
+      const message = extraAfterUndone({ rows: earlier, extraMinor: asked, ...current.addedLaterBalance, decimals: current.decimals,
+        pendingMinor: pending.reduce((sum, entry) => sum + entry.totalMinor, 0), unbookedMajor: await unbookedRefunds(trx, current.id) })
+      if (message) return { ok: false, code: 'order_state', message, data: { reason: 'added_not_paid' } }
+    }
   } else {
     refunds = price.totalMinor > 0 ? [{ paymentId: current.payment!.id, method: current.payment!.providerId, totalMinor: price.totalMinor }] : []
     byMethod = {}
