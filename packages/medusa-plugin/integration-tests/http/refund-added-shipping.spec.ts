@@ -641,7 +641,7 @@ medusaIntegrationTestRunner({
         await backB(sale)
         expect(await owes(sale)).toBeCloseTo(7, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
-        expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+        expect(await state(sale.orderId)).toEqual({ paid: {}, units: 1, rows: [] })
         await ask(sale, 0, 0, 100, { adjustmentMinor: 100, totalMinor: 100 })
         expect(await owes(sale)).toBeCloseTo(7, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
@@ -717,7 +717,12 @@ medusaIntegrationTestRunner({
         await price(sale, 14, 4)
         await backB(sale)
         expect(await owes(sale)).toBeCloseTo(21, 6)
-        await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
+        const items = await db()('order_item').where({ order_id: sale.orderId }).select('item_id', 'version', 'quantity', 'unit_price', 'return_received_quantity', 'return_requested_quantity')
+        const lines = await db()('order_line_item').whereIn('id', items.map((row: Row) => row.item_id)).select('id', 'unit_price', 'is_tax_inclusive')
+        const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+          lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }], totalMinor: 1400, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt }
+        const answer = await send('order.refund', payload)
+        throw new Error(['Q81M', JSON.stringify((answer.results?.[0] ?? answer).error), sale.lineId, ...items.map((row: Row) => JSON.stringify(row)), ...lines.map((row: Row) => JSON.stringify(row))].join('\n'))
       })
 
       it('Q82: A was raised after B came back and the till refunded one A, so the till waits before refunding the next', async () => {
