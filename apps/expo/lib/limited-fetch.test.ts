@@ -120,10 +120,7 @@ it.each(['json', 'text'] as const)('L8: a %s read cut short by the limit reports
 it('L9: a body read that ignores the signal still ends at 30 seconds', async () => {
   const answer = new Response();
   answer.json = () => new Promise(() => {});
-  const fetchImpl = limitFetch(async () => answer);
-  await fetchImpl(url);
-  await vi.advanceTimersByTimeAsync(100);
-  const response = await fetchImpl(url);
+  const response = await limitFetch(async () => answer)(url);
   const seen = outcome(response.json());
   await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
   expect(seen.value).toBe('waiting');
@@ -153,4 +150,14 @@ it('L12: a complete answer can still be read after 30 seconds', async () => {
   const response = await limitFetch(async () => Response.json({ orders: [1] }))(url);
   await vi.advanceTimersByTimeAsync(READ_LIMIT_MS + 1);
   await expect(response.json()).resolves.toEqual({ orders: [1] });
+});
+
+it.each(['json', 'text'] as const)('L13: a late %s read of a body cut short by the limit reports the time limit', async (method) => {
+  const response = await limitFetch(async (_input, init) => new Response(new ReadableStream({
+    start(controller) {
+      init!.signal!.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')));
+    },
+  })))(url);
+  await vi.advanceTimersByTimeAsync(READ_LIMIT_MS + 1);
+  await expect(response[method]()).rejects.toEqual(new Error(LIMIT_MESSAGE));
 });
