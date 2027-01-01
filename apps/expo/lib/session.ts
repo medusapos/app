@@ -84,11 +84,12 @@ export async function login(baseUrl: string, email: string, password: string, fe
   let probeTimer: ReturnType<typeof setTimeout> | undefined;
   onStage?.('checking-access');
   try {
+    const probeController = new AbortController();
     await Promise.race([
-      fetchImpl(`${baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(result.token) }).then((response) => {
+      fetchImpl(`${baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(result.token), signal: probeController.signal }).then((response) => {
         if (response.status === 403) throw new LoginError('no_pos_access', NO_POS_ACCESS_MESSAGE);
       }),
-      new Promise<null>((resolve) => { probeTimer = setTimeout(() => resolve(null), 3000); }),
+      new Promise<null>((resolve) => { probeTimer = setTimeout(() => { probeController.abort(); resolve(null); }, 3000); }),
     ]);
   } catch (error) {
     if (error instanceof LoginError && error.code === 'no_pos_access') throw error;
@@ -102,11 +103,12 @@ export async function login(baseUrl: string, email: string, password: string, fe
   if (!Number.isNaN(expiresAt)) session.tokenExpiresAt = expiresAt;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const profileController = new AbortController();
     const profile: unknown = await Promise.race([
       fetchImpl(`${baseUrl}/admin/users/me`, {
-        method: 'GET', headers: authHeaders(session.token),
+        method: 'GET', headers: authHeaders(session.token), signal: profileController.signal,
       }).then((response) => response.ok ? response.json() : null),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000); }),
+      new Promise((resolve) => { timer = setTimeout(() => { profileController.abort(); resolve(null); }, 3000); }),
     ]);
     if (profile) {
       if (isRecord(profile) && isRecord(profile.user)) {

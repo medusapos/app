@@ -68,6 +68,45 @@ describe('readPluginContract', () => {
 });
 
 describe('readPluginContractVersion', () => {
+  it.each(['headers', 'body'])('aborts at five seconds while waiting for the %s', async (part) => {
+    vi.useFakeTimers();
+    try {
+      const response = new Response();
+      response.json = () => new Promise<never>(() => {});
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => {
+        if (part === 'body') setTimeout(() => resolve(response), 1000);
+      }));
+      const result = readPluginContractVersion(session, fetchImpl);
+      const signal = fetchImpl.mock.calls[0][1]?.signal;
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      await expect(result).resolves.toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not abort a successful info read after five seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = fetchReturning(json({ contracts: {}, pluginContract: 2 }));
+      await expect(readPluginContractVersion(session, fetchImpl)).resolves.toBe(2);
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(fetchImpl.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not abort after an HTTP error or a rejected fetch', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = fetchReturning(json({}, 500)).mockRejectedValueOnce(new TypeError('offline'));
+      await expect(readPluginContractVersion(session, fetchImpl)).resolves.toBeNull();
+      await expect(readPluginContractVersion(session, fetchImpl)).resolves.toBeNull();
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(fetchImpl.mock.calls.map(([, options]) => options?.signal?.aborted)).toEqual([false, false]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each(['never ends', 'fails later'])('returns null after five seconds in all when the answer %s', async (when) => {
     vi.useFakeTimers();
     try {
