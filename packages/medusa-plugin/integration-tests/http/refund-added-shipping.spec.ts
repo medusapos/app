@@ -572,6 +572,83 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe('price measured', () => {
+      async function price(sale: Sale, unit: number, quantity = 3, lineId = sale.lineId) {
+        await admin('order-edits', { order_id: sale.orderId })
+        await admin(`order-edits/${sale.orderId}/items/item/${lineId}`, { quantity, unit_price: unit })
+        await admin(`order-edits/${sale.orderId}/confirm`)
+      }
+      /** Asks for A one unit at a time with the store's own figure, and writes each answer down. */
+      async function look(name: string, sale: Sale, units: number, guess = 1000, extra: Row = {}) {
+        const out: unknown[] = [`owes ${await owes(sale)}`]
+        for (let unit = 0; unit < units; unit++) {
+          const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+            lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }], totalMinor: guess, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt, ...extra }
+          const quote = async () => (await api.post(`/tally/v1/orders/${sale.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })).data
+          let quoted = await quote()
+          if (quoted.code === 'amount_mismatch') {
+            out.push(`quote ${JSON.stringify(quoted.data)}`)
+            payload.totalMinor = quoted.data.totalMinor ?? quoted.data.expectedMinor ?? quoted.data.expectedTotalMinor ?? guess
+            quoted = await quote()
+          }
+          const answer = await send('order.refund', payload), result = answer.results?.[0] ?? answer
+          out.push(`${quoted.ok ? quoted.totalMinor : quoted.code + ':' + quoted.message} / ${result.status} ${result.refund?.totalMinor ?? result.error?.message} owes ${await owes(sale)}`)
+        }
+        console.log(`MEASURE ${name} ${JSON.stringify(out)} PAID ${JSON.stringify(Object.values((await state(sale.orderId)).paid))}`)
+      }
+      const start = () => sell(0, 0, 1000, 3, 0, 0, 500)
+      it('row 1 and 2', async () => {
+        const sale = await start()
+        await price(sale, 14); await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await look('1', sale, 1)
+        const other = await start()
+        await price(other, 14); await returnInAdmin({ ...other, lineId: other.lineB! }, false)
+        await payInAdmin(other.orderId, 7)
+        await look('2', other, 3, 1400)
+      })
+      it('row 3 and 4', async () => {
+        const sale = await start()
+        await price(sale, 14)
+        await look('3', sale, 1)
+        const other = await start()
+        await price(other, 14); await payInAdmin(other.orderId, 12)
+        await look('4', other, 3, 1400)
+      })
+      it('row 5 and 6', async () => {
+        const sale = await start()
+        await price(sale, 8)
+        await look('5', sale, 3, 800)
+        const other = await start()
+        await price(other, 14); await price(other, 10)
+        await look('6', other, 3)
+      })
+      it('row 7 and 8', async () => {
+        const sale = await start()
+        await price(sale, 14); await price(sale, 1, 1, sale.lineB!)
+        await look('7', sale, 1)
+        const other = await start()
+        await price(other, 11); await returnInAdmin({ ...other, lineId: other.lineB! }, false)
+        await look('8', other, 3, 1100)
+      })
+      it('row 11, 13 and 14', async () => {
+        const sale = await start()
+        await price(sale, 14); await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await look('11', sale, 1, 100, { lines: [], adjustmentMinor: 100 })
+        const typed = await sell(0, 0, 900, 3, 0, 0, 500)
+        await look('13', typed, 3, 900)
+        const both = await start()
+        await price(both, 14, 4); await returnInAdmin({ ...both, lineId: both.lineB! }, false)
+        await look('14', both, 1)
+      })
+      it('row 17', async () => {
+        const sale = await start()
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 1000)
+        await price(sale, 14)
+        await look('17', sale, 2)
+      })
+    })
+
     it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
       await edit(sale, 4)
