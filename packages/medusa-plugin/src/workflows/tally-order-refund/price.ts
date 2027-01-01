@@ -119,6 +119,7 @@ type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number } | { ok:
 /**
  * Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. Only when the money does not fit
  * all lines, and some were added later, it prices the lines sold with the order alone (#2227); `soldLinesOnly` then marks the answer.
+ * When those don't fit the money either, the answer is the one over all lines without a mark; when nothing fits, it stays the sold lines' one.
  * While something added isn't paid, a refund that gives money back for goods would settle that debt too, so it is refused (#2252).
  */
 export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesOnly?: true } {
@@ -130,7 +131,10 @@ export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesO
   if (price.ok || price.error.data?.state !== 'money_drift' || !added.length) return price
   if (input.request.lines.some(asked => added.some(line => line.id === asked.orderLineId))) return { ok: false, error: { code: 'order_state',
     message: 'This product was added in Medusa Admin. Refund it there.', data: { reason: 'product_added_later' } } }
-  return { ...priceLines({ ...input, lines: input.lines.filter(line => !line.addedLater) }), soldLinesOnly: true }
+  const sold = priceLines({ ...input, lines: input.lines.filter(line => !line.addedLater) })
+  if (sold.ok || sold.error.data?.state !== 'money_drift') return { ...sold, soldLinesOnly: true }
+  const unmarked = priceLines({ ...input, lines: input.lines.map(line => ({ ...line, addedLater: false })) })
+  return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? unmarked : { ...sold, soldLinesOnly: true }
 }
 
 /** Prices the request over the input's lines. */

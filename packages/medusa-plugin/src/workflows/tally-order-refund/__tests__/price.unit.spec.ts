@@ -1060,6 +1060,44 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
     expect(price(order, [take('sold')], 1000)).toEqual(priced(take('sold'), 841, 159))
   })
 
+  describe('a sold quantity was changed too, and all of it is paid (#2252)', () => {
+    const four = { ...sold, quantity: 4, netMinor: 3361, taxMinor: 639, grossMajor: '40' }
+    const two = { ...sold, quantity: 2, netMinor: 1681, taxMinor: 319, grossMajor: '20' }
+    const back = { ...added, returnedQuantity: 1, netMinor: 1008, taxMinor: 192, grossMajor: '12' }
+    const changed = (...lines: PriceRefundInput['lines']) => ({ ...sale, lines, linesMoneyExactMajor: '30', paidLater: true })
+    /** The same order without a mark on a line. */
+    const plain = (order: ReturnType<typeof changed>) => ({ ...order, lines: order.lines.map(({ addedLater: _, ...line }) => line) })
+
+    // A product taken off the order has no line any more, and what Admin paid back for the added one is not the sale's money.
+    it.each([
+      ['C1, C2: raised', four, 840, 160], ['C3: lowered', two, 841, 160], ['C4: another product removed', { ...two, id: 'a' }, 841, 160],
+    ])('%s, and the added product came back: priced as without the mark', (_name, line, netMinor, taxMinor) => {
+      const order = changed(line, back), answer = price(order, [take(line.id)], netMinor + taxMinor)
+      expect(answer).toEqual(priced(take(line.id), netMinor, taxMinor))
+      expect(answer).toEqual(price(plain(order), [take(line.id)], netMinor + taxMinor))
+    })
+
+    it('C5: the added product did not come back', () => {
+      const order = changed(four, { ...back, returnedQuantity: 0 })
+      expect(price(order, [take('sold')], 1000)).toEqual({ ...drift, soldLinesOnly })
+      expect(price(order, [take('added')], 1200)).toEqual(inAdmin)
+    })
+
+    it('C6: an untouched quantity is priced over the sold lines', () => {
+      expect(price(changed(sold, back), [take('sold')], 1000)).toEqual({ ...priced(take('sold'), 840, 160), soldLinesOnly })
+    })
+
+    it('C1: after an earlier till refund, and for all units at once, the answer is the one without the mark', () => {
+      const order = changed(four, back), first = { lines: [{ ...take('sold'), netMinor: 840, taxMinor: 160 }], shippingMinor: 0, medusaRefundId: 'refund_1', totalMinor: 1000 }
+      const second = { ...order, earlier: [first], refundableMoneyMinor: 2000, lines: [{ ...four, returnedQuantity: 1 }, back] }
+      expect(price(second, [take('sold')], 1001)).toEqual(priced(take('sold'), 841, 160))
+      expect(price(second, [take('sold')], 1001)).toEqual(price(plain(second), [take('sold')], 1001))
+      const all = price(order, [take('sold', 4)], 4000)
+      expect(all).toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { expectedMinor: 4000, serverMinor: 3000 } } })
+      expect(all).toEqual(price(plain(order), [take('sold', 4)], 4000))
+    })
+  })
+
   describe('something added is not paid (#2252)', () => {
     const notPaid = refused("Something added to this order in Medusa Admin isn't paid yet. Settle that in Medusa Admin first, then refund here.", { reason: 'added_not_paid' })
     const product = { ...sale, lines: [sold, unmarked], addedUnpaid: { product: true, shipping: false } }

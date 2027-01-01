@@ -559,6 +559,38 @@ medusaIntegrationTestRunner({
       await refundsWithoutDebt(sale)
     })
 
+    it.each([
+      ['P21: raised to 4, and the added product came back with its money', 4, 21.9, 11.9, 1000],
+      ['P22: lowered to 2, and the added product came back without money', 2, 1.9, 0, 1001],
+    ])('a sold quantity %s: a sold unit is refunded', async (_name, quantity, owed, given, expected) => {
+      const sale = await sell(), { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=fulfillments.id`, { headers })
+      // Goods that are handed over can't be taken off the order.
+      if (quantity < 3) await admin(`orders/${sale.orderId}/fulfillments/${order.fulfillments[0].id}/cancel`)
+      await admin('order-edits', { order_id: sale.orderId })
+      await admin(`order-edits/${sale.orderId}/items/item/${sale.lineId}`, { quantity })
+      await admin(`order-edits/${sale.orderId}/items`, { items: [{ variant_id: data.variantB, quantity: 1, unit_price: 10 }] }) // 11.90 with tax
+      await admin(`order-edits/${sale.orderId}/confirm`)
+      expect(await owes(sale)).toBeCloseTo(owed, 6)
+      const later = await payInAdmin(sale.orderId, owed), { orderLineId } = await lastLine(sale)
+      await handOver(sale, orderLineId)
+      if (quantity < 3) await handOver(sale, sale.lineId)
+      await returnInAdmin({ ...sale, lineId: orderLineId }, false)
+      if (given) await admin(`payments/${later}/refund`, { amount: given })
+      await ask(sale, 1, 0, expected, { totalMinor: expected })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: expected / 100, ...(given && { [later]: given }) })
+    })
+
+    it('P23: with a failed card part of the sale still owed, a paid added product and a sold unit both keep the money answer', async () => {
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      const sale = await sell(1000)
+      await edit(sale, 'items')
+      await payInAdmin(sale.orderId, 5.95)
+      expect(await owes(sale)).toBeCloseTo(10, 6)
+      await ask(sale, 1, 0, drift)
+      await ask(sale, 0, 0, drift, { lines: [await lastLine(sale)], totalMinor: 595 })
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+    })
+
     it('P5: product and shipping both added and paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)
