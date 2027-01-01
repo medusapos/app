@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
+import { readFetch } from './limited-fetch';
 import type { MedusaAdminPage } from './medusa-admin';
 import { defaultStorage, NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
@@ -127,7 +128,7 @@ function isStrings(value: unknown): value is Record<string, string> {
 const isPpm = (rate: unknown) => typeof rate === 'number' && Number.isSafeInteger(rate) && rate >= 0;
 
 /** The tax rates of the shop's country, the default first; undefined when the read fails or its answer has no list. */
-export async function fetchTaxRates(session: Session, countryCode: string, fetchImpl = globalThis.fetch): Promise<StoreSettings['taxRates']> {
+export async function fetchTaxRates(session: Session, countryCode: string, fetchImpl = readFetch): Promise<StoreSettings['taxRates']> {
   try {
     const response = await fetchImpl(`${session.baseUrl}/admin/tax-regions?country_code=${encodeURIComponent(countryCode)}&limit=1000&fields=id,country_code,province_code,*tax_rates`, { headers: authHeaders(session.token) });
     const body: unknown = response.ok && await response.json();
@@ -138,7 +139,7 @@ export async function fetchTaxRates(session: Session, countryCode: string, fetch
   } catch { return undefined; }
 }
 
-export async function fetchStoreSettings(session: Session, fetchImpl = globalThis.fetch): Promise<StoreSettings> {
+export async function fetchStoreSettings(session: Session, fetchImpl = readFetch): Promise<StoreSettings> {
   async function request(path: string): Promise<Record<string, unknown>> {
     let response: Response;
     try {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { READ_LIMIT_MS } from './limited-fetch';
 import { NO_POS_ACCESS_MESSAGE, type SessionStorage } from './session';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
@@ -53,6 +54,35 @@ function memoryStorage(): SessionStorage {
 }
 
 describe('fetchStoreSettings', () => {
+  it('S1: rejects as unreachable after 30 seconds when the store never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
+      const read = vi.fn(), failed = vi.fn();
+      void fetchStoreSettings(session).then(read, failed);
+      await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+      expect(read).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ code: 'unreachable' }));
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+  it('S2: returns the settings without tax rates after 30 seconds when tax regions never answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = fetcher();
+      fetchImpl.mockImplementation(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', fetchImpl);
+      const read = vi.fn();
+      void fetchStoreSettings(session).then(read);
+      await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+      expect(fetchImpl).toHaveBeenLastCalledWith(expect.stringContaining('/admin/tax-regions?'), expect.anything());
+      expect(read).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledWith(settings);
+      expect(read.mock.calls[0][0].taxRates).toBeUndefined();
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
   it('reads the advertised channel and uses its advertised stock location', async () => {
     const bodies = resources();
     bodies[1] = { sales_channel: { ...(bodies[1].sales_channel as Record<string, unknown>), id: 'sc_2' } };
