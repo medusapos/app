@@ -448,18 +448,18 @@ medusaIntegrationTestRunner({
       await ask(sale, 1, 0, 999, { totalMinor: 999 })
     })
 
-    it('Q51: after two refunds the till waits for two cents of added shipping, and refunds the last A once they are paid', async () => {
+    it('Q51: after two refunds, one with an extra cent, the till waits for two cents of added shipping, and refunds the last A once they are paid', async () => {
       const sale = await sell()
-      for (const amount of [1000, 1001]) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      for (const extra of [0, 1]) await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
       await edit(sale, 'shipping-method', 0.02)
       await refusedUntilPaid(sale, 1, { totalMinor: 999 })
       await payInAdmin(sale.orderId, 0.02)
       await ask(sale, 1, 0, 999, { totalMinor: 999 })
     })
 
-    it('Q52: shipping added after two refunds is paid, then more is added and paid, and the till refunds the last A', async () => {
+    it('Q52: shipping added after two refunds, one with an extra cent, is paid, then more is added and paid, and the till refunds the last A', async () => {
       const sale = await sell()
-      for (const amount of [1000, 1001]) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      for (const extra of [0, 1]) await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
       for (const _round of [1, 2]) {
         await edit(sale)
         await refusedUntilPaid(sale, 1, { totalMinor: 999 })
