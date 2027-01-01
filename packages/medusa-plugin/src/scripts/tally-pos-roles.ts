@@ -69,7 +69,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       if (named?.metadata?.[POS_ROLE_MARK.key] === other) {
         markConflict = `tally_pos roles: ${JSON.stringify(named.name)} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. ` +
           `Don't move anyone to another role. If the people who have it are ${mark}s, an owner must take the mark off with POST /admin/rbac/roles/${named.id} and {"metadata":{"tally_pos_role":""}}. ` +
-          `If they are ${other}s, give the role another name. Then run the script again.`
+          `If they are ${other}s, give the role another name. The script takes no permissions away. Then run the script again.`
       } else if (marked && named && marked.id !== named.id) {
         conflicts.push(`tally_pos roles: ${JSON.stringify(marked.name)} (${marked.id}) has the ${mark} mark, but ${JSON.stringify(named.name)} (${named.id}) has the original name. Nothing was changed. ` +
           'Only one of them can be the POS role, and Medusa Admin lists the users of each. ' +

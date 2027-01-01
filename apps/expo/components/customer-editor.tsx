@@ -27,7 +27,9 @@ export function isCustomerEmailTaken(error: unknown): boolean {
 
 /** A 403: the session is good, but the account's role doesn't allow it, so trying again can't work. */
 const isForbidden = (error: unknown) => error instanceof ConnectorUnauthorizedError && error.code === 'forbidden';
-const isUnanswered = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' && error.message === LIMIT_MESSAGE;
+const isUnanswered = (error: unknown) => error instanceof CustomerServiceError
+  && ((error.code === 'network' && error.message === LIMIT_MESSAGE)
+    || (error.code === 'server' && error.status !== undefined && error.status >= 200 && error.status < 300));
 
 type Addresses = { billing?: CustomerAddress; shipping?: CustomerAddress };
 /** Shipping starts as "Same as billing" when there is none stored or its six fields match billing's. */
@@ -155,7 +157,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       await save(values, sent.billing, sent.shipping, ...(unanswered.current.length ? [unanswered.current.map((earlier) => earlier.values)] : []));
     } catch (error) {
       const cause = error instanceof BillingNotSavedError ? error.cause : error;
-      if (cause instanceof CustomerServiceError && cause.code === 'network') unanswered.current.push(sent);
+      if (isUnanswered(cause) || (cause instanceof CustomerServiceError && cause.code === 'network')) unanswered.current.push(sent);
       if (error instanceof BillingNotSavedError) {
         setMessage(isUnanswered(error.cause) ? CUSTOMER_SAVE_UNANSWERED : isForbidden(error.cause) ? BILLING_SAVE_FORBIDDEN : BILLING_NOT_SAVED);
         if (error.cause instanceof ConnectorUnauthorizedError && error.cause.code === 'unauthorized') onUnauthorized();
