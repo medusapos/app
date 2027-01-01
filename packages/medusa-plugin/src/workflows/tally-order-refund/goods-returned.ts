@@ -203,7 +203,7 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     const report = `${decision} for refund ${row.id}. This command moved no money and no stock. ${next}`
     const reason = command.needs_admin_reason
     if (reason?.reason === 'goods_returned') await trx('tally_command').where({ id: commandId }).update({
-      needs_admin_reason: { ...reason, ...(goods === 'same' && { step: 'refund' }), message: goods === 'same' ? report : next }, updated_at: trx.fn.now(),
+      needs_admin_reason: { ...reason, ...(goods === 'same' && { step: 'refund' }), message: goods === 'same' ? report : `${next} ${warning}` }, updated_at: trx.fn.now(),
     })
     return `${report} ${warning}`
   })

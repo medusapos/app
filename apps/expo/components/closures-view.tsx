@@ -292,11 +292,20 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onRecount={recount ? () => setSheetOpen(true) : undefined}
       onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
-      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input).catch((cause) => {
-        // The store may have recorded it. The sheet gets the error at once, and only the closure still open is read.
-        if (openPanelId.current === panelTarget?.id) void state.refetch();
-        throw cause;
-      })} onSaved={(saved) => {
+      cashier={undefined} onRecount={async (input) => {
+        const { id, corrections } = state.closure!;
+        const afterRecount = corrections?.reduce((latest, c) => c.type === 'recount' ? Math.max(latest, c.id) : latest, 0) ?? 0;
+        try {
+          const result = await recount!(id, { ...input, afterRecount } as typeof input & { afterRecount: number });
+          if ('refused' in result && (result.refused as string) === 'newer_recount'
+            && openPanelId.current === panelTarget?.id) void state.refetch();
+          return result;
+        } catch (cause) {
+          // The store may have recorded it. The sheet gets the error at once, and only the closure still open is read.
+          if (openPanelId.current === panelTarget?.id) void state.refetch();
+          throw cause;
+        }
+      }} onSaved={(saved) => {
         keepClosureFigures(saved);
         if (saved?.corrections?.length) mergeClosure(saved);
         else { // Recorded, but not readable: one more than the page knows. The list may know more than the panel.

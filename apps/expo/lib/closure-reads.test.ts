@@ -53,6 +53,21 @@ it('R4: sends the recount and only the supplied approval to the closure URL', as
   }
 });
 
+it.each([undefined, 0, 3])('sends afterRecount only when supplied (%s)', async (afterRecount) => {
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response({ closure: detail }));
+  const body = afterRecount === undefined ? input : { ...input, afterRecount };
+  await createClosureReads(fetchImpl).recount(context, detail.closureId, body);
+  expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toStrictEqual(body);
+});
+
+it('treats newer_recount as a refusal only with HTTP 409', async () => {
+  const error = { code: 'newer_recount' };
+  const reads = createClosureReads(vi.fn<typeof fetch>().mockResolvedValueOnce(response(error, 409))
+    .mockResolvedValueOnce(response(error, 400)));
+  await expect(reads.recount(context, 'z', input)).resolves.toEqual({ refused: 'newer_recount' });
+  await expect(reads.recount(context, 'z', input)).rejects.toThrow("Couldn't record the recount.");
+});
+
 it.each([[404, 'not_found'], [400, 'invalid'], [409, 'invalid'], [409, 'approval_required'], [429, 'approval_locked'],
   [403, 'approval_forbidden'], [401, 'approval_invalid']] as const)('R5: %i %s is a recount refusal', async (status, code) => {
   const reads = createClosureReads(vi.fn<typeof fetch>().mockResolvedValue(response({ code }, status)));
