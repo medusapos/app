@@ -439,5 +439,13 @@ medusaIntegrationTestRunner({
       const winner = results[0].status === 200 ? 'A' : 'B'
       expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, type: 'recount', correctionId: winner }])
     })
+
+    it('T24: recounts of another closure do not count as newer', async () => {
+      const other = await makeClosure(), id = await makeClosure()
+      expect((await recount(other, { correctionId: 'A', afterRecount: 0 })).status).toBe(200)
+      expect((await recount(other, { correctionId: 'B', afterRecount: 1 })).status).toBe(200)
+      expect((await recount(id, { correctionId: 'C', afterRecount: 0 })).status).toBe(200)
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, type: 'recount', correctionId: 'C' }])
+    })
   },
 })
