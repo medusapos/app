@@ -24,7 +24,7 @@ import { givenBack, splitRefund, type SplitEntry, type TillTender } from './spli
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn, unitsBack } from './workflow'
 import { advisedRow, CHECK_PAID, goodsReturned, ownReturns, REQUESTED_ONLY, restIncludes, settleInAdmin } from './goods-returned'
-import { orderPendingDifference, unbookedRefunds } from './credit-line-trace'
+import { orderCredit, orderPendingDifference, smallCreditMinor, unbookedRefunds } from './credit-line-trace'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
@@ -80,7 +80,7 @@ export interface RefundOrder {
   cardPaymentsFailed: boolean
   shippingAddedLater: boolean
   /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
-  addedUnpaid?: { product: boolean; shipping: boolean }
+  addedUnpaid?: { product: boolean; shipping: boolean; raised: boolean }
   /** What the customer owes, what remains unpaid on additions, and refunds of the sale's payments. */
   addedLaterBalance?: { owedMinor: BigNumberInput; unpaidMinor: BigNumberInput
     adminRepaid: { id: string; amountMinor: BigNumberInput; created_at: Date | string }[] }
@@ -146,19 +146,28 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
-  const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+  const firstItems: { item_id: string; version: number; quantity: string }[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
-    .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+    .distinctOn('item_id').orderBy('item_id').orderBy('version').select('item_id', 'version', 'quantity') : []
+  const later = firstItems.filter(row => row.version > 1).map(row => row.item_id)
+  const raised = firstItems.some(row => row.version === 1 && order.items?.some(item => item?.id === row.item_id && MathBN.gt(item.quantity, row.quantity)))
   const addedMethods = versions.filter(row => row.first > 1 && !row.ofReturn && !row.swapped)
   const shippingLater = !!tillId && addedMethods.length > 0
-  const owedMinor = later.length || shippingLater ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
+  const owedMinor = later.length || shippingLater || raised ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
+  const lines = (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => ({
+    id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
+    fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...asSoldSplit(item as unknown as SoldItem, decimals),
+  }))
+  // A credit of at most 0.01 in the order's currency isn't something the customer still has to pay.
+  const adjustedMinor = MathBN.gte(owedMinor, 0.5)
+    ? MathBN.sub(owedMinor, smallCreditMinor(await orderCredit(knex, order.id), decimals)) : owedMinor
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
-  const addedLater = MathBN.gte(owedMinor, 0.5) ? [] : later
+  const addedLater = MathBN.gte(adjustedMinor, 0.5) ? [] : later
   // The sale's own card money that was never captured is owed for the sale, not for what was added.
   const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
     - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
-  const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater } : undefined
+  const addedUnpaid = MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
   let addedLaterBalance: RefundOrder['addedLaterBalance']
   if (later.length || shippingLater) {
     const saleIds = new Set(salePayments.map(part => part.id))
@@ -183,13 +192,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       const id = tender.clientPaymentId ?? tender.id, card = payments.find(candidate => candidate.terminalClientPaymentId && candidate.terminalClientPaymentId === id)
       return { ...tender, id, ...(card ? { capMinor: card.capturedMinor - card.refundedMinor } : {}) } as TillTender
     }),
-    lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => {
-      const sold = asSoldSplit(item as unknown as SoldItem, decimals)
-      return { id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
-        fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
-        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals),
-        ...(addedLater.includes(item.id) && { addedLater: true }) }
-    }),
+    lines: lines.map(line => ({ ...line, grossMajor: line.grossMajor ?? minorToMajor(line.netMinor + line.taxMinor, decimals),
+      ...(addedLater.includes(line.id) && { addedLater: true }) })),
     ...refundMoneyMinor(decimals, salePayments.length ? minorToMajor(tillId ? salePayments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       soldMethods.map(method => (method.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
@@ -621,11 +625,12 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
     allBack = back > 0 && back === total && !canceled
     if (allBack) return
     if (own?.deleted_at && back) return stop('receive', `Return ${row.return_id} of this refund was deleted in Medusa after ${back} of its ${total} units came back. This run moved no money and no stock. The rest can no longer be received on it, and no command can record this refund: leave it parked and settle the rest in Medusa Admin.${restIncludes(row)}`, 'goods_returned')
+    const advised = await advisedRow(knex, row), stays = advised !== row
     if (ownStatus === 'received' && !own.deleted_at) {
-      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${back ? `Leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}` : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
+      return stop('receive', `Return ${row.return_id} of this refund was finished in Medusa with fewer units than this refund has. This run moved no money and no stock. ${stays ? `Leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}` : `Run tally-ledger-resolve ${id} end <who> <reason>. If the customer is still owed money, start a new refund on the till after it.`}`, 'goods_returned')
     }
     if (!own?.deleted_at && (ownStatus === 'partially_received' || (back && ownStatus !== 'canceled'))) {
-      const next = back ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}`
+      const next = stays ? `${back} of its ${total} units are back. If the customer brings the rest, receive it in Medusa and run tally-ledger-resolve ${id} resume. If not, leave this refund parked and settle the rest in Medusa Admin.${restIncludes(row)}`
         : `If the customer brought its units, receive them in Medusa and run tally-ledger-resolve ${id} resume. If not, run tally-ledger-resolve ${id} end <who> <reason>, and if the customer is still owed money, start a new refund on the till after it.`
       return stop('receive', `Return ${row.return_id} of this refund is partly received in Medusa. This run moved no money and no stock. ${next}`, 'goods_returned')
     }
@@ -637,7 +642,6 @@ export async function returnGoods(container: MedusaContainer, ctx: { id: string;
         return stop('return', `Return ${row.return_id} is ${!own || own.deleted_at ? 'missing' : 'canceled'}. This run moved no money and no stock. Run tally-ledger-resolve ${id} receive: it begins a new return, records the goods and pays nothing. If the customer is still owed this refund, run tally-ledger-resolve ${id} resume after it.`)
       return
     }
-    const advised = advisedRow(row, outside), stays = advised !== row
     const messages = outside.map(r => {
       if (r.status === 'edit') return `Order edit ${r.id} took units of this refund's lines off the order.`
       if (r.status === 'fulfillment') return `Fulfillment ${r.id} with units of this refund's lines was cancelled.`

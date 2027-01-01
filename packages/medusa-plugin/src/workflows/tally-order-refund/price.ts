@@ -83,8 +83,8 @@ export interface PriceRefundInput {
   chargeCount?: number
   /** The order also has shipping that was added after the sale; it is refunded in Medusa Admin. */
   shippingAddedLater?: boolean
-  /** Something was added to a till sale later and the customer still owes for it: which of the two the order has. */
-  addedUnpaid?: { product: boolean; shipping: boolean }
+  /** What changed on a till sale for which the customer still owes money. */
+  addedUnpaid?: { product: boolean; shipping: boolean; raised: boolean }
   /** The order still holds money from a payment that is not one of its sale's; it is refunded in Medusa Admin. */
   paidLater?: boolean
   /** The sale's own payments are all card reader payments whose capture failed. */
@@ -124,8 +124,9 @@ type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number } | { ok:
  */
 export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesOnly?: true } {
   const price = priceLines(input)
-  if (input.addedUnpaid && (price.ok ? input.addedUnpaid.shipping && input.request.lines.length > 0 && price.totalMinor > 0
-    : price.error.data?.state === 'money_drift')) return { ok: false, error: { code: 'order_state',
+  const unpaid = input.addedUnpaid
+  if (unpaid && (price.ok ? (unpaid.shipping || unpaid.raised) && input.request.lines.length > 0 && price.totalMinor > 0
+    : (unpaid.product || unpaid.shipping) && price.error.data?.state === 'money_drift')) return { ok: false, error: { code: 'order_state',
     message: "Something added to this order in Medusa Admin isn't paid yet. Settle that in Medusa Admin first, then refund here.", data: { reason: 'added_not_paid' } } }
   const added = input.lines.filter(line => line.addedLater)
   if (price.ok || price.error.data?.state !== 'money_drift' || !added.length) return price
