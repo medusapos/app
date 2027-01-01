@@ -17,13 +17,12 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     actorId, email as string, stored => deviceClearAttempts.admit(actorId, email as string, stored))
   if (!attempt) return res.status(429).json({ code: 'approval_rate_limited',
     message: 'Too many failed approvals. Try again in a few minutes.' })
-  const checked = await checkApprover(req.scope, email as string, password as string,
-    userId => mayApproveVariance(req.scope, userId))
+  const checked = await attempt.check(() => checkApprover(req.scope, email as string, password as string,
+    userId => mayApproveVariance(req.scope, userId)))
   if (!checked.ok && checked.reason === 'mfa') return res.status(401).json({ code: 'approval_mfa_unsupported',
     message: "This manager's login needs a second step, which the POS can't do yet." })
   if (!checked.ok && checked.reason === 'invalid') return res.status(401).json({ code: 'approval_invalid_credentials',
     message: "The manager's email or password is not correct." })
   if (!checked.ok) return res.status(403).json({ code: 'approval_forbidden', message: "This user can't approve a release." })
-  attempt.succeed()
   return res.status(200).json({ approvedBy: checked.userId, approvedByName: checked.name })
 }

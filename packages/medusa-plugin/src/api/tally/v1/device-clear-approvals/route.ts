@@ -22,15 +22,14 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     req.auth_context.actor_id, email as string, stored => deviceClearAttempts.admit(req.auth_context.actor_id, email as string, stored))
   if (!attempt) return res.status(429).json({ code: 'approval_rate_limited',
     message: 'Too many failed approvals. Try again in a few minutes.' })
-  const checked = await checkApprover(req.scope, email as string, password as string,
-    userId => hasTallyPosPermission(req.scope, userId, 'clear_device'))
+  const checked = await attempt.check(() => checkApprover(req.scope, email as string, password as string,
+    userId => hasTallyPosPermission(req.scope, userId, 'clear_device')))
   if (!checked.ok && checked.reason === 'mfa') return res.status(401).json({ code: 'approval_mfa_unsupported',
     message: "This manager's login needs a second step, which the POS can't do yet." })
   if (!checked.ok && checked.reason === 'invalid') return res.status(401).json({ code: 'approval_invalid_credentials',
     message: "The manager's email or password is not correct." })
   if (!checked.ok) return res.status(403).json({ code: 'approval_forbidden', message: "This user can't approve clearing this device." })
   const { userId, name: approvedByName } = checked
-  attempt.succeed()
   return res.status(200).json({ approvedBy: userId, approvedByName,
     expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString() })
 }
