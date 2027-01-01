@@ -1,0 +1,152 @@
+{
+  "kind": "app",
+  "sha": "d1506c914baa53ae6a166443baab5e9e03a71bab",
+  "tests": [
+    "apps/expo/lib/changed-orders.test.ts",
+    "apps/expo/tests/report-refunds-day.test.tsx",
+    "apps/expo/lib/report-panels.test.ts",
+    "apps/expo/tests/reports-screen.test.tsx",
+    "apps/expo/tests/report-sheet.test.tsx"
+  ],
+  "perJob": 8,
+  "mutations": [
+    {
+      "name": "or-lasttotal",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "totals.every((total) => total === found.size)",
+      "replace": "totals.at(-1) === found.size"
+    },
+    {
+      "name": "or-oneround",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "round <= 2; round += 1",
+      "replace": "round <= 1; round += 1"
+    },
+    {
+      "name": "or-threerounds",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "round <= 2; round += 1",
+      "replace": "round <= 3; round += 1"
+    },
+    {
+      "name": "or-firstdropped",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "for (const [id, order] of found) combined.set(id, order);",
+      "replace": "combined.clear();\n    for (const [id, order] of found) combined.set(id, order);"
+    },
+    {
+      "name": "or-olderrow",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "for (const [id, order] of found) combined.set(id, order);",
+      "replace": "for (const [id, order] of found) if (!combined.has(id)) combined.set(id, order);"
+    },
+    {
+      "name": "or-pages19",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "const MAX_PAGES = 20;",
+      "replace": "const MAX_PAGES = 19;"
+    },
+    {
+      "name": "or-pages21",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "const MAX_PAGES = 20;",
+      "replace": "const MAX_PAGES = 21;"
+    },
+    {
+      "name": "or-capwhole",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "if (!capped && (",
+      "replace": "if (("
+    },
+    {
+      "name": "or-capagain",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "if (capped) break;",
+      "replace": ""
+    },
+    {
+      "name": "or-onepage",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "totals.length === 1 || ",
+      "replace": ""
+    },
+    {
+      "name": "or-nototal",
+      "file": "apps/expo/lib/changed-orders.ts",
+      "find": "totals.some((total) => typeof total !== 'number') || ",
+      "replace": ""
+    },
+    {
+      "name": "or-neverincomplete",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "incomplete: !changed.complete",
+      "replace": "incomplete: false"
+    },
+    {
+      "name": "or-nine",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "const LONG_REFRESH_MS = 10 * 60_000;",
+      "replace": "const LONG_REFRESH_MS = 9 * 60_000;"
+    },
+    {
+      "name": "or-eleven",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "const LONG_REFRESH_MS = 10 * 60_000;",
+      "replace": "const LONG_REFRESH_MS = 11 * 60_000;"
+    },
+    {
+      "name": "or-ended",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "if (period.from > day || period.to < day || !online",
+      "replace": "if (period.from > day || !online"
+    },
+    {
+      "name": "or-samewait",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "}, [context, period.from, period.to]);",
+      "replace": "}, []);"
+    },
+    {
+      "name": "or-returnwaits",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "if (!returned && (period.from < day",
+      "replace": "if ((period.from < day"
+    },
+    {
+      "name": "or-todayfast",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "(period.from < day || shown.incomplete)",
+      "replace": "(period.from < day)"
+    },
+    {
+      "name": "or-weekfast",
+      "file": "apps/expo/lib/report-refunds.ts",
+      "find": "(period.from < day || shown.incomplete)",
+      "replace": "(shown.incomplete)"
+    },
+    {
+      "name": "or-wordscard",
+      "file": "apps/expo/components/reports-screen.tsx",
+      "find": "{skipped ? <Text role=\"alert\" testID=\"reports-refunds-skipped\"",
+      "replace": "{unreadable > 0 ? <Text role=\"alert\" testID=\"reports-refunds-skipped\""
+    },
+    {
+      "name": "or-wordsprint",
+      "file": "apps/expo/components/reports-screen.tsx",
+      "find": ": skipped ? `${skipped}, so the Refunded figure may be short.` : undefined",
+      "replace": ": unreadable > 0 ? `${unreadableOrders(unreadable)}, so the Refunded figure may be short.` : undefined"
+    },
+    {
+      "name": "or-wordspanel",
+      "file": "apps/expo/components/reports-screen.tsx",
+      "find": "refundsUnreadable: unreadable, refundsIncomplete: incomplete })",
+      "replace": "refundsUnreadable: unreadable })"
+    },
+    {
+      "name": "or-wordsnote",
+      "file": "apps/expo/lib/report-panels.ts",
+      "find": "input.refundsIncomplete ? INCOMPLETE_ORDERS : input.refundsUnreadable",
+      "replace": "input.refundsUnreadable"
+    }
+  ]
+}
