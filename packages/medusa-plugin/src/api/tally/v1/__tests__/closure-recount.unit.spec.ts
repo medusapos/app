@@ -15,6 +15,17 @@ it('passes late_refund deltas through and keeps recount figures byte-identical',
 })
 
 describe('parseRecountBody', () => {
+  it.each([0, 3])('keeps afterRecount %i when supplied and omits the key otherwise', afterRecount => {
+    expect(parseRecountBody({ ...valid, afterRecount }, TENDERS)).toMatchObject({ ok: true, body: { afterRecount } })
+    expect(parseRecountBody(valid, TENDERS)).not.toHaveProperty('body.afterRecount')
+  })
+
+  it.each([-1, 1.5, '1', null, 2 ** 53])('rejects afterRecount %p without echoing it', afterRecount => {
+    expect(parseRecountBody({ ...valid, afterRecount }, TENDERS)).toEqual({
+      ok: false, message: 'afterRecount: expected a safe integer >= 0',
+    })
+  })
+
   it('accepts a valid body, trimming the reason, with or without an approval', () => {
     expect(parseRecountBody(valid, TENDERS)).toStrictEqual({ ok: true,
       body: { correctionId: 'rc-1', counted: { cash: 1200, external: 500 }, reason: 'Found a note' } })

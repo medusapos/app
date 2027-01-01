@@ -99,9 +99,10 @@ export interface StoredClosureCorrection {
 
 export type AppendRecountInput = {
   closureId: string; correctionId: string; counted: Record<string, number>; reason: string
+  afterRecount?: number
   actorId: string; actorName: string; approverId: string | null; approverName: string | null
 }
-export type AppendRecountResult = 'ok' | 'replay' | 'conflict' | 'not_found'
+export type AppendRecountResult = 'ok' | 'replay' | 'conflict' | 'not_found' | 'newer_recount'
 
 export type RegisterCounters = {
   lastClosureNumber: number; perpetualSalesTotalMinor: number; perpetualRefundsTotalMinor: number
