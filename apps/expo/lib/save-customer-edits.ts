@@ -11,16 +11,16 @@ export class CustomerGoneError extends CustomerServiceError {
  * Saves an edit of a stored customer: only the trimmed name, email, phone and company fields that differ from `customer`,
  * plus the billing and shipping addresses the editor decided to write. Returns the updated customer, or null when nothing
  * changed. An address can be answered with 404 too, so after one `getCustomer` says whether the customer is gone.
+ * `unanswered`: what earlier Saves sent that the store may hold; a field that differs from any of them is sent too.
  */
 export async function saveCustomerEdits(update: (id: string, patch: CustomerPatch) => Promise<Customer>, customer: Customer,
   values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined,
-  getCustomer?: (id: string) => Promise<Customer | null>): Promise<Customer | null> {
+  getCustomer?: (id: string) => Promise<Customer | null>, unanswered: readonly CustomerFormValues[] = []): Promise<Customer | null> {
   const patch: CustomerPatch = {};
-  for (const field of ['firstName', 'lastName', 'email', 'phone'] as const) {
-    if (values[field].trim() !== (customer[field] ?? '')) patch[field] = values[field].trim();
+  for (const field of ['firstName', 'lastName', 'email', 'phone', 'company'] as const) {
+    const value = (values[field] ?? '').trim();
+    if (value !== (customer[field] ?? '') || unanswered.some((sent) => value !== (sent[field] ?? '').trim())) patch[field] = value;
   }
-  const company = (values.company ?? '').trim();
-  if (company !== (customer.company ?? '')) patch.company = company;
   if (billing !== undefined) patch.billing = billing;
   if (shipping !== undefined) patch.shipping = shipping;
   if (!Object.keys(patch).length) return null;

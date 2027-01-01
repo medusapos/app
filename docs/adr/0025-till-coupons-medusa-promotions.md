@@ -41,7 +41,7 @@ The research behind this ADR, with file and line references into Medusa 2.21.0 a
 - for each code that applies: `{ code, couponId: promotion.id, lines: [{ lineId, amountMinor }] }`;
 - for each code that doesn't: `{ code, storeCode, message }`, with `storeCode` taken from decision 4.
 
-**Offline:** the app's `price()` rejects with "Coupons need a connection". The till goes on trading without the coupon.
+**Offline:** the app's `price()` rejects with "Coupons need a connection". The till goes on trading without the coupon. When the store answers with a server error, refuses the sign-in or doesn't answer in time, `price()` returns "Couldn't check the coupon. Try again." with `transient: true` instead, so on an open sale an applied coupon stays and Retry is offered. A resumed sale still loses it.
 
 **Why:**
 - A second rule engine in the till would drift from Medusa's.

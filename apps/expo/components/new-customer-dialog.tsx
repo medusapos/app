@@ -30,9 +30,9 @@ export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved,
       <DialogTitle>Add Customer</DialogTitle>
       {open && <CustomerEditor onUnsavedChange={onUnsavedChange} customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
         layout={(parts) => <CustomerAddLayout {...parts} onCancel={cancel} />}
-        saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
+        saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping, unanswered) => {
           const created = session.current!;
-          const added = await saveNewCustomer({ create, update }, values, billing, shipping, created, (c) => { if (session.current === created) onSaved(c); });
+          const added = await saveNewCustomer({ create, update }, values, billing, shipping, created, (c) => { if (session.current === created) onSaved(c); }, unanswered);
           if (session.current !== created) return;
           onAdded?.(added);
           onOpenChange(false);

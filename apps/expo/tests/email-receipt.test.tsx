@@ -5,7 +5,7 @@ import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core'
 import { PortalHost } from '@tallyui/primitives';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
-import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
+import { emailReceipt, RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 
@@ -15,7 +15,7 @@ const onSentChange = vi.fn();
 const onUnauthorized = vi.fn();
 const props = { orderId: 'store-order', online: true, defaultEmail: 'buyer@example.com', send, queue, onUnauthorized };
 beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); queue.mockReset().mockReturnValue(true); onSentChange.mockClear(); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 // The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
 function classes(node: Element): string[] {
@@ -265,6 +265,22 @@ describe('EmailReceipt', () => {
       expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
       expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     });
+
+  it('queues the receipt and closes when the store has not answered in 30 seconds', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise(() => {})));
+    const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: {}, signal: new AbortController().signal };
+    render(<Harness {...props} send={(orderId, email) => emailReceipt(context, orderId, email)} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.click(sendButton());
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_900); });
+    expect(screen.getByTestId('receipt-email-cancel').getAttribute('aria-disabled')).toBe('true');
+    expect(queue).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true);
+    expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
+  });
 
   it.each([false, true])('keeps the typed address after a failed queue save and lets Send retry (online: %s)', async (online) => {
     const email = 'other@example.com';

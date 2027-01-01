@@ -1,8 +1,10 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
-import { RECEIPT_EMAIL_FAILED } from './receipt-email';
+import { emailReceipt, RECEIPT_EMAIL_FAILED } from './receipt-email';
 import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, paidEmailNotice, receiptEmailQueued, receiptEmailQueueKey,
   RECEIPT_EMAIL_QUEUE_LIMIT, removeQueuedReceiptEmail, retryQueuedReceiptEmail, retryableReceiptEmailError } from './receipt-email-queue';
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const baseUrl = 'https://store.test';
 const address = 'buyer@example.com';
@@ -349,4 +351,24 @@ it('C1: classifies authentication, network, abort, transient HTTP, invalid and u
   }
   for (const error of [new CustomerServiceError('server', 'Invalid', { status: 422 }), new CustomerServiceError('server', 'Unknown'),
     new Error('Unexpected'), null, { name: 'AbortError' }]) expect(retryableReceiptEmailError(error)).toBe('surface');
+});
+
+it('T1: a store that never answers defers the first row after 30 seconds, and a later pass sends both', async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn<typeof fetch>(() => new Promise(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  const { enqueue, load, now, drain, send, onSent } = fixture();
+  send.mockImplementation((id, email) =>
+    emailReceipt({ connectorId: 'medusa', baseUrl, headers: {}, signal: new AbortController().signal }, id, email));
+  enqueue();
+  const [, second] = enqueue('two');
+  void drain();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(load()).toEqual([{ ...pending, attempts: 1, nextAttemptAt: 31_000 }, second]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
+  now.mockReturnValue(31_000);
+  await drain();
+  expect(onSent.mock.calls.map(([row]) => row.saleId)).toEqual(['one', 'two']);
+  expect(load()).toEqual([]);
 });
