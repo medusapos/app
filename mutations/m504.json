@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "de323a84669e7fcb2947e5c38c8ceca60341f071",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "2311",
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "ro-version4",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "'i.version': 1",
+   "replace": "'i.version': 4"
+  }
+ ]
+}
