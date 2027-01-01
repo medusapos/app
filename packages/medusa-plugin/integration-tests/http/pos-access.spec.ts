@@ -48,6 +48,8 @@ medusaIntegrationTestRunner({
       return role.id
     }
     const posRole = async (name: string) => (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
+    /** The address as it is, with a slash at the end, and with its words in capitals; ids keep their spelling. */
+    const spellings = (url: string) => [url, `${url}/`, url.replace(/(?<=^\/admin.*)\/[a-z-]+(?=\/|$)/g, word => word.toUpperCase())]
 
     it('no token: /tally/v1/info is 401, not 403', async () => {
       const response = await api.get('/tally/v1/info', {
@@ -140,10 +142,11 @@ medusaIntegrationTestRunner({
       }
     })
 
-    it('the POS roles write nothing in Medusa but a customer, and for a manager a product or a variant', () => {
+    it('the POS roles write nothing in Medusa but a customer with its addresses, and for a manager a product or a variant', () => {
       const writes = (keys: string[]) => keys.filter(key => !key.startsWith('tally_pos:') && !key.endsWith(':read'))
-      expect(writes(POS_CASHIER_POLICIES)).toEqual(['customer:create'])
-      expect(writes(POS_MANAGER_POLICIES)).toEqual(['customer:create', 'product:update', 'product_variant:update'])
+      const customer = ['customer:create', 'customer:update', 'customer_address:create', 'customer_address:update']
+      expect(writes(POS_CASHIER_POLICIES)).toEqual(customer)
+      expect(writes(POS_MANAGER_POLICIES)).toEqual([...customer, 'product:update', 'product_variant:update'])
     })
 
     it('a POS cashier may use /tally/v1 and read products and orders', async () => {
@@ -365,10 +368,10 @@ medusaIntegrationTestRunner({
         const file = await container.resolve(Modules.FILE).createFiles({ filename: originalname, mimeType: 'text/csv', content })
         return { file_key: file.id, originalname, extension: 'csv', size: content.length, mime_type: 'text/csv' }
       }
-      const spellings = (url: string) => [url, `${url}/`, url.replace('/admin/products', '/admin/Products')]
 
-      // The till adds customers. An export writes a file for its reader and changes no record.
-      const both = ['POST /admin/customers', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
+      // The till adds and edits customers. An export writes a file for its reader and changes no record.
+      const both = ['POST /admin/customers', 'POST /admin/customers/x', 'POST /admin/customers/x/addresses',
+        'POST /admin/customers/x/addresses/x', 'POST /admin/inventory-items/export', 'POST /admin/products/export']
       // The manager may edit the product's name, status and categories, and update a variant.
       const productWrites = ['POST /admin/products/x', 'POST /admin/products/x/variants/x']
       it.each([['POS cashier', both], ['POS manager', [...both, ...productWrites]]])(
@@ -568,6 +571,169 @@ medusaIntegrationTestRunner({
         for (const [action, body, operation] of [['run', {}, 'create'], ['steps/success', step, 'update'], ['steps/failure', step, 'update']] as const) {
           const { status, data } = await api.post(`/admin/workflows-executions/import-products/${action}`, body, { headers, ...any })
           expect([action, status, data.message]).toEqual([action, 403, refusal(`workflow_execution:${operation}`)])
+        }
+      })
+    })
+
+    describe('editing a customer with a POS role', () => {
+      const any = { validateStatus: () => true }
+      const names = ['POS cashier', 'POS manager']
+      const rights = ['customer:update', 'customer_address:create', 'customer_address:update']
+      const details = { email: 'new@example.com', first_name: 'New', last_name: 'Name', phone: '+49 30 1', company_name: 'New GmbH' }
+      const address = { address_name: 'Work', is_default_shipping: true, is_default_billing: true, company: 'New GmbH', first_name: 'New',
+        last_name: 'Name', address_1: 'Street 1', address_2: 'Floor 2', city: 'Berlin', country_code: 'de', province: 'BE', postal_code: '10115', phone: '+49 30 2' }
+      const detailsOnly = "A POS role may change only a customer's email, first_name, last_name, phone and company_name"
+      const addressOnly = "A POS role may set only an address's address_name, is_default_shipping, is_default_billing, company, first_name, "
+        + 'last_name, address_1, address_2, city, country_code, province, postal_code and phone'
+      const refused = 'A POS role may not do this'
+      const metadata = { changed: true }
+      let admin: Record<string, string>
+      let id: string, url: string, home: string, group: string, otherGroup: string
+      const send = (method: string, path: string, data: object | undefined, headers: Record<string, string>) =>
+        api.request({ method, url: path, data, headers, ...any })
+      const read = async () => (await api.get(`${url}?fields=*addresses,*groups`, { headers: admin })).data.customer
+      const savedAddress = async (wanted: string) => (await read()).addresses.find((entry: { id: string }) => entry.id === wanted)
+      beforeEach(async () => {
+        await tallyPosRoles({ container, args: [] })
+        admin = await loginWithRoles(['role_super_admin'])
+        const post = async (path: string, body: object) => (await api.post(path, body, { headers: admin })).data
+        id = (await post('/admin/customers', { email: 'old@example.com', first_name: 'Old', metadata: { kept: true } })).customer.id
+        url = `/admin/customers/${id}`
+        await post(`${url}/addresses`, { address_name: 'Home', city: 'Hamburg', country_code: 'de', is_default_shipping: true, is_default_billing: true })
+        home = (await read()).addresses[0].id
+        group = (await post('/admin/customer-groups', { name: 'In' })).customer_group.id
+        otherGroup = (await post('/admin/customer-groups', { name: 'Out' })).customer_group.id
+        await post(`${url}/customer-groups`, { add: [group] })
+      })
+
+      it.each(names)("%s saves a customer's details and addresses", async name => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const singles = Object.entries(details).map(([key, value]) => ({ [key]: `${key === 'email' ? 'one-' : ''}${value}` }))
+        for (const body of [...singles, details]) {
+          expect([body, (await send('POST', url, body, headers)).status]).toEqual([body, 200])
+          expect(await read()).toMatchObject(body)
+        }
+        expect((await send('POST', `${url}/addresses`, address, headers)).status).toBe(200)
+        const added = (await read()).addresses.find((entry: { id: string }) => entry.id !== home)
+        expect(added).toMatchObject(address)
+        const changed = Object.fromEntries(Object.entries(address).map(([key, value]) =>
+          [key, key === 'country_code' ? 'at' : typeof value === 'string' ? `${value} B` : value]))
+        // The default switches are still off on the first address, because the added one took them.
+        for (const [body, which] of [[{ is_default_shipping: true }, home], [{ is_default_billing: true }, home], [changed, added.id]] as const) {
+          expect([body, (await send('POST', `${url}/addresses/${which}`, body, headers)).status]).toEqual([body, 200])
+          expect(await savedAddress(which)).toMatchObject(body)
+        }
+        for (const path of spellings(url)) expect([path, (await send('POST', path, { phone: '1' }, headers)).status]).toEqual([path, 200])
+        for (const path of spellings(`${url}/addresses/${home}`)) expect([path, (await send('POST', path, { city: 'Bonn' }, headers)).status]).toEqual([path, 200])
+        for (const path of spellings(`${url}/addresses`)) expect([path, (await send('POST', path, { city: 'Bonn' }, headers)).status]).toEqual([path, 200])
+        expect(await read()).toMatchObject({ metadata: { kept: true }, groups: [{ id: group }] })
+      })
+
+      it.each(names)('%s saves nothing when the request has another field', async name => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const before = await read()
+        const others = [{ metadata }, { additional_data: { changed: true } }]
+        const ofAddress = [...others, { customer_id: id }, { city: 'Bonn', metadata }]
+        for (const [path, bodies, message] of [
+          [url, [...others, { nickname: 'New' }, { first_name: 'New', metadata }], detailsOnly],
+          [`${url}/addresses`, ofAddress, addressOnly], [`${url}/addresses/${home}`, ofAddress, addressOnly],
+        ] as const) {
+          for (const body of bodies) {
+            for (const spelling of spellings(path)) {
+              const { status, data } = await send('POST', spelling, body, headers)
+              // Medusa itself may refuse a field it doesn't know first, with 400.
+              const unknown = 'nickname' in body || 'customer_id' in body
+              if (unknown && status === 400) expect(data.message).toContain('Unrecognized fields')
+              else expect([spelling, body, status, data.type, data.message]).toEqual([spelling, body, 403, 'forbidden', message])
+            }
+            expect(await read()).toEqual(before)
+          }
+        }
+      })
+
+      it.each(names)('%s makes no other change to a customer, on every spelling of the address', async name => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const before = await read()
+        const unknown = ['something-new', 'something-new/x/y', `addresses/${home}/something-new`].map(path => `${url}/${path}`)
+          .flatMap(path => ['POST', 'PUT', 'PATCH', 'DELETE'].map(method => [method, path, {}, refused] as const))
+        const writes = [
+          ['PUT', url, details, refused], ['PATCH', url, details, refused], ['DELETE', `${url}/addresses`, {}, refused],
+          ['PUT', `${url}/addresses/${home}`, { city: 'Bonn' }, refused], ['PATCH', `${url}/addresses/${home}`, { city: 'Bonn' }, refused], ...unknown,
+        ] as const
+        for (const [method, path, body, message] of [
+          ['POST', `${url}/customer-groups`, { add: [otherGroup] }, refused], ['POST', `${url}/customer-groups`, { remove: [group] }, refused],
+          ['DELETE', url, undefined, 'customer:delete'], ['DELETE', `${url}/addresses/${home}`, undefined, 'customer_address:delete'],
+          ...writes,
+        ] as const) {
+          for (const spelling of spellings(path)) {
+            const { status, data } = await send(method, spelling, body, headers)
+            expect([method, spelling, status, data]).toEqual([method, spelling, 403, { type: 'forbidden', message: expect.stringContaining(message) }])
+          }
+          expect(await read()).toEqual(before)
+        }
+        // The owner isn't refused there: Medusa has no such address.
+        for (const [method, path, body] of writes) expect([method, path, (await send(method, path, body, admin)).status]).toEqual([method, path, 404])
+      })
+
+      it.each(names)('%s changes no customer group', async name => {
+        const headers = await loginWithRoles([await posRole(name)])
+        const groups = '/admin/customer-groups'
+        const readGroups = async () => (await api.get(`${groups}?fields=id,name,metadata,customers.id`, { headers: admin })).data
+        const before = await readGroups()
+        for (const [method, path, body] of [
+          ['POST', `${groups}/${otherGroup}/customers`, { add: [id] }], ['POST', `${groups}/${group}/customers`, { remove: [id] }],
+          ['POST', groups, { name: 'New' }], ['POST', `${groups}/${group}`, { name: 'New' }], ['DELETE', `${groups}/${group}`, undefined],
+        ] as const) {
+          for (const spelling of spellings(path)) {
+            expect([method, spelling, (await send(method, spelling, body, headers)).status]).toEqual([method, spelling, 403])
+          }
+          expect(await readGroups()).toEqual(before)
+        }
+      })
+
+      it.each([['a POS cashier with another role', true], ["a role of the store's own", false]])(
+        '%s that grants customer:update saves metadata and changes groups', async (_who, pos) => {
+          const roles = [await merchantRole(['customer:read', 'customer:update'])]
+          if (pos) roles.push(await posRole('POS cashier'))
+          const headers = await loginWithRoles(roles)
+          expect((await send('POST', url, { metadata }, headers)).status).toBe(200)
+          expect((await send('POST', `${url}/customer-groups`, { add: [otherGroup], remove: [group] }, headers)).status).toBe(200)
+          expect(await read()).toMatchObject({ metadata, groups: [{ id: otherGroup }] })
+          expect((await send('PUT', url, details, headers)).status).toBe(404)
+        })
+
+      it.each(['customer_address:create', 'customer_address:update', 'customer_address:delete', 'customer:delete'])(
+        'a POS cashier with another role that grants only %s is unlimited there and nowhere else', async granted => {
+          const headers = await loginWithRoles([await posRole('POS cashier'), await merchantRole([granted])])
+          for (const [needs, method, path, body] of [
+            ['customer:update', 'POST', url, { metadata }], ['customer_address:create', 'POST', `${url}/addresses`, { metadata }],
+            ['customer_address:update', 'POST', `${url}/addresses/${home}`, { metadata }],
+            ['customer_address:delete', 'DELETE', `${url}/addresses/${home}`, undefined], ['customer:delete', 'DELETE', url, undefined],
+          ] as const) {
+            expect([needs, (await send(method, path, body, headers)).status]).toEqual([needs, needs === granted ? 200 : 403])
+          }
+        })
+
+      it('a POS cashier role made before these rights edits no customer until the script has run again', async () => {
+        const rbac = container.resolve(Modules.RBAC)
+        const role = await posRole('POS cashier')
+        const policies = await rbac.listRbacPolicies({ key: rights })
+        const links = await rbac.listRbacRolePolicies({ role_id: role, policy_id: policies.map(policy => policy.id) })
+        await rbac.deleteRbacRolePolicies(links.map(link => link.id))
+        const before = await read()
+        const edits = [[url, details], [`${url}/addresses`, address], [`${url}/addresses/${home}`, address]] as const
+        const headers = await loginWithRoles([role])
+        for (const [index, [path, body]] of edits.entries()) {
+          const { status, data } = await send('POST', path, body, headers)
+          expect([path, status, data.message]).toEqual([path, 403, expect.stringContaining(rights[index])])
+        }
+        expect(await read()).toEqual(before)
+        const info = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
+        try {
+          await tallyPosRoles({ container, args: [] })
+          expect(info).toHaveBeenCalledWith('tally_pos roles: POS cashier existing, 3 policies added')
+        } finally {
+          info.mockRestore()
         }
       })
     })
