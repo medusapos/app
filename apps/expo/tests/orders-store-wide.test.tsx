@@ -1381,7 +1381,7 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(emailReceipt).toHaveBeenCalledTimes(1);
     }
     await settle();
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, mine.serverRefs.orderId, email);
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, mine.serverRefs.orderId, email, { clientEmailId: expect.any(String) });
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
@@ -1431,7 +1431,7 @@ describe('Orders lists the whole store (row 10)', () => {
       act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
       await settle();
     }
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, 'order_1', 'buyer@example.com');
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, 'order_1', 'buyer@example.com', { clientEmailId: expect.any(String) });
     expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
