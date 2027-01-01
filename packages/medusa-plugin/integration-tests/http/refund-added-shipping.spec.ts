@@ -474,23 +474,28 @@ medusaIntegrationTestRunner({
     })
 
     it('Q70: on a sale paid by card only, the till waits until a fourth A is paid, then refunds to the card', async () => {
-      const sale = await sell(3000)
+      const sale = await sell(3500, 0, 1000, 3, 0, 0, 500)
       await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(5, 6)
       await refusedUntilPaid(sale)
-      await payInAdmin(sale.orderId, 10)
+      await payInAdmin(sale.orderId, 5)
       expect((await ask(sale, 1, 0, 1000)).refund.byMethod).toEqual({ external: 1000 })
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10 })
     })
 
-    it('Q71: one more of each product, and the till waits until both are paid', async () => {
+    it('Q71: one more of each product, one B comes back, and the till waits until the rest is paid', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 0, 595)
       await edit(sale, 4)
       await edit({ ...sale, lineId: sale.lineB! }, 2)
       expect(await owes(sale)).toBeCloseTo(15.95, 6)
+      await ask(sale, 1, 0, drift)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(10, 6)
       await refusedUntilPaid(sale)
-      await payInAdmin(sale.orderId, 10)
+      await payInAdmin(sale.orderId, 5)
       await refusedUntilPaid(sale)
-      await payInAdmin(sale.orderId, 5.95)
+      await payInAdmin(sale.orderId, 5)
       await ask(sale, 1, 0, 1000)
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
     })
@@ -1078,17 +1083,15 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10 })
     })
 
-    it('M9: a reader payment that failed gives nothing back, and the one that was taken gives its own part', async () => {
+    it('M9: one of two reader payments failed, and the till leaves the refund to an admin, also once the missing money came in', async () => {
       fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
       const sale = await sell([1000, 1000], 0, 1000, 3, 0, 1000)
       expect(await db()('tally_terminal_payment').where({ order_id: sale.orderId }).orderBy('capture_state').pluck('capture_state')).toEqual(['captured', 'failed'])
+      await ask(sale, 1, 0, drift)
       await payInAdmin(sale.orderId, 10)
-      await ask(sale, 1, 0, 1000, { destination: 'cash' })
-      expect((await ask(sale, 1, 0, 1000)).refund.byMethod).toEqual({ external: 1000 })
-      expect((await storedParts(sale))[1]).toEqual([{ paymentId: await readerTender(sale), method: 'external', totalMinor: 1000 }])
-      await ask(sale, 1, 0, overMoney, {}, "The refund total differs from the store's.")
-      const { paid } = await state(sale.orderId)
-      expect([Object.values(paid), paid[sale.own]]).toEqual([[10, 10], 10])
+      await ask(sale, 1, 0, drift)
+      await ask(sale, 1, 0, drift, { destination: 'cash' })
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
     it('M4: the card part of the last unit is not refunded in cash', async () => {
