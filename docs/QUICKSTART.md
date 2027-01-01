@@ -126,12 +126,10 @@ creates its `locking` table.
       script finds the mark on one role and the old name on another, it
       changes nothing, ends with an error and says what to do. Follow its
       steps in their order, because a role without the POS name and the mark
-      isn't limited. If the error keeps coming back: when the right role has
-      its old name, an owner can put the mark on it by hand, with
-      `POST /admin/rbac/roles/<role id>` and
-      `{"metadata":{"tally_pos_role":"cashier"}}` (or `"manager"`); of two
-      marked roles the script takes the older one. When the right role was
-      renamed, rename the other one and give the right role its old name back.
+      isn't limited, and neither is a role built on it. Nobody should still
+      have the other role when you rename it or take its mark off. Where the
+      message names a `POST` request, send it with the token of an owner's
+      admin login.
 
       A role that gets permissions from a POS role above it has the same
       limits on what it may edit; to allow more, give the login a second
