@@ -66,12 +66,12 @@ medusaIntegrationTestRunner({
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
      * shipping, a rounding of its last tender, `typedMinor` on a card typed by hand taken first, one B at `bMinor`, and the tax on top of its prices. */
-    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0, bMinor = 0, onTop = false) {
+    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0, bMinor = 0, onTop = false, taxPercent = 19) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
       const lines = [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }]
       if (bMinor) lines.push({ clientLineId: randomUUID(), variantId: data.variantB, quantity: 1, unitPriceMinor: bMinor })
-      const linesMinor = quantity * unitMinor + bMinor, exactMinor = onTop ? Math.round(linesMinor * 1.19) : linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor
+      const linesMinor = quantity * unitMinor + bMinor, exactMinor = onTop ? Math.round(linesMinor * (100 + taxPercent) / 100) : linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor
       const netMinor = onTop ? linesMinor : Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
       if (typedMinor) payments.push({ clientPaymentId: randomUUID(), method: 'external', amountMinor: typedMinor })
       for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
@@ -91,7 +91,7 @@ medusaIntegrationTestRunner({
         display: { currency: 'EUR', exponent: 2, taxInclusive: !onTop, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: lines.map(line => ({ clientLineId: line.clientLineId, amountMinor: line.quantity * line.unitPriceMinor, discounts: [] })),
           ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
+        taxByRate: [{ ratePpm: taxPercent * 10000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
       expect(sale).toMatchObject({ status: 'applied' })
       return described(session, sale.serverRefs.orderId, unitMinor)
     }
@@ -438,6 +438,47 @@ medusaIntegrationTestRunner({
         for (const amount of amounts.slice(1)) await ask(sale, 1, 0, amount, { totalMinor: amount })
         expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...(back && { [later]: back }) })
       })
+
+    // #2311: what the till's own refund was rounded by still shows as open. The fix turns these refusals into refunds.
+    describe('#2311: B came back in Admin without its money, the till refunded an A, then A was raised to four', () => {
+      /** The collection that the order edit opened; "Mark as paid" in Medusa Admin pays this one. */
+      async function offered(sale: Sale) {
+        const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: sale.orderId },
+          fields: ['payment_collections.id', 'payment_collections.status', 'payment_collections.amount'] })
+        const open = order.payment_collections!.filter(collection => collection!.status === 'not_paid')
+        expect(open).toHaveLength(1)
+        return open[0]!
+      }
+
+      it.each([['one cent is paid', true], ['the amount Medusa Admin offers is marked as paid', false]])('Q60: tax on top, the till refuses the next A until %s', async (_name, cent) => {
+        const { tax_rates: rates } = (await api.get('/admin/tax-rates?limit=100', { headers })).data
+        await admin(`tax-rates/${rates.find((rate: Row) => rate.code === 'DE19').id}`, { rate: 7 })
+        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 544, { totalMinor: 544 })
+        await edit(sale, 4)
+        expect(await creditLines(sale)).toBe(0)
+        expect(await owes(sale)).toBeCloseTo(0.0068, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 543 })
+        if (cent) await payInAdmin(sale.orderId, 0.01)
+        else {
+          const { id, amount } = await offered(sale)
+          expect(Number(amount)).toBeCloseTo(0.0068, 6)
+          await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
+        }
+        await ask(sale, 1, 0, 543, { totalMinor: 543 })
+      })
+
+      it.each([1, 100])('Q61: the refund gave an extra amount of %d cents, and the till refuses the next A', async extra => {
+        const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
+        await edit(sale, 4)
+        expect(await creditLines(sale)).toBe(0)
+        expect(await owes(sale)).toBeCloseTo(extra / 100, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1001 })
+      })
+    })
 
     it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
