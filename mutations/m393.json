@@ -1,0 +1,41 @@
+{
+ "kind": "plugin",
+ "sha": "ff0e224a98da85ca89a471ad8e051625fb1c422c",
+ "suite": "unit",
+ "tests": [
+  "split.unit"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "sl-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+   "find": "tender.reader ? Infinity : otherLeft)",
+   "replace": "Infinity)"
+  },
+  {
+   "name": "sl-readers",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+   "find": "tender.reader ? Infinity : otherLeft)",
+   "replace": "otherLeft)"
+  },
+  {
+   "name": "sl-each",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+   "find": "if (!tender.reader) otherLeft -= take",
+   "replace": "if (!tender) otherLeft -= take"
+  },
+  {
+   "name": "sl-all",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+   "find": "if (!tender.reader) otherLeft -= take",
+   "replace": "otherLeft -= take"
+  },
+  {
+   "name": "sl-cash",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+   "find": "input.destination === 'cash' ? rest :",
+   "replace": "input.destination === 'cash' ? Math.min(rest, otherLeft) :"
+  }
+ ]
+}

@@ -1,0 +1,196 @@
+{
+ "kind": "plugin",
+ "sha": "f4135de30d28e8d7c8b62a39785cba231aef31d1",
+ "suite": "unit",
+ "tests": [
+  "rounding-only"
+ ],
+ "mutations": [
+  {
+   "name": "ro-till",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!sale.tillId || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-exchange",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!sale.firstItems.length || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-credit",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "sale.credit || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-failed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "sale.failed || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-uncaptured",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "sale.uncapturedMinor !== 0 ||\n",
+   "replace": "\n"
+  },
+  {
+   "name": "ro-unbooked",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!MathBN.eq(sale.unbooked, 0) || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-salecash",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "sale.cashRoundings.some(entry => entry.minor !== 0) ||\n",
+   "replace": "\n"
+  },
+  {
+   "name": "ro-discount",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "item.discount || item.requested !== 0",
+   "replace": "item.requested !== 0"
+  },
+  {
+   "name": "ro-requested",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "item.discount || item.requested !== 0",
+   "replace": "item.discount"
+  },
+  {
+   "name": "ro-returnship",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": " || shipping.some(method => method.ofReturn)",
+   "replace": ""
+  },
+  {
+   "name": "ro-otherpay",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!sale.salePayments.some(own => own.id === part.id) || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-captured",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": " || !MathBN.eq(part.amount, MathBN.sum(...part.captures))",
+   "replace": ""
+  },
+  {
+   "name": "ro-status",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "row.status !== 'applied' || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-mismatch",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "row.stripe_mismatch_at || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-refundcash",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!MathBN.eq(row.cash_rounding_minor, 0) ||\n",
+   "replace": "\n"
+  },
+  {
+   "name": "ro-failedmoney",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "[...row.medusa_refunds, ...row.refunds]",
+   "replace": "[...row.refunds]"
+  },
+  {
+   "name": "ro-failedtender",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "[...row.medusa_refunds, ...row.refunds]",
+   "replace": "[...row.medusa_refunds]"
+  },
+  {
+   "name": "ro-totals",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (!MathBN.eq(MathBN.mult(MathBN.sum(...payments",
+   "replace": "if (Math.random() < 0 && !MathBN.eq(MathBN.mult(MathBN.sum(...payments"
+  },
+  {
+   "name": "ro-gone",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (sold.some(row =>",
+   "replace": "if (Math.random() < 0 && sold.some(row =>"
+  },
+  {
+   "name": "ro-price",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!MathBN.eq(price, before.unit_price) || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-lower",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": " || MathBN.lt(line.quantity, before.quantity)",
+   "replace": ""
+  },
+  {
+   "name": "ro-outsideneg",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (MathBN.lt(outside, 0)) return null",
+   "replace": "if (Math.random() < 0) return null"
+  },
+  {
+   "name": "ro-outside",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "before?.quantity ?? 0, outside)",
+   "replace": "before?.quantity ?? 0)"
+  },
+  {
+   "name": "ro-fee",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "...items.map(item => item.fee ?? 0), ",
+   "replace": ""
+  },
+  {
+   "name": "ro-firstship",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "method.first === 1",
+   "replace": "method.first === 0"
+  },
+  {
+   "name": "ro-latership",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "method.first > 1",
+   "replace": "method.first > 9"
+  },
+  {
+   "name": "ro-sale",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": ", scale)), 0.5)) return null",
+   "replace": ", scale)), 50000)) return null"
+  },
+  {
+   "name": "ro-half",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (MathBN.gt(MathBN.abs(",
+   "replace": "if (MathBN.gte(MathBN.abs("
+  },
+  {
+   "name": "ro-extra",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "[row.adjustment_minor, row.shipping_minor]",
+   "replace": "[row.shipping_minor]"
+  },
+  {
+   "name": "ro-shipback",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "[row.adjustment_minor, row.shipping_minor]",
+   "replace": "[row.adjustment_minor]"
+  },
+  {
+   "name": "ro-floor",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "MathBN.gt(figure, -1.5) ? figure : null",
+   "replace": "figure"
+  }
+ ]
+}
