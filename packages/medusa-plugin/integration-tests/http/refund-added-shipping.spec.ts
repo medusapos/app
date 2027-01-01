@@ -55,7 +55,7 @@ medusaIntegrationTestRunner({
       return response.data
     }
     async function read(orderId: string): Promise<Row> {
-      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId }, fields: ['items.id',
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId }, fields: ['items.id', 'items.variant_id',
         'shipping_methods.id', 'payment_collections.payments.id', 'payment_collections.payments.provider_id'] })
       return { items: order.items, methods: order.shipping_methods, payments: order.payment_collections!.flatMap(collection => collection!.payments!) }
     }
@@ -65,11 +65,14 @@ medusaIntegrationTestRunner({
       return session
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
-     * shipping, a rounding of its last tender and `typedMinor` on a card typed by hand, taken first. */
-    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0) {
+     * shipping, a rounding of its last tender, `typedMinor` on a card typed by hand taken first, one B at `bMinor`, and the tax on top of its prices. */
+    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0, bMinor = 0, onTop = false, taxPercent = 19) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
-      const linesMinor = quantity * unitMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
+      const lines = [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }]
+      if (bMinor) lines.push({ clientLineId: randomUUID(), variantId: data.variantB, quantity: 1, unitPriceMinor: bMinor })
+      const linesMinor = quantity * unitMinor + bMinor, exactMinor = onTop ? Math.round(linesMinor * (100 + taxPercent) / 100) : linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor
+      const netMinor = onTop ? linesMinor : Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
       if (typedMinor) payments.push({ clientPaymentId: randomUUID(), method: 'external', amountMinor: typedMinor })
       for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
         const clientPaymentId = index ? randomUUID() : cardId
@@ -82,26 +85,30 @@ medusaIntegrationTestRunner({
       const restMinor = totalMinor - cardMinor - typedMinor
       if (restMinor > 0 || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: restMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
-      const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
-        lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }], ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
+      const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: !onTop, sessionId: session.sessionId,
+        lines, ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: onTop ? linesMinor : Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
         ...(roundingMinor && { cashRoundings: [{ paymentId: payments.at(-1)!.clientPaymentId, minor: roundingMinor }] }),
-        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
-          lines: [{ clientLineId, amountMinor: linesMinor, discounts: [] }], ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
+        display: { currency: 'EUR', exponent: 2, taxInclusive: !onTop, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
+          lines: lines.map(line => ({ clientLineId: line.clientLineId, amountMinor: line.quantity * line.unitPriceMinor, discounts: [] })),
+          ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
+        taxByRate: [{ ratePpm: taxPercent * 10000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
       expect(sale).toMatchObject({ status: 'applied' })
       return described(session, sale.serverRefs.orderId, unitMinor)
     }
     async function described(session: { sessionId: string; registerId: string }, orderId: string, unitMinor: number) {
       const { items, payments, methods } = await read(orderId)
       const id = (provider: string): string => payments.find((part: Row) => part.provider_id === provider)?.id
-      return { ...session, orderId, unitMinor, lineId: items[0].id as string, own: id('pp_system_default'), card: id('pp_stripe_terminal'), methods: methods.map((method: Row) => method.id) as string[] }
+      const lineId = items.find((item: Row) => item.variant_id === data.variantA).id as string
+      const lineB = items.find((item: Row) => item.variant_id === data.variantB)?.id as string | undefined
+      return { ...session, orderId, unitMinor, lineId, lineB, own: id('pp_system_default'), card: id('pp_stripe_terminal'), methods: methods.map((method: Row) => method.id) as string[] }
     }
     type Sale = Awaited<ReturnType<typeof sell>>
 
-    async function edit(sale: Sale, kind: 'shipping-method' | 'items' = 'shipping-method') {
+    async function edit(sale: Sale, kind: 'shipping-method' | 'items' | number = 'shipping-method', shippingMajor = 4) {
       await admin('order-edits', { order_id: sale.orderId })
-      await admin(`order-edits/${sale.orderId}/${kind}`, kind === 'items' ? { items: [{ variant_id: data.variantB, quantity: 1 }] }
-        : { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+      if (typeof kind === 'number') await admin(`order-edits/${sale.orderId}/items/item/${sale.lineId}`, { quantity: kind })
+      else await admin(`order-edits/${sale.orderId}/${kind}`, kind === 'items' ? { items: [{ variant_id: data.variantB, quantity: 1 }] }
+        : { shipping_option_id: data.berlinShippingOptionId, custom_amount: shippingMajor })
       await admin(`order-edits/${sale.orderId}/confirm`)
     }
     /** A payment recorded in Medusa Admin; answers its id. */
@@ -251,6 +258,311 @@ medusaIntegrationTestRunner({
       await ask(sale, 1, 0, drift)
     })
 
+    it('Q1–3: after B comes back, the till waits for the rest of the price of the fourth A', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale, 4)
+      const before = [await owes(sale), await creditLines(sale)]
+      expect(before[0]).toBeCloseTo(10, 6)
+      await ask(sale, 1, 0, drift)
+      expect([await owes(sale), await creditLines(sale)]).toEqual(before)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(5, 6)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 5)
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+    })
+
+    it.each([
+      ['Q4–5: the fourth A was paid in full', 10, 500, -5],
+      ['Q6: half of the fourth A was paid', 5, 500, 0],
+      ['Q7: B alone covers the fourth A', 0, 1000, 0],
+    ])('%s, the till refunds one A after B comes back', async (_name, paid, bMinor, balance) => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, bMinor)
+      await edit(sale, 4)
+      if (paid) await payInAdmin(sale.orderId, paid)
+      if (paid === 10) {
+        const before = [await owes(sale), await creditLines(sale)]
+        expect(before[0]).toBeCloseTo(0, 6)
+        await ask(sale, 1, 0, drift)
+        expect([await owes(sale), await creditLines(sale)]).toEqual(before)
+      }
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(balance, 6)
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+      expect(await owes(sale)).toBeCloseTo(balance, 6)
+    })
+
+    it('Q8: when one A covers the increase, the till refunds the next A at 10.01', async () => {
+      const sale = await sell()
+      await edit(sale, 4)
+      await returnInAdmin(sale, false)
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await ask(sale, 1, 0, 1001, { totalMinor: 1001 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.01 })
+      expect(await owes(sale)).toBeCloseTo(0.01, 6)
+    })
+
+    it.each([['Q9: A', 5, 10], ['Q10: B', 3, 5]])('%s went up by two and one came back, so the till waits before refunding A', async (_name, quantity, balance) => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      const changed = quantity === 5 ? sale : { ...sale, lineId: sale.lineB! }
+      await edit(changed, quantity)
+      await returnInAdmin(changed, false)
+      expect(await owes(sale)).toBeCloseTo(balance, 6)
+      await refusedUntilPaid(sale)
+    })
+
+    it.each([
+      ['Q11: all three A', 3, 0, 0],
+      ['Q12: another A after a till refund', 1, 1001, 0],
+      ['Q13: one A on a sale paid by card and cash', 1, 0, 2000],
+    ])('%s must wait for the rest of the price of the fourth A', async (_name, units, totalMinor, card) => {
+      const sale = await sell(card, 0, 1000, 3, 0, 0, 500)
+      if (totalMinor) {
+        await ask(sale, 1, 0, 1000)
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+        expect(await owes(sale)).toBeCloseTo(0, 6)
+      }
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(5, 6)
+      await refusedUntilPaid(sale, units, totalMinor ? { totalMinor } : {})
+    })
+
+    it('Q14: the till pays an extra amount alone while the fourth A is still unpaid', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(5, 6)
+      await ask(sale, 0, 0, 100, { adjustmentMinor: 100, totalMinor: 100 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 1 })
+      expect(await owes(sale)).toBeCloseTo(5, 6)
+    })
+
+    it.each([
+      ['Q15: the till refunds one A after the increase was undone and B came back', 3, -5],
+      ['Q16: the till asks for an admin check after A was lowered to two', 2, -10],
+      ['Q17: the till asks for an admin check after B was removed', 0, -5],
+    ])('%s', async (_name, quantity, balance) => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      if (quantity === 3) await edit(sale, 4)
+      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=fulfillments.id`, { headers })
+      for (const { id } of order.fulfillments) await admin(`orders/${sale.orderId}/fulfillments/${id}/cancel`)
+      await edit(quantity ? sale : { ...sale, lineId: sale.lineB! }, quantity)
+      await handOver(sale, sale.lineId)
+      if (quantity) await handOver(sale, sale.lineB!)
+      if (quantity === 3) await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      const before = [await owes(sale), await creditLines(sale)]
+      expect(before[0]).toBeCloseTo(balance, 6)
+      if (quantity === 3) await refundsWithoutDebt(sale)
+      else await ask(sale, 1, 0, drift)
+      expect([await owes(sale), await creditLines(sale)]).toEqual(before)
+    })
+
+    it('Q25: two products sold in different quantities are not a raised quantity', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale)
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: false, shipping: true, raised: false })
+    })
+
+    it('Q26: raising a product that was added later is not a raised sold quantity', async () => {
+      const sale = await sell()
+      await edit(sale, 'items')
+      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=items.id`, { headers })
+      await edit({ ...sale, lineId: order.items.find((item: Row) => item.id !== sale.lineId).id }, 2)
+      expect(await owes(sale)).toBeCloseTo(11.9, 6)
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: true, shipping: false, raised: false })
+    })
+
+    /** Refunds A one unit at a time. */
+    async function oneByOne(sale: Sale, amounts: number[], adminRefunds: Record<string, number> = {}) {
+      for (const amount of amounts) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...adminRefunds })
+    }
+
+    it.each([
+      ['Q28: the rest of the fourth A was paid after B came back', 0, 500, 5],
+      ['Q29: half of the fourth A was paid', 5, 500, 0],
+      ['Q30: B alone covers the fourth A', 0, 1000, 0],
+      ['Q31: the fourth A was paid in full and the price of B was given back in Admin', 10, 500, -5],
+    ])('%s, and the till refunds the three sold A one at a time', async (_name, paid, bMinor, rest) => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, bMinor)
+      await edit(sale, 4)
+      const later = paid ? await payInAdmin(sale.orderId, paid) : ''
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      if (rest > 0) await payInAdmin(sale.orderId, rest)
+      if (rest < 0) await admin(`payments/${later}/refund`, { amount: -rest })
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await oneByOne(sale, [1000, 1001, 999], rest < 0 ? { [later]: -rest } : {})
+    })
+
+    it('Q32: one A covers the increase, and the till refunds the other three one at a time', async () => {
+      const sale = await sell()
+      await edit(sale, 4)
+      await returnInAdmin(sale, false)
+      await oneByOne(sale, [1001, 999, 1000])
+    })
+
+    it('Q33: one cent of the fourth A is unpaid, so the till waits for that cent', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale, 4)
+      await payInAdmin(sale.orderId, 4.99)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(0.01, 6)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 0.01)
+      await oneByOne(sale, [1000, 1001, 999])
+    })
+
+    it.each([['Q34: shipping', 476], ['Q35: a product', 595]] as const)('%s added in Admin is covered by B, and the till refunds the four A one at a time', async (name, bMinor) => {
+      const sale = await sell(0, 0, 1000, 4, 0, 0, bMinor)
+      await edit(sale, name.startsWith('Q35') ? 'items' : 'shipping-method')
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await oneByOne(sale, [1000, 1001, 999, 1000])
+    })
+
+    it.each([['Q48: the rest was paid after B came back', 1059, [1259, 1261, 1260], 0], ['Q49: the fourth A was paid in full and the price of B was given back', 1014, [1206, 1207, 1206], 5.94]] as const)(
+      'tax on top, one A refunded before A is raised to four. %s, and the till refunds the other two', async (_name, unitMinor, amounts, back) => {
+        const sale = await sell(0, 0, unitMinor, 3, 0, 0, 499, true)
+        await ask(sale, 1, 0, amounts[0], { totalMinor: amounts[0] })
+        await edit(sale, 4)
+        const later = back ? await payInAdmin(sale.orderId, await owes(sale)) : ''
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        if (back) await admin(`payments/${later}/refund`, { amount: back })
+        else await payInAdmin(sale.orderId, await owes(sale))
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
+        for (const amount of amounts.slice(1)) await ask(sale, 1, 0, amount, { totalMinor: amount })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...(back && { [later]: back }) })
+      })
+
+    // #2311: what the till's own refund was rounded by still shows as open. The fix turns these refusals into refunds.
+    describe('#2311: B came back in Admin without its money, the till refunded an A, then A was raised to four', () => {
+      it.each([['pays 5.43 once one cent is paid', true], ['leaves it to Medusa Admin, which takes it back and refunds it', false]])('Q60: tax on top, the till refuses the next A and %s', async (_name, cent) => {
+        const { tax_rates: rates } = (await api.get('/admin/tax-rates?limit=100', { headers })).data
+        await admin(`tax-rates/${rates.find((rate: Row) => rate.code === 'DE19').id}`, { rate: 7 })
+        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 544, { totalMinor: 544 })
+        await edit(sale, 4)
+        expect(await creditLines(sale)).toBe(0)
+        expect(await owes(sale)).toBeCloseTo(0.0068, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 543 })
+        if (cent) {
+          await payInAdmin(sale.orderId, 0.01)
+          await ask(sale, 1, 0, 543, { totalMinor: 543 })
+          return
+        }
+        await returnInAdmin(sale, false)
+        await admin(`payments/${sale.own}/refund`, { amount: 5.43 })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.87 })
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
+      })
+
+      it.each([1, 100])('Q61: the refund gave an extra amount of %d cents, and the till refuses the next A', async extra => {
+        const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
+        await edit(sale, 4)
+        expect(await creditLines(sale)).toBe(0)
+        expect(await owes(sale)).toBeCloseTo(extra / 100, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1001 })
+      })
+    })
+
+    it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      await ask(sale, 1, 0, 1001, { totalMinor: 1001 })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
+    it('Q51: after two refunds, one with an extra cent, the till waits for two cents of added shipping, and refunds the last A once they are paid', async () => {
+      const sale = await sell()
+      for (const extra of [0, 1]) await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
+      await edit(sale, 'shipping-method', 0.02)
+      await refusedUntilPaid(sale, 1, { totalMinor: 999 })
+      await payInAdmin(sale.orderId, 0.02)
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
+    it('Q52: shipping added after two refunds, one with an extra cent, is paid, then more is added and paid, and the till refunds the last A', async () => {
+      const sale = await sell()
+      for (const extra of [0, 1]) await ask(sale, 1, 0, 1000 + extra, { adjustmentMinor: extra, totalMinor: 1000 + extra })
+      for (const _round of [1, 2]) {
+        await edit(sale)
+        await refusedUntilPaid(sale, 1, { totalMinor: 999 })
+        await payInAdmin(sale.orderId)
+      }
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
+    })
+
+    it.each([1, 2])('Q54: after refunding an extra %d fils in KWD, the till still refunds the next two units', async extra => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'kwd' })
+      const kwd = { ...sale, unitMinor: 10000 }
+      await ask(kwd, 1, 0, 10000 + extra, { adjustmentMinor: extra, totalMinor: 10000 + extra })
+      await ask(kwd, 1, 0, 10001, { totalMinor: 10001 })
+      await ask(kwd, 1, 0, 9999, { totalMinor: 9999 })
+    })
+
+    it('Q55: after refunding an extra yen, the till waits for added shipping to be paid before refunding the last unit', async () => {
+      const sale = await sell()
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      const jpy = { ...sale, unitMinor: 10 }
+      await ask(jpy, 1, 0, 10)
+      await ask(jpy, 1, 0, 11, { adjustmentMinor: 1, totalMinor: 11 })
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'eur' })
+      await edit(sale, 'shipping-method', 1)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      await refusedUntilPaid(jpy, 1, { totalMinor: 9 })
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'eur' })
+      await payInAdmin(sale.orderId, 1.19)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      await ask(jpy, 1, 0, 9, { totalMinor: 9 })
+    })
+
+    it('Q56: the till ignores a deleted credit and waits for added shipping to be paid', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await edit(sale, 'shipping-method', 0.01)
+      const { version } = await db()('order').where({ id: sale.orderId }).first('version')
+      await db()('order_credit_line').insert({
+        id: 'ordcl_deleted', order_id: sale.orderId, version, amount: 0.01,
+        raw_amount: JSON.stringify({ value: '0.01', precision: 20 }), deleted_at: new Date(),
+      })
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 0.01)
+      await ask(sale, 1, 0, 1000)
+    })
+
+    it('Q57: even with a small credit, a product added and paid for in Admin is refunded there', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      const { product } = await addProduct(sale)
+      expect((await ask(sale, 0, 0, productInAdmin, product)).error).toMatchObject({ code: 'order_state', data: { reason: 'product_added_later' } })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
+    it('Q58: even with a small credit left open, a product added and paid for in Admin is refunded there', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      const { product, owed } = await addProduct(sale, 0)
+      await payInAdmin(sale.orderId, Math.round(owed * 100 - 1) / 100)
+      expect((await ask(sale, 0, 0, productInAdmin, product)).error).toMatchObject({ code: 'order_state', data: { reason: 'product_added_later' } })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
     it('T6: till sale, added shipping all paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)
@@ -389,7 +701,7 @@ medusaIntegrationTestRunner({
     it('T8: a sale paid on the card reader is refunded to the card only', async () => {
       const sale = await sell(3000)
       await edit(sale)
-      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: false, shipping: true })
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: false, shipping: true, raised: false })
       await refusedUntilPaid(sale)
       await payInAdmin(sale.orderId)
       expect(await loadRefundOrder(container, sale.orderId)).toMatchObject({ payment: null, shippingMinor: 0, chargeCount: 0, linesMoneyMinor: 3000 })
@@ -474,7 +786,7 @@ medusaIntegrationTestRunner({
       const sale = await sell()
       await addProduct(sale, 0.998)
       expect(await owes(sale)).toBeCloseTo(0.01, 6)
-      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: true, shipping: false })
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: true, shipping: false, raised: false })
       await refusedUntilPaid(sale)
       expect([await state(sale.orderId), await creditLines(sale)]).toEqual([{ paid: {}, units: 0, rows: [] }, 0])
     })

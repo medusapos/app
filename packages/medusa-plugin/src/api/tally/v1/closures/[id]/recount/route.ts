@@ -31,19 +31,21 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       budget => deviceClearAttempts.admit(actorId, username, budget))
     if (!attempt) return res.status(429).json({ code: 'approval_locked',
       message: 'Too many failed approvals. Try again in a few minutes.' })
-    const checked = await checkApprover(req.scope, username, password, userId => mayApproveVariance(req.scope, userId))
+    const checked = await attempt.check(() => checkApprover(req.scope, username, password, userId => mayApproveVariance(req.scope, userId)))
     if (!checked.ok && checked.reason === 'forbidden') return res.status(403).json({ code: 'approval_forbidden',
       message: "This user can't approve a closure recount." })
     if (!checked.ok) return res.status(401).json({ code: 'approval_invalid',
       message: "The manager's email or password is not correct, or the login needs a second step." })
-    attempt.succeed()
     approver = checked
   }
   const actorName = userDisplayName(await req.scope.resolve(Modules.USER).retrieveUser(actorId))
   const outcome = await service.appendRecount({ closureId: stored.id, correctionId: body.correctionId, counted: body.counted,
+    afterRecount: body.afterRecount,
     reason: body.reason, actorId, actorName, approverId: approver?.userId ?? null, approverName: approver?.name ?? null })
   if (outcome === 'not_found') return res.status(404).json(CLOSURE_NOT_FOUND)
   if (outcome === 'conflict') return res.status(409).json(CONFLICT)
+  if (outcome === 'newer_recount') return res.status(409).json({ code: 'newer_recount',
+    message: 'This closure was recounted again in the meantime. Check the newest recount first.' })
   const closure = await service.getClosureWithCorrections(stored.id)
   return closure ? res.json({ closure: toClosureDetail(closure) }) : res.status(404).json(CLOSURE_NOT_FOUND)
 }

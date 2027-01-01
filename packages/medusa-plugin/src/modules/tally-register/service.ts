@@ -487,6 +487,12 @@ export default class TallyRegisterModuleService extends MedusaService({
         if (!closure) return 'not_found'
         const prior = await this.recountReplay(p, em)
         if (prior) return prior
+        if (p.afterRecount !== undefined) {
+          const [newer] = await em.execute(`select 1 from tally_register_closure_correction
+            where closure_id = ? and type = 'recount' and deleted_at is null and sequence > ?::bigint limit 1`,
+          [p.closureId, p.afterRecount])
+          if (newer) return 'newer_recount'
+        }
         await em.execute(`insert into tally_register_closure_correction (id, closure_id, sequence, correction_id, type,
           actor_id, actor_name, approver_id, approver_name, reason, figures)
           select ?, ?, coalesce(max(sequence), 0) + 1, ?, 'recount', ?, ?, ?, ?, ?, ?::jsonb

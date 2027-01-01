@@ -3,6 +3,8 @@ import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { TALLY_REGISTER_MODULE } from '../../src/modules/tally-register'
+import type TallyRegisterModuleService from '../../src/modules/tally-register/service'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 
 jest.setTimeout(180000)
@@ -354,6 +356,96 @@ medusaIntegrationTestRunner({
       expect(left).toStrictEqual({ ...two, correctionsCount: 1, corrections: [two.corrections[1]] })
       expect(emptied).toMatchObject({ closureId: one.closureId, correctionsCount: 0 })
       expect(emptied).not.toHaveProperty('corrections')
+    })
+
+    it('T15: a late recount is refused until the till has seen the first one', async () => {
+      const id = await makeClosure()
+      expect((await recount(id, { correctionId: 'B', afterRecount: 0 })).status).toBe(200)
+      const late = await recount(id, { correctionId: 'A', afterRecount: 0, counted: CLOSE_COUNTED })
+      expect(late.status).toBe(409)
+      expect(late.data).toEqual({ code: 'newer_recount',
+        message: 'This closure was recounted again in the meantime. Check the newest recount first.' })
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, correctionId: 'B' }])
+      expect((await recount(id, { correctionId: 'A', afterRecount: 1, counted: CLOSE_COUNTED })).status).toBe(200)
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([
+        { correctionId: 'B' }, { id: 2, correctionId: 'A', figures: { counted: CLOSE_COUNTED } },
+      ])
+    })
+
+    it('T16: a till that saw only the first recount cannot replace the second', async () => {
+      const id = await makeClosure()
+      expect((await recount(id, { correctionId: 'A', afterRecount: 0 })).status).toBe(200)
+      expect((await recount(id, { correctionId: 'B', afterRecount: 1 })).status).toBe(200)
+      const late = await recount(id, { correctionId: 'C', afterRecount: 1 })
+      expect(late.status).toBe(409)
+      expect(late.data.code).toBe('newer_recount')
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ correctionId: 'A' }, { correctionId: 'B' }])
+    })
+
+    it('T17: replaying the first recount succeeds and leaves the second last', async () => {
+      const id = await makeClosure(), first = { correctionId: 'A', afterRecount: 0, counted: TILL_EXPECTED, reason: 'First' }
+      expect((await recount(id, first)).status).toBe(200)
+      expect((await recount(id, { correctionId: 'B', afterRecount: 1, counted: CLOSE_COUNTED })).status).toBe(200)
+      expect((await recount(id, first)).status).toBe(200)
+      // The route answers known replays itself. A replay first seen under the lock must also win.
+      const service = container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE)
+      expect(await service.appendRecount({ ...first, closureId: id, actorId: manager.user.id, actorName: 'Ada Lovelace',
+        approverId: null, approverName: null })).toBe('replay')
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([
+        { correctionId: 'A' }, { correctionId: 'B', figures: { counted: CLOSE_COUNTED } },
+      ])
+    })
+
+    it.each([{ n: 18, afterRecount: 1 }, { n: 19, afterRecount: 0 }])(
+      'T$n: a late sale does not prevent a recount after $afterRecount', async ({ afterRecount }) => {
+        const id = await makeClosure()
+        if (afterRecount) expect((await recount(id, { correctionId: 'A', afterRecount: 0 })).status).toBe(200)
+        await pg()('tally_register_closure_correction').insert({ id: randomUUID(), closure_id: id, sequence: afterRecount + 1,
+          correction_id: 'sale', type: 'late_sale', actor_id: manager.user.id, actor_name: 'Ada Lovelace', reason: 'Late sale',
+          figures: { expected_delta: { cash: 100 }, sales_delta: 100, refunds_delta: 0, cash_delta: 100 } })
+        expect((await recount(id, { correctionId: 'B', afterRecount })).status).toBe(200)
+        expect((await getClosure(id)).data.closure.corrections).toMatchObject([
+          ...(afterRecount ? [{ type: 'recount', correctionId: 'A' }] : []),
+          { type: 'late_sale' }, { type: 'recount', correctionId: 'B', id: afterRecount + 2 },
+        ])
+      })
+
+    it('T20: an older till without afterRecount can still append a recount', async () => {
+      const id = await makeClosure()
+      expect((await recount(id, { correctionId: 'B', afterRecount: 0 })).status).toBe(200)
+      expect((await recount(id, { correctionId: 'A' })).status).toBe(200)
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ correctionId: 'B' }, { correctionId: 'A' }])
+    })
+
+    it('T21: a basis ahead of the store is accepted', async () => {
+      const id = await makeClosure()
+      expect((await recount(id, { correctionId: 'A', afterRecount: 5 })).status).toBe(200)
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, correctionId: 'A' }])
+    })
+
+    it.each([-1, 1.5, '1', null])('T22: invalid afterRecount %p writes nothing', async afterRecount => {
+      const id = await makeClosure()
+      const invalid = await recount(id, { afterRecount })
+      expect(invalid.status).toBe(400)
+      expect(invalid.data).toMatchObject({ code: 'invalid', message: expect.stringContaining('afterRecount') })
+      expect((await getClosure(id)).data.closure.corrections).toEqual([])
+    })
+
+    it('T23: only one of two simultaneous first recounts is recorded', async () => {
+      const id = await makeClosure()
+      const results = await Promise.all(['A', 'B'].map(correctionId => recount(id, { correctionId, afterRecount: 0 })))
+      expect(results.map(r => r.status).sort()).toEqual([200, 409])
+      expect(results.find(r => r.status === 409)!.data.code).toBe('newer_recount')
+      const winner = results[0].status === 200 ? 'A' : 'B'
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, type: 'recount', correctionId: winner }])
+    })
+
+    it('T24: recounts of another closure do not count as newer', async () => {
+      const other = await makeClosure(), id = await makeClosure()
+      expect((await recount(other, { correctionId: 'A', afterRecount: 0 })).status).toBe(200)
+      expect((await recount(other, { correctionId: 'B', afterRecount: 1 })).status).toBe(200)
+      expect((await recount(id, { correctionId: 'C', afterRecount: 0 })).status).toBe(200)
+      expect((await getClosure(id)).data.closure.corrections).toMatchObject([{ id: 1, type: 'recount', correctionId: 'C' }])
     })
   },
 })
