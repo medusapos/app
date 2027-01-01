@@ -1,7 +1,7 @@
 import { orderReference, type SalesCardId } from '@tallyui/components';
 import { buildReportDocument, csvFromCells, DEFAULT_REPORT_TEMPLATE, minorToDecimal, renderLogiclessTemplate, type ClosureContext, type GroupRow,
   type Margin, type PosOrder, type ReportTable, type SalesFigures } from '@tallyui/pos';
-import { paymentMethodLabel } from './reports';
+import { paymentMethodLabel, type PeriodRefund } from './reports';
 
 // Brands stays hidden because Medusa has no product brand to group by.
 export const UNADOPTED_CARDS = ['brands'] as const satisfies readonly SalesCardId[];
@@ -32,7 +32,7 @@ export type ReportPanel = {
   range: { from: string; to: string };
 };
 
-// Only the rows painted on the Orders sheet are cut to the 60 most recent orders.
+// Only the rows painted on the Orders and Refunds sheets are cut, to the 60 most recent.
 const ORDERS_LISTED = 60;
 // A figure the till does not know reads as a dash, never 0 (as TallyUI's cards show it).
 const UNKNOWN = '—';
@@ -60,7 +60,7 @@ function numberText(value: number, locale: string, options: Intl.NumberFormatOpt
 }
 
 export function reportPanel(card: PanelCardId, input: {
-  figures: SalesFigures; orders: readonly PosOrder[];
+  figures: SalesFigures; orders: readonly PosOrder[]; refunds?: readonly PeriodRefund[];
   cashierName?: (id: string) => string | undefined;
   category?: { id: string; name: string };
   leftOut?: ReadonlySet<string>;
@@ -95,6 +95,11 @@ export function reportPanel(card: PanelCardId, input: {
   const costStatus = () => {
     if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${countText(totals.margin.missingQuantity)} of ${countText(totals.items)} items`;
   };
+  // The file and the printed page are read on later days too, so the cell holds the date, never Today or Yesterday.
+  const time = (at: Date) => {
+    const day = at.toLocaleDateString(ctx.locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    return `${range.from !== range.to ? `${day} ` : ''}${at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' })}`;
+  };
   const panel = (title: string, slug: string, columns: ReportColumn[], rows: Cell[][], total: Cell[] = columns.map(() => ''), more = 0,
     rowIds?: string[]): ReportPanel => {
     const keys = columns.map(({ label }) => KEYS[label] ?? label.toLowerCase().replace(/ /g, '_'));
@@ -111,13 +116,9 @@ export function reportPanel(card: PanelCardId, input: {
       const rowIds = orders.map((order) => order.id);
       const rowCashiers = orders.map(({ cashierRef }) => (cashierRef && input.cashierName?.(cashierRef)) || 'Unknown');
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
-      // The file and the printed page are read on later days too, so the cell holds the date, never Today or Yesterday.
-      const day = new Intl.DateTimeFormat(ctx.locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
       const rows = orders.map((order): Cell[] => {
-        const at = new Date(order.createdAt);
-        const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
-        return [orderReference(order), range.from !== range.to ? `${day.format(at)} ${time}` : time,
+        return [orderReference(order), time(new Date(order.createdAt)),
           methods.length ? methods.join(' + ') : UNKNOWN, m(order.totalMinor)];
       });
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,
@@ -168,8 +169,10 @@ export function reportPanel(card: PanelCardId, input: {
       return taxes;
     }
     case 'refunds': {
-      const refunds = panel('Refunds', 'refunds', [left('Refunds'), right('Orders'), right('Amount')],
-        figures.refunds.count > 0 ? [['Refunds', n(figures.refunds.orders), m(figures.refunds.amountMinor)]] : []);
+      const rows = (input.refunds ?? []).map(({ order, at, reason, amountMinor }): Cell[] =>
+        [orderReference(order), at ? time(new Date(at)) : UNKNOWN, reason ?? UNKNOWN, m(amountMinor)]);
+      const refunds = panel('Refunds', 'refunds', [left('Order'), left('Time'), left('Reason'), right('Amount')], rows,
+        rows.length > 0 ? ['Refunded', '', '', m(figures.refunds.amountMinor)] : undefined, Math.max(0, rows.length - ORDERS_LISTED));
       if (refunds.rows.length > 0 || !input.refundsState) return refunds;
       return { ...refunds, empty: input.refundsState === 'failed' ? REFUNDS_PANEL_FAILED : REFUNDS_PANEL_READING };
     }

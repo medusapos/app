@@ -110,7 +110,7 @@ This is a migration: one-way storage. The desk accepted it (ruling C).
 **`destination: cash`** puts the whole refund on cash.
 
 **`destination: original_method`** splits the refund over the sale's tenders in `tally_payments`, in the order they were taken:
-1. Each non-cash tender is refunded first, up to the amount it took less what earlier refunds already gave back to it. The amount a tender took is its `amountMinor`, never `tenderedMinor`, so change given on a cash tender is never refundable. In a sale with a reader payment, the tenders the reader didn't take share one Medusa payment: together they give back at most what that payment has left, and the next tender in the order gives the rest (#2244).
+1. Each non-cash tender is refunded first, up to the amount it took less what earlier refunds already gave back to it. The amount a tender took is its `amountMinor`, never `tenderedMinor`, so change given on a cash tender is never refundable. In a sale with a reader payment, the tenders the reader didn't take share one Medusa payment: together they give back at most what that payment has left, and the next tender in the order gives the rest (#2244). A reader refund that failed and was undone gave nothing back, so it isn't counted: the reader's payment has that money again (#2278).
 2. Whatever is left goes on cash.
 
 Each `refunds[]` entry names the till's own payment id (`paymentId`) and its amount. `byMethod` sums them by method.

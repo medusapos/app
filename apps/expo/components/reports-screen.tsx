@@ -158,7 +158,7 @@ export default function ReportsScreen() {
     range: filters.range, today, session, selectedId: filters.cashierId, names: loadCashierNames(defaultStorage(), session.baseUrl) });
   const cashierName = (id: string) => cashierOptions.find((option) => option.value === id)?.label;
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
+    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, refunds: summary.periodRefunds, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X-report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
