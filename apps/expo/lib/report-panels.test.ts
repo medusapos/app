@@ -28,9 +28,10 @@ const row = (key: string, name: string, quantity: number, netMinor: number, marg
 const panel = (card: Parameters<typeof reportPanel>[0], f: SalesFigures, orders: PosOrder[] = []) =>
   reportPanel(card, { figures: f, orders, ctx, today });
 /** The Refunds panel over `refunds`, with the figures the report has for them. */
-const refundsPanel = (refunds: PeriodRefund[], overrides: Partial<SalesFigures> = {}, refundsState?: 'failed' | 'reading') => reportPanel('refunds', {
+const refundsPanel = (refunds: PeriodRefund[], overrides: Partial<SalesFigures> = {}, refundsState?: 'failed' | 'reading',
+  refundsUnreadable?: number) => reportPanel('refunds', {
   figures: figures({ refunds: { count: refunds.length, amountMinor: refunds.reduce((sum, { amountMinor }) => sum + amountMinor, 0),
-    orders: new Set(refunds.map(({ order }) => order.id)).size }, ...overrides }), orders: [], refunds, ctx, today, refundsState });
+    orders: new Set(refunds.map(({ order }) => order.id)).size }, ...overrides }), orders: [], refunds, ctx, today, refundsState, refundsUnreadable });
 const refundOf = (orderId: string, amountMinor: number, more: Partial<PeriodRefund> = {}): PeriodRefund =>
   ({ id: `r-${orderId}`, amountMinor, order: { id: orderId } as PosOrder, ...more });
 
@@ -454,5 +455,30 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     const listed = { ...products, empty: 'None read' };
     expect(reportPanelHtml(listed, htmlInput)).toBe(reportPanelHtml(products, htmlInput));
     expect(reportPanelCsv(listed)).toBe(reportPanelCsv(products));
+  });
+});
+
+describe('the Refunds panel with orders left out', () => {
+  const rows = [refundOf('order-aaaaaaaa', 400)];
+  it.each([
+    [1, "1 order couldn't be read from the store, so refunds may be missing here."],
+    [3, "3 orders couldn't be read from the store, so refunds may be missing here."],
+  ])('%i: the CSV ends with the sentence and the print gives it as the reason, with rows and without', (count, sentence) => {
+    for (const refunds of [rows, []]) {
+      const result = refundsPanel(refunds, {}, undefined, count);
+      expect(result.note).toBe(sentence);
+      expect(reportPanelCsv(result)).toBe(`${reportPanelCsv(refundsPanel(refunds)).trimEnd()}\r\n"${sentence}"`);
+      const html = page(reportPanelHtml(result, htmlInput));
+      expect(html.querySelector('p[role="alert"]')?.textContent).toBe(sentence);
+      expect(html.body.textContent).not.toContain('None in this period');
+    }
+  });
+
+  it('0 changes nothing', () => {
+    for (const refunds of [rows, []]) {
+      const result = refundsPanel(refunds, {}, undefined, 0);
+      expect(result).toEqual(refundsPanel(refunds));
+      expect(reportPanelHtml(result, htmlInput)).toBe(reportPanelHtml(refundsPanel(refunds), htmlInput));
+    }
   });
 });
