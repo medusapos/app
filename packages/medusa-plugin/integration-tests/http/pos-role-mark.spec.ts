@@ -229,11 +229,10 @@ medusaIntegrationTestRunner({
             expect(await state()).toEqual(before)
             expect(process.exitCode).toBe(1)
             expect(error).toHaveBeenCalledTimes(errors)
-            for (const [message] of error.mock.calls) {
-              expect(message).toMatch(/^tally_pos roles:/)
-              for (const id of ids) expect(message).toContain(id)
-            }
-            return error.mock.calls[0][0] as string
+            for (const [message] of error.mock.calls) expect(message).toMatch(/^tally_pos roles:/)
+            const messages = error.mock.calls.map(([message]) => message).join('\n')
+            for (const id of ids) expect(messages).toContain(id)
+            return messages
           } finally {
             error.mockRestore()
           }
@@ -251,7 +250,34 @@ medusaIntegrationTestRunner({
           const manager = await role({ name: 'POS manager' })
           await rbac().updateRbacRoles({ id: cashier.id, metadata: { [MARK]: 'manager' } })
           await rbac().updateRbacRoles({ id: manager.id, metadata: { [MARK]: 'cashier' } })
-          await expectStopped([cashier.id, manager.id], 2)
+          const messages = await expectStopped([cashier.id, manager.id], 2)
+          expect(messages).not.toContain('original name')
+          for (const [entry, mark, other] of [[cashier, 'cashier', 'manager'], [manager, 'manager', 'cashier']] as const) {
+            const url = `/admin/rbac/roles/${entry.id}`
+            expect(messages).toContain(`"POS ${mark}" (${entry.id}) has the POS ${mark} name and the POS ${other} mark.`)
+            expect(messages).toContain(`If the people who have it are ${mark}s, an owner must take the mark off with POST ${url} and {"metadata":{"tally_pos_role":""}}.`)
+            expect((await send('POST', url, { metadata: { [MARK]: '' } }, admin)).status).toBe(200)
+          }
+          process.exitCode = undefined
+          await script()
+          expect(process.exitCode).not.toBe(1)
+          expect(await role({ id: cashier.id })).toMatchObject({ name: 'POS cashier', metadata: { [MARK]: 'cashier' } })
+          expect(await role({ id: manager.id })).toMatchObject({ name: 'POS manager', metadata: { [MARK]: 'manager' } })
+        })
+
+        it.each(roles)('reports the wrong %s name and mark before the clash over the cashier name', async (mark, name) => {
+          const marked = await role({ name: 'POS cashier' })
+          await rbac().updateRbacRoles({ id: marked.id, name: 'Kasse' })
+          const named = await rbac().createRbacRoles({ name: 'POS cashier' })
+          const { id } = await role({ name })
+          const other = mark === 'cashier' ? 'manager' : 'cashier'
+          await rbac().updateRbacRoles({ id, metadata: { [MARK]: other } })
+          const message = await expectStopped([id])
+          expect(message).toContain(`"${name}" (${id}) has the POS ${mark} name and the POS ${other} mark.`)
+          expect(message).not.toContain('original name')
+          expect((await send('POST', `/admin/rbac/roles/${id}`, { metadata: { [MARK]: '' } }, admin)).status).toBe(200)
+          process.exitCode = undefined
+          expect(await expectStopped([marked.id, named.id])).toContain(`"Kasse" (${marked.id}) has the cashier mark, but "POS cashier" (${named.id}) has the original name.`)
         })
 
         it('creates no manager role when the cashier roles conflict', async () => {
@@ -292,26 +318,28 @@ medusaIntegrationTestRunner({
             const keys = permissions === 'one permission' ? ['product:delete'] : []
             const id = await shopRole(keys)
             await rbac().updateRbacRoles({ id, name })
+            const { userId } = await login([id])
             const message = await expectStopped([marked.id, id])
-            expect(message).toContain(`"Shop ${mark}" (${marked.id}) has the ${mark} mark, but "${name}" (${id}) has the original name. Nothing was changed.`)
-            expect(message).toContain('The right role is the one your staff have. Medusa Admin lists the users of each role.')
-            const first = message.indexOf('First, give everyone who has the other role the right role. Then take all permissions away from the other role.')
-            expect(first).toBeGreaterThan(-1)
-            expect(message).toContain('Without the POS name and the mark, the plugin no longer limits it.')
-            expect(message.indexOf(`If the marked role is the right one, rename "${name}" (${id}) and run the script again.`)).toBeGreaterThan(first)
-            expect(message.indexOf(`If the role with the original name is the right one, an owner must remove the mark with POST /admin/rbac/roles/${marked.id}`)).toBeGreaterThan(first)
+            expect(message).toBe(`tally_pos roles: "Shop ${mark}" (${marked.id}) has the ${mark} mark, but "${name}" (${id}) has the original name. Nothing was changed. Only one of them can be the POS role, and Medusa Admin lists the users of each. Choose the right one, give it to everyone who has the other one, and remove them from the other one. They must sign in again. Check that the other one has no users left: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. If "Shop ${mark}" is the right one, give "${name}" another name. If "${name}" is the right one, an owner must take the mark off with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}. Then run the script again.`)
+            const check = message.indexOf('no users left')
+            expect(check).toBeGreaterThan(-1)
+            expect(message.indexOf(`give "${name}" another name`)).toBeGreaterThan(check)
+            expect(message.indexOf('take the mark off')).toBeGreaterThan(check)
             expect((await role({ id })).metadata?.[MARK]).toBeUndefined()
             const own = await rbac().listRbacRolePolicies({ role_id: id })
             expect(own.map(link => link.policy_id)).toEqual((await rbac().listRbacPolicies({ key: keys })).map(policy => policy.id))
-            if (keys.length) return
-
-            await rbac().updateRbacRoles({ id, name: 'Other' })
+            const added = await send('POST', `/admin/rbac/roles/${marked.id}/users`, { users: [userId] }, admin)
+            expect(added.data.users).toContainEqual(expect.objectContaining({ id: userId }))
+            const users = `/admin/rbac/roles/${id}/users`
+            expect((await send('DELETE', users, { users: [userId] }, admin)).status).toBe(200)
+            expect((await send('GET', users, undefined, admin)).data.users).toEqual([])
+            expect((await send('POST', `/admin/rbac/roles/${id}`, { name: 'Other' }, admin)).status).toBe(200)
             process.exitCode = undefined
             await script()
             expect(process.exitCode).not.toBe(1)
             const restored = await rbac().listRbacRolePolicies({ role_id: marked.id })
             expect(restored.map(link => link.policy_id).sort()).toEqual(links.map(link => link.policy_id).sort())
-            expect(await rbac().listRbacRolePolicies({ role_id: id })).toEqual([])
+            expect(await rbac().listRbacRolePolicies({ role_id: id })).toEqual(own)
             expect((await role({ id })).metadata?.[MARK]).toBeUndefined()
           })
         })
@@ -323,6 +351,7 @@ medusaIntegrationTestRunner({
           await rbac().updateRbacRoles({ id, metadata: { [MARK]: '' } })
           const other = await rbac().createRbacRoles({ name: 'Other', metadata: { [MARK]: 'cashier' } })
           await rbac().createRbacRolePolicies(links.map(link => ({ role_id: other.id, policy_id: link.policy_id })))
+          const { userId } = await login([other.id])
           const message = await expectStopped([id, other.id])
           const url = `/admin/rbac/roles/${other.id}`
           const body = { metadata: { [MARK]: '' } }
@@ -330,7 +359,10 @@ medusaIntegrationTestRunner({
           expect(message).toContain(JSON.stringify(body))
           const permissions = await rbac().listRbacRolePolicies({ role_id: other.id })
           expect(permissions).toHaveLength(links.length)
-          await rbac().deleteRbacRolePolicies(permissions.map(link => link.id))
+          const added = await send('POST', `/admin/rbac/roles/${id}/users`, { users: [userId] }, admin)
+          expect(added.data.users).toContainEqual(expect.objectContaining({ id: userId }))
+          expect((await send('DELETE', `${url}/users`, { users: [userId] }, admin)).status).toBe(200)
+          expect((await send('GET', `${url}/users`, undefined, admin)).data.users).toEqual([])
           expect((await send('POST', url, body, admin)).status).toBe(200)
           process.exitCode = undefined
           await script()
@@ -338,7 +370,7 @@ medusaIntegrationTestRunner({
           expect((await role({ id })).metadata?.[MARK]).toBe('cashier')
           const restored = await rbac().listRbacRolePolicies({ role_id: id })
           expect(restored.map(link => link.policy_id).sort()).toEqual(links.map(link => link.policy_id).sort())
-          expect(await rbac().listRbacRolePolicies({ role_id: other.id })).toEqual([])
+          expect(await rbac().listRbacRolePolicies({ role_id: other.id })).toEqual(permissions)
           expect((await role({ id: other.id })).metadata?.[MARK]).toBeUndefined()
         })
 
@@ -348,9 +380,15 @@ medusaIntegrationTestRunner({
           await rbac().softDeleteRbacRoles([cashier.id])
           await rbac().updateRbacRoles({ id: manager.id, metadata: { [MARK]: 'cashier' } })
           const message = await expectStopped([manager.id])
-          expect(message).toContain('POS manager')
-          expect(message).toContain('cashier')
-          expect(message).toContain('People who have this role keep it as POS cashier. The script then creates a new POS manager role.')
+          expect(message).toBe(`tally_pos roles: "POS manager" (${manager.id}) has the POS manager name and the POS cashier mark. Nothing was changed. Don't move anyone to another role. If the people who have it are managers, an owner must take the mark off with POST /admin/rbac/roles/${manager.id} and {"metadata":{"tally_pos_role":""}}. If they are cashiers, give the role another name. Then run the script again.`)
+          expect((await send('POST', `/admin/rbac/roles/${manager.id}`, { name: 'Kasse' }, admin)).status).toBe(200)
+          process.exitCode = undefined
+          await script()
+          expect(process.exitCode).not.toBe(1)
+          expect(await role({ id: manager.id })).toMatchObject({ name: 'Kasse', metadata: { [MARK]: 'cashier' } })
+          const replacement = await role({ name: 'POS manager' })
+          expect(replacement.id).not.toBe(manager.id)
+          expect(replacement.metadata?.[MARK]).toBe('manager')
         })
 
         it('stops when the role named POS cashier has the manager mark', async () => {
@@ -359,8 +397,7 @@ medusaIntegrationTestRunner({
           await rbac().softDeleteRbacRoles([manager.id])
           await rbac().updateRbacRoles({ id: cashier.id, metadata: { [MARK]: 'manager' } })
           const message = await expectStopped([cashier.id])
-          expect(message).toContain(`"POS cashier" (${cashier.id}) has the POS cashier name and the POS manager mark.`)
-          expect(message).toContain('People who have this role keep it as POS manager. The script then creates a new POS cashier role. Give it to the people who need it.')
+          expect(message).toBe(`tally_pos roles: "POS cashier" (${cashier.id}) has the POS cashier name and the POS manager mark. Nothing was changed. Don't move anyone to another role. If the people who have it are cashiers, an owner must take the mark off with POST /admin/rbac/roles/${cashier.id} and {"metadata":{"tally_pos_role":""}}. If they are managers, give the role another name. Then run the script again.`)
         })
       })
 

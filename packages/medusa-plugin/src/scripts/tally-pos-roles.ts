@@ -65,21 +65,24 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       const marked = roles.find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
       const named = roles.find(role => role.name === name)
       const other = mark === POS_ROLE_MARK.cashier ? POS_ROLE_MARK.manager : POS_ROLE_MARK.cashier
-      if (marked && named && marked.id !== named.id) {
+      let markConflict: string | undefined
+      if (named?.metadata?.[POS_ROLE_MARK.key] === other) {
+        markConflict = `tally_pos roles: ${JSON.stringify(named.name)} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. ` +
+          `Don't move anyone to another role. If the people who have it are ${mark}s, an owner must take the mark off with POST /admin/rbac/roles/${named.id} and {"metadata":{"tally_pos_role":""}}. ` +
+          `If they are ${other}s, give the role another name. Then run the script again.`
+      } else if (marked && named && marked.id !== named.id) {
         conflicts.push(`tally_pos roles: ${JSON.stringify(marked.name)} (${marked.id}) has the ${mark} mark, but ${JSON.stringify(named.name)} (${named.id}) has the original name. Nothing was changed. ` +
-          'The right role is the one your staff have. Medusa Admin lists the users of each role. ' +
-          'First, give everyone who has the other role the right role. Then take all permissions away from the other role. ' +
-          'Without the POS name and the mark, the plugin no longer limits it. ' +
-          `If the marked role is the right one, rename ${JSON.stringify(named.name)} (${named.id}) and run the script again. ` +
-          `If the role with the original name is the right one, an owner must remove the mark with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}, then run the script again.`)
-      } else if (!marked && named?.metadata?.[POS_ROLE_MARK.key] === other) {
-        conflicts.push(`tally_pos roles: ${JSON.stringify(named.name)} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. Give it another name and run the script again. ` +
-          `People who have this role keep it as POS ${other}. The script then creates a new ${name} role. Give it to the people who need it.`)
+          'Only one of them can be the POS role, and Medusa Admin lists the users of each. ' +
+          'Choose the right one, give it to everyone who has the other one, and remove them from the other one. They must sign in again. ' +
+          'Check that the other one has no users left: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +
+          `If ${JSON.stringify(marked.name)} is the right one, give ${JSON.stringify(named.name)} another name. ` +
+          `If ${JSON.stringify(named.name)} is the right one, an owner must take the mark off with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}. Then run the script again.`)
       }
-      return { ...target, existing: marked ?? named }
+      return { ...target, existing: marked ?? named, markConflict }
     })
-    if (conflicts.length) {
-      for (const conflict of conflicts) logger.error(conflict)
+    const markConflicts = targets.flatMap(({ markConflict }) => markConflict ? [markConflict] : [])
+    if (markConflicts.length || conflicts.length) {
+      for (const conflict of markConflicts.length ? markConflicts : conflicts) logger.error(conflict)
       process.exitCode = 1
       return
     }
