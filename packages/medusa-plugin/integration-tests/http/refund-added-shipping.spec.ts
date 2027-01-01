@@ -377,9 +377,9 @@ medusaIntegrationTestRunner({
     })
 
     /** Refunds A one unit at a time. */
-    async function oneByOne(sale: Sale, amounts: number[]) {
+    async function oneByOne(sale: Sale, amounts: number[], adminRefunds: Record<string, number> = {}) {
       for (const amount of amounts) await ask(sale, 1, 0, amount, { totalMinor: amount })
-      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...adminRefunds })
     }
 
     it.each([
@@ -395,7 +395,7 @@ medusaIntegrationTestRunner({
       if (rest > 0) await payInAdmin(sale.orderId, rest)
       if (rest < 0) await admin(`payments/${later}/refund`, { amount: -rest })
       expect(await owes(sale)).toBeCloseTo(0, 6)
-      await oneByOne(sale, [1000, 1001, 999])
+      await oneByOne(sale, [1000, 1001, 999], rest < 0 ? { [later]: -rest } : {})
     })
 
     it('Q32: one A covers the increase, and the till refunds the other three one at a time', async () => {

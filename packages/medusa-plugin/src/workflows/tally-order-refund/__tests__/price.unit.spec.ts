@@ -44,6 +44,17 @@ describe('refundRoundingMinor', () => {
     expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '42.00' }, b], 2).toNumber()).toBe(0)
   })
 
+  it('Q46: a raised price takes at most two off the cents over on other lines', () => {
+    const c = { ...b, id: 'c' }
+    const d = { ...b, id: 'd' }
+    const earlier = [{ lines: [even, other, { ...other, orderLineId: c.id }, { ...other, orderLineId: d.id }] }]
+    expect(refundRoundingMinor(earlier, [{ ...a, grossMajor: '42.00' }, b, c, d], 2).toNumber()).toBe(1)
+  })
+
+  it('Q47: a line with no units left doesn\'t take anything off another line', () => {
+    expect(refundRoundingMinor([{ lines: [even, other] }], [{ ...a, quantity: 0 }, b], 2).toNumber()).toBe(1)
+  })
+
   it('Q42: an unknown gross, zero quantity or a missing line contributes nothing', () => {
     const earlier = [{ lines: [over] }]
     expect(refundRoundingMinor(earlier, [{ id: a.id, quantity: 3 }], 2).toNumber()).toBe(0)
