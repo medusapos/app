@@ -1,0 +1,53 @@
+{
+ "kind": "plugin",
+ "sha": "fa0b2401a6841e31a847d54f6ffc99d6f842731e",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "suite": "http",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rh-owed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length || shippingLater || raised ? MathBN",
+   "replace": "later.length || shippingLater ? MathBN"
+  },
+  {
+   "name": "rh-gte",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt(item.quantity, row.quantity)",
+   "replace": "MathBN.gte(item.quantity, row.quantity)"
+  },
+  {
+   "name": "rh-first",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.version === 1 && order.items",
+   "replace": "order.items"
+  },
+  {
+   "name": "rh-lastversion",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".orderBy('item_id').orderBy('version')",
+   "replace": ".orderBy('item_id').orderBy('version', 'desc')"
+  },
+  {
+   "name": "rh-sameitem",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "item?.id === row.item_id && MathBN",
+   "replace": "item && MathBN"
+  },
+  {
+   "name": "rh-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.version > 1).map",
+   "replace": "row.version > 0).map"
+  },
+  {
+   "name": "rh-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "shipping: shippingLater, raised } : undefined",
+   "replace": "shipping: shippingLater, raised: false } : undefined"
+  }
+ ]
+}
