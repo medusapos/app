@@ -1,0 +1,65 @@
+{
+ "kind": "plugin",
+ "sha": "94b8578d41c73ac29ae79c78ddc7fba1fedd9f56",
+ "tests": [
+  "pos-role-permission.unit"
+ ],
+ "suite": "unit",
+ "perJob": 9,
+ "mutations": [
+  {
+   "name": "pm-nomark",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "mark === POS_ROLE_MARK.cashier || mark === POS_ROLE_MARK.manager || posRoleNames",
+   "replace": "posRoleNames"
+  },
+  {
+   "name": "pm-nocashier",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "mark === POS_ROLE_MARK.cashier || mark",
+   "replace": "mark"
+  },
+  {
+   "name": "pm-nomanager",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": " || mark === POS_ROLE_MARK.manager",
+   "replace": ""
+  },
+  {
+   "name": "pm-anymark",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "mark === POS_ROLE_MARK.cashier || mark === POS_ROLE_MARK.manager",
+   "replace": "Boolean(mark)"
+  },
+  {
+   "name": "pm-noname",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": " || posRoleNames.includes(role.name)",
+   "replace": ""
+  },
+  {
+   "name": "pm-noparents",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "const parents = ids.length ?",
+   "replace": "const parents = ids.length < 0 ?"
+  },
+  {
+   "name": "pm-count",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "if (!count || otherRoles",
+   "replace": "if (otherRoles"
+  },
+  {
+   "name": "pm-missing",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "const { otherRoles } = await classifyRoles(req, roles)\n    if (otherRoles.length === roles.length)",
+   "replace": "const { otherRoles, count } = await classifyRoles(req, roles)\n    if (otherRoles.length === count)"
+  },
+  {
+   "name": "pm-everyparent",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "!role.parents.some(id => posParents.has(id))",
+   "replace": "!(role.parents.length && role.parents.every(id => posParents.has(id)))"
+  }
+ ]
+}

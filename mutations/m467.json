@@ -1,0 +1,59 @@
+{
+ "kind": "app",
+ "sha": "c6b3eee08ec7e95f3d8c205d4091c4237e0d860a",
+ "tests": [
+  "apps/expo/lib/closure-reads.test.ts",
+  "apps/expo/tests/closures-recount.test.tsx"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "ra-alltypes",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "c.type === 'recount' ? Math.max(latest, c.id) : latest, 0) ?? 0",
+   "replace": "Math.max(latest, c.id), 0) ?? 0"
+  },
+  {
+   "name": "ra-first",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "? Math.max(latest, c.id) : latest, 0)",
+   "replace": "? (latest || c.id) : latest, 0)"
+  },
+  {
+   "name": "ra-absent",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": ": latest, 0) ?? 0;",
+   "replace": ": latest, 0) || undefined;"
+  },
+  {
+   "name": "ra-noreread",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "(result.refused as string) === 'newer_recount'",
+   "replace": "(result.refused as string) === 'none'"
+  },
+  {
+   "name": "ra-rereadall",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "if ('refused' in result && (result.refused as string) === 'newer_recount'",
+   "replace": "if ('refused' in result"
+  },
+  {
+   "name": "ra-notsent",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "reason, afterRecount, ...",
+   "replace": "reason, ..."
+  },
+  {
+   "name": "ra-status",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "if (status === 409 && code === 'newer_recount')",
+   "replace": "if (code === 'newer_recount')"
+  },
+  {
+   "name": "ra-unknown",
+   "file": "apps/expo/lib/closure-reads.ts",
+   "find": "if (status === 409 && code === 'newer_recount')",
+   "replace": "if (status === 409 && code === 'none')"
+  }
+ ]
+}

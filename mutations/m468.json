@@ -1,0 +1,47 @@
+{
+ "kind": "plugin",
+ "sha": "c6b3eee08ec7e95f3d8c205d4091c4237e0d860a",
+ "tests": [
+  "closure-recount"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "rb-negative",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "Number.isSafeInteger(afterRecount) && (afterRecount as number) >= 0",
+   "replace": "Number.isSafeInteger(afterRecount)"
+  },
+  {
+   "name": "rb-integer",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "Number.isSafeInteger(afterRecount) &&",
+   "replace": "Number.isInteger(afterRecount) &&"
+  },
+  {
+   "name": "rb-number",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "Number.isSafeInteger(afterRecount) &&",
+   "replace": "Number.isSafeInteger(Number(afterRecount)) &&"
+  },
+  {
+   "name": "rb-null",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "if (afterRecount !== undefined) check",
+   "replace": "if (afterRecount != null) check"
+  },
+  {
+   "name": "rb-dropped",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "...(afterRecount === undefined ? {} : { afterRecount: afterRecount as number }),",
+   "replace": ""
+  },
+  {
+   "name": "rb-falsy",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/recount.ts",
+   "find": "...(afterRecount === undefined ?",
+   "replace": "...(!afterRecount ?"
+  }
+ ],
+ "suite": "unit"
+}

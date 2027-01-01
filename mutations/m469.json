@@ -1,0 +1,59 @@
+{
+ "kind": "plugin",
+ "sha": "c6b3eee08ec7e95f3d8c205d4091c4237e0d860a",
+ "tests": [
+  "closure-recount"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rc-nocheck",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "if (newer) return 'newer_recount'",
+   "replace": "if (newer && Math.random() < 0) return 'newer_recount'"
+  },
+  {
+   "name": "rc-gte",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "sequence > ?::bigint limit 1",
+   "replace": "sequence >= ?::bigint limit 1"
+  },
+  {
+   "name": "rc-alltypes",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "where closure_id = ? and type = 'recount' and deleted_at is null and sequence >",
+   "replace": "where closure_id = ? and deleted_at is null and sequence >"
+  },
+  {
+   "name": "rc-anyclosure",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "where closure_id = ? and type = 'recount' and deleted_at is null and sequence >",
+   "replace": "where (closure_id = ? or true) and type = 'recount' and deleted_at is null and sequence >"
+  },
+  {
+   "name": "rc-beforereplay",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "        const prior = await this.recountReplay(p, em)\n        if (prior) return prior\n        if (p.afterRecount !== undefined) {\n          const [newer] = await em.execute(`select 1 from tally_register_closure_correction\n            where closure_id = ? and type = 'recount' and deleted_at is null and sequence > ?::bigint limit 1`,\n          [p.closureId, p.afterRecount])\n          if (newer) return 'newer_recount'\n        }\n",
+   "replace": "        if (p.afterRecount !== undefined) {\n          const [newer] = await em.execute(`select 1 from tally_register_closure_correction\n            where closure_id = ? and type = 'recount' and deleted_at is null and sequence > ?::bigint limit 1`,\n          [p.closureId, p.afterRecount])\n          if (newer) return 'newer_recount'\n        }\n        const prior = await this.recountReplay(p, em)\n        if (prior) return prior\n"
+  },
+  {
+   "name": "rc-falsy",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "if (p.afterRecount !== undefined) {",
+   "replace": "if (p.afterRecount) {"
+  },
+  {
+   "name": "rc-always",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "if (p.afterRecount !== undefined) {\n          const [newer]",
+   "replace": "{\n          const [newer]"
+  },
+  {
+   "name": "rc-notpassed",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/[id]/recount/route.ts",
+   "find": "    afterRecount: body.afterRecount,\n",
+   "replace": ""
+  }
+ ],
+ "suite": "http"
+}
