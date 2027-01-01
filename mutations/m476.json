@@ -1,0 +1,30 @@
+{
+ "kind": "plugin",
+ "sha": "8373ac442b6b6cfff9f1db7ece552792e595529f",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned",
+  "parked-refund-receive"
+ ],
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "ro-next",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "message: goods === 'same' ? report : `${next} ${warning}` }",
+   "replace": "message: goods === 'same' ? report : next }"
+  },
+  {
+   "name": "ro-report",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "message: goods === 'same' ? report : `${next} ${warning}` }",
+   "replace": "message: goods === 'same' ? report : `${report} ${warning}` }"
+  },
+  {
+   "name": "ro-same",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "message: goods === 'same' ? report : `${next} ${warning}` }",
+   "replace": "message: goods === 'same' ? `${report} ${warning}` : `${next} ${warning}` }"
+  }
+ ]
+}
