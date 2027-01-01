@@ -2598,7 +2598,7 @@ describe('the Refunds card', () => {
       expect(listOrders).toHaveBeenCalledTimes(4);
     });
 
-    it.each([['thisWeek', 1], ['yesterday', 0]])('%s has no timer and reads %i times on a return', async (preset, reads) => {
+    it.each([['thisWeek', 1], ['yesterday', 0]])('%s reads nothing within two minutes and %i times on a return', async (preset, reads) => {
       listOrders.mockResolvedValue(page(refundOf(500)));
       await mountRefundable();
       await pick(preset);

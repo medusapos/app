@@ -188,7 +188,7 @@ describe('a refund counts on its day: the reads', () => {
   });
 
   it('h: keeps the refund found in an incomplete quiet read until a whole read takes its place', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true }); // waitFor looks again on setInterval
     const old = storeOrder('store-old', 'old', [refund('r1')]);
     getOrders.mockResolvedValue([old]);
     const view = await mount([sale('old', 40)]);
