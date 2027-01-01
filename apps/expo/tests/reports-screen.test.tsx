@@ -2399,6 +2399,104 @@ describe('the Refunds card', () => {
     });
     afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); route.pathname = '/reports'; });
 
+    const contract23 = { orderCreate: 1, orderRefund: 1, pluginContract: 23 };
+    const warning = 'Not every changed order could be read from the store';
+    const older = () => storeOrder({ id: 'store-old', clientOrderId: 'old', placedAt: new Date(2026, 9, 1).toISOString(),
+      refunds: [{ id: 'r-old', amountMinor: 400, refundedAt: new Date().toISOString() }] });
+    const shortRead = async (url: RequestInfo | URL) => {
+      const first = new URL(String(url)).searchParams.get('page') === '1';
+      return new Response(JSON.stringify({ orders: first ? [older()] : [], hasMore: first, total: 2 }));
+    };
+    const wholeRead = async () => new Response(JSON.stringify({ orders: [older()], hasMore: false, total: 1 }));
+
+    it('h, k: Today shows what was found, waits ten minutes, then clears the warning and reads every minute', async () => {
+      await store.orders.insert(order(400, 'cash', { id: 'old', createdAt: older().placedAt }));
+      listOrders.mockResolvedValue(page());
+      getOrders.mockImplementation(async () => [older()]);
+      vi.stubGlobal('fetch', shortRead);
+      await mountRefundable(contract23);
+      await showsRefund('4.00');
+      expect(screen.getByTestId('reports-refunds-skipped').textContent).toBe(`${warning}, so the Refunds card may be short.`);
+      vi.stubGlobal('fetch', wholeRead);
+      await elapse(60_000);
+      expect(listOrders).toHaveBeenCalledOnce();
+      await elapse(539_000);
+      expect(listOrders).toHaveBeenCalledOnce();
+      await elapse(1_000);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.queryByTestId('reports-refunds-skipped')).toBeNull());
+      await elapse(60_000);
+      expect(listOrders).toHaveBeenCalledTimes(3);
+    });
+
+    it('i, m: only the incomplete warning appears on the card, printed summary and sheet when one order is unreadable too', async () => {
+      vi.stubGlobal('fetch', shortRead);
+      listOrders.mockResolvedValue(page());
+      getOrders.mockRejectedValue(new CustomerServiceError('server', 'unexpected response'));
+      await mountRefundable(contract23, { storeOrderId: 'bad' });
+      await screen.findByTestId('reports-refunds-skipped');
+      expect(await printedSummaryWarnings()).toEqual([`${warning}, so the Refunded figure may be short.`]);
+      expect(screen.getByTestId('reports-refunds-skipped').textContent).toBe(`${warning}, so the Refunds card may be short.`);
+      fireEvent.click(screen.getByTestId('card-refunds-open'));
+      expect((await screen.findByTestId('report-sheet-refunds-skipped')).textContent).toBe(`${warning}, so refunds may be missing here.`);
+      expect(screen.queryByText(/1 order couldn't be read/)).toBeNull();
+    });
+
+    it('j: This week reads at ten minutes and counts a new refund, yesterday stays put', async () => {
+      listOrders.mockResolvedValue(page(refundOf(500)));
+      await mountRefundable();
+      await pick('thisWeek');
+      await showsRefund('5.00');
+      listOrders.mockResolvedValue(page(refundOf(900)));
+      await elapse(599_000);
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      await elapse(1_000);
+      expect(listOrders).toHaveBeenCalledTimes(3);
+      await showsRefund('9.00');
+      await pick('yesterday');
+      await waitFor(() => expect(screen.queryByTestId('reports-refunds-reading')).toBeNull());
+      await elapse(600_000);
+      expect(listOrders).toHaveBeenCalledTimes(4);
+    });
+
+    it('starts a new ten-minute wait on changing period', async () => {
+      listOrders.mockResolvedValue(page(refundOf(500)));
+      await mountRefundable();
+      await pick('thisWeek');
+      await showsRefund('5.00');
+      await elapse(540_000);
+      await pick('thisMonth');
+      await showsRefund('5.00');
+      await elapse(599_000);
+      expect(listOrders).toHaveBeenCalledTimes(3);
+      await elapse(1_000);
+      expect(listOrders).toHaveBeenCalledTimes(4);
+    });
+
+    it('l: returning after an incomplete read starts another immediately', async () => {
+      vi.stubGlobal('fetch', shortRead);
+      listOrders.mockResolvedValue(page(refundOf(500)));
+      await mountRefundable(contract23);
+      await showsRefund('5.00');
+      await show('hidden');
+      vi.stubGlobal('fetch', wholeRead);
+      listOrders.mockResolvedValue(page(refundOf(700)));
+      await show('visible');
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      await showsRefund('7.00');
+      expect(screen.queryByTestId('reports-refunds-skipped')).toBeNull();
+    });
+
+    it('n: contract 22 shows no changed-order warning and makes no older request', async () => {
+      const fetch = vi.fn(shortRead);
+      vi.stubGlobal('fetch', fetch);
+      listOrders.mockResolvedValue(page(refundOf(500)));
+      await mountRefundable({ ...contract23, pluginContract: 22 });
+      await showsRefund('5.00');
+      expect(fetch.mock.calls.some(([url]) => String(url).includes('modifiedAfter'))).toBe(false);
+      expect(screen.queryByTestId('reports-refunds-skipped')).toBeNull();
+    });
+
     it('reads today again after a minute and takes the new refund and web order', async () => {
       listOrders.mockResolvedValueOnce(page(refundOf(500))).mockResolvedValue(page(refundOf(900), web()));
       await mountRefundable();

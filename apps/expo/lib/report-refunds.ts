@@ -10,13 +10,15 @@ import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connec
 import { countedSales, localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
 import type { Session } from './session';
 
-// WCPOS v2's REPORTS_REFRESH_MS: a read walks the whole range, so only a period that starts today is read on a timer.
+// WCPOS v2's REPORTS_REFRESH_MS for a whole read of today.
 export const REPORT_REFRESH_MS = 60_000;
+// Longer periods and incomplete reads walk potentially many pages. Wait ten minutes from the last start.
+const LONG_REFRESH_MS = 10 * 60_000;
 
 /** Reports' read of the store's refunds: `off` when the store records none, so the Refunds card is left out. */
 // `unreadable`: how many distinct orders the store answered by id but that can't be read, so their refunds are missing.
 export type ReportRefundsRead = { state: 'off' } | { state: 'reading' } | { state: 'failed' }
-  | { state: 'ready'; refunds: StoreRefunds; olderSales: readonly PosOrder[]; unreadable: number };
+  | { state: 'ready'; refunds: StoreRefunds; olderSales: readonly PosOrder[]; unreadable: number; incomplete: boolean };
 /** The same read's web orders for Where sold (ar2): `null` until the range read is complete, or when it can't be. */
 export type ReportStoreRead = ReportRefundsRead & { webOrders: readonly StoreOrder[] | null };
 
@@ -35,8 +37,8 @@ function dayAfter(day: string, by = 1): string {
 // From plugin contract 23 a refund counts on its own day, also on a sale from before the window (`olderSales`): then the
 // store is also asked for the older orders that changed since the range read's start. Below 23 it counts on its sale's day.
 // The same range read also gives the store's web orders, unwindowed: Where sold keeps those in each period's range.
-// While `active` (Reports is in front) a complete read is repeated quietly: the page keeps the last complete orders until
-// the new read is whole, and a quiet read that fails changes nothing.
+// While `active` (Reports is in front) the page keeps the shown read until a quiet read is ready, even if incomplete.
+// A quiet read that fails changes nothing.
 export function useReportStoreRefunds(session: Session | null, window: { from: string; to: string } | null,
   sales: readonly PosOrder[], orders: RxCollection<PosOrder> | null,
   { period, active, online }: { period: { from: string; to: string }; active: boolean; online: boolean },
@@ -62,7 +64,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   [readable, connector.id, baseUrl, token, capabilities, attempt, after, before]);
   const query = useMemo(() => (readable && after && before
     ? salesRangeQuery({ after, before }, storeOrderFilters(capabilities)) : null), [readable, after, before, capabilities]);
-  // Two slots: the page shows one, a quiet read fills the other and takes its place once complete.
+  // Two slots: the page shows one, a quiet read fills the other and takes its place once ready.
   const [swapped, setSwapped] = useState<{ base: SyncContext | null; shown: number; slots: (SyncContext | null)[] } | null>(null);
   const pass = swapped?.base === context ? swapped : { base: context, shown: 0, slots: [context, null] };
   const till = { sales, orders, after, from };
@@ -76,11 +78,14 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   }, [pass, quiet.state]);
 
   const tick = useRef((_returned: boolean) => {});
+  const started = useRef(0);
+  useEffect(() => { started.current = Date.now(); }, [context, period.from, period.to]);
   useEffect(() => {
     tick.current = (returned) => {
       const day = localDay(new Date());
-      const due = period.from === day || (returned && period.from < day && period.to >= day);
-      if (!due || !online || shown.state !== 'ready' || quiet.state !== 'off') return;
+      if (period.from > day || period.to < day || !online || shown.state !== 'ready' || quiet.state !== 'off') return;
+      if (!returned && (period.from < day || shown.incomplete) && Date.now() - started.current < LONG_REFRESH_MS) return;
+      started.current = Date.now();
       setSwapped({ ...pass, slots: pass.slots.map((own, slot) => slot === pass.shown ? own : { ...context! }) });
     };
   });
@@ -125,11 +130,12 @@ async function readByIds(connector: ReturnType<typeof createPosConnector>, conte
   return found;
 }
 
-type OlderRead = ByIdRead & { sales: PosOrder[] };
+type OlderRead = ByIdRead & { sales: PosOrder[]; incomplete: boolean };
 /** The till's sales with refunds among `inRange` and the orders from before `after` changed since, these read by id for their refunds' dates. */
 async function readOlder(connector: ReturnType<typeof createPosConnector>, context: SyncContext, till: RxCollection<PosOrder>, after: string,
   inRange: readonly StoreOrder[]): Promise<OlderRead> {
-  const hits = (await changedOrders(context, after)).filter((order) => order.refunds.length > 0);
+  const changed = await changedOrders(context, after);
+  const hits = changed.orders.filter((order) => order.refunds.length > 0);
   const refunded = [...inRange.filter((order) => order.refunds?.length), ...hits];
   const clientIds = refunded.flatMap((order) => order.clientOrderId ?? []);
   const byId = clientIds.length ? await readFresh(till, { selector: { id: { $in: clientIds } } }) : [];
@@ -140,7 +146,7 @@ async function readOlder(connector: ReturnType<typeof createPosConnector>, conte
   const asked = hits.filter((order) => (order.clientOrderId && ids.has(order.clientOrderId)) || storeIds.has(order.id)).map((order) => order.id);
   const { orders, skipped } = asked.length ? await readByIds(connector, context, asked) : { orders: [], skipped: [] };
   if (asked.some((id) => !skipped.includes(id) && !orders.some((order) => order.id === id))) throw new Error('A refunded order could not be read');
-  return { orders, skipped, sales: [...byId, ...byStoreId] };
+  return { orders, skipped, sales: [...byId, ...byStoreId], incomplete: !changed.complete };
 }
 
 // One read of the store: the whole range, then by id the sales' store orders it missed, and from contract 23 the older
@@ -189,6 +195,6 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
     if ((missing && (!connector.getOrders || current?.found === null)) || (byRefundDay && older?.found === null)) return { state: 'failed' };
     if ((missing && !current) || (byRefundDay && !older)) return { state: 'reading' };
     const unreadable = new Set([...(current?.found?.skipped ?? []), ...(older?.found?.skipped ?? [])]).size;
-    return { state: 'ready', refunds, olderSales, unreadable };
+    return { state: 'ready', refunds, olderSales, unreadable, incomplete: older?.found?.incomplete ?? false };
   }
 }
