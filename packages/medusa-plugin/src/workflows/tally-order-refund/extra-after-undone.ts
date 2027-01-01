@@ -46,6 +46,6 @@ export function extraAfterUndone({ rows, extraMinor, owedMinor, pendingMinor, un
   const limit = MathBN.max(0, leftMinor, MathBN.sub(unrepaid, repaid, unpaidMinor))
   if (MathBN.lte(MathBN.sub(extraMinor, limit), 0.5)) return null
   const limitMinor = Number(limit.toFixed(0))
-  return "Something added to this order in Medusa Admin isn't paid yet. " + (limitMinor === 0 ? 'Settle that in Medusa Admin, or refund the extra amount there.'
-    : `Until that is settled there, this order can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods and its own shipping.`)
+  return "Something added to this order in Medusa Admin isn't paid yet. " + (limitMinor === 0 ? "Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu."
+    : `Until it is, the till can pay back at most ${minorToMajor(limitMinor, decimals)} besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`)
 }
