@@ -65,13 +65,14 @@ medusaIntegrationTestRunner({
       return session
     }
     /** 3 × 10.00 EUR (or `quantity` × `unitMinor`), 19 % tax in the price, with `cardMinor` on the card reader (one payment per amount), the rest in cash, and optionally its own
-     * shipping, a rounding of its last tender, `typedMinor` on a card typed by hand taken first, and one B at `bMinor`. */
-    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0, bMinor = 0) {
+     * shipping, a rounding of its last tender, `typedMinor` on a card typed by hand taken first, one B at `bMinor`, and the tax on top of its prices. */
+    async function sell(cards: number | number[] = 0, shippingMinor = 0, unitMinor = 1000, quantity = 3, roundingMinor = 0, typedMinor = 0, bMinor = 0, onTop = false) {
       const session = await openSession(), clientLineId = randomUUID(), clientShippingId = randomUUID(), cardId = randomUUID(), cashId = randomUUID(), payments: Row[] = []
       const cardMinor = [cards].flat().reduce((sum, minor) => sum + minor, 0)
       const lines = [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: unitMinor }]
       if (bMinor) lines.push({ clientLineId: randomUUID(), variantId: data.variantB, quantity: 1, unitPriceMinor: bMinor })
-      const linesMinor = quantity * unitMinor + bMinor, exactMinor = linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor, netMinor = Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
+      const linesMinor = quantity * unitMinor + bMinor, exactMinor = onTop ? Math.round(linesMinor * 1.19) : linesMinor + shippingMinor, totalMinor = exactMinor + roundingMinor
+      const netMinor = onTop ? linesMinor : Math.round(exactMinor / 1.19), taxMinor = exactMinor - netMinor
       if (typedMinor) payments.push({ clientPaymentId: randomUUID(), method: 'external', amountMinor: typedMinor })
       for (const [index, amountMinor] of [cards].flat().filter(minor => minor).entries()) {
         const clientPaymentId = index ? randomUUID() : cardId
@@ -84,10 +85,10 @@ medusaIntegrationTestRunner({
       const restMinor = totalMinor - cardMinor - typedMinor
       if (restMinor > 0 || !totalMinor) payments.push({ clientPaymentId: cashId, method: 'cash', amountMinor: restMinor })
       const shipping = { clientShippingId, name: 'Delivery', amountMinor: shippingMinor, taxStatus: 'taxable', taxMinor: shippingMinor - Math.round(shippingMinor / 1.19) }
-      const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId: session.sessionId,
-        lines, ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
+      const { results: [sale] } = await send('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: !onTop, sessionId: session.sessionId,
+        lines, ...(shippingMinor && { shipping: [shipping] }), subtotalMinor: onTop ? linesMinor : Math.round(linesMinor / 1.19), taxMinor, totalMinor, payments,
         ...(roundingMinor && { cashRoundings: [{ paymentId: payments.at(-1)!.clientPaymentId, minor: roundingMinor }] }),
-        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
+        display: { currency: 'EUR', exponent: 2, taxInclusive: !onTop, subtotalMinor: linesMinor, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: lines.map(line => ({ clientLineId: line.clientLineId, amountMinor: line.quantity * line.unitPriceMinor, discounts: [] })),
           ...(shippingMinor && { shipping: [{ clientShippingId, amountMinor: shippingMinor }] }) },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: exactMinor }] }, roundingMinor ? 7 : shippingMinor ? 5 : 3)
@@ -103,11 +104,11 @@ medusaIntegrationTestRunner({
     }
     type Sale = Awaited<ReturnType<typeof sell>>
 
-    async function edit(sale: Sale, kind: 'shipping-method' | 'items' | number = 'shipping-method') {
+    async function edit(sale: Sale, kind: 'shipping-method' | 'items' | number = 'shipping-method', shippingMajor = 4) {
       await admin('order-edits', { order_id: sale.orderId })
       if (typeof kind === 'number') await admin(`order-edits/${sale.orderId}/items/item/${sale.lineId}`, { quantity: kind })
       else await admin(`order-edits/${sale.orderId}/${kind}`, kind === 'items' ? { items: [{ variant_id: data.variantB, quantity: 1 }] }
-        : { shipping_option_id: data.berlinShippingOptionId, custom_amount: 4 })
+        : { shipping_option_id: data.berlinShippingOptionId, custom_amount: shippingMajor })
       await admin(`order-edits/${sale.orderId}/confirm`)
     }
     /** A payment recorded in Medusa Admin; answers its id. */
@@ -422,6 +423,50 @@ medusaIntegrationTestRunner({
       await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
       expect(await owes(sale)).toBeCloseTo(0, 6)
       await oneByOne(sale, [1000, 1001, 999, 1000])
+    })
+
+    it.each([['Q48: the rest was paid after B came back', 1059, [1259, 1261, 1260], 0], ['Q49: the fourth A was paid in full and the price of B was given back', 1014, [1206, 1207, 1206], 5.94]] as const)(
+      'tax on top, one A refunded before A is raised to four. %s, and the till refunds the other two', async (_name, unitMinor, amounts, back) => {
+        const sale = await sell(0, 0, unitMinor, 3, 0, 0, 499, true)
+        await ask(sale, 1, 0, amounts[0], { totalMinor: amounts[0] })
+        await edit(sale, 4)
+        const later = back ? await payInAdmin(sale.orderId, await owes(sale)) : ''
+        await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+        if (back) await admin(`payments/${later}/refund`, { amount: back })
+        else await payInAdmin(sale.orderId, await owes(sale))
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
+        for (const amount of amounts.slice(1)) await ask(sale, 1, 0, amount, { totalMinor: amount })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...(back && { [later]: back }) })
+      })
+
+    it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      await ask(sale, 1, 0, 1001, { totalMinor: 1001 })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
+    it('Q51: after two refunds the till waits for two cents of added shipping, and refunds the last A once they are paid', async () => {
+      const sale = await sell()
+      for (const amount of [1000, 1001]) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      await edit(sale, 'shipping-method', 0.02)
+      await refusedUntilPaid(sale, 1, { totalMinor: 999 })
+      await payInAdmin(sale.orderId, 0.02)
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
+    it('Q52: shipping added after two refunds is paid, then more is added and paid, and the till refunds the last A', async () => {
+      const sale = await sell()
+      for (const amount of [1000, 1001]) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      for (const _round of [1, 2]) {
+        await edit(sale)
+        await refusedUntilPaid(sale, 1, { totalMinor: 999 })
+        await payInAdmin(sale.orderId)
+      }
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
     })
 
     it('T6: till sale, added shipping all paid in Admin', async () => {
