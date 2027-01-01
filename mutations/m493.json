@@ -1,0 +1,66 @@
+{
+ "kind": "plugin",
+ "sha": "10290acd0498ad038a5fbdefee9d66c55fe7ee71",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "2311",
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "ro-limit",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.lt(adjustedMinor, 1.5)",
+   "replace": "MathBN.lt(adjustedMinor, 2)"
+  },
+  {
+   "name": "ro-limitincl",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.lt(adjustedMinor, 1.5)",
+   "replace": "MathBN.lte(adjustedMinor, 1.5)"
+  },
+  {
+   "name": "ro-from",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gte(adjustedMinor, 0.5) && MathBN.lt",
+   "replace": "MathBN.gt(adjustedMinor, 0.5) && MathBN.lt"
+  },
+  {
+   "name": "ro-off",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const balance = figure ?? adjustedMinor",
+   "replace": "const balance = adjustedMinor"
+  },
+  {
+   "name": "ro-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const balance = figure ?? adjustedMinor",
+   "replace": "const balance = figure == null ? adjustedMinor : 0"
+  },
+  {
+   "name": "ro-hreq",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "item.discount || item.requested !== 0",
+   "replace": "item.discount"
+  },
+  {
+   "name": "ro-hprice",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!MathBN.eq(price, before.unit_price) || ",
+   "replace": ""
+  },
+  {
+   "name": "ro-version",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "'i.version': 1",
+   "replace": "'i.version': 2"
+  },
+  {
+   "name": "ro-added",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedLater = MathBN.gte(balance, 0.5)",
+   "replace": "const addedLater = MathBN.gte(adjustedMinor, 0.5)"
+  }
+ ]
+}
