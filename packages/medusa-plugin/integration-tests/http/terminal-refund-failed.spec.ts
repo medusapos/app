@@ -902,8 +902,8 @@ medusaIntegrationTestRunner({
       return id
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-    const atMost = `${unpaid}Until that is settled there, this order can pay back at most 5.24 besides returned goods and its own shipping.`
-    const noExtra = `${unpaid}Settle that in Medusa Admin, or refund the extra amount there.`
+    const atMost = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+    const noExtra = `${unpaid}Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
     /** The quote and the command both refuse, and nothing changes. */
     async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
       const item = refund(sale, quantity, quantity * 1000 + extraMinor)
@@ -1092,6 +1092,33 @@ medusaIntegrationTestRunner({
       await addShipping(sale)
       expect(await balance(sale)).toBeCloseTo(5.24, 6)
       await refusesExtra(sale, 0, 1000, atMost)
+    })
+    async function returnInAdmin(sale: Sale) {
+      const { return: { id } } = await admin('returns', { order_id: sale.orderId, location_id: data.berlinId })
+      const items = { items: [{ id: sale.lineId, quantity: 1 }] }
+      await admin(`returns/${id}/request-items`, items)
+      await admin(`returns/${id}/request`)
+      await admin(`returns/${id}/receive`)
+      await admin(`returns/${id}/receive-items`, items)
+      await admin(`returns/${id}/receive/confirm`)
+    }
+    it("V21 a refund made in Medusa Admin for a returned unit counts as paid back, so after the sale's own shipping was refunded the limit is 0.24", async () => {
+      const sale = await undoneCard(await sell(3, 1000, 1500, 0, false, true, 0, 500), { unitMinor: 1000 })
+      await addShipping(sale)
+      await returnInAdmin(sale)
+      await refundCardInAdmin(sale, 10)
+      expect(await balance(sale)).toBeCloseTo(5.24, 6)
+      expect(await giveBack(sale, 0, 0, { shippingMinor: 500 })).toMatchObject({ answer: 'applied', status: 'applied', reader: [500] })
+      expect(await balance(sale)).toBeCloseTo(0.24, 6)
+      await refusesExtra(sale, 0, 524, atMost.replace('5.24', '0.24'))
+      expect(await giveBack(sale, 0, 24)).toMatchObject({ answer: 'applied', status: 'applied' })
+      expect(await balance(sale)).toBeCloseTo(0, 6)
+    })
+    it('V22 a unit with an extra amount is refused when nothing extra is left to pay, and the unit alone is paid', async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied' })
+      await refusesExtra(sale, 1, 100, noExtra)
+      expect(await giveBack(sale, 1, 0, { unitMinor: 1000 })).toMatchObject({ answer: 'applied', status: 'applied' })
     })
   },
 })
