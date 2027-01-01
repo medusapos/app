@@ -38,6 +38,7 @@ describe('order.create version 17', () => {
     ['taxExempt', { taxExempt: true }], ['taxExemptReason', { taxExemptReason: 'resale' }],
     ['cashierCheckId', { cashierCheckId: 'check' }],
     ['lines[0].virtual', { lines: [{ ...payload.lines[0], virtual: true }] }],
+    ['payments[0].noSession', { payments: [{ ...payload.payments[0], noSession: true }] }],
     ['lines[0].downloadable', { lines: [{ ...payload.lines[0], downloadable: true }] }],
   ] as const)('still refuses %s', (field, extra) => {
     expect(payloadShapeErrors({ ...payload, ...extra }, 17)).toEqual([`payload.${field}: unknown field for order.create version 17`])

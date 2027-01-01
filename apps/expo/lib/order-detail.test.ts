@@ -382,11 +382,16 @@ describe('canSyncOrder / syncOrder', () => {
       ({ ...sale(), createdAt, syncStatus: 'rejected', error: { code, message } });
 
     it.each([['1970-01-01T00:00:00.000Z'], ['2019-12-31T23:59:59.999Z']])('dated %s says the date is before 2020', (createdAt) => {
-      expect(terminalRefusalText(refused(createdAt))).toBe("The date on this sale is before 2020, so the store refuses it, also when it is sent again. Check this till's date and time before the next sale.");
+      expect(terminalRefusalText(refused(createdAt))).toBe("The date on this sale is before 2020, so the store refused it. Check this till's date and time, then send it again.");
     });
 
     it.each([['2020-01-01T00:00:00.000Z'], ['2027-06-01T10:00:00.000Z']])('dated %s says the time is ahead', (createdAt) => {
-      expect(terminalRefusalText(refused(createdAt))).toBe("The time on this sale is more than a day ahead of the store's clock. Check this till's date and time before the next sale.");
+      expect(terminalRefusalText(refused(createdAt))).toBe("The time on this sale is more than a day ahead of the store's clock, so the store refused it. Check this till's date and time, then send it again.");
+    });
+
+    it('goes by the time last sent: refused for 1970, then sent again two days ahead', () => {
+      expect(terminalRefusalText({ ...refused('1970-01-01T00:00:00.000Z'), sendAt: '2027-01-01T09:00:00.000Z' })).toBe(SALE_AHEAD_TEXT);
+      expect(terminalRefusalText({ ...refused('2027-06-01T10:00:00.000Z'), sendAt: '1970-01-01T00:00:00.000Z' })).toBe(SALE_BEFORE_2020_TEXT);
     });
 
     it('counts when one of several errors is the time', () => {

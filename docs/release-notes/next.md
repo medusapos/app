@@ -32,7 +32,9 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Discarding a parked sale that holds a payment taken while no register was open needs a manager,** and a connection. The closure lists such payments, on screen and in print.
 - **The receipt lists its items in columns:** Item, Qty and Total, on the paid screen, in Orders and on paper. The printed Standard receipt on an iPhone, iPad or Android device keeps its lines.
 - **The emailed receipt can say how the sale was paid, its note and the customer.** Your own email template has to print them. After a return, the email shows the sale as it was sold. Needs the new plugin version.
+- **Opening a register checks the device's clock.** If it is ten minutes or more off the store's, the till shows both times and asks: set the clock first, or press **Open anyway**. With a date before 2020, or more than a day ahead of the store, the register opens only once the clock is right.
 - **A refusal for its time says so.** When the store refuses a sale or a register update because this device's clock is wrong, the till says so and asks you to check the date and time.
+- **A sale refused for its time can be sent again.** Set the device's clock right, then press **Sync** on the sale in Orders. The store records the sale at the time you send it again.
 - **Tags, Collections and Categories open as a bottom sheet on a phone,** with the search in view while you scroll.
 - **The drawer count is locked while Cancel is being stored.** If it can't be stored, the count is free again with your figures still in it.
 - **A refund this till couldn't save says what to do in plain words:** try again there before you refund it any other way.
@@ -184,6 +186,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Run the plugin's role script again if your staff sign in with the "POS cashier" or "POS manager" role, then restart the backend.** Those logins can then read every order of the store in Orders, web orders with the customer's name and address included, and draft orders, and start Medusa's order export; until then the till shows only its own sales and says so.
 - **The first opening may ask about old refunds.** After the update, the first time a register opens, it asks about every older cash refund that is on no closure. Have the person who knows those refunds open the register.
 - **There is no way back to the previous version.** The update changes how the till stores orders, refunds and printers on the device. If an earlier version opens again on that device, its Orders screen shows none of the orders kept on the device, not even those from before the update. Printers you added are missing there, and refunds and an open register can be missing too. A sale still waiting to be sent can't be sent from there. Nothing is lost: they are all back once the new version opens again. Before you update, send all waiting sales and refunds to the store.
+- **Stored sales and register sessions are upgraded once.** It happens the first time the new version opens on a device. An older version of the app can't open them afterwards.
 
 ## Known limits
 

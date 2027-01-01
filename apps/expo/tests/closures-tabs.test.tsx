@@ -524,6 +524,16 @@ describe('Closures tabs and the open session row', () => {
     await waitFor(() => expect(cashierMenu()).toEqual(['All cashiers', 'Ana Diaz', 'Ben']));
   });
 
+  it("a closing report names the payment methods a sale's payment changed between", async () => {
+    const changed = { order_id: 'o1', sale: 'A-1', payment_id: 'p1', amount_minor: 1000, from_method: 'cash', to_method: 'external',
+      by: 'ana@store.test', at: new Date().toISOString() };
+    await registerCollections(store.orders).closures.insert(closure({ breakdowns: { tender_corrections: [changed] } }));
+    await mountClosures();
+    fireEvent.click(await screen.findByTestId('closure-row-c1-open'));
+    const sheet = within(await screen.findByTestId('closure-sheet'));
+    expect(sheet.getByTestId('closure-tender-changes').textContent).toContain('Cash to Card terminal');
+  });
+
   it.each([['Ana Diaz', 'Ana Diaz'], [null, 'ana@store.test']])('a chosen cashier who left the list (remembered as %s) reads as %s', async (name, shown) => {
     if (name) rememberCashierName(localStorage, baseUrl, 'ana@store.test', name);
     const view = await mountClosures();
