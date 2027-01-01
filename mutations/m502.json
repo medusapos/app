@@ -1,0 +1,72 @@
+{
+ "kind": "plugin",
+ "sha": "f2c9bf3d0503424c20ad0849f5edaaa4f077acc4",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "testName": "2239",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "ow-newest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "const noted = new Set([...(r.notes ?? [])",
+   "replace": "const noted = new Set([...(r.notes ?? []).slice(0, 0)"
+  },
+  {
+   "name": "ow-receive",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": " Receive will return ${more} too, and pay nothing.`",
+   "replace": "`"
+  },
+  {
+   "name": "ow-gone",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": ": outside.find(other => other.id === id)) ?? [])",
+   "replace": ": outside.find(other => other.id === id)) ?? { ...r, id })"
+  },
+  {
+   "name": "ow-noprefix",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "kept.length > 1",
+   "replace": "kept.length > 9"
+  },
+  {
+   "name": "ow-prefix",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "kept.length > 1",
+   "replace": "kept.length > 0"
+  },
+  {
+   "name": "ow-list",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "goodsReturned(container, order, row, true)",
+   "replace": "goodsReturned(container, order, row)"
+  },
+  {
+   "name": "ow-part",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "const partial = kept.filter(",
+   "replace": "const partial = [r].filter("
+  },
+  {
+   "name": "ow-nonenever",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "ids.length > 1 ?",
+   "replace": "ids.length > 9 ?"
+  },
+  {
+   "name": "ow-nonealways",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "ids.length > 1 ?",
+   "replace": "ids.length > 0 ?"
+  },
+  {
+   "name": "ow-nonekept",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "ids.length > 1 ?",
+   "replace": "kept.length > 1 ?"
+  }
+ ]
+}

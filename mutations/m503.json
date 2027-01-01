@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "781699d2950abe6e09a1a149b3d1184e5f3b7e73",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "Q81: A went up",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rp-none",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)",
+   "replace": "(Math.random() < 0)"
+  }
+ ]
+}
