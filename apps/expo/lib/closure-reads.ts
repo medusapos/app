@@ -64,11 +64,12 @@ export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
         throw new Error(loadFailed);
       }
     },
-    async recount(context, id, { correctionId, counted, reason, approval }) {
+    async recount(context, id, input) {
+      const { correctionId, counted, reason, approval, afterRecount } = input as typeof input & { afterRecount?: number };
       try {
         const response = await readFetch(`${context.baseUrl}/tally/v1/closures/${encodeURIComponent(id)}/recount`, {
           method: 'POST', headers: { ...context.headers, 'content-type': 'application/json' }, signal: context.signal,
-          body: JSON.stringify({ correctionId, counted, reason, ...(approval ? { approval } : {}) }),
+          body: JSON.stringify({ correctionId, counted, reason, afterRecount, ...(approval ? { approval } : {}) }),
         });
         const body = await response.json().catch(() => null);
         const { status } = response;
@@ -77,6 +78,10 @@ export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
           catch { return {}; }
         }
         const code: unknown = body?.code;
+        if (status === 409 && code === 'newer_recount') {
+          type Refusal = Extract<Awaited<ReturnType<ClosureReads['recount']>>, { refused: string }>;
+          return { refused: code as Refusal['refused'] };
+        }
         if ((status === 404 && code === 'not_found') || ((status === 400 || status === 409) && code === 'invalid')
           || (status === 409 && code === 'approval_required') || (status === 429 && code === 'approval_locked')
           || (status === 403 && code === 'approval_forbidden') || (status === 401 && code === 'approval_invalid')) return { refused: code };

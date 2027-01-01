@@ -244,7 +244,69 @@ it('V5: saves counted minor units and refetches the new correction', async () =>
   expect((await screen.findByTestId('closure-panel-correction-2')).textContent).toContain('Second count');
   const calls = fetchImpl.mock.calls.filter(([url]) => String(url).includes('/closures/stored'));
   expect(calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST', 'GET']);
-  expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ counted: { cash: 1125 }, reason: 'Second count', correctionId: expect.any(String) });
+  expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ counted: { cash: 1125 }, reason: 'Second count', correctionId: expect.any(String), afterRecount: 1 });
+});
+
+it('sends zero for the first recount and the saved id for the next one', async () => {
+  const { fetchImpl } = await mount(16, true, undefined, 0, false);
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  await screen.findByTestId('closure-panel-figures');
+  for (const id of [1, 2]) {
+    fireEvent.click(screen.getByTestId('closure-panel-recount'));
+    fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: `1${id}.00` } });
+    fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: `Count ${id}` } });
+    fireEvent.click(screen.getByTestId('recount-save'));
+    await screen.findByTestId(`closure-panel-correction-${id}`);
+    await waitFor(() => expect(screen.queryByTestId('recount-sheet')).toBeNull());
+  }
+  const saves = fetchImpl.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(saves.map(([, init]) => JSON.parse(String(init?.body)).afterRecount)).toEqual([0, 1]);
+});
+
+it('uses the recount before a late sale and does not reread after approval_invalid', async () => {
+  const { fetchImpl } = await mount(16);
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementationOnce(async (url, init) => {
+    const { closure } = await (await answer(url, init)).json();
+    const sale = { ...recounts[0], type: 'late_sale', figures: { expected_delta: { cash: 100 }, sales_delta: 100 } };
+    return Response.json({ closure: { ...closure, correctionsCount: 3, corrections: [
+      { ...sale, id: 1 }, recounts[1], { ...sale, id: 3 },
+    ] } });
+  });
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  await screen.findByTestId('closure-panel-correction-3');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: '13.00' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Again' } });
+  fetchImpl.mockResolvedValueOnce(Response.json({ code: 'approval_invalid' }, { status: 401 }));
+  fireEvent.click(screen.getByTestId('recount-save'));
+  await screen.findByTestId('recount-error');
+  const calls = fetchImpl.mock.calls.filter(([url]) => String(url).includes('/closures/stored'));
+  expect(calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST']);
+  expect(JSON.parse(String(calls[1][1]?.body)).afterRecount).toBe(2);
+});
+
+it('shows the newer recount after a refusal and records against it on the next press in the same sheet', async () => {
+  const { fetchImpl } = await mount(16);
+  const answer = fetchImpl.getMockImplementation()!;
+  fetchImpl.mockImplementationOnce(async (url, init) => {
+    const { closure } = await (await answer(url, init)).json();
+    return Response.json({ closure: { ...closure, correctionsCount: 0, corrections: [] } });
+  });
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: '11.25' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'My count' } });
+  fetchImpl.mockResolvedValueOnce(Response.json({ code: 'newer_recount' }, { status: 409 }));
+  fireEvent.click(screen.getByTestId('recount-save'));
+  expect((await screen.findByTestId('recount-error')).textContent).toBe('The store refused this recount. Try again.');
+  expect((await screen.findByTestId('closure-panel-correction-1')).textContent).toContain('First count');
+  const calls = () => fetchImpl.mock.calls.filter(([url]) => String(url).includes('/closures/stored'));
+  expect(calls().map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST', 'GET']);
+  fireEvent.click(screen.getByTestId('recount-save'));
+  expect((await screen.findByTestId('closure-panel-correction-2')).textContent).toContain('My count');
+  expect(calls().filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)).afterRecount)).toEqual([0, 1]);
 });
 
 it('V5a: a recount the store never answers fails after 30 seconds, and Save again sends the same id', async () => {

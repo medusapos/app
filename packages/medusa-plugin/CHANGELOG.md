@@ -32,6 +32,7 @@
 
 ### Fixed
 
+- **A late recount can no longer replace a newer one.** The optional `afterRecount` is the sequence of the latest recount shown on the till, or 0 if none. If the store has a newer recount it refuses the write with HTTP 409 `newer_recount`. Requests without the field are recorded as before. No contract number changes.
 - **A receipt is emailed once per press of Send.** When the store's answer got lost, the till asked again and the customer could get the same receipt more than once. The till now names each press (`clientEmailId`), and a receipt the store knows was sent isn't sent again for it. A send that failed is still tried again. Two can still arrive when a try stopped half way, or when the email provider took the receipt but reported an error. The store needs this version of the plugin for it; with an older plugin everything works as before.
 - **A second failed card refund of the same amount on one payment is flagged too**, also when the 15-minute check didn't run between the two. Before, without a check in between, it was taken for the first one, which had already been undone, and the second could not be undone. `apply-stripe` and `adopt-stripe` settle such a note too, as `refund-failed` does (#2289).
 - When a stopped refund's own return already received some of its units, the advice now says to leave the refund parked. Before, it said to run `end`, which refuses such a refund. When the advice is to leave a refund parked because some units did not come back, it now also says to check that the customer was not already paid (#2239).
