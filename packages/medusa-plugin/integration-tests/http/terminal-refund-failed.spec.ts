@@ -1041,6 +1041,45 @@ medusaIntegrationTestRunner({
       const { id } = await db()('refund').where({ payment_id: sale.card, amount }).whereNull('deleted_at').orderBy('created_at', 'desc').first()
       await require(`${built}/scripts/tally-refunds`).default({ container, args: ['baseline', sale.orderId, id, 'test reason'] })
     }
+    describe('before undo measured', () => {
+      const rows: string[] = []
+      const note = (name: string, run: (out: unknown[]) => Promise<void>) => it(name, async () => {
+        const out: unknown[] = []
+        await run(out).catch((cause: Error) => { out.push(`FAILED ${cause.message.replace(/\s+/g, ' ').slice(0, 300)}`) })
+        rows.push(`MEASURE ${name} ${JSON.stringify(out)}`)
+      })
+      const short = (a: Awaited<ReturnType<typeof giveBack>>) => `${a.answer} ${a.reason ?? ''} reader ${a.reader} cash ${JSON.stringify(a.byMethod ?? {})}`
+      async function early(out: unknown[], amount: number, { card = 1500, shipping = false, second = 0, after = false } = {}) {
+        const sale = await sell(3, 1000, card, 0, false, true, second)
+        const id = await issue(sale, 'failed', 1, 0, 1000)
+        await sweep()
+        if (!after && amount) await refundCardInAdmin(sale, amount)
+        out.push(`owes ${await balance(sale)}`)
+        await undo(id)
+        if (after && amount) await refundCardInAdmin(sale, amount)
+        if (shipping) await addShipping(sale)
+        out.push(`undone, owes ${await balance(sale)} card ${await refundedOnCard(sale)}`)
+        return sale
+      }
+      async function ask(out: unknown[], sale: Sale, quantity: number, extra: number) {
+        out.push(`${quantity}u+${extra}: ${short(await giveBack(sale, quantity, extra, { unitMinor: 1000 }))} owes ${await balance(sale)} card ${await refundedOnCard(sale)}`)
+      }
+      for (const after of [false, true]) for (const shipping of [false, true]) for (const amount of [10, 4.76])
+        note(`${after ? 'after' : 'before'} ${amount} ${shipping ? 'shipping' : 'plain'}`, async out => {
+          const sale = await early(out, amount, { shipping, after, card: 3000 })
+          for (const extra of [1000, 524, 476, 48]) await ask(out, sale, 0, extra)
+          await ask(out, sale, 2, 0)
+        })
+      note('before 10 plain goods first', async out => {
+        const sale = await early(out, 10, { card: 3000 })
+        await ask(out, sale, 2, 0); await ask(out, sale, 0, 1000); await ask(out, sale, 0, 476)
+      })
+      note('before 5 two cards', async out => {
+        const sale = await early(out, 5, { card: 1500, second: 1500 })
+        await ask(out, sale, 0, 1000); await ask(out, sale, 0, 500); await ask(out, sale, 2, 0)
+      })
+      it('zz figures', () => { throw new Error(rows.join('\n')) })
+    })
     it('V15 paying back the rest of the undone money in Medusa Admin leaves no extra amount', async () => {
       const sale = await undoneThenShipping()
       await refundCardInAdmin(sale, 5.24)
