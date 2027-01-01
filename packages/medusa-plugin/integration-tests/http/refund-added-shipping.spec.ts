@@ -519,6 +519,16 @@ medusaIntegrationTestRunner({
       await ask(sale, 1, 0, 999, { totalMinor: 999 })
     })
 
+    it('Q58: even with a small credit left open, a product added and paid for in Admin is refunded there', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      const { product, owed } = await addProduct(sale, 0)
+      await payInAdmin(sale.orderId, Math.round(owed * 100 - 1) / 100)
+      expect((await ask(sale, 0, 0, productInAdmin, product)).error).toMatchObject({ code: 'order_state', data: { reason: 'product_added_later' } })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
     it('T6: till sale, added shipping all paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)
