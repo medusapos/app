@@ -115,9 +115,12 @@ creates its `locking` table.
 
       Before you go back to an older plugin version, take `customer:update`,
       `customer_address:create` and `customer_address:update` away from both
-      roles: in Medusa Admin under Settings → Roles, open the role and choose
-      "Manage permissions" in its menu. The older version doesn't limit them,
-      so a cashier could then change everything Medusa allows with them.
+      roles, and `product:update` away from "POS manager": in Medusa Admin
+      under Settings → Roles, open the role and choose "Manage permissions" in
+      its menu. The older version doesn't limit them, so these roles could then
+      change everything Medusa allows with them.
+
+      Keep the names of the two roles. The plugin knows them by these names.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to
