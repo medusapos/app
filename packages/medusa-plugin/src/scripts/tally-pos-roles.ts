@@ -55,13 +55,31 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
   }
   try {
     const rbac = container.resolve(Modules.RBAC)
-    for (const { name, mark, description, keys } of [
+    const roles = await rbac.listRbacRoles({}, { order: { created_at: 'ASC' } })
+    const conflicts: string[] = []
+    const targets = [
       { name: POS_ROLE_NAMES.cashier, mark: POS_ROLE_MARK.cashier, description: 'Use the POS and access its catalogue and customers', keys: POS_CASHIER_POLICIES },
       { name: POS_ROLE_NAMES.manager, mark: POS_ROLE_MARK.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit products', keys: POS_MANAGER_POLICIES },
-    ]) {
-      const [named] = await rbac.listRbacRoles({ name })
-      const existing = named ?? (await rbac.listRbacRoles({}, { order: { created_at: 'ASC' } }))
-        .find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
+    ].map(target => {
+      const { name, mark } = target
+      const marked = roles.find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
+      const named = roles.find(role => role.name === name)
+      const other = mark === POS_ROLE_MARK.cashier ? POS_ROLE_MARK.manager : POS_ROLE_MARK.cashier
+      if (marked && named && marked.id !== named.id) {
+        conflicts.push(`tally_pos roles: ${marked.name} (${marked.id}) has the ${mark} mark, but ${name} (${named.id}) has the original name. Nothing was changed. ` +
+          `To keep the marked role, rename ${name} (${named.id}) and run the script again. ` +
+          `To keep the role with the original name, an owner must remove the mark with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}, then run the script again.`)
+      } else if (!marked && named?.metadata?.[POS_ROLE_MARK.key] === other) {
+        conflicts.push(`tally_pos roles: ${name} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. Give it another name and run the script again.`)
+      }
+      return { ...target, existing: marked ?? named }
+    })
+    if (conflicts.length) {
+      for (const conflict of conflicts) logger.error(conflict)
+      process.exitCode = 1
+      return
+    }
+    for (const { name, mark, description, keys, existing } of targets) {
       const metadata = { ...existing?.metadata, [POS_ROLE_MARK.key]: mark }
       const role = existing ?? (await rbac.createRbacRoles([{ name, description, metadata }]))[0]
       if (existing && existing.metadata?.[POS_ROLE_MARK.key] !== mark) await rbac.updateRbacRoles({ id: existing.id, metadata })

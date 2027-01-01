@@ -201,7 +201,100 @@ medusaIntegrationTestRunner({
         expect(await rbac().listRbacRolePolicies({ role_id: id })).toHaveLength(links.length)
       })
 
-      it('takes the role with the original name, otherwise the older one, when two carry the same mark', async () => {
+      describe('when the name and mark disagree', () => {
+        let exitCode: typeof process.exitCode
+        beforeEach(() => {
+          exitCode = process.exitCode
+          process.exitCode = undefined
+        })
+        afterEach(() => { process.exitCode = exitCode })
+
+        async function expectStopped(...ids: string[]) {
+          const state = async () => ({
+            roles: (await rbac().listRbacRoles({}, { order: { id: 'ASC' } }))
+              .map(({ id, name, metadata }) => ({ id, name, metadata })),
+            links: await rbac().listRbacRolePolicies({}, { order: { id: 'ASC' } }),
+          })
+          const before = await state()
+          const error = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'error')
+          try {
+            await script()
+            expect(await state()).toEqual(before)
+            expect(process.exitCode).toBe(1)
+            expect(error).toHaveBeenCalledTimes(1)
+            const message = error.mock.calls[0][0]
+            expect(message).toMatch(/^tally_pos roles:/)
+            for (const id of ids) expect(message).toContain(id)
+            return message
+          } finally {
+            error.mockRestore()
+          }
+        }
+
+        describe.each(roles)('the %s role', (mark, name) => {
+          it.each(['no permissions', 'one permission'])('stops when another role has the original name and %s', async permissions => {
+            const marked = await role({ name })
+            const links = await rbac().listRbacRolePolicies({ role_id: marked.id })
+            for (const [, original] of roles) {
+              const { id } = await role({ name: original })
+              const [link] = await rbac().listRbacRolePolicies({ role_id: id })
+              await rbac().deleteRbacRolePolicies([link.id])
+            }
+            await rbac().updateRbacRoles({ id: marked.id, name: `Shop ${mark}` })
+            const keys = permissions === 'one permission' ? ['product:delete'] : []
+            const id = await shopRole(keys)
+            await rbac().updateRbacRoles({ id, name })
+            await expectStopped(marked.id, id)
+            expect((await role({ id })).metadata?.[MARK]).toBeUndefined()
+            const own = await rbac().listRbacRolePolicies({ role_id: id })
+            expect(own.map(link => link.policy_id)).toEqual((await rbac().listRbacPolicies({ key: keys })).map(policy => policy.id))
+            if (keys.length) return
+
+            await rbac().updateRbacRoles({ id, name: 'Other' })
+            process.exitCode = undefined
+            await script()
+            expect(process.exitCode).not.toBe(1)
+            const restored = await rbac().listRbacRolePolicies({ role_id: marked.id })
+            expect(restored.map(link => link.policy_id).sort()).toEqual(links.map(link => link.policy_id).sort())
+            expect(await rbac().listRbacRolePolicies({ role_id: id })).toEqual([])
+            expect((await role({ id })).metadata?.[MARK]).toBeUndefined()
+          })
+        })
+
+        it('takes the role with the original name once an owner removes the other mark', async () => {
+          const { id } = await role({ name: 'POS cashier' })
+          const links = await rbac().listRbacRolePolicies({ role_id: id })
+          await rbac().deleteRbacRolePolicies(links.map(link => link.id))
+          await rbac().updateRbacRoles({ id, metadata: { [MARK]: '' } })
+          const other = await rbac().createRbacRoles({ name: 'Other', metadata: { [MARK]: 'cashier' } })
+          const message = await expectStopped(id, other.id)
+          const url = `/admin/rbac/roles/${other.id}`
+          const body = { metadata: { [MARK]: '' } }
+          expect(message).toContain(`POST ${url}`)
+          expect(message).toContain(JSON.stringify(body))
+          expect((await send('POST', url, body, admin)).status).toBe(200)
+          process.exitCode = undefined
+          await script()
+          expect(process.exitCode).not.toBe(1)
+          expect((await role({ id })).metadata?.[MARK]).toBe('cashier')
+          const restored = await rbac().listRbacRolePolicies({ role_id: id })
+          expect(restored.map(link => link.policy_id).sort()).toEqual(links.map(link => link.policy_id).sort())
+          expect(await rbac().listRbacRolePolicies({ role_id: other.id })).toEqual([])
+          expect((await role({ id: other.id })).metadata?.[MARK]).toBeUndefined()
+        })
+
+        it('stops when the role named POS manager has the cashier mark', async () => {
+          const cashier = await role({ name: 'POS cashier' })
+          const manager = await role({ name: 'POS manager' })
+          await rbac().softDeleteRbacRoles([cashier.id])
+          await rbac().updateRbacRoles({ id: manager.id, metadata: { [MARK]: 'cashier' } })
+          const message = await expectStopped(manager.id)
+          expect(message).toContain('POS manager')
+          expect(message).toContain('cashier')
+        })
+      })
+
+      it('takes the older role when two carry the same mark', async () => {
         const { id } = await role({ name: 'POS cashier' })
         const [copy] = await rbac().createRbacRoles([{ name: 'Copy', metadata: { [MARK]: 'cashier' } }])
         await script()

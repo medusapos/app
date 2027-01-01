@@ -122,7 +122,9 @@ creates its `locking` table.
       give them their old names back too.
 
       The script marks the two roles, so you may rename them afterwards.
-      Don't give their old names to other roles. A role that gets
+      Don't give their old names to other roles: when the script finds the
+      mark on one role and the old name on another, it changes nothing, ends
+      with an error and says what to do. A role that gets
       permissions from a POS role above it has the same limits on what it
       may edit; to allow more, give the login a second role. It deletes
       only what its permissions say, as the POS roles do.
