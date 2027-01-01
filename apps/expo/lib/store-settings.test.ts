@@ -87,6 +87,7 @@ describe('fetchStoreSettings', () => {
     ['S6', '/tally/v1/info', 'headers'],
     ['S7', '/admin/regions', 'headers'],
     ['S8', '/admin/regions', 'body'],
+    ['S10', '/tally/v1/info', 'body'],
   ])('%s: rejects as unreachable at 30 seconds when only the %s %s never arrive', async (_, endpoint, part) => {
     vi.useFakeTimers();
     try {
@@ -96,7 +97,9 @@ describe('fetchStoreSettings', () => {
         if (part === 'headers') return new Promise<Response>(() => {});
         const signal = init!.signal!;
         const response = new Response();
-        response.json = () => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+        response.json = () => new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('The user aborted a request.', 'AbortError')));
+        });
         return response;
       }));
       const read = vi.fn(), failed = vi.fn();
@@ -324,6 +327,19 @@ describe('fetchTaxRates', () => {
     ['has no region for the country', async () => Response.json({ tax_regions: [] })],
   ])('answers nothing when the request %s', async (_, read) => {
     expect(await fetchTaxRates(session, 'dk', vi.fn<typeof fetch>().mockImplementation(read))).toBeUndefined();
+  });
+
+  it('answers nothing after 30 seconds when the store never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
+      const done = vi.fn();
+      void fetchTaxRates(session, 'dk').then(done);
+      await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toHaveBeenCalledExactlyOnceWith(undefined);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 });
 
