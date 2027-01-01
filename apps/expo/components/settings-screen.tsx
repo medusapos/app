@@ -36,6 +36,7 @@ import { useTillName } from '../lib/till-name';
 import { DEFAULT_CLOSE_REMINDER, saveCloseReminder, useCloseReminder } from '../lib/close-reminder';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
+import { readFetch } from '../lib/limited-fetch';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { THEME_CHOICES, useThemeChoice } from '../lib/theme-choice';
 import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-choice';
@@ -344,7 +345,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
   const { reportUnauthorized } = useSession();
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
-    headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
+    headers: authHeaders(session.token), fetch: readFetch }), [connector.id, session.baseUrl, session.token]);
   const onError = (error: unknown) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') reportUnauthorized(); };
   const cashier = useCashierCustomer(defaultStorage(), session,
     connector.searchCustomers ? (q) => connector.searchCustomers!(context, q) : undefined, onError);

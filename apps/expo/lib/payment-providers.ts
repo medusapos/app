@@ -1,3 +1,4 @@
+import { readFetch } from './limited-fetch';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
 
@@ -12,7 +13,7 @@ function isProvider(row: unknown): row is Omit<PaymentProvider, 'terminal'> & { 
 // The store's Medusa payment providers for Settings › Card readers; null when the plugin can't say (an older one answers 404).
 // With the till's region (contract 6) the plugin answers only that region's providers; an older plugin ignores it and sends no `terminal`.
 export async function fetchPaymentProviders(session: Pick<Session, 'baseUrl' | 'token'>,
-  fetchImpl = globalThis.fetch, regionId?: string | null): Promise<PaymentProvider[] | null> {
+  fetchImpl = readFetch, regionId?: string | null): Promise<PaymentProvider[] | null> {
   try {
     const query = regionId ? `?region_id=${encodeURIComponent(regionId)}` : '';
     const response = await fetchImpl(`${session.baseUrl}/tally/v1/payment-providers${query}`, { headers: authHeaders(session.token) });

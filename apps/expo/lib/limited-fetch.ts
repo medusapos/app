@@ -9,6 +9,7 @@ export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
     // By hand: Hermes has no AbortSignal.any or AbortSignal.timeout.
     const controller = new AbortController(), caller = init?.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let error: Error | undefined;
     const end = (reason: unknown) => {
       clearTimeout(timer);
       caller?.removeEventListener('abort', onCallerAbort);
@@ -17,7 +18,7 @@ export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
     const onCallerAbort = () => end(caller?.reason);
     const limit = new Promise<never>((_resolve, reject) => { // For a fetch that ignores its signal.
       timer = setTimeout(() => {
-        const error = new Error(LIMIT_MESSAGE);
+        error = new Error(LIMIT_MESSAGE);
         reject(error);
         end(error);
       }, READ_LIMIT_MS);
@@ -25,7 +26,18 @@ export function limitFetch(fetchImpl?: typeof fetch): typeof fetch {
     if (caller?.aborted) onCallerAbort(); else caller?.addEventListener('abort', onCallerAbort);
     try {
       // The timer runs on after the headers: the signal then breaks off a body that never ends.
-      return await Promise.race([(fetchImpl ?? globalThis.fetch)(input, { ...init, signal: controller.signal }), limit]);
+      const response = await Promise.race([(fetchImpl ?? globalThis.fetch)(input, { ...init, signal: controller.signal }), limit]);
+      // A browser can give its own error when the limit cuts a body read short.
+      for (const key of ['json', 'text'] as const) {
+        const method = response[key];
+        if (typeof method !== 'function') continue;
+        const read = method.bind(response);
+        response[key] = () => {
+          const body = read().catch((cause) => { throw error ?? cause; });
+          return error ? body : Promise.race([body, limit]);
+        };
+      }
+      return response;
     } catch (error) {
       end(error);
       throw error;

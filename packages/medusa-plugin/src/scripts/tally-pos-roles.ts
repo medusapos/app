@@ -55,13 +55,38 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
   }
   try {
     const rbac = container.resolve(Modules.RBAC)
-    for (const { name, mark, description, keys } of [
+    const roles = await rbac.listRbacRoles({}, { order: { created_at: 'ASC' } })
+    const conflicts: string[] = []
+    const targets = [
       { name: POS_ROLE_NAMES.cashier, mark: POS_ROLE_MARK.cashier, description: 'Use the POS and access its catalogue and customers', keys: POS_CASHIER_POLICIES },
       { name: POS_ROLE_NAMES.manager, mark: POS_ROLE_MARK.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit products', keys: POS_MANAGER_POLICIES },
-    ]) {
-      const [named] = await rbac.listRbacRoles({ name })
-      const existing = named ?? (await rbac.listRbacRoles({}, { order: { created_at: 'ASC' } }))
-        .find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
+    ].map(target => {
+      const { name, mark } = target
+      const marked = roles.find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
+      const named = roles.find(role => role.name === name)
+      const other = mark === POS_ROLE_MARK.cashier ? POS_ROLE_MARK.manager : POS_ROLE_MARK.cashier
+      let markConflict: string | undefined
+      if (named?.metadata?.[POS_ROLE_MARK.key] === other) {
+        markConflict = `tally_pos roles: ${JSON.stringify(named.name)} (${named.id}) has the POS ${mark} name and the POS ${other} mark. Nothing was changed. ` +
+          `Don't move anyone to another role. If the people who have it are ${mark}s, an owner must take the mark off with POST /admin/rbac/roles/${named.id} and {"metadata":{"tally_pos_role":""}}. ` +
+          `If they are ${other}s, give the role another name. Then run the script again.`
+      } else if (marked && named && marked.id !== named.id) {
+        conflicts.push(`tally_pos roles: ${JSON.stringify(marked.name)} (${marked.id}) has the ${mark} mark, but ${JSON.stringify(named.name)} (${named.id}) has the original name. Nothing was changed. ` +
+          'Only one of them can be the POS role, and Medusa Admin lists the users of each. ' +
+          'Choose the right one, give it to everyone who has the other one, and remove them from the other one. They must sign in again. ' +
+          'Check that the other one has no users and no open invitations left, that no role is built on it, and that everyone you moved has signed in again: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +
+          `If ${JSON.stringify(marked.name)} is the right one, give ${JSON.stringify(named.name)} another name. ` +
+          `If ${JSON.stringify(named.name)} is the right one, an owner must take the mark off with POST /admin/rbac/roles/${marked.id} and {"metadata":{"tally_pos_role":""}}. Then run the script again.`)
+      }
+      return { ...target, existing: marked ?? named, markConflict }
+    })
+    const markConflicts = targets.flatMap(({ markConflict }) => markConflict ? [markConflict] : [])
+    if (markConflicts.length || conflicts.length) {
+      for (const conflict of markConflicts.length ? markConflicts : conflicts) logger.error(conflict)
+      process.exitCode = 1
+      return
+    }
+    for (const { name, mark, description, keys, existing } of targets) {
       const metadata = { ...existing?.metadata, [POS_ROLE_MARK.key]: mark }
       const role = existing ?? (await rbac.createRbacRoles([{ name, description, metadata }]))[0]
       if (existing && existing.metadata?.[POS_ROLE_MARK.key] !== mark) await rbac.updateRbacRoles({ id: existing.id, metadata })
@@ -70,7 +95,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       const found = new Set(policies.map(policy => policy.key))
       const missing = keys.filter(key => !found.has(key))
       if (missing.length) {
-        logger.error(`tally_pos roles: ${role.name} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
+        logger.error(`tally_pos roles: ${JSON.stringify(role.name)} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
         process.exitCode = 1
         continue
       }
@@ -80,7 +105,8 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       if (additions.length) {
         await rbac.createRbacRolePolicies(additions.map(policy => ({ role_id: role.id, policy_id: policy.id })))
       }
-      logger.info(`tally_pos roles: ${role.name} ${state}, ${additions.length} policies added`)
+      const byMark = existing && existing.name !== name ? ` (found by its mark, ${role.id})` : ''
+      logger.info(`tally_pos roles: ${JSON.stringify(role.name)} ${state}, ${additions.length} policies added${byMark}`)
     }
   } catch (error) {
     logger.error(`tally_pos roles: failed: ${error}`)

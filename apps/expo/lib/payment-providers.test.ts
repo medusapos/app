@@ -1,10 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
+import { READ_LIMIT_MS } from './limited-fetch';
 import { fetchPaymentProviders } from './payment-providers';
 
 const session = { baseUrl: 'https://store.test', token: 'tok_123' };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 describe('fetchPaymentProviders', () => {
+  it('S3: returns null after 30 seconds when the store never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
+      const read = vi.fn();
+      void fetchPaymentProviders(session).then(read);
+      await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+      expect(read).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledWith(null);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it('returns the providers and drops a malformed row', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(json(200, { providers: [
       { id: 'pp_system_default', name: 'Manual payment', tillCanTake: true },
