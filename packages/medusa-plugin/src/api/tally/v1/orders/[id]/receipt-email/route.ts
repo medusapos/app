@@ -1,8 +1,10 @@
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
+import type { NotificationDTO } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { TALLY_TERMINAL_MODULE } from '../../../../../../modules/tally-terminal'
 import type TallyTerminalModuleService from '../../../../../../modules/tally-terminal/service'
-import { buildReceiptNotification, isTillOrder, parseReceiptEmailBody } from '../../receipt-email'
+import { buildReceiptNotification, isTillOrder, parseReceiptEmailBody, RECEIPT_EMAIL_PENDING_MS, RECEIPT_EMAIL_TRIGGER,
+  receiptEmailKeyPrefix } from '../../receipt-email'
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const parsed = parseReceiptEmailBody(req.body)
@@ -44,8 +46,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
 
   let notification
   try {
-    notification = await req.scope.resolve(Modules.NOTIFICATION).createNotifications(
-      buildReceiptNotification(order, value.email, uncaptured.map(record => record.client_payment_id)))
+    const notifications = req.scope.resolve(Modules.NOTIFICATION)
+    let key: string | undefined
+    if (value.clientEmailId !== undefined) {
+      // Every try has a key of its own, as a key is used once: a try that failed keeps its record, and the next one is sent.
+      const prefix = receiptEmailKeyPrefix(order.id, value.email, value.clientEmailId)
+      const receipts: Array<NotificationDTO & { idempotency_key?: string | null }> = await notifications.listNotifications(
+        { resource_id: order.id, to: value.email, trigger_type: RECEIPT_EMAIL_TRIGGER }, { take: null })
+      const tries = receipts.filter(entry => entry.idempotency_key?.startsWith(prefix))
+      const sent = tries.find(entry => entry.status === 'success')
+      if (sent) return res.status(202).json({ notificationId: sent.id, savedToBilling: false })
+      const waiting = tries.some(entry => entry.status === 'pending' && Date.now() - new Date(entry.created_at).getTime() < RECEIPT_EMAIL_PENDING_MS)
+      if (waiting) throw new Error('an earlier try is still under way')
+      key = prefix + (Math.max(0, ...tries.map(entry => Number(entry.idempotency_key!.slice(prefix.length)))) + 1)
+    }
+    notification = await notifications.createNotifications(
+      buildReceiptNotification(order, value.email, uncaptured.map(record => record.client_payment_id), key))
+    // Two requests at the same moment choose the same key, and only one of them sends.
+    if (!notification) throw new Error('another request is sending it')
   } catch (error) {
     const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
     const message = error instanceof Error ? error.message : String(error)

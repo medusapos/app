@@ -274,3 +274,88 @@ describe('a refund counts on its day: the reads', () => {
     await waitFor(() => expect(view.refunded()).toBe(400));
   });
 });
+
+describe('a store order that can\'t be read', () => {
+  type Served = 'good' | 'no quantity' | 401 | 404 | 500 | 'html' | 'offline';
+  const raw = (id: string, quantity: number) => ({ id, status: 'completed', created_at: daysAgo(40).toISOString(), currency_code: 'eur', metadata: { tally_client_id: id },
+    total: 10, tax_total: 0, discount_total: 0, discount_tax_total: 0,
+    items: [{ id: `line-${id}`, title: 'Shirt', quantity, total: 10, tax_total: 0, original_total: 10, original_tax_total: 0 }],
+    payment_collections: [{ payments: [{ id: `pay-${id}`, provider_id: 'pp_system_default', amount: 10, refunds: [{ id: `r-${id}`, amount: 4, created_at: now }] }] }] });
+  /** The connector's own read by id over a store that serves these orders; `changed` are those the list of changed orders names. */
+  async function serve(orders: Record<string, Served>, changed = Object.keys(orders)) {
+    const { createPosConnector } = await vi.importActual<typeof import('../lib/pos-connector')>('../lib/pos-connector');
+    getOrders.mockImplementation((context, ids) => createPosConnector().getOrders!(context, ids) as Promise<StoreOrder[]>);
+    fetchMock.mockImplementation(async (url) => {
+      const { pathname, searchParams } = new URL(String(url));
+      if (searchParams.has('modifiedAfter')) return answer(changed.map((id) => storeOrder(id, id, [refund(`r-${id}`)])));
+      if (!pathname.startsWith('/admin/orders/')) return answer([]);
+      const id = pathname.split('/').at(-1)!, served = orders[id];
+      if (served === 'offline') throw new TypeError('Failed to fetch');
+      if (served === 'html') return new Response('<html>');
+      if (typeof served === 'number') return new Response('{}', { status: served });
+      return new Response(JSON.stringify({ order: raw(id, served === 'good' ? 1 : 0) }));
+    });
+  }
+  const asked = () => urls().filter(({ pathname }) => pathname.startsWith('/admin/orders/')).map(({ pathname }) => pathname.split('/').at(-1));
+  const count = (view: Awaited<ReturnType<typeof mount>>) => (view.result.current as { unreadable?: number }).unreadable;
+
+  it('a: is left out and counted, and the good one counts', async () => {
+    await serve({ bad: 'no quantity', good: 'good' });
+    const view = await mount([sale('bad', 40), sale('good', 41)]);
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([400, 1]);
+    expect(view.figures().periodRefunds.map(({ order }) => order.id)).toEqual(['good']);
+    expect(asked()).toEqual(['bad', 'bad', 'good']);
+  });
+
+  it('b: two of two are left out, and a refund of the range read still counts', async () => {
+    listOrders.mockResolvedValue({ orders: [storeOrder('store-y', 'yesterday', [refund('r1', 300)], 1)], hasMore: false });
+    await serve({ bad: 'no quantity', worse: 'no quantity' });
+    const view = await mount([sale('bad', 40), sale('worse', 41), sale('yesterday', 1)]);
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([300, 2]);
+    expect(view.figures().periodRefunds.map(({ order }) => order.id)).toEqual(['yesterday']);
+  });
+
+  it.each<[string, Served]>([['c: answers 500', 500], ['d: is not in the store', 404], ['answers no JSON', 'html'], ['gets no connection', 'offline'], ['is refused', 401]])(
+    'the read fails when another order %s', async (_, other) => {
+      await serve({ bad: 'no quantity', other });
+      const view = await mount([sale('bad', 40), sale('other', 41)]);
+      await view.settled('failed');
+      expect(asked()).toEqual(['bad', 'bad', 'other']);
+    });
+
+  it('e: among the orders the range read missed, it is left out and counted; one not in the store is not', async () => {
+    await serve({ bad: 'no quantity', gone: 404, good: 'good' }, []);
+    const view = await mount(['bad', 'gone', 'good'].map((id) => sale(`till-${id}`, 0, { storeOrderId: id })));
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([400, 1]);
+  });
+
+  it('f: drops out of the count once a quiet read can read it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    await serve({ bad: 'no quantity', good: 'good' });
+    const view = await mount([sale('bad', 40), sale('good', 41)]);
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([400, 1]);
+    await serve({ bad: 'good', good: 'good' });
+    await act(async () => { vi.advanceTimersByTime(REPORT_REFRESH_MS); });
+    await waitFor(() => expect([view.refunded(), count(view)]).toEqual([800, 0]));
+  });
+
+  it('g: when all can be read, each is asked once', async () => {
+    await serve({ one: 'good', two: 'good' });
+    const view = await mount([sale('one', 40), sale('two', 41)]);
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([800, 0]);
+    expect(asked()).toEqual(['one', 'two']);
+  });
+
+  it('h: counts once when both reads ask for it', async () => {
+    await serve({ bad: 'no quantity' });
+    const view = await mount([sale('reopened', 0, { storeOrderId: 'bad' })]);
+    await view.settled('ready');
+    expect([view.refunded(), count(view)]).toEqual([0, 1]);
+    expect(asked()).toEqual(['bad', 'bad', 'bad', 'bad']);
+  });
+});

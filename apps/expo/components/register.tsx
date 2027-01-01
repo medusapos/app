@@ -8,6 +8,7 @@ import { formatMoney } from '@tallyui/core';
 import {
   formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
+import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { loadCartSettings } from '../lib/cart-settings';
 import { loadCashierNames } from '../lib/cashiers';
 import { printXReport } from '../lib/closure-print';
@@ -123,12 +124,22 @@ function useUnsentSaleCount(sessionId: string | undefined): number {
 
 /**
  * The session's sales the store refused, read from the till's pos_orders: TallyUI's drawer rule (`replacedOrderIds` over
- * the session's sales), so a sale a successor replaced is left out, and the rest still count their cash in the drawer.
+ * the session's sales, linked by the refused orders of every session), so a sale a successor replaced is left out, also
+ * through a copy refused in another session, and the rest still count their cash in the drawer. Empty until both are read.
  */
 function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
+  const { orders } = useOutboxContext();
   const sales = useSessionSales(sessionId);
+  const [links, setLinks] = useState<PosOrder[] | null>(null);
+  useEffect(() => {
+    setLinks(null);
+    if (!orders || !sessionId) return;
+    const subscription = watchFresh(orders, { selector: { syncStatus: 'rejected' } }).subscribe(setLinks);
+    return () => subscription.unsubscribe();
+  }, [orders, sessionId]);
   return useMemo(() => {
-    const replaced = replacedOrderIds(sales);
+    if (!links) return [];
+    const replaced = replacedOrderIds(sales, links);
     return sales.filter((order) => order.syncStatus === 'rejected' && !replaced.has(order.id)).map((order) => ({
       id: order.id, reference: orderReference(order), code: order.error?.code ?? 'no code',
       // The cash this till took; a payment already on the store (storePaymentId) never reached this drawer.
@@ -136,7 +147,7 @@ function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
         .filter((payment) => payment.method === 'cash' && payment.storePaymentId === undefined)
         .reduce((total, payment) => total + payment.amountMinor, 0) }) ?? '',
     }));
-  }, [sales]);
+  }, [sales, links]);
 }
 
 /**
@@ -365,7 +376,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {/* As high as the card, and no higher; on a low screen it shrinks and the card scrolls, as v2's does. */}
     {showOpenCard ? <ScrollView testID="open-register-scroll" style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
-      <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
+      {/* Keyed by register: a clock question and a typed amount never show for another one. */}
+      <OpenRegisterCard key={boundRegisterId} className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
         openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
       }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} />
     </ScrollView> : null}
@@ -415,6 +427,6 @@ export function RegisterClosedSheet({ currency, store }: { currency: string; sto
   const { register, close } = useRegister();
   if (!close.shown || register.lastClosure?.id !== close.shown) return null;
   const closure = register.lastClosure;
-  return <ClosureSheet presentation="side" register={register} currency={currency} onDone={close.dismiss}
+  return <ClosureSheet presentation="side" register={register} currency={currency} paymentMethods={TILL_PAYMENT_METHODS} onDone={close.dismiss}
     onPrint={canPrintHtml() ? () => printClosure(closure, currency, store, register.blind) : undefined} />;
 }

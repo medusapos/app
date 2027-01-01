@@ -41,7 +41,11 @@ const commands = () => registerCollections(outbox.orders!).commands;
 const commandCalls = () => fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/tally/v1/commands'));
 const sent = () => commandCalls().flatMap(([, init]) =>
   (JSON.parse(String(init?.body)).commands as RegisterCommandEnvelope[]));
-const applied: typeof fetch = async (_url, init) => {
+// Opening a register asks the store for its time first; that read is never held or refused here.
+const isClockRead = (url: Parameters<typeof fetch>[0]) => String(url).endsWith('/tally/v1/info');
+const clockAnswer = () => new Response(JSON.stringify({ storeTime: new Date().toISOString() }));
+const applied: typeof fetch = async (url, init) => {
+  if (isClockRead(url)) return clockAnswer();
   await responseGate;
   const batch = JSON.parse(String(init?.body)).commands as RegisterCommandEnvelope[];
   return new Response(JSON.stringify({ results: batch.map((command) => ({ id: command.id, status: 'applied' })) }));
@@ -92,7 +96,7 @@ it("sends a register.session.open to the store's commands endpoint when the stor
   responseGate = new Promise((resolve) => { answer = resolve; });
   await mount();
   const sessionId = await open();
-  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(commandCalls()).toHaveLength(1));
   expect(fetchImpl).toHaveBeenCalledWith(`${baseUrl}/tally/v1/commands`, expect.objectContaining({
     method: 'POST', headers: expect.objectContaining({ Authorization: `Bearer ${token}` }),
   }));
@@ -123,7 +127,9 @@ it('signs out with the no-POS-access notice when the store refuses a register co
 });
 
 it('adopts a refused v2 open and unblocks later commands after choosing another register', async () => {
-  fetchImpl.mockImplementationOnce(async (_url, init) => {
+  let refusals = 1;
+  fetchImpl.mockImplementation(async (url, init) => {
+    if (isClockRead(url) || refusals-- <= 0) return applied(url, init);
     const batch = JSON.parse(String(init?.body)).commands as RegisterCommandEnvelope[];
     return new Response(JSON.stringify({ results: batch.map(({ id }) => ({ id, status: 'rejected',
       error: { code: 'register_session_already_open', message: 'Already open',
@@ -295,7 +301,7 @@ it('runs one register outbox per store: a re-render sends each command once', as
   responseGate = new Promise((resolve) => { answer = resolve; });
   const view = await mount();
   await open();
-  await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(commandCalls()).toHaveLength(1));
   const [{ commandId }] = await commands().find().exec();
   await act(async () => { view.rerender(providers()); });
   await act(async () => { answer(); });

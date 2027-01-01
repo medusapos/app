@@ -9,7 +9,7 @@ import { emailReceipt, RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 
-const send = vi.fn<(orderId: string, email: string) => Promise<void>>();
+const send = vi.fn<(orderId: string, email: string, clientEmailId: string) => Promise<void>>();
 const queue = vi.fn();
 const onSentChange = vi.fn();
 const onUnauthorized = vi.fn();
@@ -99,7 +99,7 @@ describe('EmailReceipt', () => {
     expect(screen.queryByTestId('receipt-email-required')).toBeNull();
     if (online) {
       await act(async () => { fireEvent.click(sendButton()); });
-      expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com');
+      expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com', expect.any(String));
     }
   });
 
@@ -129,7 +129,7 @@ describe('EmailReceipt', () => {
     expect(screen.queryByTestId('receipt-email-invalid')).toBeNull();
     fireEvent.change(field(), { target: { value: 'buyer@example.com' } });
     await act(async () => { fireEvent.click(sendButton()); });
-    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'buyer@example.com');
+    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'buyer@example.com', expect.any(String));
   });
 
   it('sends a tagged address with a multi-part domain', async () => {
@@ -138,7 +138,7 @@ describe('EmailReceipt', () => {
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     fireEvent.change(field(), { target: { value } });
     await act(async () => { fireEvent.click(sendButton()); });
-    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', value);
+    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', value, expect.any(String));
     expect(screen.queryByTestId('receipt-email-invalid')).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe('EmailReceipt', () => {
     expect(sendButton().textContent).toBe('Send');
     expect(screen.queryByTestId('receipt-email-sending')).toBeNull();
     fireEvent.click(sendButton());
-    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com');
+    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com', expect.any(String));
     expect(sendButton().textContent).toBe('Send');
     expect(sendButton().contains(screen.getByTestId('receipt-email-sending'))).toBe(true);
     expect(sendButton().getAttribute('aria-disabled')).toBe('true');
@@ -191,6 +191,17 @@ describe('EmailReceipt', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     expect(screen.getByText('Receipt sent to buyer@example.com.').getAttribute('role')).toBe('alert');
+  });
+
+  it('gives each press of Send an id of its own', async () => {
+    send.mockRejectedValueOnce(new CustomerServiceError('server', 'Refused', { status: 422 }));
+    render(<Harness {...props} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    await act(async () => { fireEvent.click(sendButton()); });
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map(([, , clientEmailId]) => clientEmailId);
+    expect(ids).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(ids[0]).not.toBe(ids[1]);
   });
 
   it.each([401, 403] as const)('handles HTTP %s in the open dialog without signing out for forbidden access', async (status) => {
@@ -246,7 +257,7 @@ describe('EmailReceipt', () => {
     expect(sendButton().textContent).toBe('Send when online');
     expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(sendButton());
-    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, false);
+    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, false, expect.any(String));
     expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     expect(screen.getByTestId('receipt-email-queued').textContent).toBe('Receipt to buyer@example.com is queued and sent when the till is online.');
@@ -260,8 +271,8 @@ describe('EmailReceipt', () => {
       render(<Harness {...props} />, { wrapper: Host });
       fireEvent.click(screen.getByTestId('receipt-email-open'));
       await act(async () => { fireEvent.click(sendButton()); });
-      expect(send).toHaveBeenCalledExactlyOnceWith(props.orderId, props.defaultEmail);
-      expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true);
+      expect(send).toHaveBeenCalledExactlyOnceWith(props.orderId, props.defaultEmail, expect.any(String));
+      expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true, send.mock.calls[0][2]);
       expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
       expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     });
@@ -278,7 +289,7 @@ describe('EmailReceipt', () => {
     expect(queue).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
-    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true);
+    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true, expect.any(String));
     expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
   });
 
@@ -290,13 +301,13 @@ describe('EmailReceipt', () => {
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     fireEvent.change(field(), { target: { value: email } });
     await act(async () => { fireEvent.click(sendButton()); });
-    expect(queue).toHaveBeenCalledExactlyOnceWith(email, online);
+    expect(queue).toHaveBeenCalledExactlyOnceWith(email, online, expect.any(String));
     expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
     expect(field().value).toBe(email);
     expect(screen.getByRole('alert').textContent).toBe(RECEIPT_EMAIL_FAILED);
     expect(onSentChange).toHaveBeenCalledExactlyOnceWith(null);
     await act(async () => { fireEvent.click(sendButton()); });
-    expect(queue).toHaveBeenNthCalledWith(2, email, online);
+    expect(queue).toHaveBeenNthCalledWith(2, email, online, expect.any(String));
     expect(onSentChange).toHaveBeenLastCalledWith({ email, queued: true });
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
   });

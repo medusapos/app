@@ -67,7 +67,7 @@ beforeEach(async () => {
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0,
     stuckCommandIds: [], record: vi.fn(async (order) => { await store.orders.insert(order); }), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(),
-    markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn(async () => true) });
+    markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), correctTender: vi.fn(), checkTenderCorrection: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn(async () => true) });
 });
 afterEach(async () => { cleanup(); await store.close(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 

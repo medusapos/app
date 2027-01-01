@@ -78,8 +78,8 @@ export function paymentLabel(method: PosOrderPayment['method']): string {
 
 export const TERMINAL_REFUSAL_TEXT = "The store refused the payments on this sale, so it can't be sent again. Take it again as a new sale.";
 export const LINES_REFUSAL_TEXT = "The store refused the lines on this sale, so it can't be sent again. Take it again as a new sale.";
-export const SALE_BEFORE_2020_TEXT = "The date on this sale is before 2020, so the store refuses it, also when it is sent again. Check this till's date and time before the next sale.";
-export const SALE_AHEAD_TEXT = "The time on this sale is more than a day ahead of the store's clock. Check this till's date and time before the next sale.";
+export const SALE_BEFORE_2020_TEXT = "The date on this sale is before 2020, so the store refused it. Check this till's date and time, then send it again.";
+export const SALE_AHEAD_TEXT = "The time on this sale is more than a day ahead of the store's clock, so the store refused it. Check this till's date and time, then send it again.";
 
 // The app supplies the reason line; TallyUI's isRequeueableOrder decides whether to offer a resend.
 const refusalTextByCode = new Map([
@@ -88,9 +88,10 @@ const refusalTextByCode = new Map([
 ]);
 
 // The line the order sheet adds under TallyUI's generic refusal sentence for those codes, and for a sale time the store refuses.
-export function terminalRefusalText(order: Pick<PosOrder, 'syncStatus' | 'error' | 'createdAt'>): string | undefined {
+export function terminalRefusalText(order: Pick<PosOrder, 'syncStatus' | 'error' | 'createdAt' | 'sendAt'>): string | undefined {
   if (order.syncStatus !== 'rejected') return undefined;
-  if (isTimeRefusal(order.error)) return Date.parse(order.createdAt) < Date.UTC(2020, 0, 1) ? SALE_BEFORE_2020_TEXT : SALE_AHEAD_TEXT;
+  // A resend after a time refusal carries `sendAt`, so the last refusal is about that time.
+  if (isTimeRefusal(order.error)) return Date.parse(order.sendAt ?? order.createdAt) < Date.UTC(2020, 0, 1) ? SALE_BEFORE_2020_TEXT : SALE_AHEAD_TEXT;
   return refusalTextByCode.get(order.error?.code ?? '');
 }
 

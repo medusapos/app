@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ServerCapabilities, StoreOrder, StoreOrderPage, SyncContext } from '@tallyui/core';
+import { CustomerServiceError, type ServerCapabilities, type StoreOrder, type StoreOrderPage, type SyncContext } from '@tallyui/core';
 import { router } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
@@ -115,7 +115,7 @@ beforeEach(async () => {
   vi.mocked(useOutboxContext).mockReturnValue({
     orders: store.orders, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [],
     record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined),
-    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
+    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), correctTender: vi.fn(), checkTenderCorrection: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
   });
   vi.mocked(useRegister).mockReturnValue({ boundRegisterId: 'register-1',
     registers: [{ id: 'register-1', name: 'Register 1' }],
@@ -2232,6 +2232,20 @@ describe('the Refunds card', () => {
     await waitFor(() => expect(listOrders).toHaveBeenCalled());
     expect(await printedSummaryWarnings())
       .toEqual(['Refunds were still being read from the store, so the Refunded figure may be short.']);
+  });
+
+  it('says under the cards, in the summary and in the sheet that one order is left out, with no Try again', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockRejectedValue(new CustomerServiceError('server', 'unexpected response'));
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    expect((await screen.findByTestId('reports-refunds-skipped')).textContent)
+      .toBe("1 order couldn't be read from the store, so the Refunds card may be short.");
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-retry')).toBeNull();
+    expect(await printedSummaryWarnings()).toEqual(["1 order couldn't be read from the store, so the Refunded figure may be short."]);
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    expect((await screen.findByTestId('report-sheet-refunds-skipped')).textContent)
+      .toBe("1 order couldn't be read from the store, so refunds may be missing here.");
   });
 
   it('Print summary carries no refunds note once the store\'s refunds are read', async () => {
