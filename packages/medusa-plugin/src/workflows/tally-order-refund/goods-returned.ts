@@ -186,15 +186,27 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
     } else {
       const order = await loadRefundOrder(container, orderId)
       if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)
-      const { noRoom } = await goodsReturned(container, order, row)
+      const { noRoom, outside } = await goodsReturned(container, order, row, true)
       if (noRoom.length) throw new Error(`Order line ${noRoom[0].orderLineId} has ${noRoom[0].left} ${noRoom[0].left === 1 ? 'unit' : 'units'} left; this refund's units do not fit; nothing written`)
       if (row.return_id && (await trx('return').where({ id: row.return_id }).first('status'))?.status === 'canceled')
         await trx('tally_refund').where({ id: row.id }).update({ return_id: null, updated_at: trx.fn.now() })
       const count = row.lines.reduce((sum, line) => sum + line.quantity, 0)
-      const only = r.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
-        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`
-      warning = `Resume will return ${count === 1 ? 'one more unit and pay for it' : `${count} more units and pay for them`}. Use other only when ${only}.`
-      if (!uncounted(r) && r.partial && !r.owner) warning += ` If some of its units are this refund's goods, don't resume: ${settleInAdmin(await advisedRow(trx, row), commandId, '', true)}${restIncludes(row)}`
+      const noted = new Set([...(r.notes ?? []).filter(n => n.refundId === row.id && n.goods === 'other').map(n => n.returnId), returnId])
+      const kept = [...noted].flatMap(id => (id === returnId ? r : outside.find(other => other.id === id)) ?? [])
+      const about = (ids: typeof kept, text: string) => kept.length > 1
+        ? ` For ${ids.map(k => `${k.status === 'edit' ? 'order edit' : k.status === 'fulfillment' ? 'fulfillment' : 'return'} ${k.id}`).join(' and ')}: ${text}`
+        : ` ${text[0].toUpperCase()}${text.slice(1)}`
+      const more = count === 1 ? 'one more unit' : `${count} more units`
+      warning = `Resume will return ${more} and pay for ${count === 1 ? 'it' : 'them'}. Receive will return ${more} too, and pay nothing.`
+      const useOnly = (k: typeof r) => `use other only when ${k.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
+        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`}.`
+      for (const text of new Set(kept.map(useOnly))) warning += about(kept.filter(k => useOnly(k) === text), text)
+      const partial = kept.filter(k => !uncounted(k) && k.partial && !k.owner)
+      if (partial.length) {
+        const settle = settleInAdmin(await advisedRow(trx, row), commandId, '', true)
+        for (const k of partial) warning += about([k], `if some of its units are this refund's goods, run neither resume nor receive: ${settle}`)
+        warning += restIncludes(row)
+      }
     }
 
     const note = { refundId: row.id, returnId, goods }
