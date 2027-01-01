@@ -903,9 +903,9 @@ medusaIntegrationTestRunner({
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
     const limitOnly = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping.`
-    const atMost = `${limitOnly} If the customer doesn't have to pay for what was added, a manager can refund the other 4.76 in Medusa Admin, once: open the order and choose Refund in the payment's own menu.`
-    const noExtra = `${unpaid}Collect that first. The till can then pay back the 4.76 of the undone card refund that is still open. If the customer doesn't have to pay for what was added, a manager can refund up to 4.76 in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
-    const paidBack = `${unpaid}Collect that first. By the till's count the undone card refund has already been paid back, so check the order in Medusa Admin before anything more is paid.`
+    const atMost = `${limitOnly} Pay that back at the till first. By the till's count another 4.76 of the undone card refund is still open after that. If the customer doesn't have to pay for what was added, a manager can then refund the 4.76 in Medusa Admin, once: open the order and choose Refund in the payment's own menu.`
+    const noExtra = `${unpaid}Collect that first. By the till's count 4.76 of the undone card refund is still open, and the till can pay it back then. If the customer doesn't have to pay for what was added, a manager can refund up to 4.76 in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
+    const paidBack = `${unpaid}By the till's count the undone card refund has already been paid back, or a refund of it is still waiting. Check the order's refunds in Medusa Admin and at the till before anything is collected or paid.`
     /** The quote and the command both refuse, and nothing changes. */
     async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
       const item = refund(sale, quantity, quantity * 1000 + extraMinor)
@@ -1016,7 +1016,7 @@ medusaIntegrationTestRunner({
       const sale = await undoneThenShipping()
       await payShipping(sale, 2)
       expect(await balance(sale)).toBeCloseTo(7.24, 6)
-      await refusesExtra(sale, 0, 1000, atMost.replace('5.24', '7.24').replace('4.76', '2.76'))
+      await refusesExtra(sale, 0, 1000, atMost.replace('5.24', '7.24').replaceAll('4.76', '2.76'))
       expect(await giveBack(sale, 0, 724)).toMatchObject({ answer: 'applied', status: 'applied', reader: [724] })
     })
     it("V13 at the limit the sale's own shipping can still be refunded and leaves the limit at zero", async () => {
@@ -1038,7 +1038,7 @@ medusaIntegrationTestRunner({
     })
     async function refundCardInAdmin(sale: Sale, amount: number) {
       await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount } })
-      const { id } = await db()('refund').where({ payment_id: sale.card, amount }).whereNull('deleted_at').first()
+      const { id } = await db()('refund').where({ payment_id: sale.card, amount }).whereNull('deleted_at').orderBy('created_at', 'desc').first()
       await require(`${built}/scripts/tally-refunds`).default({ container, args: ['baseline', sale.orderId, id, 'test reason'] })
     }
     it('V15 paying back the rest of the undone money in Medusa Admin leaves no extra amount', async () => {
@@ -1053,6 +1053,16 @@ medusaIntegrationTestRunner({
       await refundCardInAdmin(sale, 4.76)
       expect(await refundedOnCard(sale)).toBe(10)
       await refusesExtra(sale, 0, 476, paidBack)
+    })
+    it('W3 the addition was refunded in Medusa Admin first, then the till and Medusa Admin pay back the rest', async () => {
+      const sale = await undoneThenShipping()
+      await refundCardInAdmin(sale, 4.76)
+      await refusesExtra(sale, 0, 524, atMost.replace('5.24', '0.48'))
+      expect(await giveBack(sale, 0, 48)).toMatchObject({ answer: 'applied', status: 'applied', reader: [48] })
+      await refusesExtra(sale, 0, 100, noExtra)
+      await refundCardInAdmin(sale, 4.76)
+      await refusesExtra(sale, 0, 100, paidBack)
+      expect(await refundedOnCard(sale)).toBe(10)
     })
     it('V16 after a full repayment in Medusa Admin and paid shipping, goodwill is still paid', async () => {
       const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })

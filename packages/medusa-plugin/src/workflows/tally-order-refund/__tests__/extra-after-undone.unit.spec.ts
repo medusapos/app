@@ -25,9 +25,9 @@ const second = row(0, after, 1000, '2026-01-02T12:00:00.000Z')
 const admin = (created_at: Date, id = 'admin', amountMinor = 524) => ({ created_at, id, amountMinor })
 const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
 const atMost = (amount: string, other?: string) => `${unpaid}Until it is, the till can pay back at most ${amount} besides returned goods and the sale's own shipping.`
-  + (other ? ` If the customer doesn't have to pay for what was added, a manager can refund the other ${other} in Medusa Admin, once: open the order and choose Refund in the payment's own menu.` : '')
-const nothing = (open: string) => `${unpaid}Collect that first. The till can then pay back the ${open} of the undone card refund that is still open. If the customer doesn't have to pay for what was added, a manager can refund up to ${open} in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
-const paidBack = `${unpaid}Collect that first. By the till's count the undone card refund has already been paid back, so check the order in Medusa Admin before anything more is paid.`
+  + (other ? ` Pay that back at the till first. By the till's count another ${other} of the undone card refund is still open after that. If the customer doesn't have to pay for what was added, a manager can then refund the ${other} in Medusa Admin, once: open the order and choose Refund in the payment's own menu.` : '')
+const nothing = (open: string) => `${unpaid}Collect that first. By the till's count ${open} of the undone card refund is still open, and the till can pay it back then. If the customer doesn't have to pay for what was added, a manager can refund up to ${open} in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
+const paidBack = `${unpaid}By the till's count the undone card refund has already been paid back, or a refund of it is still waiting. Check the order's refunds in Medusa Admin and at the till before anything is collected or paid.`
 /** `balance` is what the order owes the customer, in minor units. */
 const answer = (extraMinor: number, balance: number, { rows = [undone], pendingMinor = 0, unbookedMajor = '0', unpaidMinor = 476,
   adminRepaid = [] as ReturnType<typeof admin>[], decimals = 2 } = {}) =>
@@ -67,6 +67,9 @@ describe('extraAfterUndone', () => {
     ['Admin refund at the same time', 600, 0, atMost('5.24', '4.76'), { adminRepaid: [admin(new Date(failedAt))] }],
     ['Admin refund after', 524, 0, nothing('4.76'), { adminRepaid: [admin(after)] }],
     ['Admin paid all of it back', 100, 0, paidBack, { adminRepaid: [admin(after, 'admin', 1000)] }],
+    ['Admin paid back more than was undone', 100, 0, paidBack, { adminRepaid: [admin(after, 'admin', 1200)] }],
+    ['the rest is waiting at the till', 100, 0, paidBack, { rows: [undone, row(476, null)], pendingMinor: 476, adminRepaid: [admin(after)] }],
+    ['Admin paid the added amount first', 524, 48, atMost('0.48', '4.76'), { adminRepaid: [admin(after, 'admin', 476)] }],
     ['the till paid a part and Admin the rest', 476, 0, paidBack, { rows: [undone, row(524, after)], adminRepaid: [admin(after, 'admin', 476)] }],
     ['less than half a cent open', 1, 0, paidBack, { adminRepaid: [admin(after, 'admin', 999.501)] }],
     ['Admin refunds since the first undoing', 1000, 0, atMost('8.00', '4.76'), { rows: [second, undone], adminRepaid: [admin(after), admin(after, 'more', 200)] }],
