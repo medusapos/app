@@ -473,6 +473,33 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it('Q70: on a sale paid by card only, the till waits until a fourth A is paid, then refunds to the card', async () => {
+      const sale = await sell(3500, 0, 1000, 3, 0, 0, 500)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(5, 6)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 5)
+      expect((await ask(sale, 1, 0, 1000)).refund.byMethod).toEqual({ external: 1000 })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10 })
+    })
+
+    it('Q71: one more of each product, one B comes back, and the till waits until the rest is paid', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 595)
+      await edit(sale, 4)
+      await edit({ ...sale, lineId: sale.lineB! }, 2)
+      expect(await owes(sale)).toBeCloseTo(15.95, 6)
+      await ask(sale, 1, 0, drift)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(10, 6)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 5)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 5)
+      await ask(sale, 1, 0, 1000)
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10 })
+    })
+
     it('Q50: one cent more than the price of an A, and the till still refunds the next A', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
       await edit(sale, 4)
@@ -998,10 +1025,73 @@ medusaIntegrationTestRunner({
       expect(await stored(sale)).toEqual([[2004, -4]])
     })
 
+    it.each([['both units at once', false], ['one unit at a time', true]])('M5: a rest of one cent, written off by the cash rounding, %s', async (_, single) => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      const sale = await sell(2003, 0, 1002, 2, -1)
+      if (single) expect((await ask(sale, 1, 0, 1002)).refund.byMethod).toEqual({ external: 1002 })
+      const lastMinor = single ? 1001 : 2003
+      const { refund } = await ask(sale, single ? 1 : 2, 0, lastMinor, { totalMinor: lastMinor, cashRoundingMinor: -1 })
+      expect([refund.byMethod, refund.refunds.map((entry: Row) => entry.totalMinor)]).toEqual([{ external: lastMinor }, [lastMinor]])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20.03, [sale.own]: 0.01 })
+      expect(await stored(sale)).toEqual(single ? [[1002, 0], [1002, -1]] : [[2004, -1]])
+    })
+
     it('M3: a card typed by hand gives back no more than it took over three refunds, and cash the rest', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 1500), parts: Row[] = []
       for (let unit = 0; unit < 3; unit++) parts.push((await ask(sale, 1, 0, 1000)).refund.byMethod)
       expect(parts).toEqual([{ external: 1000 }, { external: 500, cash: 500 }, { cash: 1000 }])
+    })
+
+    /** The refunds of a sale as the plugin stored them, oldest first. */
+    const storedParts = async (sale: Sale) => (await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at')).map(row => row.refunds)
+    const readerTender = async (sale: Sale) => (await db()('tally_terminal_payment').where({ order_id: sale.orderId, capture_state: 'captured' }).pluck('client_payment_id'))[0]
+
+    it('M6: the typed card gives up the cents that were written off after a cash refund used it up', async () => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      const sale = await sell(1000, 0, 1000, 1, -4, 1000, 1004)
+      await ask(sale, 1, 0, 1000, { destination: 'cash' })
+      const { refund } = await ask(sale, 1, 0, 1000, { lines: [{ orderLineId: sale.lineB, quantity: 1, restock: true }], totalMinor: 1000, cashRoundingMinor: -4 })
+      expect(refund.byMethod).toEqual({ external: 1000 })
+      expect((await storedParts(sale))[1]).toEqual([{ paymentId: await readerTender(sale), method: 'external', totalMinor: 1000 }])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.04, [sale.card]: 10 })
+      expect(await stored(sale)).toEqual([[1000, 0], [1004, -4]])
+    })
+
+    it('M7: a typed card, the reader and cash that was rounded up give back the whole sale after a cash refund', async () => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
+      const sale = await sell(1000, 0, 1001, 3, 2, 1000), parts: Row[] = []
+      parts.push((await ask(sale, 1, 0, 1001, { destination: 'cash' })).refund.byMethod)
+      parts.push((await ask(sale, 1, 0, 1001)).refund.byMethod)
+      parts.push((await ask(sale, 1, 0, 1003, { totalMinor: 1003, cashRoundingMinor: 2 })).refund.byMethod)
+      expect(parts).toEqual([{ cash: 1001 }, { external: 1001 }, { external: 999, cash: 4 }])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 20.03, [sale.card]: 10 })
+      expect(await stored(sale)).toEqual([[1001, 0], [1001, 0], [1001, 2]])
+    })
+
+    it('M8: a cash refund that stopped before its money still counts, so the other unit goes back on the reader', async () => {
+      const sale = await sell(1000, 0, 1000, 2, 0, 1000), id = randomUUID()
+      const steps = require('../../.medusa/server/src/workflows/tally-order-refund/workflow') as typeof import('../../src/workflows/tally-order-refund/workflow')
+      const fail = jest.spyOn(steps, 'receiveStep').mockRejectedValueOnce(new Error('interrupted'))
+      const answer = await send('order.refund', { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+        lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }], totalMinor: 1000, destination: 'cash', reason: 'Wrong size', createdAt: openedAt }, 1, id)
+      expect(fail).toHaveBeenCalledTimes(1)
+      fail.mockRestore()
+      expect(answer.results?.[0] ?? answer).toMatchObject({ code: 'needs_admin' })
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: ['needs_admin'] })
+      expect((await ask(sale, 1, 0, 1000)).refund.byMethod).toEqual({ external: 1000 })
+      expect((await storedParts(sale))[1]).toEqual([{ paymentId: await readerTender(sale), method: 'external', totalMinor: 1000 }])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 10 })
+    })
+
+    it('M9: one of two reader payments failed, and the till leaves the refund to an admin, also once the missing money came in', async () => {
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      const sale = await sell([1000, 1000], 0, 1000, 3, 0, 1000)
+      expect(await db()('tally_terminal_payment').where({ order_id: sale.orderId }).orderBy('capture_state').pluck('capture_state')).toEqual(['captured', 'failed'])
+      await ask(sale, 1, 0, drift)
+      await payInAdmin(sale.orderId, 10)
+      await ask(sale, 1, 0, drift)
+      await ask(sale, 1, 0, drift, { destination: 'cash' })
+      expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
     it('M4: the card part of the last unit is not refunded in cash', async () => {
