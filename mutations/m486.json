@@ -1,0 +1,41 @@
+{
+ "kind": "app",
+ "sha": "fe1b4ce59f668945f60fa4865e40a8443cfbbacf",
+ "tests": [
+  "apps/expo/components/customer-editor.test.tsx",
+  "apps/expo/tests/save-customer-edits.test.ts"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "cs-low",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "error.status >= 200",
+   "replace": "error.status > 200"
+  },
+  {
+   "name": "cs-high",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "error.status < 300",
+   "replace": "error.status < 600"
+  },
+  {
+   "name": "cs-code",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "(error.code === 'server' && error.status",
+   "replace": "(error.status"
+  },
+  {
+   "name": "cs-none",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "|| (error.code === 'server'",
+   "replace": "|| (Math.random() < 0 && error.code === 'server'"
+  },
+  {
+   "name": "cs-keep",
+   "file": "apps/expo/components/customer-editor.tsx",
+   "find": "if (isUnanswered(cause) || (cause instanceof",
+   "replace": "if ((cause instanceof"
+  }
+ ]
+}
