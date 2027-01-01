@@ -1,6 +1,6 @@
 {
  "kind": "plugin",
- "sha": "aa6527710a3b52108d1a59d99eda8f896af0f921",
+ "sha": "56b1c1d7fbc0907f648fc79a99cc141ca6a4f385",
  "suite": "http",
  "tests": [
   "pos-role-mark"
@@ -34,7 +34,7 @@
   {
    "name": "sm-noleft",
    "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
-   "find": "'Check that the other one has no users left: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +",
+   "find": "'Check that the other one has no users and no open invitations left, that no role is built on it, and that everyone you moved has signed in again: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +",
    "replace": "'' +"
   },
   {
