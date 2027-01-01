@@ -1,0 +1,65 @@
+{
+ "kind": "plugin",
+ "sha": "138f94e2523beaecb476173945bac6f4fae5c334",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "ae-shipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const shippingLater = !!tillId && versions",
+   "replace": "const shippingLater = Math.random() < 0 && versions"
+  },
+  {
+   "name": "ae-web",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const shippingLater = !!tillId && versions",
+   "replace": "const shippingLater = versions"
+  },
+  {
+   "name": "ae-return",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.first > 1 && !row.ofReturn && !row.swapped",
+   "replace": "row.first > 1 && !row.swapped"
+  },
+  {
+   "name": "ae-swapped",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.first > 1 && !row.ofReturn && !row.swapped",
+   "replace": "row.first > 1 && !row.ofReturn"
+  },
+  {
+   "name": "ae-first",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.first > 1 && !row.ofReturn && !row.swapped",
+   "replace": "!row.ofReturn && !row.swapped"
+  },
+  {
+   "name": "ae-uncaptured",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5)",
+   "replace": "MathBN.gte(owedMinor, 0.5)"
+  },
+  {
+   "name": "ae-paid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ?",
+   "replace": "(later.length || shippingLater) ?"
+  },
+  {
+   "name": "ae-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedLater = MathBN.gte(owedMinor, 0.5) ? [] : later",
+   "replace": "const addedLater = later"
+  },
+  {
+   "name": "ae-pass",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "addedUnpaid: current.addedUnpaid,",
+   "replace": "addedUnpaid: undefined,"
+  }
+ ]
+}
