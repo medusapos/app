@@ -158,7 +158,7 @@ medusaIntegrationTestRunner({
       const message = await parked(sale, item, run)
       if (test === 'J3') {
         expect(message).toContain(`Return ${id} is received.`)
-        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, settle the rest in Medusa Admin, then run tally-ledger-resolve ${item.id} end <who> <reason>. ${REST}`)
+        expect(message).toContain(`If return ${id} holds this refund's goods, use tally-ledger-resolve ${item.id} return ${id} same. If not, leave this refund parked and settle the rest in Medusa Admin. ${REST}`)
         expect(message).not.toMatch(/other(?! goods)/)
       } else directions(message, item, id, 'received')
       if (test !== 'G1') {
