@@ -118,7 +118,8 @@ creates its `locking` table.
       roles, and `product:update` away from "POS manager": in Medusa Admin
       under Settings → Roles, open the role and choose "Manage permissions" in
       its menu. The older version doesn't limit them, so these roles could then
-      change everything Medusa allows with them.
+      change everything Medusa allows with them. If you renamed the two roles,
+      give them their old names back too.
 
       The script marks the two roles, so you may rename them afterwards.
       Don't give their old names to other roles. A role that gets

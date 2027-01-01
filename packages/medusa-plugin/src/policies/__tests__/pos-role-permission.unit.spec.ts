@@ -170,6 +170,15 @@ describe.each([
     expect(graph).toHaveBeenLastCalledWith({ entity: 'rbac_role', fields: ['id', 'name', 'metadata'], filters: { id: [parent.id] } })
   })
 
+  it('limits a role built on a POS role and a shop role', async () => {
+    const parents = [{ id: 'parent', name: 'POS cashier' }, { id: 'store', name: 'Store' }]
+    const both = { ...child, policies: [...child.policies, { ...update, inherited_from_role_id: 'store' }] }
+    const names = async (ids: string[]) => ({ data: [both, ...parents].filter(role => ids.includes(role.id)) })
+    const { error, next } = await run({ ...input, names, policies })
+    expect(error).toMatchObject({ type: 'forbidden', message })
+    expect(next).not.toHaveBeenCalled()
+  })
+
   it('honours the permissions of a separate shop role', async () => {
     const parents = [{ id: 'parent', name: 'POS cashier' }, { id: 'store', name: 'Store' }]
     const roles = [child, { ...shop, policies: [{ ...update, inherited_from_role_id: 'store' }] }]
