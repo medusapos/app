@@ -1,0 +1,53 @@
+{
+ "kind": "plugin",
+ "sha": "7fc0becb9bc960e602177d2cc6d6a97a01069353",
+ "suite": "unit",
+ "tests": [
+  "price.unit"
+ ],
+ "perJob": 10,
+ "mutations": [
+  {
+   "name": "rq-ignored",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.shipping || unpaid.raised) && input",
+   "replace": "unpaid.shipping && input"
+  },
+  {
+   "name": "rq-noshipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.shipping || unpaid.raised) && input",
+   "replace": "unpaid.raised && input"
+  },
+  {
+   "name": "rq-lines",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "unpaid.raised) && input.request.lines.length > 0 && price",
+   "replace": "unpaid.raised) && price"
+  },
+  {
+   "name": "rq-zero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "input.request.lines.length > 0 && price.totalMinor > 0\n",
+   "replace": "input.request.lines.length > 0\n"
+  },
+  {
+   "name": "rq-driftraised",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.product || unpaid.shipping) && price",
+   "replace": "(unpaid.product || unpaid.shipping || unpaid.raised) && price"
+  },
+  {
+   "name": "rq-driftproduct",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.product || unpaid.shipping) && price",
+   "replace": "unpaid.shipping && price"
+  },
+  {
+   "name": "rq-driftshipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.product || unpaid.shipping) && price",
+   "replace": "unpaid.product && price"
+  }
+ ]
+}

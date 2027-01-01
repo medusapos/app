@@ -1,0 +1,95 @@
+{
+ "kind": "plugin",
+ "sha": "7fc0becb9bc960e602177d2cc6d6a97a01069353",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rh-owed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "later.length || shippingLater || raised ? MathBN",
+   "replace": "later.length || shippingLater ? MathBN"
+  },
+  {
+   "name": "rh-gte",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt(item.quantity, row.quantity)",
+   "replace": "MathBN.gte(item.quantity, row.quantity)"
+  },
+  {
+   "name": "rh-first",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.version === 1 && order.items",
+   "replace": "order.items"
+  },
+  {
+   "name": "rh-lastversion",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": ".orderBy('item_id').orderBy('version')",
+   "replace": ".orderBy('item_id').orderBy('version', 'desc')"
+  },
+  {
+   "name": "rh-sameitem",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "item?.id === row.item_id && MathBN",
+   "replace": "item && MathBN"
+  },
+  {
+   "name": "rh-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "row.version > 1).map",
+   "replace": "row.version > 0).map"
+  },
+  {
+   "name": "rh-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "shipping: shippingLater, raised } : undefined",
+   "replace": "shipping: shippingLater, raised: false } : undefined"
+  },
+  {
+   "name": "rh-driftshipping",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "(unpaid.product || unpaid.shipping) && price",
+   "replace": "unpaid.product && price"
+  },
+  {
+   "name": "sc-version",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": " and o.version = c.version",
+   "replace": ""
+  },
+  {
+   "name": "sc-deleted",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": "where c.order_id = ? and c.deleted_at is null`, [orderId])\n  return rows[0].credit",
+   "replace": "where c.order_id = ?`, [orderId])\n  return rows[0].credit"
+  },
+  {
+   "name": "sc-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.sub(owedMinor, smallCreditMinor(await orderCredit(knex, order.id), decimals))",
+   "replace": "owedMinor"
+  },
+  {
+   "name": "rs-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedLater = MathBN.gte(adjustedMinor, 0.5)",
+   "replace": "const addedLater = MathBN.gte(owedMinor, 0.5)"
+  },
+  {
+   "name": "rs-unpaid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 0.5)",
+   "replace": "MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5)"
+  },
+  {
+   "name": "rs-never",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedUnpaid = MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 0.5)",
+   "replace": "const addedUnpaid = MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 1.5)"
+  }
+ ]
+}

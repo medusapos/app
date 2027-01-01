@@ -1,0 +1,35 @@
+{
+ "kind": "plugin",
+ "sha": "7fc0becb9bc960e602177d2cc6d6a97a01069353",
+ "suite": "unit",
+ "tests": [
+  "credit-line-trace.unit"
+ ],
+ "perJob": 10,
+ "mutations": [
+  {
+   "name": "sc-two",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": "MathBN.lte(MathBN.abs(creditMinor), 1)",
+   "replace": "MathBN.lte(MathBN.abs(creditMinor), 2)"
+  },
+  {
+   "name": "sc-lt",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": "MathBN.lte(MathBN.abs(creditMinor), 1)",
+   "replace": "MathBN.lt(MathBN.abs(creditMinor), 1)"
+  },
+  {
+   "name": "sc-noabs",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": "MathBN.lte(MathBN.abs(creditMinor), 1)",
+   "replace": "MathBN.lte(creditMinor, 1)"
+  },
+  {
+   "name": "sc-decimals",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/credit-line-trace.ts",
+   "find": "MathBN.exp(10, decimals)",
+   "replace": "MathBN.exp(10, 2)"
+  }
+ ]
+}
