@@ -441,16 +441,7 @@ medusaIntegrationTestRunner({
 
     // #2311: what the till's own refund was rounded by still shows as open. The fix turns these refusals into refunds.
     describe('#2311: B came back in Admin without its money, the till refunded an A, then A was raised to four', () => {
-      /** The collection that the order edit opened; "Mark as paid" in Medusa Admin pays this one. */
-      async function offered(sale: Sale) {
-        const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: sale.orderId },
-          fields: ['payment_collections.id', 'payment_collections.status', 'payment_collections.amount'] })
-        const open = order.payment_collections!.filter(collection => collection!.status === 'not_paid')
-        expect(open).toHaveLength(1)
-        return open[0]!
-      }
-
-      it.each([['one cent is paid', true], ['the amount Medusa Admin offers is marked as paid', false]])('Q60: tax on top, the till refuses the next A until %s', async (_name, cent) => {
+      it.each([['pays 5.43 once one cent is paid', true], ['leaves it to Medusa Admin, which takes it back and refunds it', false]])('Q60: tax on top, the till refuses the next A and %s', async (_name, cent) => {
         const { tax_rates: rates } = (await api.get('/admin/tax-rates?limit=100', { headers })).data
         await admin(`tax-rates/${rates.find((rate: Row) => rate.code === 'DE19').id}`, { rate: 7 })
         const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
@@ -460,13 +451,15 @@ medusaIntegrationTestRunner({
         expect(await creditLines(sale)).toBe(0)
         expect(await owes(sale)).toBeCloseTo(0.0068, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 543 })
-        if (cent) await payInAdmin(sale.orderId, 0.01)
-        else {
-          const { id, amount } = await offered(sale)
-          expect(Number(amount)).toBeCloseTo(0.0068, 6)
-          await admin(`payment-collections/${id}/mark-as-paid`, { order_id: sale.orderId })
+        if (cent) {
+          await payInAdmin(sale.orderId, 0.01)
+          await ask(sale, 1, 0, 543, { totalMinor: 543 })
+          return
         }
-        await ask(sale, 1, 0, 543, { totalMinor: 543 })
+        await returnInAdmin(sale, false)
+        await admin(`payments/${sale.own}/refund`, { amount: 5.43 })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.87 })
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
       })
 
       it.each([1, 100])('Q61: the refund gave an extra amount of %d cents, and the till refuses the next A', async extra => {
