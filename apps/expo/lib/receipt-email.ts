@@ -3,7 +3,7 @@ import { limitFetch } from './limited-fetch';
 
 export const RECEIPT_EMAIL_FAILED = "Couldn't send the receipt. Try again.";
 
-/** `clientEmailId` names one press of Send: the store sends one receipt per id, however often the till asks. */
+/** `clientEmailId` names one press of Send: a receipt the store knows was sent isn't sent again for the same id. */
 export type EmailReceiptRequest = (context: Parameters<NonNullable<TallyConnector['emailReceipt']>>[0], orderId: string, email: string,
   options?: { saveToBilling?: boolean; clientEmailId?: string }) => Promise<void>;
 
@@ -11,7 +11,7 @@ export const emailReceipt: EmailReceiptRequest = async (context, orderId, email,
   let response: Response;
   try {
     // A write, yet with the 30-second limit: the next try has the same clientEmailId, so the store doesn't send a sent receipt
-    // again. More than one can arrive with an older plugin, or when the store or its provider reported no result: better than none, as in WCPOS v2.
+    // again. More than one can arrive with an older plugin, when the store stopped half way, or when its provider took the receipt but reported an error: better than none, as in WCPOS v2.
     response = await limitFetch()(`${context.baseUrl.replace(/\/+$/, '')}/tally/v1/orders/${encodeURIComponent(orderId)}/receipt-email`, {
       method: 'POST',
       headers: { ...context.headers, 'Content-Type': 'application/json' },
