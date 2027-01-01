@@ -198,9 +198,12 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
         : ` ${text[0].toUpperCase()}${text.slice(1)}`
       const more = count === 1 ? 'one more unit' : `${count} more units`
       warning = `Resume will return ${more} and pay for ${count === 1 ? 'it' : 'them'}. Receive will return ${more} too, and pay nothing.`
-      const useOnly = (k: typeof r) => `use other only when ${k.status === 'fulfillment' ? "all of this refund's units are part of another fulfillment that still stands"
-        : `the customer brought back ${count === 1 ? 'a second unit' : `${count} other units`}`}.`
-      for (const text of new Set(kept.map(useOnly))) warning += about(kept.filter(k => useOnly(k) === text), text)
+      for (const fulfillment of new Set(kept.map(k => k.status === 'fulfillment'))) {
+        const ids = kept.filter(k => (k.status === 'fulfillment') === fulfillment)
+        // With several returns or edits, "a second unit" is also true when one of them holds this refund's own unit.
+        const broughtBack = ids.length > 1 ? `${more}, which ${count === 1 ? 'is' : 'are'} in none of them` : count === 1 ? 'a second unit' : `${count} other units`
+        warning += about(ids, `use other only when ${fulfillment ? "all of this refund's units are part of another fulfillment that still stands" : `the customer brought back ${broughtBack}`}.`)
+      }
       const partial = kept.filter(k => !uncounted(k) && k.partial && !k.owner)
       if (partial.length) {
         const settle = settleInAdmin(await advisedRow(trx, row), commandId, '', true)
