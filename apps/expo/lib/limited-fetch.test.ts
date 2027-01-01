@@ -98,3 +98,66 @@ it('L7: the shared fetch uses the global one of the moment', async () => {
   expect(await readFetch(url)).toBe(answer);
   expect(replaced).toHaveBeenCalledOnce();
 });
+
+const interrupted: typeof fetch = async (_input, init) => {
+  const response = new Response();
+  response.json = response.text = () => new Promise<never>((_, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(new DOMException('The user aborted a request.', 'AbortError')));
+  });
+  return response;
+};
+
+it.each(['json', 'text'] as const)('L8: a %s read cut short by the limit reports the time limit', async (method) => {
+  const response = await limitFetch(interrupted)(url);
+  await vi.advanceTimersByTimeAsync(100);
+  const seen = outcome(response[method]());
+  await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 101);
+  expect(seen.value).toBe('waiting');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(seen.value).toEqual(new Error(LIMIT_MESSAGE));
+});
+
+it('L9: a body read that ignores the signal still ends at 30 seconds', async () => {
+  const answer = new Response();
+  answer.json = () => new Promise(() => {});
+  const response = await limitFetch(async () => answer)(url);
+  const seen = outcome(response.json());
+  await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+  expect(seen.value).toBe('waiting');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(seen.value).toEqual(new Error(LIMIT_MESSAGE));
+});
+
+it("L10: the caller stopping a body read leaves the browser's error intact", async () => {
+  const caller = new AbortController();
+  const response = await limitFetch(interrupted)(url, { signal: caller.signal });
+  const read = response.json();
+  caller.abort(new Error('left the screen'));
+  await expect(read).rejects.toMatchObject({ name: 'AbortError', message: 'The user aborted a request.' });
+});
+
+it('L11: invalid JSON and a broken connection keep their own errors', async () => {
+  const invalid = await limitFetch(async () => new Response('{'))(url);
+  await expect(invalid.json()).rejects.toBeInstanceOf(SyntaxError);
+  const failure = new TypeError('Connection lost');
+  const broken = await limitFetch(async () => new Response(new ReadableStream({
+    start(controller) { controller.error(failure); },
+  })))(url);
+  await expect(broken.text()).rejects.toBe(failure);
+});
+
+it('L12: a complete answer can still be read after 30 seconds', async () => {
+  const response = await limitFetch(async () => Response.json({ orders: [1] }))(url);
+  await vi.advanceTimersByTimeAsync(READ_LIMIT_MS + 1);
+  await expect(response.json()).resolves.toEqual({ orders: [1] });
+});
+
+it.each(['json', 'text'] as const)('L13: a late %s read of a body cut short by the limit reports the time limit', async (method) => {
+  const response = await limitFetch(async (_input, init) => new Response(new ReadableStream({
+    start(controller) {
+      init!.signal!.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')));
+    },
+  })))(url);
+  await vi.advanceTimersByTimeAsync(READ_LIMIT_MS + 1);
+  await expect(response[method]()).rejects.toEqual(new Error(LIMIT_MESSAGE));
+});

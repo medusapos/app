@@ -4,10 +4,12 @@ import type { ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
+import { medusaSearchCustomers, medusaSearchCustomersPage } from '@tallyui/connector-medusa';
 import { useScanHub } from '@tallyui/pos';
 import { router } from 'expo-router';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
 import { playScanTone } from '../lib/scan-beep';
+import { READ_LIMIT_MS } from '../lib/limited-fetch';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { loadTillName, useTillName } from '../lib/till-name';
@@ -86,6 +88,41 @@ function Reader({ label }: { label: string }) {
 }
 
 describe('SettingsScreen', () => {
+  it('S4: says Medusa could not be checked after 30 seconds without a cashier lookup answer', async () => {
+    vi.useFakeTimers();
+    try {
+      params.section = 'store';
+      localStorage.setItem('medusapos.default-customer-is-cashier.' + baseUrl, 'true');
+      searchCustomers.mockImplementationOnce(medusaSearchCustomers);
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
+      await mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1); });
+      expect(screen.getByTestId('settings-default-customer-cashier-status').textContent)
+        .toBe('Looking for your customer in Medusa…');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByTestId('settings-default-customer-cashier-status').textContent)
+        .toMatch(/^Couldn't check Medusa\./);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('S5: aborts the default customer list request after 30 seconds without an answer', async () => {
+    vi.useFakeTimers();
+    try {
+      params.section = 'store';
+      paging.enabled = true;
+      searchCustomersPage.mockImplementationOnce(medusaSearchCustomersPage);
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', fetchImpl);
+      await mount(<><SettingsScreen /><PortalHost /></>);
+      fireEvent.click(screen.getByTestId('settings-default-customer-field'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1); });
+      const signal = fetchImpl.mock.calls.find(([url]) => String(url).includes('/admin/customers?'))?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(signal?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('lists customers with initials on open and saves a browsed default customer', async () => {
     params.section = 'store';
     paging.enabled = true;
