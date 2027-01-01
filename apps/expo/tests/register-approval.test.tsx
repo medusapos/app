@@ -230,6 +230,60 @@ describe('a closure the store refused', () => {
     const dialog = within(await screen.findByTestId('approval-dialog'));
     expect(refusedRows(dialog)).toEqual(['approval-refused-sale-0190aaaa-0000-7000-8000-00000000f006']);
   });
+
+  describe('a sale refused at two registers', () => {
+    const [A, B, C, D] = ['a011', 'b012', 'c013', 'd014'].map((end) => `0190aaaa-0000-7000-8000-00000000${end}`) as [string, string, string, string];
+    const cash = [{ method: 'cash' as const, amountMinor: 300 }];
+    /** A, refused here; its copy B, in session-8; and D, a plain refused sale here. */
+    const chain = (copy: string | null = 'total_mismatch') => [sale(A, cash, 'total_mismatch'),
+      sale(B, cash, copy, { saleId: A, sessionId: 'session-8' }), sale(D, cash, 'insufficient_stock')];
+    /** B's copy, applied here. */
+    const finished = () => sale(C, cash, null, { saleId: B });
+    const rows = (...ids: string[]) => ids.map((id) => `approval-refused-sale-${id}`);
+    async function openCard(orders: PosOrder[]) {
+      await store.orders.bulkInsert(orders);
+      stubStore();
+      await mountCard(true);
+      await settle();
+      return within(await screen.findByTestId('approval-dialog'));
+    }
+
+    it('leaves out the sale once its copy is finished here', async () => {
+      expect(refusedRows(await openCard([...chain(), finished()]))).toEqual(rows(D));
+    });
+
+    it('lists the sale while nothing of this session replaced it', async () => {
+      expect(refusedRows(await openCard(chain()))).toEqual(rows(A, D));
+    });
+
+    it('lists the sale when its copy was not refused: only refused orders link', async () => {
+      expect(refusedRows(await openCard([...chain(null), finished()]))).toEqual(rows(A, D));
+    });
+
+    it('drops the sale from the open card when its copy is finished', async () => {
+      const dialog = await openCard(chain());
+      expect(refusedRows(dialog)).toEqual(rows(A, D));
+      await act(async () => { await store.orders.insert(finished()); });
+      await settle();
+      expect(refusedRows(dialog)).toEqual(rows(D));
+    });
+
+    it('shows no list until the linking orders are read', async () => {
+      const storage = store.orders.storageInstance;
+      const query = storage.query.bind(storage);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      vi.spyOn(storage, 'query').mockImplementation(async (prepared) => {
+        if (JSON.stringify(prepared.query.selector).includes('rejected')) await held;
+        return query(prepared);
+      });
+      const dialog = await openCard([...chain(), finished()]);
+      expect(dialog.queryByTestId('approval-refused-sales')).toBeNull();
+      release();
+      await settle();
+      expect(refusedRows(dialog)).toEqual(rows(D));
+    });
+  });
   async function mountCard(liveAtStore: boolean) {
     signIn(STORE_CAPABILITIES);
     const lastClosure: Closure = {
