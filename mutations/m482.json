@@ -1,0 +1,47 @@
+{
+ "kind": "plugin",
+ "sha": "3588ec36f5cf648c15771f4b2f815e29d2cc5b04",
+ "suite": "http",
+ "tests": [
+  "pos-role-mark"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "sm-first",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "          'First, give everyone who has the other role the right role. Then take all permissions away from the other role. ' +\n",
+   "replace": ""
+  },
+  {
+   "name": "sm-quote",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "has the ${mark} mark, but ${JSON.stringify(named.name)}",
+   "replace": "has the ${mark} mark, but ${named.name}"
+  },
+  {
+   "name": "sm-quote2",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "`tally_pos roles: ${JSON.stringify(marked.name)} (",
+   "replace": "`tally_pos roles: ${marked.name} ("
+  },
+  {
+   "name": "sm-bymark",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing && existing.name !== name ?",
+   "replace": "existing && Math.random() < 0 ?"
+  },
+  {
+   "name": "sm-always",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing && existing.name !== name ?",
+   "replace": "existing && existing.name ?"
+  },
+  {
+   "name": "sm-keep",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "People who have this role keep it as POS ${other}.",
+   "replace": "People who have this role keep it as POS ${mark}."
+  }
+ ]
+}

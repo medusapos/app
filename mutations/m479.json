@@ -1,0 +1,41 @@
+{
+ "kind": "plugin",
+ "sha": "7e313bf6797c25c64f9904776f5aae5871f8a670",
+ "suite": "http",
+ "tests": [
+  "refund-goods-returned"
+ ],
+ "perJob": 2,
+ "mutations": [
+  {
+   "name": "ro-endfacts",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/end.ts",
+   "find": "own.find(r => r.live && r.hasReceipts)",
+   "replace": "own.find(r => Math.random() < 0 && r.hasReceipts)"
+  },
+  {
+   "name": "ro-mayback",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "some(r => r.back > 0 || (r.live && r.hasReceipts))",
+   "replace": "some(r => r.live && r.hasReceipts && r.back === 0)"
+  },
+  {
+   "name": "ro-mayother",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "some(r => r.back > 0 || (r.live && r.hasReceipts))",
+   "replace": "some(r => r.back > 0)"
+  },
+  {
+   "name": "ro-maymoney",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/goods-returned.ts",
+   "find": "!row.received_at && !moneyStarted(row) &&",
+   "replace": "!row.received_at &&"
+  },
+  {
+   "name": "ro-stays",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "stays = advised !== row",
+   "replace": "stays = back > 0"
+  }
+ ]
+}
