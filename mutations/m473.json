@@ -1,0 +1,35 @@
+{
+ "kind": "plugin",
+ "sha": "3161ab40c21b986f1d0b04a3c67bd94d6c1e2217",
+ "suite": "http",
+ "tests": [
+  "approval-checks"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "hr-clear",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/route.ts",
+   "find": "await attempt.check(() => checkApprover(",
+   "replace": "await (async run => run())(() => checkApprover("
+  },
+  {
+   "name": "hr-release",
+   "file": "packages/medusa-plugin/src/api/tally/v1/release-approvals/route.ts",
+   "find": "await attempt.check(() => checkApprover(",
+   "replace": "await (async run => run())(() => checkApprover("
+  },
+  {
+   "name": "hr-recount",
+   "file": "packages/medusa-plugin/src/api/tally/v1/closures/[id]/recount/route.ts",
+   "find": "await attempt.check(() => checkApprover(",
+   "replace": "await (async run => run())(() => checkApprover("
+  },
+  {
+   "name": "hr-throw",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          } finally {\n            drop(entry)\n          }",
+   "replace": "          } catch (error) {\n            drop(entry)\n            entry.at = now()\n            wrong.add(entry)\n            add(byActor, actor, entry)\n            add(byEmail, email, entry)\n            throw error\n          }\n          drop(entry)"
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "kind": "plugin",
+ "sha": "3161ab40c21b986f1d0b04a3c67bd94d6c1e2217",
+ "suite": "unit",
+ "tests": [
+  "device-clear-attempts"
+ ],
+ "perJob": 12,
+ "mutations": [
+  {
+   "name": "hc-never",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "const RUNNING_WINDOW_MS = 60_000",
+   "replace": "const RUNNING_WINDOW_MS = 15 * 60_000"
+  },
+  {
+   "name": "hc-atonce",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "const RUNNING_WINDOW_MS = 60_000",
+   "replace": "const RUNNING_WINDOW_MS = 0"
+  },
+  {
+   "name": "hc-start",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "            entry.at = now()\n",
+   "replace": ""
+  },
+  {
+   "name": "hc-late",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          if (!result.ok) {",
+   "replace": "          if (!result.ok && at + RUNNING_WINDOW_MS > now()) {"
+  },
+  {
+   "name": "hc-right",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          if (!result.ok) {",
+   "replace": "          if (Math.random() < 2) {"
+  },
+  {
+   "name": "hc-throw",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          } finally {\n            drop(entry)\n          }",
+   "replace": "          } catch (error) {\n            drop(entry)\n            entry.at = now()\n            wrong.add(entry)\n            add(byActor, actor, entry)\n            add(byEmail, email, entry)\n            throw error\n          }\n          drop(entry)"
+  },
+  {
+   "name": "hc-forbidden",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          if (!result.ok) {",
+   "replace": "          if (!result.ok && (result as { reason?: string }).reason !== 'forbidden') {"
+  },
+  {
+   "name": "hc-mfa",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "          if (!result.ok) {",
+   "replace": "          if (!result.ok && (result as { reason?: string }).reason !== 'mfa') {"
+  },
+  {
+   "name": "hc-email",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "      add(byActor, actor, entry)\n      add(byEmail, email, entry)\n      return {",
+   "replace": "      add(byActor, actor, entry)\n      return {"
+  },
+  {
+   "name": "hc-actor",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "      add(byActor, actor, entry)\n      add(byEmail, email, entry)\n      return {",
+   "replace": "      add(byEmail, email, entry)\n      return {"
+  },
+  {
+   "name": "hc-onelist",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "            wrong.add(entry)\n",
+   "replace": "            running.add(entry)\n"
+  },
+  {
+   "name": "hc-lt",
+   "file": "packages/medusa-plugin/src/api/tally/v1/device-clear-approvals/attempts.ts",
+   "find": "if (at - entry.at < window) break",
+   "replace": "if (at - entry.at <= window) break"
+  }
+ ]
+}
