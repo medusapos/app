@@ -146,4 +146,9 @@ describe('the split after a card refund failed and was undone (#2278)', () => {
   ])('%s', (_name, tenders, earlier, totalMinor, otherLeftMinor, expected) => {
     expect(splitRefund({ orderId: 'o', tenders, earlier: givenBack(earlier, payments), totalMinor, destination: 'original_method', otherLeftMinor }).refunds).toEqual(entries(expected))
   })
+
+  it('only the undone card part itself stops counting', () => {
+    const rows = [refund(['A', 500, 'undone'], ['B', 300], ['T', 50], ['C', 20]), refund(['A', 100])]
+    expect(givenBack(rows, payments)).toEqual(entries([['B', 300], ['T', 50], ['C', 20], ['A', 100]]))
+  })
 })
