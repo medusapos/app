@@ -42,7 +42,7 @@ export function extraAfterUndone({ rows, extraMinor, owedMinor, pendingMinor, un
   const repaid = MathBN.sum(...adminRepaid.filter(refund => !till.has(refund.id) && new Date(refund.created_at).getTime() > first)
     .map(refund => refund.amountMinor))
   const leftMinor = MathBN.sub(MathBN.mult(owedMinor, -1), pendingMinor, MathBN.mult(unbookedMajor, 10 ** decimals))
-  // Where the two amounts differ, let the till pay the larger to avoid holding back money still due.
+  // Where the two amounts differ, the till pays up to the larger. Both can be too low: see the accepted limits in ADR 0026.
   const limit = MathBN.max(0, leftMinor, MathBN.sub(unrepaid, repaid, unpaidMinor))
   if (MathBN.lte(MathBN.sub(extraMinor, limit), 0.5)) return null
   const limitMinor = Number(limit.toFixed(0))
