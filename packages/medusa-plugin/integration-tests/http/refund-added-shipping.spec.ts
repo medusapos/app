@@ -361,6 +361,21 @@ medusaIntegrationTestRunner({
       expect([await owes(sale), await creditLines(sale)]).toEqual(before)
     })
 
+    it('Q25: two products sold in different quantities are not a raised quantity', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale)
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: false, shipping: true, raised: false })
+    })
+
+    it('Q26: raising a product that was added later is not a raised sold quantity', async () => {
+      const sale = await sell()
+      await edit(sale, 'items')
+      const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=items.id`, { headers })
+      await edit({ ...sale, lineId: order.items.find((item: Row) => item.id !== sale.lineId).id }, 2)
+      expect(await owes(sale)).toBeCloseTo(11.9, 6)
+      expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: true, shipping: false, raised: false })
+    })
+
     it('T6: till sale, added shipping all paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)

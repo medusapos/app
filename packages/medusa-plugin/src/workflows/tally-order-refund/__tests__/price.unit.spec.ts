@@ -1121,6 +1121,11 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
       expect(price(order, [take('sold')], 1000)).toEqual(notPaid)
     })
 
+    it('Q27: with unpaid shipping as well the till asks for payment first', () => {
+      const order = { ...raised, lines: [four], addedUnpaid: { ...raised.addedUnpaid, shipping: true } }
+      expect(price(order, [take('sold')], 1000)).toEqual(notPaid)
+    })
+
     it('Q21: an unpaid increase still allows shipping or an extra amount alone', () => {
       for (const part of [{ shippingMinor: 100 }, { adjustmentMinor: 100 }]) {
         const order = { ...raised, shippingMinor: 100, request: request({ ...part, totalMinor: 100 }) }
