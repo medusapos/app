@@ -17,7 +17,7 @@ export async function orderCredit(db: Knex, orderId: string): Promise<string> {
 
 export function smallCreditMinor(creditMajor: string, decimals: number): ReturnType<typeof MathBN.convert> {
   const creditMinor = MathBN.mult(creditMajor, MathBN.exp(10, decimals))
-  return MathBN.lte(MathBN.abs(creditMinor), 1) ? creditMinor : MathBN.convert(0)
+  return MathBN.lte(MathBN.abs(creditMajor), 0.01) ? creditMinor : MathBN.convert(0)
 }
 
 /** What refunds on the order's payments still lack on the order, in major units: Medusa records the refund first and lowers the

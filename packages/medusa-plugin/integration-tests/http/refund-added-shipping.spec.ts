@@ -469,6 +469,56 @@ medusaIntegrationTestRunner({
       expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 30 })
     })
 
+    it.each([1, 2])('Q54: after refunding an extra %d fils in KWD, the till still refunds the next two units', async extra => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 1000)
+      await edit(sale, 4)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'kwd' })
+      const kwd = { ...sale, unitMinor: 10000 }
+      await ask(kwd, 1, 0, 10000 + extra, { adjustmentMinor: extra, totalMinor: 10000 + extra })
+      await ask(kwd, 1, 0, 10001, { totalMinor: 10001 })
+      await ask(kwd, 1, 0, 9999, { totalMinor: 9999 })
+    })
+
+    it('Q55: after refunding an extra yen, the till waits for added shipping to be paid before refunding the last unit', async () => {
+      const sale = await sell()
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      const jpy = { ...sale, unitMinor: 10 }
+      await ask(jpy, 1, 0, 10)
+      await ask(jpy, 1, 0, 11, { adjustmentMinor: 1, totalMinor: 11 })
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'eur' })
+      await edit(sale, 'shipping-method', 1)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      await refusedUntilPaid(jpy, 1, { totalMinor: 9 })
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'eur' })
+      await payInAdmin(sale.orderId, 1.19)
+      await db()('order').where({ id: sale.orderId }).update({ currency_code: 'jpy' })
+      await ask(jpy, 1, 0, 9, { totalMinor: 9 })
+    })
+
+    it('Q56: the till ignores a deleted credit and waits for added shipping to be paid', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await edit(sale, 'shipping-method', 0.01)
+      const { version } = await db()('order').where({ id: sale.orderId }).first('version')
+      await db()('order_credit_line').insert({
+        id: 'ordcl_deleted', order_id: sale.orderId, version, amount: 0.01,
+        raw_amount: JSON.stringify({ value: '0.01', precision: 20 }), deleted_at: new Date(),
+      })
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 0.01)
+      await ask(sale, 1, 0, 1000)
+    })
+
+    it('Q57: even with a small credit, a product added and paid for in Admin is refunded there', async () => {
+      const sale = await sell()
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 1, 0, 1001, { adjustmentMinor: 1, totalMinor: 1001 })
+      const { product } = await addProduct(sale)
+      expect((await ask(sale, 0, 0, productInAdmin, product)).error).toMatchObject({ code: 'order_state', data: { reason: 'product_added_later' } })
+      await ask(sale, 1, 0, 999, { totalMinor: 999 })
+    })
+
     it('T6: till sale, added shipping all paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)

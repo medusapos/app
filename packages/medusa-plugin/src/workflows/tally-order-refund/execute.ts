@@ -158,7 +158,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
     fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...asSoldSplit(item as unknown as SoldItem, decimals),
   }))
-  // A credit of at most one minor unit is rounding from earlier refunds, not something the customer still has to pay.
+  // A credit of at most 0.01 in the order's currency isn't something the customer still has to pay.
   const adjustedMinor = MathBN.gte(owedMinor, 0.5)
     ? MathBN.sub(owedMinor, smallCreditMinor(await orderCredit(knex, order.id), decimals)) : owedMinor
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
