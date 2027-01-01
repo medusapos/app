@@ -294,3 +294,65 @@ test('a POS cashier sees no input in the product sheet, and the store refuses th
     await expect(inputs).toHaveCount(0);
   });
 });
+
+for (const [name, as] of [['cashier', cashier], ['manager', manager]] as const) {
+  test(`a POS ${name} changes a customer's five fields and address, and the store refuses them a group and metadata`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const refused: string[] = [];
+    page.on('response', response => { if (response.status() === 403) refused.push(`${response.request().method()} ${response.url()}`); });
+    const call = async (token: string, path: string, body?: object) => {
+      const response = await fetch(`${backend}${path}`, {
+        method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const owner = await adminToken();
+    const stamp = `${name}${Date.now()}`;
+    const { body: { customer: { id } } } = await call(owner, '/admin/customers', { first_name: 'Before', last_name: stamp, email: `${stamp}@tally.test` });
+    const { body: { customer_group: group } } = await call(owner, '/admin/customer-groups', { name: stamp });
+    const stored = async () => (await call(owner, `/admin/customers/${id}?fields=first_name,last_name,email,phone,company_name,metadata,*addresses,*groups`)).body.customer;
+
+    await signIn(page, 'Europe', true, as);
+    await openArea(page, 'Customers');
+    const field = (label: string | RegExp) => page.getByTestId('customer-editor').getByRole('textbox', { name: label, exact: true });
+    const open = async (first: string) => {
+      await page.getByTestId('customers-search').fill(stamp);
+      await page.getByRole('button', { name: `Open customer ${first} ${stamp}`, exact: true }).click();
+      await expect(field('First name')).toHaveValue(first);
+    };
+    await open('Before');
+    await field('First name').fill('After');
+    await field('Last name').fill(`${stamp}b`);
+    await field(/^E-?mail/i).fill(`after-${stamp}@tally.test`);
+    await field('Phone number').fill('+45 12 34 56 78');
+    await page.getByTestId('customer-add-company').click();
+    // The Company field has a visible label but no accessible name.
+    await page.getByTestId('customer-editor').getByText('Company', { exact: true }).locator('..').getByRole('textbox').fill('Tally Test');
+    await page.getByTestId('customer-add-billing').click();
+    await field('Address line 1').fill('Main Street 1');
+    await field('City').fill('Odense');
+    await page.getByTestId('customer-save').click();
+    await expect(page.getByTestId('customer-editor')).toHaveCount(0);
+    await expect.poll(stored).toMatchObject({
+      first_name: 'After', last_name: `${stamp}b`, email: `after-${stamp}@tally.test`, phone: '+45 12 34 56 78', company_name: 'Tally Test',
+      addresses: [{ address_1: 'Main Street 1', city: 'Odense' }],
+    });
+    // The second save changes the address the store already has.
+    await page.getByRole('button', { name: `Open customer After ${stamp}b`, exact: true }).click();
+    await expect(field('City')).toHaveValue('Odense');
+    await field('City').fill('Aarhus');
+    await page.getByTestId('customer-save').click();
+    await expect(page.getByTestId('customer-editor')).toHaveCount(0);
+    await expect.poll(async () => (await stored()).addresses.map(({ city }: { city: string }) => city)).toEqual(['Aarhus']);
+    expect(refused, 'requests the store refused with 403').toEqual([]);
+
+    const login = await fetch(`${backend}/auth/user/emailpass`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(as),
+    });
+    const { token } = await login.json();
+    expect((await call(token, `/admin/customers/${id}`, { metadata: { changed: true } })).status).toBe(403);
+    expect((await call(token, `/admin/customers/${id}/customer-groups`, { add: [group.id] })).status).toBe(403);
+    expect((await call(token, `/admin/customer-groups/${group.id}/customers`, { add: [id] })).status).toBe(403);
+    expect(await stored()).toMatchObject({ first_name: 'After', metadata: null, groups: [] });
+  });
+}
