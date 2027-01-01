@@ -8,7 +8,7 @@ const context: SyncContext = {
 };
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('emailReceipt', () => {
   it('posts to the encoded order URL with context headers, signal and only the email by default', async () => {
@@ -17,7 +17,7 @@ describe('emailReceipt', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       'https://store.test/tally/v1/orders/order%2F1%20%23/receipt-email',
       { method: 'POST', headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'buyer@example.com' }), signal: context.signal },
+        body: JSON.stringify({ email: 'buyer@example.com' }), signal: expect.any(AbortSignal) },
     );
   });
 
@@ -74,5 +74,33 @@ describe('emailReceipt', () => {
     fetchMock.mockRejectedValue(error);
     await expect(emailReceipt(context, 'order', 'buyer@example.com')).rejects.toBe(error);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a send the store never answers after 30 seconds, as a network error', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    const settled = vi.fn();
+    emailReceipt(context, 'order', 'buyer@example.com').then(settled, settled);
+    await vi.advanceTimersByTimeAsync(29_900);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(expect.any(CustomerServiceError));
+    expect(settled.mock.calls[0][0]).toMatchObject({ code: 'network', message: RECEIPT_EMAIL_FAILED, status: undefined });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends with an AbortError on the caller's abort during the wait, and drops the limit", async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    fetchMock.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+    }));
+    const result = emailReceipt({ ...context, signal: caller.signal }, 'order', 'buyer@example.com');
+    const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(vi.getTimerCount()).toBe(1);
+    caller.abort();
+    await rejected;
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

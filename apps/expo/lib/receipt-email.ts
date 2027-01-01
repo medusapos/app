@@ -1,11 +1,14 @@
 import { ConnectorUnauthorizedError, CustomerServiceError, type TallyConnector } from '@tallyui/core';
+import { limitFetch } from './limited-fetch';
 
 export const RECEIPT_EMAIL_FAILED = "Couldn't send the receipt. Try again.";
 
 export const emailReceipt: NonNullable<TallyConnector['emailReceipt']> = async (context, orderId, email, options) => {
   let response: Response;
   try {
-    response = await globalThis.fetch(`${context.baseUrl.replace(/\/+$/, '')}/tally/v1/orders/${encodeURIComponent(orderId)}/receipt-email`, {
+    // A write, yet with the 30-second limit: the store may have sent the receipt already,
+    // and one that arrives more than once is better than none, as in WCPOS v2.
+    response = await limitFetch()(`${context.baseUrl.replace(/\/+$/, '')}/tally/v1/orders/${encodeURIComponent(orderId)}/receipt-email`, {
       method: 'POST',
       headers: { ...context.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, ...(options?.saveToBilling !== undefined ? { saveToBilling: options.saveToBilling } : {}) }),

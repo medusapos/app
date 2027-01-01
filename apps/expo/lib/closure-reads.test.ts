@@ -48,7 +48,7 @@ it('R4: sends the recount and only the supplied approval to the closure URL', as
   for (const body of [input, { ...input, approval: { username: 'manager', password: 'test' } }]) {
     expect(await reads.recount(context, detail.closureId, body)).toEqual({ closure: toStoreClosure(detail) });
     expect(fetchImpl).toHaveBeenLastCalledWith(`${context.baseUrl}/tally/v1/closures/z%2F1/recount`, {
-      method: 'POST', headers: { ...context.headers, 'content-type': 'application/json' }, signal: context.signal, body: JSON.stringify(body),
+      method: 'POST', headers: { ...context.headers, 'content-type': 'application/json' }, signal: expect.any(AbortSignal), body: JSON.stringify(body),
     });
   }
 });
@@ -137,7 +137,7 @@ it("R12: a closure with the store's list of what it left out reads and recounts 
   expect(results[0][2]).toEqual({ closure: toStoreClosure(detail) });
 });
 
-it('R13: a closure read the store never answers ends after 30 seconds, the recount waits on', async () => {
+it('R13: a closure read and a recount the store never answers both end after 30 seconds', async () => {
   vi.useFakeTimers();
   try {
     const reads = createClosureReads(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})));
@@ -146,9 +146,41 @@ it('R13: a closure read the store never answers ends after 30 seconds, the recou
     void reads.recount(context, 'z', input).catch(recount);
     await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
     expect(read).not.toHaveBeenCalled();
+    expect(recount).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(read).toHaveBeenCalledOnce();
-    expect(recount).not.toHaveBeenCalled();
+    expect(recount.mock.calls).toEqual([[new Error("Couldn't record the recount.")]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("R15: a recount the caller breaks off ends its request at once", async () => {
+  const caller = new AbortController();
+  const fetchImpl = vi.fn<typeof fetch>((_url, init) => new Promise<Response>((_resolve, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+  }));
+  const saving = createClosureReads(fetchImpl).recount({ ...context, signal: caller.signal }, 'z', input);
+  expect(fetchImpl.mock.calls[0]![1]!.signal!.aborted).toBe(false);
+  caller.abort();
+  expect(fetchImpl.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+  await expect(saving).rejects.toThrow("Couldn't record the recount.");
+});
+
+it('R14: a recount whose answer starts with status 200 and never ends rejects after 30 seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    // As in a browser: the body breaks off when the request's signal aborts.
+    const reads = createClosureReads(vi.fn<typeof fetch>(async (_url, init) => new Response(new ReadableStream({
+      start: (body) => init!.signal!.addEventListener('abort', () => body.error(init!.signal!.reason)),
+    }))));
+    const saved = vi.fn(), failed = vi.fn();
+    void reads.recount(context, 'z', input).then(saved, failed);
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+    expect(failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed.mock.calls).toEqual([[new Error("Couldn't record the recount.")]]);
+    expect(saved).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
