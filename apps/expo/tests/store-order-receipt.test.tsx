@@ -360,7 +360,7 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
       expect(props.send).not.toHaveBeenCalled();
       return;
     }
-    expect(props.send).toHaveBeenCalledExactlyOnceWith('order_1', 'buyer@example.com');
+    expect(props.send).toHaveBeenCalledExactlyOnceWith('order_1', 'buyer@example.com', expect.any(String));
     expect(queue).toEqual([]);
     for (const next of [storeOrder({ id: 'order_2', clientOrderId: 'pos_sale_2' }), order]) {
       rerender(emailed(next, props));

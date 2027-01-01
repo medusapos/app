@@ -110,7 +110,7 @@ function withSales(...recent: PosOrder[]) {
   vi.mocked(useOutboxContext).mockReturnValue({
     orders: null, state: { pending: 0, sending: false }, recent, savesInFlight: 0, stuckCommandIds: [],
     record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined),
-    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
+    requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), correctTender: vi.fn(), checkTenderCorrection: vi.fn(), askPaymentOutcomes: vi.fn().mockResolvedValue(undefined), isStored: vi.fn().mockResolvedValue(false),
   });
 }
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -1381,7 +1381,7 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(emailReceipt).toHaveBeenCalledTimes(1);
     }
     await settle();
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, mine.serverRefs.orderId, email);
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, mine.serverRefs.orderId, email, { clientEmailId: expect.any(String) });
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });
 
@@ -1431,7 +1431,7 @@ describe('Orders lists the whole store (row 10)', () => {
       act(() => publishCatalogue({ ...snapshot, pullState: 'synced' }));
       await settle();
     }
-    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, 'order_1', 'buyer@example.com');
+    expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(writeContext, 'order_1', 'buyer@example.com', { clientEmailId: expect.any(String) });
     expect(screen.getByTestId('receipt-email-sent')).toBeTruthy();
     expect(loadReceiptEmailQueue(localStorage, context.baseUrl)).toEqual([]);
   });

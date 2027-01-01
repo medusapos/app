@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { Platform, View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Loader, Text, XIcon } from '@tallyui/components';
 import { CustomerServiceError } from '@tallyui/core';
+import { uuidv7 } from '@tallyui/pos';
 import { EMAIL_SHAPE } from '../lib/email-shape';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 import { enqueueReceiptEmail, paidEmailNotice, receiptEmailQueued, retryableReceiptEmailError, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
@@ -34,8 +35,8 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   online: boolean;
   defaultEmail?: string;
   onSentChange: (sent: { email: string; queued: boolean } | null) => void;
-  send: (orderId: string, email: string) => Promise<void>;
-  queue: (email: string, attempted: boolean) => boolean;
+  send: (orderId: string, email: string, clientEmailId: string) => Promise<void>;
+  queue: (email: string, attempted: boolean, clientEmailId: string) => boolean;
   onUnauthorized: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -76,8 +77,9 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
       setEmailError('invalid');
       return;
     }
+    const clientEmailId = uuidv7(); // One id for this press, whether it is sent now, from the queue, or both.
     if (willQueue) {
-      if (!queue(email, false)) {
+      if (!queue(email, false, clientEmailId)) {
         setMessage(RECEIPT_EMAIL_FAILED);
         return;
       }
@@ -87,13 +89,13 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
     }
     setSending(true);
     try {
-      await send(orderId, email);
+      await send(orderId, email, clientEmailId);
       onSentChange({ email, queued: false });
       setOpen(false);
     } catch (error) {
       const kind = retryableReceiptEmailError(error);
       if (kind === 'retry') {
-        if (!queue(email, true)) {
+        if (!queue(email, true, clientEmailId)) {
           setMessage(RECEIPT_EMAIL_FAILED);
           return;
         }
@@ -147,7 +149,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   </View>;
 }
 
-export type SheetReceiptEmail = { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
+export type SheetReceiptEmail = { online: boolean; send: (orderId: string, email: string, clientEmailId?: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
 
 /** The Email Receipt button and its sent / queued / failed line for an order sheet's receipt. */
 export function useSheetReceiptEmail({ receiptEmail, saleId, orderId, queueOrderId, defaultEmail, initialView }: {
@@ -175,9 +177,9 @@ export function useSheetReceiptEmail({ receiptEmail, saleId, orderId, queueOrder
     : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
   const emailReceipt = session ? <EmailReceipt key={saleId} orderId={orderId} defaultEmail={defaultEmail}
     online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
-    queue={(email, attempted) => {
+    queue={(email, attempted, clientEmailId) => {
       const storage = defaultStorage();
-      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted, queueOrderId);
+      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted, queueOrderId, clientEmailId);
       const queued = receiptEmailQueued(storage, session.baseUrl, saleId, email);
       if (queued) receiptEmail.drain();
       return queued;

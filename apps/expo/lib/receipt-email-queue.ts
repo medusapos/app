@@ -9,6 +9,8 @@ export type QueuedReceiptEmail = {
   status: 'pending' | 'failed'; lastError?: string;
   /** The store's order, for a sale this till's outbox does not hold. */
   orderId?: string;
+  /** The id of the press of Send, which every try of this row sends. A row from an older till has none, nor does one whose id is damaged. */
+  clientEmailId?: string;
 };
 export type PaidEmailNotice = { kind: 'sent' | 'queued' | 'failed'; email: string; reason?: string };
 export function paidEmailNotice(rows: readonly QueuedReceiptEmail[], saleId: string | undefined,
@@ -38,7 +40,8 @@ export function loadReceiptEmailQueue(storage: SessionStorage | null, baseUrl: s
       && Number.isFinite(row.queuedAt) && row.queuedAt >= 0 && Number.isFinite(row.nextAttemptAt) && row.nextAttemptAt >= 0
       && Number.isSafeInteger(row.attempts) && row.attempts >= 0 && (row.status === 'pending' || row.status === 'failed')
       && (row.lastError === undefined || typeof row.lastError === 'string')
-      && (row.orderId === undefined || (typeof row.orderId === 'string' && row.orderId.length > 0))) : [];
+      && (row.orderId === undefined || (typeof row.orderId === 'string' && row.orderId.length > 0)))
+      .map(({ clientEmailId: id, ...row }) => typeof id === 'string' && id.length > 0 && id.length <= 64 ? { ...row, clientEmailId: id } : row) : [];
   } catch { return []; }
 }
 
@@ -60,13 +63,13 @@ export function useReceiptEmailQueue(storage: SessionStorage | null, baseUrl: st
 }
 
 export function enqueueReceiptEmail(storage: SessionStorage | null, baseUrl: string, saleId: string, email: string,
-  now: number, attempted = false, orderId?: string): QueuedReceiptEmail[] {
+  now: number, attempted = false, orderId?: string, clientEmailId?: string): QueuedReceiptEmail[] {
   const rows = loadReceiptEmailQueue(storage, baseUrl);
   email = email.trim();
   const waiting = rows.find(row => row.status === 'pending' && row.saleId === saleId && row.email === email);
   if (!waiting) {
     rows.push({ saleId, email, queuedAt: now, status: 'pending', attempts: attempted ? 1 : 0,
-      nextAttemptAt: attempted ? now + RECEIPT_EMAIL_BACKOFF_MS : 0, ...(orderId && { orderId }) });
+      nextAttemptAt: attempted ? now + RECEIPT_EMAIL_BACKOFF_MS : 0, ...(orderId && { orderId }), ...(clientEmailId && { clientEmailId }) });
   } else if (orderId) waiting.orderId = orderId; // The outbox may have dropped the sale since the email was queued.
   const excess = Math.max(0, rows.length - RECEIPT_EMAIL_QUEUE_LIMIT);
   const oldest = rows.filter(row => row.status === 'failed').sort((first, second) => first.queuedAt - second.queuedAt);
@@ -117,7 +120,7 @@ export function retryableReceiptEmailError(error: unknown): 'retry' | 'unauthori
 export type DrainArgs = {
   storage: SessionStorage | null; baseUrl: string; now: () => number;
   resolveOrderId: (saleId: string) => Promise<string | undefined>;
-  send: (orderId: string, email: string) => Promise<void>;
+  send: (orderId: string, email: string, clientEmailId?: string) => Promise<void>;
   onSent?: (row: QueuedReceiptEmail) => void; onUnauthorized?: () => void;
 };
 async function drainPass({ storage, baseUrl, now, resolveOrderId, send, onSent, onUnauthorized }: DrainArgs) {
@@ -135,7 +138,7 @@ async function drainPass({ storage, baseUrl, now, resolveOrderId, send, onSent, 
       const orderId = row.orderId ?? await resolveOrderId(row.saleId);
       if (orderId === undefined) continue;
       try {
-        await send(orderId, row.email);
+        await send(orderId, row.email, row.clientEmailId);
       } catch (error) {
         const kind = retryableReceiptEmailError(error);
         if (kind === 'unauthorized') { onUnauthorized?.(); return 'deferred'; }

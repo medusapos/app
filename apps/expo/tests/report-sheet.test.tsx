@@ -188,3 +188,17 @@ it('shows neither once there is nothing to try again', () => {
   expect(screen.queryByTestId('report-sheet-refunds-unread')).toBeNull();
   expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
 });
+
+it.each([390, 1024])('at %i px says above its rows, or in their place, how many orders are left out, with no Try again', (width) => {
+  viewport.width = width;
+  const note = "1 order couldn't be read from the store, so refunds may be missing here.";
+  const view = render(<><ReportSheet {...props} panel={{ ...refunds, note }} /><PortalHost /></>);
+  const text = screen.getByTestId('report-sheet-refunds-skipped');
+  expect(text.textContent).toBe(note);
+  expect(text.compareDocumentPosition(screen.getByTestId('report-sheet-row')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
+  view.rerender(<><ReportSheet {...props} panel={{ ...refunds, rows: [], note }} /><PortalHost /></>);
+  expect(screen.getByTestId('report-sheet-refunds-skipped').textContent).toBe(note);
+  expect(screen.queryByText('None in this period')).toBeNull();
+  expect(screen.queryByTestId('report-sheet-refunds-retry')).toBeNull();
+});

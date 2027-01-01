@@ -54,6 +54,7 @@ import { useRefundChecks } from '../lib/refund-checks';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
+import type { PosConnector } from '../lib/pos-connector';
 import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
 import { useParkedDiscard, type SwitchRefusal } from '../components/parked-discard';
@@ -1159,11 +1160,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
+  const sendReceiptEmail = (orderId: string, email: string, clientEmailId?: string) => (connector as PosConnector).emailReceipt!(syncContext, orderId, email, { clientEmailId });
   const drainEmails = useReceiptEmailQueueDrain(online && !!connector.emailReceipt,
     recent.filter(order => order.serverRefs?.orderId).length, emailQueue.some(row => row.status === 'pending'), {
       storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized,
       resolveOrderId: async (id) => (await orders?.findOne(id).exec())?.serverRefs?.orderId,
-      send: (orderId, email) => connector.emailReceipt!(syncContext, orderId, email),
+      send: sendReceiptEmail,
       onSent: (row) => {
         setQueuedToast(toast => toast?.saleId === row.saleId && toast.email === row.email ? null : toast);
         if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, at: Date.now(), display: 'footer' });
@@ -1181,9 +1183,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       if (sent === null) setSentReceipt(null);
       else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now(), display: 'toast' });
     }}
-    queue={(email, attempted) => {
+    queue={(email, attempted, clientEmailId) => {
       const storage = defaultStorage();
-      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted);
+      enqueueReceiptEmail(storage, session.baseUrl, saleId, email, Date.now(), attempted, undefined, clientEmailId);
       const queued = receiptEmailQueued(storage, session.baseUrl, saleId, email);
       if (queued) drainEmails();
       return queued;
@@ -1191,7 +1193,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     orderId={paidLive?.serverRefs?.orderId}
     online={online} defaultEmail={paid?.customer?.email
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
-    send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
+    send={sendReceiptEmail} onUnauthorized={onUnauthorized} /> : undefined;
   const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order, awaitingStore: awaiting,
     registerName: registerName ?? undefined,
     posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId, taxLabels } : undefined;

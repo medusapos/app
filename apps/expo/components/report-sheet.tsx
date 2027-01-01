@@ -69,7 +69,8 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
           <Text className="flex-1 font-semibold">All orders</Text>
           {leftOutCount > 0 && <Text testID="report-sheet-left-out" className="text-muted-foreground">{leftOutCount} left out</Text>}
         </View>}
-        {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
+        {panel.note ? <Text role="alert" testID="report-sheet-refunds-skipped" className="text-sm text-muted-foreground">{panel.note}</Text> : null}
+        {panel.rows.length === 0 ? panel.note ? null : <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
           : onRetryRefunds ? <Text role="alert" testID="report-sheet-refunds-unread" className="text-sm text-muted-foreground">{REFUNDS_PANEL_FAILED}</Text> : null}
         {onRetryRefunds ? <Button testID="report-sheet-refunds-retry" variant="outline" className="my-3 min-h-11 self-start" onPress={onRetryRefunds}>
           <Text className="text-foreground">Try again</Text>

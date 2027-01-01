@@ -29,6 +29,14 @@ describe('emailReceipt', () => {
     });
   });
 
+  it('sends the clientEmailId it is given', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    await emailReceipt(context, 'order', 'buyer@example.com', { clientEmailId: 'press-1' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ email: 'buyer@example.com', clientEmailId: 'press-1' });
+    await emailReceipt(context, 'order', 'buyer@example.com', { clientEmailId: undefined });
+    expect(fetchMock.mock.calls[1][1]!.body).toBe(JSON.stringify({ email: 'buyer@example.com' }));
+  });
+
   it.each([200, 202, 204, 299])('accepts HTTP %s without reading a response body', async (status) => {
     fetchMock.mockResolvedValue(new Response(null, { status }));
     await expect(emailReceipt(context, 'order', 'buyer@example.com')).resolves.toBeUndefined();
