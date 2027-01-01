@@ -38,6 +38,8 @@ export const OWN_PAYMENT_REFUND_PLUGIN_CONTRACT = 20;
 // /info also advertises `terminal` (ADR 0027). 22, not 21: refunds of those card legs (PR 3) arrived at 22, and a till
 // never takes a card it cannot refund.
 export const TERMINAL_PLUGIN_CONTRACT = 22;
+// modifiedAfter on GET /tally/v1/orders lists older orders refunded since, so Reports counts a refund on its own day (AUDIT 17).
+export const MODIFIED_AFTER_PLUGIN_CONTRACT = 23;
 // The restart lookup (TallyUI#2466) asks the store for a card leg by clientPaymentId through /tally/v1/terminal/find,
 // and reads amountMinor on authorized answers. 25 is the contract that added both.
 export const FIND_PLUGIN_CONTRACT = 25;
@@ -70,6 +72,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
   CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
   STOCK_EDIT_PLUGIN_CONTRACT, OWN_PAYMENT_REFUND_PLUGIN_CONTRACT, TERMINAL_PLUGIN_CONTRACT,
+  MODIFIED_AFTER_PLUGIN_CONTRACT,
   FIND_PLUGIN_CONTRACT,
   REFUND_CHECKS_PLUGIN_CONTRACT,
   REFUND_QUOTE_PLUGIN_CONTRACT,

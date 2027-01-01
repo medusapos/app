@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import type { RxCollection } from 'rxdb';
 import type { StoreOrder, SyncContext } from '@tallyui/core';
-import { salesRangeQuery, useStoreOrdersInRange, type PosOrder, type StoreOrdersRangeQuery } from '@tallyui/pos';
+import { readFresh, salesRangeQuery, useStoreOrdersInRange, type PosOrder, type StoreOrdersRangeQuery } from '@tallyui/pos';
+import { changedOrders } from './changed-orders';
 import { readFetch } from './limited-fetch';
+import { MODIFIED_AFTER_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
-import { localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
+import { countedSales, localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
 import type { Session } from './session';
 
 // WCPOS v2's REPORTS_REFRESH_MS: a read walks the whole range, so only a period that starts today is read on a timer.
@@ -12,7 +15,7 @@ export const REPORT_REFRESH_MS = 60_000;
 
 /** Reports' read of the store's refunds: `off` when the store records none, so the Refunds card is left out. */
 export type ReportRefundsRead = { state: 'off' } | { state: 'reading' } | { state: 'failed' }
-  | { state: 'ready'; refunds: StoreRefunds };
+  | { state: 'ready'; refunds: StoreRefunds; olderSales: readonly PosOrder[] };
 /** The same read's web orders for Where sold (ar2): `null` until the range read is complete, or when it can't be. */
 export type ReportStoreRead = ReportRefundsRead & { webOrders: readonly StoreOrder[] | null };
 
@@ -28,14 +31,17 @@ function dayAfter(day: string, by = 1): string {
 // after the range). Matching keeps only the till's own sales in the window, so the wider read can't over-count.
 // A reopened sale keeps its store order, which can predate that read: once the range read is complete, every sale's
 // store order it missed is read by id in one call, and its refunds count by the same matching rule.
+// From plugin contract 23 a refund counts on its own day, also on a sale from before the window (`olderSales`): then the
+// store is also asked for the older orders that changed since the range read's start. Below 23 it counts on its sale's day.
 // The same range read also gives the store's web orders, unwindowed: Where sold keeps those in each period's range.
 // While `active` (Reports is in front) a complete read is repeated quietly: the page keeps the last complete orders until
 // the new read is whole, and a quiet read that fails changes nothing.
 export function useReportStoreRefunds(session: Session | null, window: { from: string; to: string } | null,
-  sales: readonly PosOrder[], { period, active, online }: { period: { from: string; to: string }; active: boolean; online: boolean },
+  sales: readonly PosOrder[], orders: RxCollection<PosOrder> | null,
+  { period, active, online }: { period: { from: string; to: string }; active: boolean; online: boolean },
 ): ReportStoreRead & { retry: () => void } {
-  // `retry` starts the whole read again: a new attempt makes a new context, which restarts the range read and the
-  // by-id read and drops their late answers.
+  // `retry` starts the whole read again: a new attempt makes a new context, which restarts every part of the read and
+  // drops their late answers.
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((current) => current + 1), []);
   const connector = useMemo(() => createPosConnector(), []);
@@ -45,6 +51,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   const capabilities = session?.capabilities;
   const today = localDay(new Date());
   const after = window ? localDayStartIso(dayAfter(window.from, -1)) : null;
+  const from = window ? localDayStartIso(window.from) : null;
   const before = window ? localDayStartIso(dayAfter(today > window.to ? today : window.to)) : null;
   // One context per store, sign-in, capabilities, attempt and days read: a change of any drops the reads made for the last.
   // The days are in it though the query has them too: both slots and the by-id read are kept by context, so without them
@@ -57,7 +64,8 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   // Two slots: the page shows one, a quiet read fills the other and takes its place once complete.
   const [swapped, setSwapped] = useState<{ base: SyncContext | null; shown: number; slots: (SyncContext | null)[] } | null>(null);
   const pass = swapped?.base === context ? swapped : { base: context, shown: 0, slots: [context, null] };
-  const reads = [useStoreRead(connector, pass.slots[0], query, sales), useStoreRead(connector, pass.slots[1], query, sales)];
+  const till = { sales, orders, after, from };
+  const reads = [useStoreRead(connector, pass.slots[0], query, till), useStoreRead(connector, pass.slots[1], query, till)];
   const shown = reads[pass.shown];
   const quiet = reads[1 - pass.shown]; // `off` while no quiet read runs
   useEffect(() => {
@@ -97,9 +105,29 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   return { ...shown, retry };
 }
 
-// One read of the store: the whole range, then by id the sales' store orders it missed. `off` without a context.
-function useStoreRead(connector: ReturnType<typeof createPosConnector>, context: SyncContext | null,
-  query: StoreOrdersRangeQuery | null, sales: readonly PosOrder[]): ReportStoreRead {
+type OlderRead = { orders: StoreOrder[]; sales: PosOrder[] };
+/** The till's sales with refunds among `inRange` and the orders from before `after` changed since, these read by id for their refunds' dates. */
+async function readOlder(connector: ReturnType<typeof createPosConnector>, context: SyncContext, till: RxCollection<PosOrder>, after: string,
+  inRange: readonly StoreOrder[]): Promise<OlderRead> {
+  const hits = (await changedOrders(context, after)).filter((order) => order.refunds.length > 0);
+  const refunded = [...inRange.filter((order) => order.refunds?.length), ...hits];
+  const clientIds = refunded.flatMap((order) => order.clientOrderId ?? []);
+  const byId = clientIds.length ? await readFresh(till, { selector: { id: { $in: clientIds } } }) : [];
+  const ids = new Set(byId.map((sale) => sale.id));
+  const others = refunded.filter((order) => !order.clientOrderId || !ids.has(order.clientOrderId)).map((order) => order.id);
+  const byStoreId = others.length ? await readFresh(till, { selector: { storeOrderId: { $in: others } } }) : [];
+  const storeIds = new Set(byStoreId.map((sale) => sale.storeOrderId));
+  const asked = hits.filter((order) => (order.clientOrderId && ids.has(order.clientOrderId)) || storeIds.has(order.id)).map((order) => order.id);
+  const orders = asked.length ? await connector.getOrders?.(context, asked) : [];
+  if (!orders || asked.some((id) => !orders.some((order) => order.id === id))) throw new Error('A refunded order could not be read');
+  return { orders, sales: [...byId, ...byStoreId] };
+}
+
+// One read of the store: the whole range, then by id the sales' store orders it missed, and from contract 23 the older
+// sales' refunds. `off` without a context.
+function useStoreRead(connector: ReturnType<typeof createPosConnector>, context: SyncContext | null, query: StoreOrdersRangeQuery | null,
+  { sales, orders, after, from }: { sales: readonly PosOrder[]; orders: RxCollection<PosOrder> | null; after: string | null; from: string | null },
+): ReportStoreRead {
   const read = useStoreOrdersInRange(connector, context, query);
   const rangeDone = !read.error && !(read.unreadable > 0) && read.complete;
   const missingKey = storeOrderIdsUnread(sales, read.orders).join('\n');
@@ -116,8 +144,22 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
     return () => controller.abort();
   }, [connector, rangeDone, context, missingKey]);
   const current = byId && byId.context === context && byId.key === missingKey ? byId : null;
-  const refunds = useMemo(() => storeRefundsByLocalOrder(sales, current?.orders ? [...read.orders, ...current.orders] : read.orders),
-    [sales, read.orders, current]);
+  const byRefundDay = (context?.capabilities?.pluginContract ?? 0) >= MODIFIED_AFTER_PLUGIN_CONTRACT;
+  const [olderRead, setOlderRead] = useState<{ context: SyncContext; found: OlderRead | null } | null>(null);
+  useEffect(() => {
+    if (!byRefundDay || !rangeDone || !context || !orders || !after) return;
+    const controller = new AbortController();
+    const settle = (found: OlderRead | null) => { if (!controller.signal.aborted) setOlderRead({ context, found }); };
+    readOlder(connector, { ...context, signal: controller.signal }, orders, after, read.orders).then(settle, () => settle(null));
+    return () => controller.abort();
+  }, [connector, byRefundDay, rangeDone, context, orders, after, read.orders]);
+  const older = olderRead?.context === context ? olderRead : null;
+  const olderSales = useMemo(() => countedSales(older?.found?.sales ?? []).filter((sale) => from !== null && sale.createdAt < from), [older, from]);
+  const refunds = useMemo(() => {
+    // An order can come from more than one part; it counts once.
+    const store = new Map([...read.orders, ...(current?.orders ?? []), ...(older?.found?.orders ?? [])].map((order) => [order.id, order]));
+    return storeRefundsByLocalOrder([...olderSales, ...sales], [...store.values()], byRefundDay);
+  }, [sales, read.orders, current, older, olderSales, byRefundDay]);
   const webOrders = useMemo(() => rangeDone ? webStoreOrders(sales, read.orders) : null, [rangeDone, sales, read.orders]);
   return { ...refundsState(), webOrders };
   function refundsState(): ReportRefundsRead {
@@ -125,10 +167,10 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
     if (read.error) return { state: 'failed' };
     if (read.unreadable > 0) return { state: 'failed' }; // a store order the connector could not parse: the total would be short
     if (!read.complete) return { state: 'reading' };
-    if (missingKey === '') return { state: 'ready', refunds };
-    if (!connector.getOrders) return { state: 'failed' }; // the missed store orders can't be read: the total would be short
-    if (!current) return { state: 'reading' };
-    if (!current.orders) return { state: 'failed' };
-    return { state: 'ready', refunds };
+    const missing = missingKey !== '';
+    // the missed store orders or the older sales' refunds can't be read: the total would be short
+    if ((missing && (!connector.getOrders || current?.orders === null)) || (byRefundDay && older?.found === null)) return { state: 'failed' };
+    if ((missing && !current) || (byRefundDay && !older)) return { state: 'reading' };
+    return { state: 'ready', refunds, olderSales };
   }
 }
