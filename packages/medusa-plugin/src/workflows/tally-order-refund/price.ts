@@ -83,6 +83,8 @@ export interface PriceRefundInput {
   chargeCount?: number
   /** The order also has shipping that was added after the sale; it is refunded in Medusa Admin. */
   shippingAddedLater?: boolean
+  /** Something was added to a till sale later and the customer still owes for it: which of the two the order has. */
+  addedUnpaid?: { product: boolean; shipping: boolean }
   /** The order still holds money from a payment that is not one of its sale's; it is refunded in Medusa Admin. */
   paidLater?: boolean
   /** The sale's own payments are all card reader payments whose capture failed. */
@@ -117,14 +119,22 @@ type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number } | { ok:
 /**
  * Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. Only when the money does not fit
  * all lines, and some were added later, it prices the lines sold with the order alone (#2227); `soldLinesOnly` then marks the answer.
+ * When those don't fit the money either, the answer is the one over all lines without a mark; when nothing fits, it stays the sold lines' one.
+ * While something added isn't paid, a refund that gives money back for goods would settle that debt too, so it is refused (#2252).
  */
 export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesOnly?: true } {
   const price = priceLines(input)
+  if (input.addedUnpaid && (price.ok ? input.addedUnpaid.shipping && input.request.lines.length > 0 && price.totalMinor > 0
+    : price.error.data?.state === 'money_drift')) return { ok: false, error: { code: 'order_state',
+    message: "Something added to this order in Medusa Admin isn't paid yet. Settle that in Medusa Admin first, then refund here.", data: { reason: 'added_not_paid' } } }
   const added = input.lines.filter(line => line.addedLater)
   if (price.ok || price.error.data?.state !== 'money_drift' || !added.length) return price
   if (input.request.lines.some(asked => added.some(line => line.id === asked.orderLineId))) return { ok: false, error: { code: 'order_state',
     message: 'This product was added in Medusa Admin. Refund it there.', data: { reason: 'product_added_later' } } }
-  return { ...priceLines({ ...input, lines: input.lines.filter(line => !line.addedLater) }), soldLinesOnly: true }
+  const sold = priceLines({ ...input, lines: input.lines.filter(line => !line.addedLater) })
+  if (sold.ok || sold.error.data?.state !== 'money_drift') return { ...sold, soldLinesOnly: true }
+  const unmarked = priceLines({ ...input, lines: input.lines.map(line => ({ ...line, addedLater: false })) })
+  return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? unmarked : { ...sold, soldLinesOnly: true }
 }
 
 /** Prices the request over the input's lines. */
@@ -177,17 +187,19 @@ function priceLines(input: PriceRefundInput): RefundPrice {
   const takesAll = takesEveryLine(input.lines, input.earlier, request.lines)
   // An outside return has no till money in already, so the cap would price that unit. Keep per-unit shares for these orders.
   const { decimals } = input
-  const capped = priced.length > 0 && decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
-    && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))
+  const exact = priced.length > 0 && decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
+  const capped = exact && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))
+  // With a product added later the order's lines are compared with the sale's money after an outside return too (#2252).
+  const checked = capped || (exact && (input.addedUnpaid?.product || input.lines.some(line => line.addedLater)))
   const weights = new Map<string, bigint>()
   const paidRaw = input.linesMoneyExactMajor
-  const paidExact = capped && paidRaw && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(paidRaw) ? decimal(paidRaw) : null
+  const paidExact = checked && paidRaw && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(paidRaw) ? decimal(paidRaw) : null
   const paidDivisor = 10n ** BigInt(paidExact?.scale ?? 0)
   let denominator = paidDivisor
   let exactGross = 0n
   let before = 0n
   let last = true
-  if (capped) {
+  if (checked) {
     // #1407: put exact per-unit gross values over a common denominator before flooring the order total.
     const scale = 10n ** BigInt(decimals)
     const units = new Map<string, { numerator: bigint; divisor: bigint }>()
@@ -220,12 +232,15 @@ function priceLines(input: PriceRefundInput): RefundPrice {
   }
   const driftRefusal = { ok: false as const, error: { code: 'order_state' as const,
     message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
-  if (capped && !takesAll) {
-    const paid = BigInt(input.linesMoneyMinor)
+  const paid = BigInt(input.linesMoneyMinor)
+  let drift = 0n
+  if (checked && !takesAll) {
     const scaledPaid = paidExact ? paidExact.digits * 10n ** BigInt(decimals) * (denominator / paidDivisor) : paid * denominator
-    const drift = exactGross - scaledPaid
+    drift = exactGross - scaledPaid
     // Allow (lines + 1) minor plus half a minor per charge.
     if (2n * (drift < 0n ? -drift : drift) > (2n * BigInt(input.lines.length + 1) + BigInt(input.chargeCount ?? 0)) * denominator) return driftRefusal
+  }
+  if (capped && !takesAll) {
     const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
     const already = input.earlier.reduce((sum, row) =>
       row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
