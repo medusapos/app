@@ -128,3 +128,9 @@ overrule any of them.
   included. Here a tablet gets the table with its column heads: Orders and Coupons
   from 600 px wide, Customers from 768 px. Narrower than that, a list
   gets the rows. Different, kept as it is.
+- **2026-12-31, a refund counts on the day it was made (AUDIT 17).** Reports
+  puts a refund on the day of the refund, by the device's day, the same as a
+  sale. That holds for a sale older than the period too. A refund without a
+  date stays on the sale's day. Sales figures don't change: sales and refunds
+  stand side by side. Below plugin contract 23 the whole report counts
+  refunds by the sale's day. v2 also counts refunds by their own date.

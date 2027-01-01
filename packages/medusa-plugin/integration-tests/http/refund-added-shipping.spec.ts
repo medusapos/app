@@ -500,6 +500,12 @@ medusaIntegrationTestRunner({
       expect(await stored(sale)).toEqual([[2004, -4]])
     })
 
+    it('M3: a card typed by hand gives back no more than it took over three refunds, and cash the rest', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 1500), parts: Row[] = []
+      for (let unit = 0; unit < 3; unit++) parts.push((await ask(sale, 1, 0, 1000)).refund.byMethod)
+      expect(parts).toEqual([{ external: 1000 }, { external: 500, cash: 500 }, { cash: 1000 }])
+    })
+
     it('M4: the card part of the last unit is not refunded in cash', async () => {
       const sale = await sellWithRest()
       await ask(sale, 1, 0, 1002)
