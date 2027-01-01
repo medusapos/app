@@ -1,0 +1,16 @@
+{
+ "kind": "app",
+ "sha": "2f30474b74817c01003388c8a1e3c5afc1b3dd59",
+ "tests": [
+  "apps/expo/tests/closures-recount.test.tsx"
+ ],
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "ra-first",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "? Math.max(latest, c.id) : latest, 0)",
+   "replace": "? (latest || c.id) : latest, 0)"
+  }
+ ]
+}

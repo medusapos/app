@@ -1,0 +1,17 @@
+{
+ "kind": "plugin",
+ "sha": "85e72068472d84cdb0b78a1f78e76b66557a5ec9",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "rs-later",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "const addedLater = MathBN.gte(adjustedMinor, 0.5)",
+   "replace": "const addedLater = MathBN.gte(owedMinor, 0.5)"
+  }
+ ]
+}
