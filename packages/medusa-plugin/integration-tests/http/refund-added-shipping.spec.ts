@@ -376,6 +376,54 @@ medusaIntegrationTestRunner({
       expect((await loadRefundOrder(container, sale.orderId))!.addedUnpaid).toEqual({ product: true, shipping: false, raised: false })
     })
 
+    /** Refunds A one unit at a time. */
+    async function oneByOne(sale: Sale, amounts: number[]) {
+      for (const amount of amounts) await ask(sale, 1, 0, amount, { totalMinor: amount })
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100 })
+    }
+
+    it.each([
+      ['Q28: the rest of the fourth A was paid after B came back', 0, 500, 5],
+      ['Q29: half of the fourth A was paid', 5, 500, 0],
+      ['Q30: B alone covers the fourth A', 0, 1000, 0],
+      ['Q31: the fourth A was paid in full and the price of B was given back in Admin', 10, 500, -5],
+    ])('%s, and the till refunds the three sold A one at a time', async (_name, paid, bMinor, rest) => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, bMinor)
+      await edit(sale, 4)
+      const later = paid ? await payInAdmin(sale.orderId, paid) : ''
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      if (rest > 0) await payInAdmin(sale.orderId, rest)
+      if (rest < 0) await admin(`payments/${later}/refund`, { amount: -rest })
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await oneByOne(sale, [1000, 1001, 999])
+    })
+
+    it('Q32: one A covers the increase, and the till refunds the other three one at a time', async () => {
+      const sale = await sell()
+      await edit(sale, 4)
+      await returnInAdmin(sale, false)
+      await oneByOne(sale, [1001, 999, 1000])
+    })
+
+    it('Q33: one cent of the fourth A is unpaid, so the till waits for that cent', async () => {
+      const sale = await sell(0, 0, 1000, 3, 0, 0, 500)
+      await edit(sale, 4)
+      await payInAdmin(sale.orderId, 4.99)
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(0.01, 6)
+      await refusedUntilPaid(sale)
+      await payInAdmin(sale.orderId, 0.01)
+      await oneByOne(sale, [1000, 1001, 999])
+    })
+
+    it.each([['Q34: shipping', 476], ['Q35: a product', 595]] as const)('%s added in Admin is covered by B, and the till refunds the four A one at a time', async (name, bMinor) => {
+      const sale = await sell(0, 0, 1000, 4, 0, 0, bMinor)
+      await edit(sale, name.startsWith('Q35') ? 'items' : 'shipping-method')
+      await returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await oneByOne(sale, [1000, 1001, 999, 1000])
+    })
+
     it('T6: till sale, added shipping all paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)
