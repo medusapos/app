@@ -1,0 +1,98 @@
+{
+ "kind": "app",
+ "sha": "d4811681ff9367944031e0a7d42da416b19072d9",
+ "tests": [
+  "apps/expo/lib/store-settings.test.ts",
+  "apps/expo/lib/payment-providers.test.ts",
+  "apps/expo/tests/settings-screen.test.tsx",
+  "apps/expo/tests/store-settings-flow.test.tsx",
+  "apps/expo/lib/limited-fetch.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "sl-page",
+   "file": "apps/expo/components/settings-screen.tsx",
+   "find": "headers: authHeaders(session.token), fetch: readFetch })",
+   "replace": "headers: authHeaders(session.token) })"
+  },
+  {
+   "name": "sl-providers",
+   "file": "apps/expo/lib/payment-providers.ts",
+   "find": "  fetchImpl = readFetch, regionId",
+   "replace": "  fetchImpl = globalThis.fetch, regionId"
+  },
+  {
+   "name": "sl-rates",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": "countryCode: string, fetchImpl = readFetch)",
+   "replace": "countryCode: string, fetchImpl = globalThis.fetch)"
+  },
+  {
+   "name": "sl-settings",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": "fetchStoreSettings(session: Session, fetchImpl = readFetch)",
+   "replace": "fetchStoreSettings(session: Session, fetchImpl = globalThis.fetch)"
+  },
+  {
+   "name": "sl-pricing",
+   "file": "apps/expo/components/till-catalogue-gate.tsx",
+   "find": "({ ...context, fetch: readFetch })",
+   "replace": "({ ...context })"
+  },
+  {
+   "name": "sl-info",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": "  } catch { if (timedOut) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  const channel = ",
+   "replace": "  } catch { if (timedOut && Math.random() < 0) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  const channel = "
+  },
+  {
+   "name": "sl-regions",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": "  } catch { if (timedOut) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  // Tax rate names",
+   "replace": "  } catch { if (timedOut && Math.random() < 0) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  // Tax rate names"
+  },
+  {
+   "name": "sl-every",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": "  } catch { if (timedOut) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  const channel = ",
+   "replace": "  } catch { if (timedOut || Math.random() < 2) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }\n  const channel = "
+  },
+  {
+   "name": "sl-body",
+   "file": "apps/expo/lib/store-settings.ts",
+   "find": ".catch((error) => { timedOut = error instanceof Error && error.message === LIMIT_MESSAGE; return null; })",
+   "replace": ".catch(() => null)"
+  },
+  {
+   "name": "sl-nowrap",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "for (const key of ['json', 'text'] as const) {",
+   "replace": "for (const key of [] as ('json' | 'text')[]) {"
+  },
+  {
+   "name": "sl-notext",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "for (const key of ['json', 'text'] as const) {",
+   "replace": "for (const key of ['json'] as ('json' | 'text')[]) {"
+  },
+  {
+   "name": "sl-owncause",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "throw error ?? cause;",
+   "replace": "throw cause;"
+  },
+  {
+   "name": "sl-norace",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "return error ? body : Promise.race([body, limit]);",
+   "replace": "return body;"
+  },
+  {
+   "name": "sl-alwaysrace",
+   "file": "apps/expo/lib/limited-fetch.ts",
+   "find": "return error ? body : Promise.race([body, limit]);",
+   "replace": "return Promise.race([body, limit]);"
+  }
+ ],
+ "perJob": 7
+}
