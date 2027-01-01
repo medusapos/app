@@ -591,6 +591,24 @@ medusaIntegrationTestRunner({
       expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
     })
 
+    it('P24: a failed card part replaced by a payment in Admin, and a paid added product that came back: the sale gives back what it took itself', async () => {
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      const sale = await sell(1000)
+      await edit(sale, 'items')
+      await payInAdmin(sale.orderId, 10)
+      const later = await payInAdmin(sale.orderId, 5.95), { orderLineId } = await lastLine(sale)
+      expect(await owes(sale)).toBeCloseTo(0, 6)
+      await handOver(sale, orderLineId)
+      await returnInAdmin({ ...sale, lineId: orderLineId }, false)
+      await admin(`payments/${later}/refund`, { amount: 5.95 })
+      const cash = { destination: 'cash' }
+      await ask(sale, 3, 0, 'The refund is more than the money the order has left to refund.', cash, "The refund total differs from the store's.")
+      await ask(sale, 1, 0, 1000, cash)
+      await ask(sale, 1, 0, 1000, cash)
+      await ask(sale, 1, 0, 'The refund is more than the money the order has left to refund.', cash, "The refund total differs from the store's.")
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 20, [later]: 5.95 })
+    })
+
     it('P5: product and shipping both added and paid in Admin', async () => {
       const sale = await sell()
       await edit(sale)
