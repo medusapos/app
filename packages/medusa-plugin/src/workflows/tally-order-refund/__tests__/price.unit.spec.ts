@@ -1085,6 +1085,9 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
 
     it('C6: an untouched quantity is priced over the sold lines', () => {
       expect(price(changed(sold, back), [take('sold')], 1000)).toEqual({ ...priced(take('sold'), 840, 160), soldLinesOnly })
+      // A refusal over the sold lines stands too: it isn't asked again over all lines.
+      expect(price(changed(sold, back), [take('sold')], 999)).toMatchObject({
+        ok: false, error: { code: 'amount_mismatch', data: { expectedMinor: 999, serverMinor: 1000 } }, soldLinesOnly })
     })
 
     it('C1: after an earlier till refund, and for all units at once, the answer is the one without the mark', () => {
