@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "08c78175d73b66981170ad758110d213c73e7d04",
+ "tests": [
+  "refund-reconcile.unit"
+ ],
+ "suite": "unit",
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "rn-resolved",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "!('resolved' in latest) && ",
+   "replace": ""
+  },
+  {
+   "name": "rn-anypayment",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "'paymentId' in note && note.paymentId === paymentId",
+   "replace": "'paymentId' in note"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "08c78175d73b66981170ad758110d213c73e7d04",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "suite": "http",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "sw-allpayments",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/sold-with.ts",
+   "find": "payment === own || byReader(payment)",
+   "replace": "Math.random() < 2"
+  }
+ ],
+ "testName": "P24"
+}
