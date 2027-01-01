@@ -109,8 +109,15 @@ creates its `locking` table.
       If your project hoists packages to a workspace root, point at the
       plugin under that root's `node_modules` instead. The script creates
       "POS cashier" and "POS manager", and is safe to run again. A POS
-      manager can do everything a POS cashier can, and will also approve a
-      cash count that's off once approval ships.
+      cashier can sell, and add and edit a customer: email, name, phone,
+      company and addresses. A POS manager can do everything a POS cashier
+      can, and will also approve a cash count that's off once approval ships.
+
+      Before you go back to an older plugin version, take `customer:update`,
+      `customer_address:create` and `customer_address:update` away from both
+      roles: in Medusa Admin under Settings → Roles, open the role and choose
+      "Manage permissions" in its menu. The older version doesn't limit them,
+      so a cashier could then change everything Medusa allows with them.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to

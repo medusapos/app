@@ -8,8 +8,8 @@ const update = { resource: 'product', operation: 'update' }
 const posCashier = async () => ({ data: [{ name: 'POS cashier' }] })
 
 /** Runs the check; `policies` answers Medusa's permission read, `names` the role lookup. */
-async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }), fields, body }: {
-  fields?: string[], body?: object,
+async function run({ actions = [remove], roles = ['role_1'], rbac = true, policies = async () => ({ data: [] }), names = async () => ({ data: [] }), words, fields, body }: {
+  words?: string, fields?: string[], body?: object,
   actions?: { resource: string, operation: string }[], roles?: string[] | null, rbac?: boolean, policies?: () => Promise<unknown>, names?: () => Promise<unknown>,
 }) {
   const graph = jest.fn(({ fields }: { fields: string[] }) => fields.includes('policies.*') ? policies() : names())
@@ -19,7 +19,7 @@ async function run({ actions = [remove], roles = ['role_1'], rbac = true, polici
   }
   const next = jest.fn()
   const req = { body, auth_context: { app_metadata: roles ? { roles } : {} }, scope: { resolve: (key: string) => services[key] } }
-  const check = fields ? limitPosRoleBody(update, fields) : requirePosRolePermission(...actions)
+  const check = fields ? limitPosRoleBody(update, words, fields) : requirePosRolePermission(...actions)
   const error = await check(req as unknown as MedusaRequest, {} as MedusaResponse, next).then(() => null, e => e)
   return { error, next, graph }
 }
@@ -77,12 +77,14 @@ describe('requirePosRolePermission', () => {
 
 describe('limitPosRoleBody', () => {
   const fields = ['title', 'status', 'categories']
+  const product = "A POS role may change only a product's"
+  const customer = "A POS role may change only a customer's"
   const roles = ['role_pos', 'role_merchant']
   const merchant = { id: roles[1], name: 'Merchant' }
   const names = async () => ({ data: [{ id: roles[0], name: 'POS manager' }, merchant] })
   it.each([
     { fields, body: { title: 'New', categories: [], status: 'draft' } }, { fields, body: {} }, { fields },
-    { fields: [], rbac: false }, { fields: [], roles: null }, { fields: [], roles: [] },
+    { fields: [], rbac: false }, { words: customer, fields: ['email'], body: { metadata: {} }, rbac: false }, { fields: [], roles: null }, { fields: [], roles: [] },
   ])('passes %j without a lookup', async input => {
     const { error, next, graph } = await run(input)
     expect(error).toBeNull()
@@ -91,10 +93,12 @@ describe('limitPosRoleBody', () => {
   })
 
   it.each([
-    [fields, { title: 'New', metadata: {} }, "A POS role may change only a product's title, status and categories"],
-    [[], {}, 'A POS role may not do this'],
-  ] as const)('limits a POS role to %j', async (allowed, body, message) => {
-    const { error, next, graph } = await run({ fields: [...allowed], body, names: posCashier })
+    [product, fields, { title: 'New', metadata: {} }, "A POS role may change only a product's title, status and categories"],
+    [customer, ['email', 'phone'], { email: 'a@example.com', metadata: {} }, "A POS role may change only a customer's email and phone"],
+    ["A POS role may set only an address's", ['city', 'phone'], { customer_id: 'x' }, "A POS role may set only an address's city and phone"],
+    [undefined, [], {}, 'A POS role may not do this'],
+  ] as const)('says "%s" and limits a POS role to %j', async (words, allowed, body, message) => {
+    const { error, next, graph } = await run({ words, fields: [...allowed], body, names: posCashier })
     expect(error).toMatchObject({ type: 'forbidden', message })
     expect(next).not.toHaveBeenCalled()
     expect(graph).toHaveBeenCalledTimes(1)
