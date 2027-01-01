@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "4b4167a75b2e6e990ebcede2fa085ab81abb97cf",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "testName": "2311",
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "ri-limit",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "uncapturedMinor), 0.5) ?",
+   "replace": "uncapturedMinor), 0.7) ?"
+  }
+ ]
+}
