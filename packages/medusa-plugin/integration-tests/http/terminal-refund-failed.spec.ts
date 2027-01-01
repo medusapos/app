@@ -902,8 +902,8 @@ medusaIntegrationTestRunner({
       return id
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-    const atMost = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping. A manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
-    const noExtra = `${unpaid}A manager can refund this amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+    const atMost = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+    const noExtra = `${unpaid}Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
     /** The quote and the command both refuse, and nothing changes. */
     async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
       const item = refund(sale, quantity, quantity * 1000 + extraMinor)
@@ -1113,6 +1113,12 @@ medusaIntegrationTestRunner({
       await refusesExtra(sale, 0, 524, atMost.replace('5.24', '0.24'))
       expect(await giveBack(sale, 0, 24)).toMatchObject({ answer: 'applied', status: 'applied' })
       expect(await balance(sale)).toBeCloseTo(0, 6)
+    })
+    it('V22 a unit with an extra amount is refused when nothing extra is left to pay, and the unit alone is paid', async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied' })
+      await refusesExtra(sale, 1, 100, noExtra)
+      expect(await giveBack(sale, 1, 0, { unitMinor: 1000 })).toMatchObject({ answer: 'applied', status: 'applied' })
     })
   },
 })
