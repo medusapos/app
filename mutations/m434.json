@@ -1,0 +1,29 @@
+{
+ "kind": "plugin",
+ "sha": "d49652201866879ab530e98058f6f9800b94d6f3",
+ "tests": [
+  "pos-role-permission.unit"
+ ],
+ "suite": "unit",
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "cu-words",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "`${words} ${new Intl",
+   "replace": "`${new Intl"
+  },
+  {
+   "name": "cu-every",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "Object.keys(req.body ?? {}).every(",
+   "replace": "Object.keys(req.body ?? {}).some("
+  },
+  {
+   "name": "cu-empty",
+   "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+   "find": "if (fields.length && Object.keys",
+   "replace": "if (Object.keys"
+  }
+ ]
+}

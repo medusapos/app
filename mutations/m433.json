@@ -1,0 +1,113 @@
+{
+ "kind": "plugin",
+ "sha": "d49652201866879ab530e98058f6f9800b94d6f3",
+ "tests": [
+  "pos-access"
+ ],
+ "suite": "http",
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "ce-email",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "const customerFields = ['email', ",
+   "replace": "const customerFields = ["
+  },
+  {
+   "name": "ce-company",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'phone', 'company_name']",
+   "replace": "'phone']"
+  },
+  {
+   "name": "ce-metadata",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'phone', 'company_name']",
+   "replace": "'phone', 'company_name', 'metadata']"
+  },
+  {
+   "name": "ce-extra",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'phone', 'company_name']",
+   "replace": "'phone', 'company_name', 'additional_data']"
+  },
+  {
+   "name": "ce-addrmeta",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'province', 'postal_code', 'phone']",
+   "replace": "'province', 'postal_code', 'phone', 'metadata']"
+  },
+  {
+   "name": "ce-addrowner",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'province', 'postal_code', 'phone']",
+   "replace": "'province', 'postal_code', 'phone', 'customer_id']"
+  },
+  {
+   "name": "ce-addrbilling",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "'is_default_billing', ",
+   "replace": ""
+  },
+  {
+   "name": "ce-addrroute",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  addressRoute('/admin/customers/:id/addresses', 'create'),\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-addridroute",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  addressRoute('/admin/customers/:id/addresses/:address_id', 'update'),\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-posts",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  otherCustomerWrites(/^\\/admin\\/customers\\/[^/]+\\/(?!addresses(\\/[^/]+)?\\/?$)./i, 'POST'),\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-postcase",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "(?!addresses(\\/[^/]+)?\\/?$)./i, 'POST')",
+   "replace": "(?!addresses(\\/[^/]+)?\\/?$)./, 'POST')"
+  },
+  {
+   "name": "ce-deletes",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  otherCustomerWrites(/^\\/admin\\/customers\\/[^/]+\\/(?!addresses\\/[^/]+\\/?$)./i, 'DELETE'),\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-putpatch",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "  otherCustomerWrites(/^\\/admin\\/customers\\/[^/]+(\\/|$)/i, 'PUT', 'PATCH'),\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-put",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "(\\/|$)/i, 'PUT', 'PATCH')",
+   "replace": "(\\/|$)/i, 'PATCH')"
+  },
+  {
+   "name": "ce-otherrole",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "[limitPosRoleBody(customerUpdate)]",
+   "replace": "[limitPosRoleBody({ resource: 'customer', operation: 'create' })]"
+  },
+  {
+   "name": "ce-role",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "  'customer:update',\n",
+   "replace": ""
+  },
+  {
+   "name": "ce-roleaddr",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "  'customer_address:create',\n",
+   "replace": ""
+  }
+ ]
+}
