@@ -77,7 +77,7 @@ it('holds a pending email while the store is offline and sends it once when the 
   expect(emailReceipt).not.toHaveBeenCalled();
   expect(screen.getByTestId(id('pending', pending))).toBeTruthy();
   await act(async () => { publishCatalogue({ ...snapshot, pullState: 'synced' }); });
-  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ baseUrl: session.baseUrl }), 'server-17', pending.email);
+  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ baseUrl: session.baseUrl }), 'server-17', pending.email, { clientEmailId: undefined });
   expect(screen.queryByTestId('db-queued-emails')).toBeNull();
 });
 
@@ -101,7 +101,15 @@ it('sends a failed row again using its server order id', async () => {
   expect(screen.getByTestId(id('pending', failed)).textContent).toBe('waiting');
   await act(async () => {});
   expect(findOne).toHaveBeenCalledWith(failed.saleId);
-  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ baseUrl: session.baseUrl }), 'server-17', failed.email);
+  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ baseUrl: session.baseUrl }), 'server-17', failed.email, { clientEmailId: undefined });
+});
+
+it('sends a failed row again with the id it was first sent with', async () => {
+  online.mockReturnValue(true);
+  mount({ ...failed, orderId: 'server-17', clientEmailId: 'press-1' });
+  fireEvent.click(screen.getByTestId(id('retry', failed)));
+  await act(async () => {});
+  expect(emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'server-17', failed.email, { clientEmailId: 'press-1' });
 });
 
 it('keeps the removal toast visible after the last row is gone', () => {

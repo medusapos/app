@@ -43,6 +43,22 @@ it('refuses a non-boolean saveToBilling after the email error', () => {
   })
 })
 
+it('takes a clientEmailId of 1 to 64 characters and refuses anything else', () => {
+  for (const clientEmailId of ['a', 'a'.repeat(64)]) {
+    expect(parseReceiptEmailBody({ email: 'buyer@example.com', clientEmailId })).toEqual({
+      ok: true, value: { email: 'buyer@example.com', saveToBilling: false, clientEmailId } })
+  }
+  for (const clientEmailId of ['', 'a'.repeat(65), 7, null]) {
+    expect(parseReceiptEmailBody({ email: 'buyer@example.com', clientEmailId })).toEqual({
+      ok: false, message: 'clientEmailId: expected a string of 1 to 64 characters' })
+  }
+})
+
+it('puts the key on the notification only when there is one', () => {
+  expect(buildReceiptNotification(order, 'buyer@example.com')).not.toHaveProperty('idempotency_key')
+  expect(buildReceiptNotification(order, 'buyer@example.com', [], 'key-1')).toHaveProperty('idempotency_key', 'key-1')
+})
+
 it.each([
   [{ metadata: { tally_client_id: 'c' } }, true],
   [{ metadata: { tally_client_id: 'c' }, is_draft_order: true }, false],

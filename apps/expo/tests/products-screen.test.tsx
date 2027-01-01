@@ -490,7 +490,7 @@ describe('ProductsScreen catalogue', () => {
       const outbox = useOutboxContext();
       vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [...outbox.recent, other] });
       await act(async () => { enqueueReceiptEmail(localStorage, 'https://store.test', other.id, 'other@example.com', Date.now()); });
-      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com');
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com', { clientEmailId: expect.any(String) });
       expect(screen.queryByTestId('email-sent-toast')).toBeNull();
       expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
       expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
@@ -509,7 +509,7 @@ describe('ProductsScreen catalogue', () => {
         online.mockRestore();
       }
       await act(async () => { window.dispatchEvent(new Event('online')); });
-      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_current', 'buyer@example.com');
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_current', 'buyer@example.com', { clientEmailId: expect.any(String) });
       expect(screen.getByTestId('receipt-email-sent').textContent).toBe('Receipt sent to buyer@example.com.');
       expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
       expect(screen.queryByTestId('email-sent-toast')).toBeNull();
