@@ -1,0 +1,35 @@
+{
+  "kind": "plugin",
+  "sha": "3ca9eec18f07c0811686f43e4216a1ad0075712a",
+  "suite": "unit",
+  "tests": [
+    "split.unit"
+  ],
+  "perJob": 4,
+  "mutations": [
+    {
+      "name": "ud-all",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+      "find": "undone.includes(payment.id)))",
+      "replace": "undone.includes(payment.id) && Math.random() < 0))"
+    },
+    {
+      "name": "ud-failed",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+      "find": "row.medusa_refunds.filter(part => part.failedAt).map",
+      "replace": "row.medusa_refunds.map"
+    },
+    {
+      "name": "ud-tender",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+      "find": "payment.terminalClientPaymentId === entry.paymentId && undone",
+      "replace": "undone"
+    },
+    {
+      "name": "ud-payment",
+      "file": "packages/medusa-plugin/src/workflows/tally-order-refund/split.ts",
+      "find": "payment.terminalClientPaymentId === entry.paymentId && undone.includes(payment.id)",
+      "replace": "payment.terminalClientPaymentId === entry.paymentId && undone.length > 0"
+    }
+  ]
+}
