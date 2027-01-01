@@ -120,7 +120,9 @@ creates its `locking` table.
       its menu. The older version doesn't limit them, so these roles could then
       change everything Medusa allows with them.
 
-      Keep the names of the two roles. The plugin knows them by these names.
+      The script marks the two roles, so you may rename them afterwards. A
+      role built on a POS role has the same limits, whatever else it is
+      given; give the login a second role instead.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to

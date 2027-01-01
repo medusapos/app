@@ -1,6 +1,6 @@
 import type { ExecArgs, Logger } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
-import { POS_ROLE_NAMES } from '../policies/tally-pos'
+import { POS_ROLE_MARK, POS_ROLE_NAMES } from '../policies/tally-pos'
 
 // App and TallyUI connector: /admin/products, /admin/product-variants, /admin/product-types, /admin/inventory-items,
 // /admin/stores, /admin/sales-channels/:id with stock locations, /admin/regions,
@@ -55,18 +55,22 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
   }
   try {
     const rbac = container.resolve(Modules.RBAC)
-    for (const { name, description, keys } of [
-      { name: POS_ROLE_NAMES.cashier, description: 'Use the POS and access its catalogue and customers', keys: POS_CASHIER_POLICIES },
-      { name: POS_ROLE_NAMES.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit products', keys: POS_MANAGER_POLICIES },
+    for (const { name, mark, description, keys } of [
+      { name: POS_ROLE_NAMES.cashier, mark: POS_ROLE_MARK.cashier, description: 'Use the POS and access its catalogue and customers', keys: POS_CASHIER_POLICIES },
+      { name: POS_ROLE_NAMES.manager, mark: POS_ROLE_MARK.manager, description: 'Use the POS, approve register close variances, approve clearing a device and edit products', keys: POS_MANAGER_POLICIES },
     ]) {
-      const [existing] = await rbac.listRbacRoles({ name })
-      const role = existing ?? (await rbac.createRbacRoles([{ name, description }]))[0]
+      const [named] = await rbac.listRbacRoles({ name })
+      const existing = named ?? (await rbac.listRbacRoles({}, { order: { created_at: 'ASC' } }))
+        .find(role => role.metadata?.[POS_ROLE_MARK.key] === mark)
+      const metadata = { ...existing?.metadata, [POS_ROLE_MARK.key]: mark }
+      const role = existing ?? (await rbac.createRbacRoles([{ name, description, metadata }]))[0]
+      if (existing && existing.metadata?.[POS_ROLE_MARK.key] !== mark) await rbac.updateRbacRoles({ id: existing.id, metadata })
       const state = existing ? 'existing' : 'created'
       const policies = await rbac.listRbacPolicies({ key: keys })
       const found = new Set(policies.map(policy => policy.key))
       const missing = keys.filter(key => !found.has(key))
       if (missing.length) {
-        logger.error(`tally_pos roles: ${name} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
+        logger.error(`tally_pos roles: ${role.name} ${state}, 0 policies added; missing policies: ${missing.join(', ')}`)
         process.exitCode = 1
         continue
       }
@@ -76,7 +80,7 @@ export default async function tallyPosRoles({ container }: ExecArgs) {
       if (additions.length) {
         await rbac.createRbacRolePolicies(additions.map(policy => ({ role_id: role.id, policy_id: policy.id })))
       }
-      logger.info(`tally_pos roles: ${name} ${state}, ${additions.length} policies added`)
+      logger.info(`tally_pos roles: ${role.name} ${state}, ${additions.length} policies added`)
     }
   } catch (error) {
     logger.error(`tally_pos roles: failed: ${error}`)
