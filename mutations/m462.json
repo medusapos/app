@@ -1,0 +1,108 @@
+{
+  "kind": "plugin",
+  "sha": "051de7c25e781115b0857e4fb40918696ffbd11d",
+  "tests": [
+    "pos-role-mark",
+    "pos-access"
+  ],
+  "suite": "http",
+  "perJob": 4,
+  "mutations": [
+    {
+      "name": "pm-nomark",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "mark === POS_ROLE_MARK.cashier || mark === POS_ROLE_MARK.manager || posRoleNames",
+      "replace": "posRoleNames"
+    },
+    {
+      "name": "pm-nocashier",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "mark === POS_ROLE_MARK.cashier || mark",
+      "replace": "mark"
+    },
+    {
+      "name": "pm-nomanager",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": " || mark === POS_ROLE_MARK.manager",
+      "replace": ""
+    },
+    {
+      "name": "pm-anymark",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "mark === POS_ROLE_MARK.cashier || mark === POS_ROLE_MARK.manager",
+      "replace": "Boolean(mark)"
+    },
+    {
+      "name": "pm-noname",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": " || posRoleNames.includes(role.name)",
+      "replace": ""
+    },
+    {
+      "name": "pm-noparents",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "const parents = ids.length ?",
+      "replace": "const parents = ids.length < 0 ?"
+    },
+    {
+      "name": "pm-count",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "if (!count || otherRoles",
+      "replace": "if (otherRoles"
+    },
+    {
+      "name": "pm-missing",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "const { otherRoles } = await classifyRoles(req, roles)\n    if (otherRoles.length === roles.length)",
+      "replace": "const { otherRoles, count } = await classifyRoles(req, roles)\n    if (otherRoles.length === count)"
+    },
+    {
+      "name": "pm-everyparent",
+      "file": "packages/medusa-plugin/src/policies/pos-role-permission.ts",
+      "find": "!role.parents.some(id => posParents.has(id))",
+      "replace": "!(role.parents.length && role.parents.every(id => posParents.has(id)))"
+    },
+    {
+      "name": "ps-nofind",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "role.metadata?.[POS_ROLE_MARK.key] === mark)",
+      "replace": "role.metadata?.[POS_ROLE_MARK.key] === mark && Math.random() < 0)"
+    },
+    {
+      "name": "ps-oldest",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "created_at: 'ASC'",
+      "replace": "created_at: 'DESC'"
+    },
+    {
+      "name": "ps-overwrite",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "{ ...existing?.metadata, [POS_ROLE_MARK.key]: mark }",
+      "replace": "{ [POS_ROLE_MARK.key]: mark }"
+    },
+    {
+      "name": "ps-markfirst",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "const existing = named ?? ",
+      "replace": "const existing = "
+    },
+    {
+      "name": "ps-nowrite",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "if (existing && existing.metadata",
+      "replace": "if (Math.random() < 0 && existing && existing.metadata"
+    },
+    {
+      "name": "ps-nocreate",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "[{ name, description, metadata }]",
+      "replace": "[{ name, description }]"
+    },
+    {
+      "name": "ps-samemark",
+      "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+      "find": "name: POS_ROLE_NAMES.manager, mark: POS_ROLE_MARK.manager",
+      "replace": "name: POS_ROLE_NAMES.manager, mark: POS_ROLE_MARK.cashier"
+    }
+  ]
+}

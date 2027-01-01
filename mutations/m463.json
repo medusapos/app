@@ -1,0 +1,29 @@
+{
+ "kind": "plugin",
+ "sha": "fb10df0d75ec8f0b3a743839e15f81cc89c2192d",
+ "tests": [
+  "extra-after-undone"
+ ],
+ "suite": "unit",
+ "perJob": 6,
+ "mutations": [
+  {
+   "name": "ew-463-1",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "limitMinor === 0 ?",
+   "replace": "limitMinor !== 0 ?"
+  },
+  {
+   "name": "ew-463-2",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "limitMinor === 0 ?",
+   "replace": "limitMinor < 0 ?"
+  },
+  {
+   "name": "ew-463-3",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "minorToMajor(limitMinor, decimals)",
+   "replace": "minorToMajor(limitMinor + 1, decimals)"
+  }
+ ]
+}

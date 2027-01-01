@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "fb10df0d75ec8f0b3a743839e15f81cc89c2192d",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "suite": "http",
+ "perJob": 2,
+ "mutations": [
+  {
+   "name": "ew-464-1",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(unrepaid, repaid, unpaidMinor)",
+   "replace": "MathBN.sub(unrepaid, unpaidMinor)"
+  },
+  {
+   "name": "ew-464-2",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.max(0, leftMinor, MathBN.sub(unrepaid, repaid, unpaidMinor))",
+   "replace": "MathBN.max(0, MathBN.sub(unrepaid, repaid, unpaidMinor))"
+  }
+ ]
+}
