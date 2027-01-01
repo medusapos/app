@@ -10,6 +10,7 @@ export const RECOUNT_REASON_MAX = 500
 
 export type RecountBody = {
   correctionId: string; counted: Record<string, number>; reason: string
+  afterRecount?: number
   approval?: { username: string; password: string }
 }
 type Tenders = Record<string, number>
@@ -30,7 +31,7 @@ export function recountVariance(counted: Tenders, closure: { expected?: Tenders 
 /** Error messages name fields, never values: the body carries an approver's password. */
 export function parseRecountBody(body: unknown, basisTenders: string[]):
   { ok: true; body: RecountBody } | { ok: false; message: string } {
-  const { correctionId, counted, reason, approval } = (isPlain(body) ? body : {}) as Record<string, unknown>
+  const { correctionId, counted, reason, approval, afterRecount } = (isPlain(body) ? body : {}) as Record<string, unknown>
   const errors: string[] = []
   const check = (valid: boolean, field: string, what: string) => {
     if (!valid) errors.push(`${field}: expected ${what}`)
@@ -48,6 +49,8 @@ export function parseRecountBody(body: unknown, basisTenders: string[]):
   const trimmed = typeof reason === 'string' ? reason.trim() : ''
   check(trimmed.length > 0 && trimmed.length <= RECOUNT_REASON_MAX, 'reason',
     `a non-empty string of at most ${RECOUNT_REASON_MAX} characters`)
+  if (afterRecount !== undefined) check(Number.isSafeInteger(afterRecount) && (afterRecount as number) >= 0,
+    'afterRecount', 'a safe integer >= 0')
   if (approval !== undefined) {
     const { username, password } = (isPlain(approval) ? approval : {}) as Record<string, unknown>
     check(typeof username === 'string' && username.length > 0, 'approval.username', 'a non-empty string')
@@ -55,6 +58,7 @@ export function parseRecountBody(body: unknown, basisTenders: string[]):
   }
   if (errors.length) return { ok: false, message: errors.join('; ') }
   return { ok: true, body: { correctionId: correctionId as string, counted: { ...(counted as Tenders) }, reason: trimmed,
+    ...(afterRecount === undefined ? {} : { afterRecount: afterRecount as number }),
     ...(approval === undefined ? {} : { approval: approval as RecountBody['approval'] }) } }
 }
 
