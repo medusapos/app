@@ -68,6 +68,28 @@ describe('readPluginContract', () => {
 });
 
 describe('readPluginContractVersion', () => {
+  it.each(['never ends', 'fails later'])('returns null after five seconds in all when the answer %s', async (when) => {
+    vi.useFakeTimers();
+    try {
+      let fail!: (error: Error) => void;
+      const body = new Promise<never>((_, reject) => { fail = reject; });
+      const response = new Response();
+      response.json = () => body;
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise((resolve) => setTimeout(() => resolve(response), 1000)));
+      const answer = vi.fn();
+      void readPluginContractVersion(session, fetchImpl).then(answer);
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(answer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toHaveBeenCalledExactlyOnceWith(null);
+      if (when === 'fails later') {
+        fail(new Error('offline'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(answer).toHaveBeenCalledOnce();
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([
     ['a current plugin', () => fetchReturning(json({ contracts: {}, pluginContract: 2 })), 2],
     ['a plugin before pluginContract', () => fetchReturning(json({ contracts: {} })), 0],
