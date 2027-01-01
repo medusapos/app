@@ -1103,8 +1103,42 @@ describe('a product added to a till sale in Medusa Admin (#2227)', () => {
 
   describe('something added is not paid (#2252)', () => {
     const notPaid = refused("Something added to this order in Medusa Admin isn't paid yet. Settle that in Medusa Admin first, then refund here.", { reason: 'added_not_paid' })
-    const product = { ...sale, lines: [sold, unmarked], addedUnpaid: { product: true, shipping: false } }
-    const shipping = { ...sale, lines: [sold], shippingAddedLater: true, addedUnpaid: { product: false, shipping: true } }
+    const product = { ...sale, lines: [sold, unmarked], addedUnpaid: { product: true, shipping: false, raised: false } }
+    const shipping = { ...sale, lines: [sold], shippingAddedLater: true, addedUnpaid: { product: false, shipping: true, raised: false } }
+    const raised = { ...sale, lines: [sold], addedUnpaid: { product: false, shipping: false, raised: true } }
+    const four = { ...sold, quantity: 4, netMinor: 3361, taxMinor: 639, grossMajor: '40' }
+
+    it('Q18: an unpaid increase stops a refund that would pay for goods', () => {
+      expect(price(raised, [take('sold')], 1000)).toEqual(notPaid)
+    })
+
+    it('Q19: an unpaid increase alone keeps the advice to have an admin check the order', () => {
+      expect(price({ ...raised, lines: [four] }, [take('sold')], 1000)).toEqual(drift)
+    })
+
+    it('Q20: with an unpaid product as well the till asks for payment first', () => {
+      const order = { ...raised, lines: [four, unmarked], addedUnpaid: { ...raised.addedUnpaid, product: true } }
+      expect(price(order, [take('sold')], 1000)).toEqual(notPaid)
+    })
+
+    it('Q21: an unpaid increase still allows shipping or an extra amount alone', () => {
+      for (const part of [{ shippingMinor: 100 }, { adjustmentMinor: 100 }]) {
+        const order = { ...raised, shippingMinor: 100, request: request({ ...part, totalMinor: 100 }) }
+        expect(priceRefund(order)).toEqual({ ok: true, lines: [], totalMinor: 100 })
+        expect(priceRefund(order)).toEqual(priceRefund({ ...order, addedUnpaid: undefined }))
+      }
+    })
+
+    it('Q22: an unpaid increase still allows goods back for zero', () => {
+      const free = { ...unmarked, netMinor: 0, taxMinor: 0, grossMajor: '0' }
+      const order = { ...raised, lines: [sold, free] }
+      expect(price(order, [take('added')], 0)).toEqual(priced(take('added'), 0, 0))
+      expect(price(order, [take('added')], 0)).toEqual(price({ ...order, addedUnpaid: undefined }, [take('added')], 0))
+    })
+
+    it('Q23: the till still says when too many units were requested', () => {
+      expect(price(raised, [take('sold', 4)], 4000)).toMatchObject({ ok: false, error: { code: 'quantity_exceeds' } })
+    })
 
     it('U16: an added product stops the refund, also after a return outside the till', () => {
       for (const lines of [[sold, unmarked], [returned, unmarked]]) {

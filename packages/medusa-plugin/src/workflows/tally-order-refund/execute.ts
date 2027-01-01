@@ -80,7 +80,7 @@ export interface RefundOrder {
   cardPaymentsFailed: boolean
   shippingAddedLater: boolean
   /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
-  addedUnpaid?: { product: boolean; shipping: boolean }
+  addedUnpaid?: { product: boolean; shipping: boolean; raised: boolean }
   /** What the customer owes, what remains unpaid on additions, and refunds of the sale's payments. */
   addedLaterBalance?: { owedMinor: BigNumberInput; unpaidMinor: BigNumberInput
     adminRepaid: { id: string; amountMinor: BigNumberInput; created_at: Date | string }[] }
@@ -146,19 +146,21 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const soldMethods = methods.filter(method => soldWithOrder({ id: method.id, createdAt: method.created_at as Date | string },
     versions.find(row => row.shipping_method_id === method.id), { atTill: !!tillId, payment }))
   // A product's lowest version is the one that added it too. The goods of an exchange or a claim, also a cancelled one, are never marked.
-  const later: string[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
+  const firstItems: { item_id: string; version: number; quantity: string }[] = tillId ? await knex('order_item').where({ order_id: order.id }).whereNull('deleted_at')
     .whereNotExists(knex('order_exchange').where({ order_id: order.id })).whereNotExists(knex('order_claim').where({ order_id: order.id }))
-    .groupBy('item_id').havingRaw('min(version) > 1').pluck('item_id') : []
+    .distinctOn('item_id').orderBy('item_id').orderBy('version').select('item_id', 'version', 'quantity') : []
+  const later = firstItems.filter(row => row.version > 1).map(row => row.item_id)
+  const raised = firstItems.some(row => row.version === 1 && order.items?.some(item => item?.id === row.item_id && MathBN.gt(item.quantity, row.quantity)))
   const addedMethods = versions.filter(row => row.first > 1 && !row.ofReturn && !row.swapped)
   const shippingLater = !!tillId && addedMethods.length > 0
-  const owedMinor = later.length || shippingLater ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
+  const owedMinor = later.length || shippingLater || raised ? MathBN.mult(await orderPendingDifference(knex, order.id) ?? 0, 10 ** decimals) : 0
   // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
   // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
   const addedLater = MathBN.gte(owedMinor, 0.5) ? [] : later
   // The sale's own card money that was never captured is owed for the sale, not for what was added.
   const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
     - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
-  const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater } : undefined
+  const addedUnpaid = MathBN.gte(MathBN.sub(owedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
   let addedLaterBalance: RefundOrder['addedLaterBalance']
   if (later.length || shippingLater) {
     const saleIds = new Set(salePayments.map(part => part.id))
