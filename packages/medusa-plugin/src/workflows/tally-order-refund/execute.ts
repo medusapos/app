@@ -33,6 +33,7 @@ import { possibleRepayment } from './money-not-sent'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 import { paymentsOfSale, soldWithOrder } from './sold-with'
+import { roundingOnly, roundingRows } from './rounding-only'
 
 type Raw = { value: string }
 export type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
@@ -161,13 +162,28 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   // A credit of at most 0.01 in the order's currency isn't something the customer still has to pay.
   const adjustedMinor = MathBN.gte(owedMinor, 0.5)
     ? MathBN.sub(owedMinor, smallCreditMinor(await orderCredit(knex, order.id), decimals)) : owedMinor
-  // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
-  // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
-  const addedLater = MathBN.gte(adjustedMinor, 0.5) ? [] : later
   // The sale's own card money that was never captured is owed for the sale, not for what was added.
   const uncapturedMinor = rows.reduce((sum, row) => sum + Math.max(0, Number(tenders.find(tender => (tender.clientPaymentId ?? tender.id) === row.client_payment_id)?.amountMinor ?? 0)
     - (payments.find(part => part.terminalClientPaymentId === row.client_payment_id)?.capturedMinor ?? 0)), 0)
-  const addedUnpaid = MathBN.gte(MathBN.sub(adjustedMinor, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
+  // A refund can't settle more than what's open. Limit the rounding allowance to less than 1.5 minor units.
+  const figure = MathBN.gte(adjustedMinor, 0.5) && MathBN.lt(adjustedMinor, 1.5) ? roundingOnly({
+    ...await roundingRows(knex, order.id, container.hasRegistration(TALLY_TERMINAL_MODULE)),
+    decimals, tillId, firstItems, lines, cashRoundings, uncapturedMinor, salePayments,
+    items: (order.items ?? []).flatMap(item => item ? [{ id: item.id, price: (item.raw_unit_price as unknown as Raw)?.value,
+      requested: Number(item.detail?.return_requested_quantity ?? 0), discount: !!item.adjustments?.length,
+      fee: item.metadata?.tally_fee_uuid ? (item.raw_total as unknown as Raw).value : undefined }] : []),
+    shipping: versions.map(row => ({ ...row, total: (methods.find(method => method.id === row.shipping_method_id)!.raw_total as unknown as Raw).value })),
+    payments: (order.payment_collections ?? []).flatMap(collection => collection?.payments ?? []).flatMap(part => part ? [{
+      id: part.id, amount: (part.raw_amount as unknown as Raw).value,
+      captures: (part.captures ?? []).map(entry => (entry!.raw_amount as unknown as Raw).value),
+      refunds: (part.refunds ?? []).map(entry => (entry!.raw_amount as unknown as Raw).value),
+    }] : []),
+  }) : null
+  const balance = figure ?? adjustedMinor
+  // While the customer still owes at least half a minor unit on the order, a refund would settle that debt too, so no line is marked.
+  // Less than that is no debt: a fully paid order can keep a remainder far below a cent.
+  const addedLater = MathBN.gte(balance, 0.5) ? [] : later
+  const addedUnpaid = MathBN.gte(MathBN.sub(balance, uncapturedMinor), 0.5) ? { product: later.length > 0, shipping: shippingLater, raised } : undefined
   let addedLaterBalance: RefundOrder['addedLaterBalance']
   if (later.length || shippingLater) {
     const saleIds = new Set(salePayments.map(part => part.id))
