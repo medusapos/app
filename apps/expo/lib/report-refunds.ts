@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { RxCollection } from 'rxdb';
-import type { StoreOrder, SyncContext } from '@tallyui/core';
+import { CustomerServiceError, type StoreOrder, type SyncContext } from '@tallyui/core';
 import { readFresh, salesRangeQuery, useStoreOrdersInRange, type PosOrder, type StoreOrdersRangeQuery } from '@tallyui/pos';
 import { changedOrders } from './changed-orders';
 import { readFetch } from './limited-fetch';
@@ -14,8 +14,9 @@ import type { Session } from './session';
 export const REPORT_REFRESH_MS = 60_000;
 
 /** Reports' read of the store's refunds: `off` when the store records none, so the Refunds card is left out. */
+// `unreadable`: how many distinct orders the store answered by id but that can't be read, so their refunds are missing.
 export type ReportRefundsRead = { state: 'off' } | { state: 'reading' } | { state: 'failed' }
-  | { state: 'ready'; refunds: StoreRefunds; olderSales: readonly PosOrder[] };
+  | { state: 'ready'; refunds: StoreRefunds; olderSales: readonly PosOrder[]; unreadable: number };
 /** The same read's web orders for Where sold (ar2): `null` until the range read is complete, or when it can't be. */
 export type ReportStoreRead = ReportRefundsRead & { webOrders: readonly StoreOrder[] | null };
 
@@ -105,7 +106,26 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   return { ...shown, retry };
 }
 
-type OlderRead = { orders: StoreOrder[]; sales: PosOrder[] };
+type ByIdRead = { orders: StoreOrder[]; skipped: string[] };
+// The connector's error for an order the store answered but that it can't map; a failed answer carries its status.
+const isUnreadable = (error: unknown) => error instanceof CustomerServiceError && error.code === 'server' && error.status === undefined;
+/** The store's orders by id. One that can't be read fails the connector's whole call: then each is asked on its own, and those are `skipped`. */
+async function readByIds(connector: ReturnType<typeof createPosConnector>, context: SyncContext, ids: string[]): Promise<ByIdRead> {
+  const read = (asked: string[]) => connector.getOrders!(context, asked).catch((error: unknown) => {
+    if (isUnreadable(error)) return null;
+    throw error;
+  });
+  const all = await read(ids);
+  if (all) return { orders: all, skipped: [] };
+  const found: ByIdRead = { orders: [], skipped: [] };
+  for (const id of ids) {
+    const own = await read([id]);
+    if (own) found.orders.push(...own); else found.skipped.push(id);
+  }
+  return found;
+}
+
+type OlderRead = ByIdRead & { sales: PosOrder[] };
 /** The till's sales with refunds among `inRange` and the orders from before `after` changed since, these read by id for their refunds' dates. */
 async function readOlder(connector: ReturnType<typeof createPosConnector>, context: SyncContext, till: RxCollection<PosOrder>, after: string,
   inRange: readonly StoreOrder[]): Promise<OlderRead> {
@@ -118,9 +138,9 @@ async function readOlder(connector: ReturnType<typeof createPosConnector>, conte
   const byStoreId = others.length ? await readFresh(till, { selector: { storeOrderId: { $in: others } } }) : [];
   const storeIds = new Set(byStoreId.map((sale) => sale.storeOrderId));
   const asked = hits.filter((order) => (order.clientOrderId && ids.has(order.clientOrderId)) || storeIds.has(order.id)).map((order) => order.id);
-  const orders = asked.length ? await connector.getOrders?.(context, asked) : [];
-  if (!orders || asked.some((id) => !orders.some((order) => order.id === id))) throw new Error('A refunded order could not be read');
-  return { orders, sales: [...byId, ...byStoreId] };
+  const { orders, skipped } = asked.length ? await readByIds(connector, context, asked) : { orders: [], skipped: [] };
+  if (asked.some((id) => !skipped.includes(id) && !orders.some((order) => order.id === id))) throw new Error('A refunded order could not be read');
+  return { orders, skipped, sales: [...byId, ...byStoreId] };
 }
 
 // One read of the store: the whole range, then by id the sales' store orders it missed, and from contract 23 the older
@@ -131,15 +151,12 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
   const read = useStoreOrdersInRange(connector, context, query);
   const rangeDone = !read.error && !(read.unreadable > 0) && read.complete;
   const missingKey = storeOrderIdsUnread(sales, read.orders).join('\n');
-  const [byId, setById] = useState<{ context: SyncContext; key: string; orders: StoreOrder[] | null } | null>(null);
+  const [byId, setById] = useState<{ context: SyncContext; key: string; found: ByIdRead | null } | null>(null);
   useEffect(() => {
     if (!rangeDone || !context || missingKey === '' || !connector.getOrders) return;
     const controller = new AbortController();
-    connector.getOrders({ ...context, signal: controller.signal }, missingKey.split('\n')).then((orders) => {
-      if (!controller.signal.aborted) setById({ context, key: missingKey, orders });
-    }, () => {
-      if (!controller.signal.aborted) setById({ context, key: missingKey, orders: null });
-    });
+    const settle = (found: ByIdRead | null) => { if (!controller.signal.aborted) setById({ context, key: missingKey, found }); };
+    readByIds(connector, { ...context, signal: controller.signal }, missingKey.split('\n')).then(settle, () => settle(null));
     // A new context or set of ids aborts this read, and its late answer is dropped.
     return () => controller.abort();
   }, [connector, rangeDone, context, missingKey]);
@@ -157,7 +174,7 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
   const olderSales = useMemo(() => countedSales(older?.found?.sales ?? []).filter((sale) => from !== null && sale.createdAt < from), [older, from]);
   const refunds = useMemo(() => {
     // An order can come from more than one part; it counts once.
-    const store = new Map([...read.orders, ...(current?.orders ?? []), ...(older?.found?.orders ?? [])].map((order) => [order.id, order]));
+    const store = new Map([...read.orders, ...(current?.found?.orders ?? []), ...(older?.found?.orders ?? [])].map((order) => [order.id, order]));
     return storeRefundsByLocalOrder([...olderSales, ...sales], [...store.values()], byRefundDay);
   }, [sales, read.orders, current, older, olderSales, byRefundDay]);
   const webOrders = useMemo(() => rangeDone ? webStoreOrders(sales, read.orders) : null, [rangeDone, sales, read.orders]);
@@ -169,8 +186,9 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
     if (!read.complete) return { state: 'reading' };
     const missing = missingKey !== '';
     // the missed store orders or the older sales' refunds can't be read: the total would be short
-    if ((missing && (!connector.getOrders || current?.orders === null)) || (byRefundDay && older?.found === null)) return { state: 'failed' };
+    if ((missing && (!connector.getOrders || current?.found === null)) || (byRefundDay && older?.found === null)) return { state: 'failed' };
     if ((missing && !current) || (byRefundDay && !older)) return { state: 'reading' };
-    return { state: 'ready', refunds, olderSales };
+    const unreadable = new Set([...(current?.found?.skipped ?? []), ...(older?.found?.skipped ?? [])]).size;
+    return { state: 'ready', refunds, olderSales, unreadable };
   }
 }

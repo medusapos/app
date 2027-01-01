@@ -27,6 +27,8 @@ export type ReportPanel = {
   filter?: string;
   /** What the sheet says when the panel has no rows; the sheet's own "None in this period" when absent. */
   empty?: string;
+  /** Said with the rows or without them: what the report lacks. */
+  note?: string;
   /** The panel as TallyUI's report table, with v2's totals row: what Print report prints. */
   table: ReportTable;
   range: { from: string; to: string };
@@ -39,6 +41,8 @@ const UNKNOWN = '—';
 // What an empty Refunds panel says while the store's refunds are unread, so it never reads as "none in this period".
 export const REFUNDS_PANEL_FAILED = "Refunds couldn't be read from the store.";
 export const REFUNDS_PANEL_READING = 'Refunds are still being read from the store.';
+/** How every note on left-out orders starts: under the cards, in the sheet and in print. */
+export const unreadableOrders = (count: number) => `${count} ${count === 1 ? 'order' : 'orders'} couldn't be read from the store`;
 
 const left = (label: string): ReportColumn => ({ label, align: 'left' });
 const right = (label: string): ReportColumn => ({ label, align: 'right' });
@@ -67,6 +71,8 @@ export function reportPanel(card: PanelCardId, input: {
   ctx: Pick<ClosureContext, 'formatMoney' | 'exponent' | 'locale'>; today: string;
   /** The store's refunds failed or are still being read, so an empty Refunds panel must not claim there were none. */
   refundsState?: 'failed' | 'reading';
+  /** The orders left out of the store's refunds because they can't be read: the Refunds panel says so. */
+  refundsUnreadable?: number;
 }): ReportPanel {
   const { figures, orders, ctx } = input;
   const { totals, range } = figures;
@@ -173,6 +179,7 @@ export function reportPanel(card: PanelCardId, input: {
         [orderReference(order), at ? time(new Date(at)) : UNKNOWN, reason ?? UNKNOWN, m(amountMinor)]);
       const refunds = panel('Refunds', 'refunds', [left('Order'), left('Time'), left('Reason'), right('Amount')], rows,
         rows.length > 0 ? ['Refunded', '', '', m(figures.refunds.amountMinor)] : undefined, Math.max(0, rows.length - ORDERS_LISTED));
+      if (input.refundsUnreadable) refunds.note = `${unreadableOrders(input.refundsUnreadable)}, so refunds may be missing here.`;
       if (refunds.rows.length > 0 || !input.refundsState) return refunds;
       return { ...refunds, empty: input.refundsState === 'failed' ? REFUNDS_PANEL_FAILED : REFUNDS_PANEL_READING };
     }
@@ -193,6 +200,7 @@ export function reportPanelCsv(panel: ReportPanel): string {
     table.types[i] === 'number' && !PERCENT_KEYS.has(table.keys[i]) && typeof raws[i] === 'number' ? String(raws[i]) : cell);
   const cells = [table.head, ...rows.map((row) => plain(row.cells, row.raw))];
   if (table.total.some((cell) => cell !== '')) cells.push(plain(table.total, table.totalRaw));
+  if (panel.note) cells.push([panel.note]);
   return csvFromCells(cells);
 }
 
@@ -208,8 +216,8 @@ export function reportPanelHtml(panel: ReportPanel, input: { ctx: ClosureContext
     title: panel.title, label: covers, storeId: '', registerId: '', registerName: '', from: panel.range.from, to: panel.range.to,
     generatedAt: ctx.printedAt }, ctx);
   if (panel.filter !== undefined) doc.report.subtitle = `Category: ${panel.filter}`;
-  // An empty panel's note prints where v2 prints a partial report's reason.
-  if (panel.table.rows.length === 0 && panel.empty) Object.assign(doc.report, { is_partial: true, partial_reason: panel.empty });
+  // A panel's note, and what an empty one says, print where v2 prints a partial report's reason.
+  if (panel.note || (panel.table.rows.length === 0 && panel.empty)) Object.assign(doc.report, { is_partial: true, partial_reason: panel.note ?? panel.empty });
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(panel.title)}</title></head><body>${
     renderLogiclessTemplate(DEFAULT_REPORT_TEMPLATE, doc)}</body></html>`;
 }
