@@ -171,6 +171,27 @@ describe("TU's server driver over the client", () => {
 });
 
 describe('fetchTerminalReaders', () => {
+  it.each([
+    ['never answers', () => new Promise<Response>(() => {})],
+    ['never finishes the answer', async (_input: RequestInfo | URL, init?: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"readers":['));
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }))],
+  ] as const)('returns null after 30 seconds when the store %s', async (_what, fetchImpl) => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', fetchImpl);
+      const answer = vi.fn();
+      void fetchTerminalReaders(session).then(answer);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(answer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toHaveBeenCalledExactlyOnceWith(null);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
   it("reads the store's readers, dropping one with no string id", async () => {
     const { calls, fetchImpl } = fakeStore(() => json({
       readers: [{ id: 'tmr_1', label: 'Front', status: 'online', default: true }, { label: 'No id', status: 'online' },

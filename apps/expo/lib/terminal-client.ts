@@ -1,6 +1,7 @@
 import {
   PROTOCOL_HEADER, PROTOCOL_VERSION, type ServerTerminalAnswer, type ServerTerminalClient,
 } from '@tallyui/core';
+import { readFetch } from './limited-fetch';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
 
@@ -57,7 +58,7 @@ export function createTerminalClient(session: Pick<Session, 'baseUrl' | 'token'>
 
 /** One read of the store's readers; `null` on any failure (offline, a non-2xx, a refusal body, a malformed list). */
 export async function fetchTerminalReaders(session: Pick<Session, 'baseUrl' | 'token'>,
-  fetchImpl: typeof fetch = globalThis.fetch): Promise<TerminalReaders | null> {
+  fetchImpl: typeof fetch = readFetch): Promise<TerminalReaders | null> {
   try {
     const response = await fetchImpl(`${session.baseUrl}/tally/v1/terminal/readers`,
       { method: 'GET', headers: headers(session.token, false) });
