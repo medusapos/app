@@ -1,0 +1,41 @@
+{
+ "kind": "plugin",
+ "sha": "834c1034e388be536c3803c9bf5dbbdabce02ea4",
+ "suite": "http",
+ "tests": [
+  "terminal-refund-failed"
+ ],
+ "perJob": 3,
+ "mutations": [
+  {
+   "name": "sf-resolved",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "&& !('resolved' in latest) ",
+   "replace": ""
+  },
+  {
+   "name": "sf-noreread",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "if (medusaSumMinor(decimals, live.map(refund => refund.raw_amount.value)) !== medusaMinor) return false",
+   "replace": "if (Math.random() < 0 && medusaSumMinor(decimals, live.map(refund => refund.raw_amount.value)) !== medusaMinor) return false"
+  },
+  {
+   "name": "sf-deleted",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "where({ payment_id: paymentId }).whereNull('deleted_at')",
+   "replace": "where({ payment_id: paymentId })"
+  },
+  {
+   "name": "sf-gt",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "if (medusaSumMinor(decimals, live.map(refund => refund.raw_amount.value)) !== medusaMinor) return false",
+   "replace": "if (medusaSumMinor(decimals, live.map(refund => refund.raw_amount.value)) > medusaMinor) return false"
+  },
+  {
+   "name": "sf-outside",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "      const noted = await knex.transaction(async trx => {\n        const { rows: [lock] } = await trx.raw(\"select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked\", [orderId])\n        if (!lock.locked) return false\n        const order = await trx('order').where({ id: orderId }).forUpdate().first('metadata')\n        if (!order) return false\n        // A refund may have been recorded or undone since the read above. Then the next sweep compares again.\n        const live = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')\n",
+   "replace": "      const live = await knex('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')\n      const noted = await knex.transaction(async trx => {\n        const { rows: [lock] } = await trx.raw(\"select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked\", [orderId])\n        if (!lock.locked) return false\n        const order = await trx('order').where({ id: orderId }).forUpdate().first('metadata')\n        if (!order) return false\n        // A refund may have been recorded or undone since the read above. Then the next sweep compares again.\n"
+  }
+ ]
+}

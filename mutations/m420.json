@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "834c1034e388be536c3803c9bf5dbbdabce02ea4",
+ "suite": "unit",
+ "tests": [
+  "refund-reconcile"
+ ],
+ "perJob": 2,
+ "mutations": [
+  {
+   "name": "sf-resolved",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "&& !('resolved' in latest) ",
+   "replace": ""
+  },
+  {
+   "name": "sf-match",
+   "file": "packages/medusa-plugin/src/modules/tally-terminal/refund-reconcile.ts",
+   "find": "if (!latest || latest.kind === 'match') return null",
+   "replace": "if (!latest || 'resolved' in latest || latest.kind === 'match') return null"
+  }
+ ]
+}
