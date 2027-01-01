@@ -578,7 +578,7 @@ medusaIntegrationTestRunner({
       expect(await parks(sale, item, 'receive', { reason: 'goods_returned', step: 'return' }))
         .toMatch(new RegExp(`After all listed returns are marked other or cancelled, r${next}$`))
       await resolve(item.id, 'return', id, 'other')
-      expect(await reasonOf(item)).toMatchObject({ reason: 'goods_returned', step: 'return', message: `R${next} Resume will return one more unit and pay for it. Use other only when the customer brought back a second unit.` })
+      expect(await reasonOf(item)).toMatchObject({ reason: 'goods_returned', step: 'return', message: `R${next} Resume will return one more unit and pay for it. Receive will return one more unit too, and pay nothing. Use other only when the customer brought back a second unit.` })
       await received(sale, item)
       expect(await reasonOf(item)).not.toHaveProperty('reason')
       expect(await reasonOf(item)).toMatchObject({ step: 'refund', message: expect.stringContaining('Goods recorded from return') })

@@ -138,9 +138,9 @@ describe('login', () => {
     await expect(result).rejects.toMatchObject({ code: 'no_pos_access', message: NO_POS_ACCESS_MESSAGE });
     expect(onStage.mock.calls).toEqual([['checking-access'], [null]]);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(fetchImpl).toHaveBeenNthCalledWith(3, `${session.baseUrl}/tally/v1/info`, {
+    expect(fetchImpl).toHaveBeenNthCalledWith(3, `${session.baseUrl}/tally/v1/info`, expect.objectContaining({
       method: 'GET', headers: { Authorization: 'Bearer jwt' },
-    });
+    }));
     expect(fetchImpl.mock.calls.flat()).not.toContain(`${session.baseUrl}/admin/users/me`);
   });
   it('keeps the session and profile after an info 200', async () => {
@@ -203,7 +203,9 @@ describe('login', () => {
       const result = login(session.baseUrl, session.email, 'secret', fetchImpl);
       await vi.advanceTimersByTimeAsync(2999);
       expect(fetchImpl).toHaveBeenCalledTimes(3);
+      expect(fetchImpl.mock.calls[2]).toHaveProperty('1.signal.aborted', false);
       await vi.advanceTimersByTimeAsync(1);
+      expect(fetchImpl.mock.calls[2]).toHaveProperty('1.signal.aborted', true);
       await expect(result).resolves.toEqual({ ...signedIn, name: 'Alex' });
       expect(fetchImpl).toHaveBeenCalledTimes(4);
     } finally { vi.useRealTimers(); }
@@ -221,9 +223,24 @@ describe('login', () => {
       await vi.advanceTimersByTimeAsync(2999);
       expect(fetchImpl).toHaveBeenCalledTimes(4);
       expect(resolved).not.toHaveBeenCalled();
+      expect(fetchImpl.mock.calls[3]).toHaveProperty('1.signal.aborted', false);
       await vi.advanceTimersByTimeAsync(1);
+      expect(fetchImpl.mock.calls[3]).toHaveProperty('1.signal.aborted', true);
       expect(resolved).toHaveBeenCalledWith(signedIn);
       await result;
+    } finally { vi.useRealTimers(); }
+  });
+  it('does not abort the info probe or profile when both answer in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = response({ user: { first_name: 'Alex' } })
+        .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
+        .mockResolvedValueOnce(infoNotFound())
+        .mockResolvedValueOnce(new Response('{}'));
+      await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...signedIn, name: 'Alex' });
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(fetchImpl.mock.calls[2]).toHaveProperty('1.signal.aborted', false);
+      expect(fetchImpl.mock.calls[3]).toHaveProperty('1.signal.aborted', false);
     } finally { vi.useRealTimers(); }
   });
   it('reads the signed-in user name and preserves it in session storage', async () => {
@@ -234,9 +251,9 @@ describe('login', () => {
     const result = await login(session.baseUrl, session.email, 'secret', fetchImpl);
     expect(result).toEqual({ ...signedIn, name: 'Alex Shopkeeper' });
     expect(fetchImpl).toHaveBeenCalledTimes(4);
-    expect(fetchImpl).toHaveBeenNthCalledWith(4, `${session.baseUrl}/admin/users/me`, {
+    expect(fetchImpl).toHaveBeenNthCalledWith(4, `${session.baseUrl}/admin/users/me`, expect.objectContaining({
       method: 'GET', headers: { Authorization: 'Bearer jwt' },
-    });
+    }));
     const storage = memoryStorage();
     saveSession(storage, result);
     expect(loadSession(storage)).toEqual(result);
