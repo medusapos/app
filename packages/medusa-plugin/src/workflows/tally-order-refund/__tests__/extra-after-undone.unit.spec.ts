@@ -24,8 +24,10 @@ const undone = row(0, before, 1000, failedAt)
 const second = row(0, after, 1000, '2026-01-02T12:00:00.000Z')
 const admin = (created_at: Date, id = 'admin', amountMinor = 524) => ({ created_at, id, amountMinor })
 const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-const atMost = (amount: string) => `${unpaid}Until it is, the till can pay back at most ${amount} besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
-const nothing = `${unpaid}Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+const atMost = (amount: string, other?: string) => `${unpaid}Until it is, the till can pay back at most ${amount} besides returned goods and the sale's own shipping.`
+  + (other ? ` If the customer doesn't have to pay for what was added, a manager can refund the other ${other} in Medusa Admin, once: open the order and choose Refund in the payment's own menu.` : '')
+const nothing = (open: string) => `${unpaid}Collect that first. The till can then pay back the ${open} of the undone card refund that is still open. If the customer doesn't have to pay for what was added, a manager can refund up to ${open} in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
+const paidBack = `${unpaid}Collect that first. By the till's count the undone card refund has already been paid back, so check the order in Medusa Admin before anything more is paid.`
 /** `balance` is what the order owes the customer, in minor units. */
 const answer = (extraMinor: number, balance: number, { rows = [undone], pendingMinor = 0, unbookedMajor = '0', unpaidMinor = 476,
   adminRepaid = [] as ReturnType<typeof admin>[], decimals = 2 } = {}) =>
@@ -34,7 +36,7 @@ const answer = (extraMinor: number, balance: number, { rows = [undone], pendingM
 describe('extraAfterUndone', () => {
   it.each<[string, number, number, string | null, Parameters<typeof answer>[2]?]>([
     ['at the limit', 524, 524, null],
-    ['above the limit', 525, 524, atMost('5.24')],
+    ['above the limit', 525, 524, atMost('5.24', '4.76')],
     ['nothing extra', 0, 0, null],
     ['a deduction', -300, 0, null],
     ['nothing undone', 1000, 0, null, { rows: [row(100, after)] }],
@@ -42,33 +44,38 @@ describe('extraAfterUndone', () => {
     ['less than half a cent unpaid', 1001, 0, null, { unpaidMinor: 0.499 }],
     ['half a cent unpaid', 1001, 0, atMost('10.00'), { unpaidMinor: 0.5 }],
     ['less than half a cent unrepaid', 1, 0, null, { rows: [row(0, before, 0.499, failedAt)] }],
-    ['half a cent unrepaid', 1, 0, nothing, { rows: [row(0, before, 0.5, failedAt)] }],
+    ['half a cent unrepaid', 1, 0, nothing('0.01'), { rows: [row(0, before, 0.5, failedAt)] }],
     ['less than half a cent above', 601, 600.501, null],
     ['half a cent above', 601, 600.5, null],
-    ['just over half a cent above', 601, 600.499, atMost('6.00')],
-    ['less than half a cent left', 1, 0.4, nothing, { unpaidMinor: 1000 }],
-    ['the addition exceeds the undone money', 300, -176, nothing, { rows: [row(0, before, 300, failedAt)] }],
+    ['just over half a cent above', 601, 600.499, atMost('6.00', '4.00')],
+    ['less than half a cent left', 1, 0.4, nothing('10.00'), { unpaidMinor: 1000 }],
+    ['the addition exceeds the undone money', 300, -176, nothing('3.00'), { rows: [row(0, before, 300, failedAt)] }],
     ['the order owes more', 1100, 1024, atMost('10.24')],
-    ['the order owes less', 600, 100, atMost('5.24')],
-    ['an earlier repayment used the limit', 100, 0, nothing, { rows: [undone, row(524, after)] }],
+    ['the order owes less', 600, 100, atMost('5.24', '4.76')],
+    ['an earlier repayment used the limit', 100, 0, nothing('4.76'), { rows: [undone, row(524, after)] }],
     ['all undone money was repaid', 100, 0, null, { rows: [undone, row(1000, after)] }],
-    ['a repayment at the same time comes first', 600, 0, atMost('5.24'), { rows: [undone, row(1000, new Date(failedAt))] }],
-    ['a repayment still waiting comes last', 400, 524, atMost('3.24'), { rows: [row(200, null), undone], pendingMinor: 200 }],
-    ['goodwill before the undoing', 600, 0, atMost('5.24'), { rows: [undone, row(2000, before)] }],
-    ['goodwill between two undoings', 1000, 0, atMost('5.24'), { rows: [second, row(2000, after), undone] }],
-    ['two undoings add up', 1600, 0, atMost('15.24'), { rows: [second, undone] }],
-    ['a deduction repays nothing', 600, 0, atMost('5.24'), { rows: [undone, row(-100, after, 900)] }],
-    ['returned goods with goodwill', 500, 0, atMost('3.24'), { rows: [undone, row(200, after, 1200)] }],
-    ["the sale's own shipping alone", 600, 0, atMost('5.24'), { rows: [undone, { ...row(0, after, 500), shipping_minor: 500 }] }],
-    ['an undone repayment', 525, 0, atMost('5.24'), { rows: [undone, row(524, after, 524, '2026-01-02T12:00:00.000Z')] }],
-    ['Admin refund before', 600, 0, atMost('5.24'), { adminRepaid: [admin(before)] }],
-    ['Admin refund at the same time', 600, 0, atMost('5.24'), { adminRepaid: [admin(new Date(failedAt))] }],
-    ['Admin refund after', 524, 0, nothing, { adminRepaid: [admin(after)] }],
-    ['Admin refunds since the first undoing', 1000, 0, atMost('8.00'), { rows: [second, undone], adminRepaid: [admin(after), admin(after, 'more', 200)] }],
-    ['a refund already on a part', 600, 0, atMost('5.24'), { adminRepaid: [admin(after, 'part')] }],
-    ['a refund already on a row', 600, 0, atMost('5.24'), { adminRepaid: [admin(after, 'single')] }],
-    ['no decimals, an earlier refund still due', 1000, 800, atMost('600'), { decimals: 0, pendingMinor: 200 }],
-    ['three decimals, 0.1 already paid back', 1000, 800, atMost('0.700'), { decimals: 3, unbookedMajor: '0.1' }],
+    ['a repayment at the same time comes first', 600, 0, atMost('5.24', '4.76'), { rows: [undone, row(1000, new Date(failedAt))] }],
+    ['a repayment still waiting comes last', 400, 524, atMost('3.24', '4.76'), { rows: [row(200, null), undone], pendingMinor: 200 }],
+    ['goodwill before the undoing', 600, 0, atMost('5.24', '4.76'), { rows: [undone, row(2000, before)] }],
+    ['goodwill between two undoings', 1000, 0, atMost('5.24', '4.76'), { rows: [second, row(2000, after), undone] }],
+    ['two undoings add up', 1600, 0, atMost('15.24', '4.76'), { rows: [second, undone] }],
+    ['a deduction repays nothing', 600, 0, atMost('5.24', '4.76'), { rows: [undone, row(-100, after, 900)] }],
+    ['returned goods with goodwill', 500, 0, atMost('3.24', '4.76'), { rows: [undone, row(200, after, 1200)] }],
+    ["the sale's own shipping alone", 600, 0, atMost('5.24', '4.76'), { rows: [undone, { ...row(0, after, 500), shipping_minor: 500 }] }],
+    ['an undone repayment', 525, 0, atMost('5.24', '4.76'), { rows: [undone, row(524, after, 524, '2026-01-02T12:00:00.000Z')] }],
+    ['Admin refund before', 600, 0, atMost('5.24', '4.76'), { adminRepaid: [admin(before)] }],
+    ['Admin refund at the same time', 600, 0, atMost('5.24', '4.76'), { adminRepaid: [admin(new Date(failedAt))] }],
+    ['Admin refund after', 524, 0, nothing('4.76'), { adminRepaid: [admin(after)] }],
+    ['Admin paid all of it back', 100, 0, paidBack, { adminRepaid: [admin(after, 'admin', 1000)] }],
+    ['the till paid a part and Admin the rest', 476, 0, paidBack, { rows: [undone, row(524, after)], adminRepaid: [admin(after, 'admin', 476)] }],
+    ['less than half a cent open', 1, 0, paidBack, { adminRepaid: [admin(after, 'admin', 999.501)] }],
+    ['Admin refunds since the first undoing', 1000, 0, atMost('8.00', '4.76'), { rows: [second, undone], adminRepaid: [admin(after), admin(after, 'more', 200)] }],
+    ['a refund already on a part', 600, 0, atMost('5.24', '4.76'), { adminRepaid: [admin(after, 'part')] }],
+    ['a refund already on a row', 600, 0, atMost('5.24', '4.76'), { adminRepaid: [admin(after, 'single')] }],
+    ['no decimals, nothing extra left', 100, 0, nothing('476'), { decimals: 0, rows: [undone, row(524, after)] }],
+    ['three decimals, nothing extra left', 100, 0, nothing('0.476'), { decimals: 3, rows: [undone, row(524, after)] }],
+    ['no decimals, an earlier refund still due', 1000, 800, atMost('600', '400'), { decimals: 0, pendingMinor: 200 }],
+    ['three decimals, 0.1 already paid back', 1000, 800, atMost('0.700', '0.300'), { decimals: 3, unbookedMajor: '0.1' }],
   ])('%s', (_, extraMinor, balance, message, more = {}) => {
     expect(answer(extraMinor, balance, more)).toBe(message)
   })

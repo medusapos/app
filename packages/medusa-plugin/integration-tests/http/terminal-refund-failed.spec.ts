@@ -902,8 +902,10 @@ medusaIntegrationTestRunner({
       return id
     }
     const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-    const atMost = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping. If the customer doesn't have to pay for what was added, a manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
-    const noExtra = `${unpaid}Collect that first. If the customer doesn't have to pay for it, a manager can refund the extra amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+    const limitOnly = `${unpaid}Until it is, the till can pay back at most 5.24 besides returned goods and the sale's own shipping.`
+    const atMost = `${limitOnly} If the customer doesn't have to pay for what was added, a manager can refund the other 4.76 in Medusa Admin, once: open the order and choose Refund in the payment's own menu.`
+    const noExtra = `${unpaid}Collect that first. The till can then pay back the 4.76 of the undone card refund that is still open. If the customer doesn't have to pay for what was added, a manager can refund up to 4.76 in Medusa Admin instead, once: open the order and choose Refund in the payment's own menu.`
+    const paidBack = `${unpaid}Collect that first. By the till's count the undone card refund has already been paid back, so check the order in Medusa Admin before anything more is paid.`
     /** The quote and the command both refuse, and nothing changes. */
     async function refusesExtra(sale: Sale, quantity: number, extraMinor: number, message: string) {
       const item = refund(sale, quantity, quantity * 1000 + extraMinor)
@@ -922,7 +924,7 @@ medusaIntegrationTestRunner({
       expect(await balance(sale)).toBeCloseTo(5.24, 6)
       expect(await liveLines(sale.orderId)).toEqual([])
     })
-    it('V2 an amount without goods is refused above what the order owes, paid up to it, and refused after that', async () => {
+    it('V2 / W1 an amount without goods is limited until shipping is paid, then the till pays the remaining 4.76', async () => {
       const sale = await undoneThenShipping()
       await refusesExtra(sale, 0, 1000, atMost)
       expect(await giveBack(sale, 0, 524)).toEqual({ answer: 'applied', status: 'applied',
@@ -930,6 +932,10 @@ medusaIntegrationTestRunner({
       expect(await balance(sale)).toBeCloseTo(0, 6)
       expect(await liveLines(sale.orderId)).toEqual([])
       await refusesExtra(sale, 0, 100, noExtra)
+      await payShipping(sale)
+      expect(await giveBack(sale, 0, 476)).toMatchObject({ answer: 'applied', status: 'applied', byMethod: { external: 476 }, reader: [476] })
+      expect(await refundedOnCard(sale)).toBe(10)
+      expect(await balance(sale)).toBeCloseTo(0, 6)
     })
     it('V3 a unit with an extra amount above what the order owes is refused, with a smaller one it is paid', async () => {
       const sale = await undoneThenShipping()
@@ -995,7 +1001,7 @@ medusaIntegrationTestRunner({
       expect(await balance(sale)).toBe(15)
       await addShipping(sale)
       expect(await balance(sale)).toBe(10.24)
-      await refusesExtra(sale, 0, 1200, atMost.replace('5.24', '10.24'))
+      await refusesExtra(sale, 0, 1200, limitOnly.replace('5.24', '10.24'))
       expect(await giveBack(sale, 0, 1024, { destination: 'cash' })).toMatchObject({ answer: 'applied', byMethod: { cash: 1024 } })
     })
     it('V11 the undone money can be paid after the payment for added shipping was refunded in Medusa Admin', async () => {
@@ -1010,7 +1016,7 @@ medusaIntegrationTestRunner({
       const sale = await undoneThenShipping()
       await payShipping(sale, 2)
       expect(await balance(sale)).toBeCloseTo(7.24, 6)
-      await refusesExtra(sale, 0, 1000, atMost.replace('5.24', '7.24'))
+      await refusesExtra(sale, 0, 1000, atMost.replace('5.24', '7.24').replace('4.76', '2.76'))
       expect(await giveBack(sale, 0, 724)).toMatchObject({ answer: 'applied', status: 'applied', reader: [724] })
     })
     it("V13 at the limit the sale's own shipping can still be refunded and leaves the limit at zero", async () => {
@@ -1032,7 +1038,7 @@ medusaIntegrationTestRunner({
     })
     async function refundCardInAdmin(sale: Sale, amount: number) {
       await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount } })
-      const { id } = await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').first()
+      const { id } = await db()('refund').where({ payment_id: sale.card, amount }).whereNull('deleted_at').first()
       await require(`${built}/scripts/tally-refunds`).default({ container, args: ['baseline', sale.orderId, id, 'test reason'] })
     }
     it('V15 paying back the rest of the undone money in Medusa Admin leaves no extra amount', async () => {
@@ -1040,6 +1046,13 @@ medusaIntegrationTestRunner({
       await refundCardInAdmin(sale, 5.24)
       expect(await balance(sale)).toBeCloseTo(0, 6)
       await refusesExtra(sale, 0, 524, noExtra)
+    })
+    it('W2 after the till and Medusa Admin paid back the undone money, the refusal offers no further refund', async () => {
+      const sale = await undoneThenShipping()
+      expect(await giveBack(sale, 0, 524)).toMatchObject({ answer: 'applied', status: 'applied', reader: [524] })
+      await refundCardInAdmin(sale, 4.76)
+      expect(await refundedOnCard(sale)).toBe(10)
+      await refusesExtra(sale, 0, 476, paidBack)
     })
     it('V16 after a full repayment in Medusa Admin and paid shipping, goodwill is still paid', async () => {
       const sale = await undoneCard(await sell(3, 1000, 1500), { unitMinor: 1000 })
@@ -1110,7 +1123,7 @@ medusaIntegrationTestRunner({
       expect(await balance(sale)).toBeCloseTo(5.24, 6)
       expect(await giveBack(sale, 0, 0, { shippingMinor: 500 })).toMatchObject({ answer: 'applied', status: 'applied', reader: [500] })
       expect(await balance(sale)).toBeCloseTo(0.24, 6)
-      await refusesExtra(sale, 0, 524, atMost.replace('5.24', '0.24'))
+      await refusesExtra(sale, 0, 524, limitOnly.replace('5.24', '0.24'))
       expect(await giveBack(sale, 0, 24)).toMatchObject({ answer: 'applied', status: 'applied' })
       expect(await balance(sale)).toBeCloseTo(0, 6)
     })
