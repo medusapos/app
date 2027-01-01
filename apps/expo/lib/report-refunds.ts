@@ -31,7 +31,7 @@ function dayAfter(day: string, by = 1): string {
 // up, so it runs from the day before `window.from` (a store clock behind the till's) up to today (a sale that synced
 // after the range). Matching keeps only the till's own sales in the window, so the wider read can't over-count.
 // A reopened sale keeps its store order, which can predate that read: once the range read is complete, every sale's
-// store order it missed is read by id in one call, and its refunds count by the same matching rule.
+// store order it missed is read by id, and its refunds count by the same matching rule.
 // From plugin contract 23 a refund counts on its own day, also on a sale from before the window (`olderSales`): then the
 // store is also asked for the older orders that changed since the range read's start. Below 23 it counts on its sale's day.
 // The same range read also gives the store's web orders, unwindowed: Where sold keeps those in each period's range.
@@ -107,7 +107,7 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
 }
 
 type ByIdRead = { orders: StoreOrder[]; skipped: string[] };
-// The connector's error for an order the store answered but that it can't map; a failed answer carries its status.
+// The connector's error for an answer it can't make an order of; a failed answer carries its status.
 const isUnreadable = (error: unknown) => error instanceof CustomerServiceError && error.code === 'server' && error.status === undefined;
 /** The store's orders by id. One that can't be read fails the connector's whole call: then each is asked on its own, and those are `skipped`. */
 async function readByIds(connector: ReturnType<typeof createPosConnector>, context: SyncContext, ids: string[]): Promise<ByIdRead> {
