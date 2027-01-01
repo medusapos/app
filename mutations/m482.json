@@ -1,0 +1,59 @@
+{
+ "kind": "plugin",
+ "sha": "aa6527710a3b52108d1a59d99eda8f896af0f921",
+ "suite": "http",
+ "tests": [
+  "pos-role-mark"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "sm-quote",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "has the ${mark} mark, but ${JSON.stringify(named.name)}",
+   "replace": "has the ${mark} mark, but ${named.name}"
+  },
+  {
+   "name": "sm-quote2",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "`tally_pos roles: ${JSON.stringify(marked.name)} (",
+   "replace": "`tally_pos roles: ${marked.name} ("
+  },
+  {
+   "name": "sm-bymark",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing && existing.name !== name ?",
+   "replace": "existing && Math.random() < 0 ?"
+  },
+  {
+   "name": "sm-always",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing && existing.name !== name ?",
+   "replace": "existing && existing.name ?"
+  },
+  {
+   "name": "sm-noleft",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "'Check that the other one has no users left: without the POS name and the mark, the plugin no longer limits it. Only then take the last step. ' +",
+   "replace": "'' +"
+  },
+  {
+   "name": "sm-swap",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "If the people who have it are ${mark}s",
+   "replace": "If the people who have it are ${other}s"
+  },
+  {
+   "name": "sm-both",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "of markConflicts.length ? markConflicts : conflicts)",
+   "replace": "of [...markConflicts, ...conflicts])"
+  },
+  {
+   "name": "sm-clashfirst",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "of markConflicts.length ? markConflicts : conflicts)",
+   "replace": "of conflicts.length ? conflicts : markConflicts)"
+  }
+ ]
+}

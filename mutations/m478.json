@@ -1,0 +1,53 @@
+{
+ "kind": "plugin",
+ "sha": "aa6527710a3b52108d1a59d99eda8f896af0f921",
+ "suite": "http",
+ "tests": [
+  "pos-role-mark"
+ ],
+ "perJob": 4,
+ "mutations": [
+  {
+   "name": "sr-clash",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "if (marked && named && marked.id !== named.id) {",
+   "replace": "if (Math.random() < 0 && marked && named) {"
+  },
+  {
+   "name": "sr-othermark",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "if (named?.metadata?.[POS_ROLE_MARK.key] === other) {",
+   "replace": "if (Math.random() < 0 && named?.metadata?.[POS_ROLE_MARK.key] === other) {"
+  },
+  {
+   "name": "sr-goeson",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "      process.exitCode = 1\n      return\n    }\n    for (",
+   "replace": "      process.exitCode = 1\n    }\n    for ("
+  },
+  {
+   "name": "sr-exitcode",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "      process.exitCode = 1\n      return\n    }\n    for (",
+   "replace": "      return\n    }\n    for ("
+  },
+  {
+   "name": "sr-newest",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "{ order: { created_at: 'ASC' } }",
+   "replace": "{ order: { created_at: 'DESC' } }"
+  },
+  {
+   "name": "sr-nameonly",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing: marked ?? named,",
+   "replace": "existing: named,"
+  },
+  {
+   "name": "sr-markonly",
+   "file": "packages/medusa-plugin/src/scripts/tally-pos-roles.ts",
+   "find": "existing: marked ?? named,",
+   "replace": "existing: marked,"
+  }
+ ]
+}

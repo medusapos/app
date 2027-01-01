@@ -1,0 +1,46 @@
+{
+ "kind": "plugin",
+ "sha": "0f0dc6d8db1b93d1919f9475acc45a070f1ebfa8",
+ "suite": "unit",
+ "tests": [
+  "extra-after-undone"
+ ],
+ "mutations": [
+  {
+   "name": "ua-repaid",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.max(0, MathBN.sub(unrepaid, repaid)).toFixed(0)",
+   "replace": "MathBN.max(0, unrepaid).toFixed(0)"
+  },
+  {
+   "name": "ua-rest",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "minorToMajor(openMinor - limitMinor, decimals)",
+   "replace": "minorToMajor(openMinor, decimals)"
+  },
+  {
+   "name": "ua-none",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "if (openMinor === 0) return unpaid",
+   "replace": "if (Math.random() < 0) return unpaid"
+  },
+  {
+   "name": "ua-less",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "if (openMinor <= limitMinor) return atMost",
+   "replace": "if (Math.random() < 0) return atMost"
+  },
+  {
+   "name": "ua-half",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.sub(unrepaid, repaid)).toFixed(0))",
+   "replace": "MathBN.sub(unrepaid, repaid)).toFixed(3))"
+  },
+  {
+   "name": "ua-max0",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/extra-after-undone.ts",
+   "find": "MathBN.max(0, MathBN.sub(unrepaid, repaid)).toFixed(0)",
+   "replace": "MathBN.sub(unrepaid, repaid).toFixed(0)"
+  }
+ ]
+}

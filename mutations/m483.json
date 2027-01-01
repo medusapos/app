@@ -1,0 +1,30 @@
+{
+ "kind": "app",
+ "sha": "a207cd08f73a7706891e8d1d931d890897e9cfa9",
+ "tests": [
+  "apps/expo/lib/terminal-client.test.ts",
+  "apps/expo/lib/card-reader.test.ts",
+  "apps/expo/tests/plugin-contract.test.ts"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "rl-plain",
+   "file": "apps/expo/lib/terminal-client.ts",
+   "find": "fetchImpl: typeof fetch = readFetch)",
+   "replace": "fetchImpl: typeof fetch = globalThis.fetch)"
+  },
+  {
+   "name": "rl-body",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": "return await Promise.race([response.json(), timeout]);",
+   "replace": "return await response.json();"
+  },
+  {
+   "name": "rl-headers",
+   "file": "apps/expo/lib/plugin-contract.ts",
+   "find": "headers: authHeaders(session.token) }),\n      timeout,\n    ]);",
+   "replace": "headers: authHeaders(session.token) }),\n    ]);"
+  }
+ ]
+}
