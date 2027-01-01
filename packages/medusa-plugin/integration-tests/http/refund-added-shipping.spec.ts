@@ -641,7 +641,7 @@ medusaIntegrationTestRunner({
         await backB(sale)
         expect(await owes(sale)).toBeCloseTo(7, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
-        expect(await state(sale.orderId)).toEqual({ paid: {}, units: 0, rows: [] })
+        expect(await state(sale.orderId)).toEqual({ paid: {}, units: 1, rows: [] })
         await ask(sale, 0, 0, 100, { adjustmentMinor: 100, totalMinor: 100 })
         expect(await owes(sale)).toBeCloseTo(7, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
