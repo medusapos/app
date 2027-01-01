@@ -83,6 +83,41 @@ describe('fetchStoreSettings', () => {
       expect(read.mock.calls[0][0].taxRates).toBeUndefined();
     } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
+  it.each([
+    ['S6', '/tally/v1/info', 'headers'],
+    ['S7', '/admin/regions', 'headers'],
+    ['S8', '/admin/regions', 'body'],
+  ])('%s: rejects as unreachable at 30 seconds when only the %s %s never arrive', async (_, endpoint, part) => {
+    vi.useFakeTimers();
+    try {
+      const answer = fetcher([...resources(), { tax_regions: [] }]);
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+        if (!String(url).includes(endpoint)) return answer(url, init);
+        if (part === 'headers') return new Promise<Response>(() => {});
+        const signal = init!.signal!;
+        const response = new Response();
+        response.json = () => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+        return response;
+      }));
+      const read = vi.fn(), failed = vi.fn();
+      void fetchStoreSettings(session).then(read, failed);
+      await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+      expect(read).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toHaveBeenCalledWith(expect.any(StoreSettingsError));
+      expect(failed.mock.calls[0][0]).toMatchObject({ code: 'unreachable', message: 'Could not reach the store.' });
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+  it('S9: uses the default channel and first location when /tally/v1/info fails immediately', async () => {
+    const answer = fetcher();
+    const result = await fetchStoreSettings(session, async (url, init) => {
+      if (String(url).includes('/tally/v1/info')) throw new TypeError('Failed to fetch');
+      return answer(url, init);
+    });
+    expect(answer.mock.calls[1][0]).toContain('/admin/sales-channels/sc_1?');
+    expect(result).toEqual(settings);
+  });
   it('reads the advertised channel and uses its advertised stock location', async () => {
     const bodies = resources();
     bodies[1] = { sales_channel: { ...(bodies[1].sales_channel as Record<string, unknown>), id: 'sc_2' } };

@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
-import { readFetch } from './limited-fetch';
+import { LIMIT_MESSAGE, readFetch } from './limited-fetch';
 import type { MedusaAdminPage } from './medusa-admin';
 import { defaultStorage, NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
@@ -140,15 +140,16 @@ export async function fetchTaxRates(session: Session, countryCode: string, fetch
 }
 
 export async function fetchStoreSettings(session: Session, fetchImpl = readFetch): Promise<StoreSettings> {
+  let timedOut = false;
   async function request(path: string): Promise<Record<string, unknown>> {
     let response: Response;
     try {
       response = await fetchImpl(`${session.baseUrl}${path}`, { headers: authHeaders(session.token) });
-    } catch { throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }
+    } catch (error) { timedOut = error instanceof Error && error.message === LIMIT_MESSAGE; throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }
     if (response.status === 401) throw new StoreSettingsError('unauthorized', 'Please sign in again.');
     if (response.status === 403) throw new StoreSettingsError('forbidden', NO_POS_ACCESS_MESSAGE);
     if (!response.ok) throw new StoreSettingsError('unreachable', 'Could not read store settings.');
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await response.json().catch((error) => { timedOut = error instanceof Error && error.message === LIMIT_MESSAGE; return null; });
     if (!isRecord(body)) throw new StoreSettingsError('unreachable', 'Invalid store settings response.');
     return body;
   }
@@ -177,7 +178,7 @@ export async function fetchStoreSettings(session: Session, fetchImpl = readFetch
       channelFromPlugin = true;
       if (typeof saleChannel.stockLocationId === 'string' && saleChannel.stockLocationId) stockLocationId = saleChannel.stockLocationId;
     }
-  } catch {}
+  } catch { if (timedOut) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }
   const channel = await request(`/admin/sales-channels/${channelId}?fields=id,name,stock_locations.id,stock_locations.name,stock_locations.address.*`);
   const locations = isRecord(channel.sales_channel) ? channel.sales_channel.stock_locations : undefined;
   const location: unknown = !Array.isArray(locations) ? undefined : stockLocationId
@@ -215,7 +216,7 @@ export async function fetchStoreSettings(session: Session, fetchImpl = readFetch
       const increment = isRecord(entry.metadata) ? entry.metadata.tally_cash_rounding_increment : undefined;
       return [{ id: entry.id, name: entry.name, ...(typeof increment === 'string' && { cashRoundingIncrement: increment }) }];
     });
-  } catch {}
+  } catch { if (timedOut) throw new StoreSettingsError('unreachable', 'Could not reach the store.'); }
   // Tax rate names for the country, likewise display only and never blocking.
   const taxRates = await fetchTaxRates(session, countryCode, fetchImpl);
   // The tax rate names here are for display only; the cart's tax, tax inclusivity and the sale currency still come
