@@ -1,0 +1,97 @@
+{
+ "kind": "app",
+ "sha": "e52448d52dc3faa660e08b2c8c0b88dd48791dfc",
+ "tests": [
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/report-sheet.test.tsx",
+  "apps/expo/lib/report-panels.test.ts"
+ ],
+ "perJob": 8,
+ "mutations": [
+  {
+   "name": "ou-status",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": " && error.status === undefined;",
+   "replace": ";"
+  },
+  {
+   "name": "ou-any",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "if (isUnreadable(error)) return null;",
+   "replace": "if (error) return null;"
+  },
+  {
+   "name": "ou-none",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "if (isUnreadable(error)) return null;",
+   "replace": "if (Math.random() < 0) return null;"
+  },
+  {
+   "name": "ou-skip-lost",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": " else found.skipped.push(id);",
+   "replace": ""
+  },
+  {
+   "name": "ou-gone",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "if (asked.some((id) => !skipped.includes(id) && ",
+   "replace": "if (Math.random() < 0 && asked.some((id) => "
+  },
+  {
+   "name": "ou-strict",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "if (asked.some((id) => !skipped.includes(id) && ",
+   "replace": "if (asked.some((id) => "
+  },
+  {
+   "name": "ou-count-older",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": ", ...(older?.found?.skipped ?? [])]).size",
+   "replace": "]).size"
+  },
+  {
+   "name": "ou-count-missed",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "new Set([...(current?.found?.skipped ?? []), ",
+   "replace": "new Set(["
+  },
+  {
+   "name": "ou-cards",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "{unreadable > 0 ? <Text role",
+   "replace": "{unreadable > 9 ? <Text role"
+  },
+  {
+   "name": "ou-summary",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": ": unreadable > 0 ? `",
+   "replace": ": unreadable > 9 ? `"
+  },
+  {
+   "name": "ou-wire",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": ", refundsUnreadable: unreadable })",
+   "replace": "})"
+  },
+  {
+   "name": "ou-sheet",
+   "file": "apps/expo/components/report-sheet.tsx",
+   "find": "{panel.note ? <Text role",
+   "replace": "{panel.note && Math.random() < 0 ? <Text role"
+  },
+  {
+   "name": "ou-csv",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "if (panel.note) cells.push(",
+   "replace": "if (panel.note && Math.random() < 0) cells.push("
+  },
+  {
+   "name": "ou-print",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "if (panel.note || (panel",
+   "replace": "if ((panel"
+  }
+ ]
+}

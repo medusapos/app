@@ -1,0 +1,65 @@
+{
+ "kind": "plugin",
+ "sha": "200eea1c4400e022d82f0186235cae903e52cc80",
+ "suite": "http",
+ "tests": [
+  "receipt-email"
+ ],
+ "perJob": 5,
+ "mutations": [
+  {
+   "name": "eo-nosent",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "if (sent) return",
+   "replace": "if (sent && Math.random() < 0) return"
+  },
+  {
+   "name": "eo-failedsent",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "tries.find(entry => entry.status === 'success')",
+   "replace": "tries.find(entry => entry.status !== 'pending')"
+  },
+  {
+   "name": "eo-nolimit",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": " && Date.now() - new Date(entry.created_at).getTime() < RECEIPT_EMAIL_PENDING_MS",
+   "replace": ""
+  },
+  {
+   "name": "eo-nowait",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "if (waiting) throw",
+   "replace": "if (waiting && Math.random() < 0) throw"
+  },
+  {
+   "name": "eo-one",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "(Math.max(0, ...tries.map(entry => Number(entry.idempotency_key!.slice(prefix.length)))) + 1)",
+   "replace": "1"
+  },
+  {
+   "name": "eo-take",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/[id]/receipt-email/route.ts",
+   "find": "{ take: null }",
+   "replace": "{ take: 15 }"
+  },
+  {
+   "name": "eo-noaddress",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "JSON.stringify([orderId, to, clientEmailId])",
+   "replace": "JSON.stringify([orderId, clientEmailId])"
+  },
+  {
+   "name": "eo-noorder",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "JSON.stringify([orderId, to, clientEmailId])",
+   "replace": "JSON.stringify([to, clientEmailId])"
+  },
+  {
+   "name": "eo-nokey",
+   "file": "packages/medusa-plugin/src/api/tally/v1/orders/receipt-email.ts",
+   "find": "{ idempotency_key: idempotencyKey }",
+   "replace": "{}"
+  }
+ ]
+}
