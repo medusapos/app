@@ -118,9 +118,14 @@ creates its `locking` table.
       roles, and `product:update` away from "POS manager": in Medusa Admin
       under Settings → Roles, open the role and choose "Manage permissions" in
       its menu. The older version doesn't limit them, so these roles could then
-      change everything Medusa allows with them.
+      change everything Medusa allows with them. If you renamed the two roles,
+      give them their old names back too.
 
-      Keep the names of the two roles. The plugin knows them by these names.
+      The script marks the two roles, so you may rename them afterwards.
+      Don't give their old names to other roles. A role that gets
+      permissions from a POS role above it has the same limits on what it
+      may edit; to allow more, give the login a second role. It deletes
+      only what its permissions say, as the POS roles do.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to
