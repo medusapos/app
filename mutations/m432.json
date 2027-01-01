@@ -1,0 +1,82 @@
+{
+  "kind": "app",
+  "sha": "e987a67c34c81588ac39def869fbc444c37f729c",
+  "tests": [
+    "apps/expo/tests/email-receipt.test.tsx",
+    "apps/expo/lib/receipt-email-queue.test.ts",
+    "apps/expo/lib/receipt-email.test.ts",
+    "apps/expo/tests/health-queued-emails.test.tsx",
+    "apps/expo/tests/receipt-email-queue-drain.test.tsx",
+    "apps/expo/tests/orders-store-wide.test.tsx",
+    "apps/expo/tests/products-screen.test.tsx"
+  ],
+  "perJob": 5,
+  "mutations": [
+    {
+      "name": "ea-direct",
+      "file": "apps/expo/components/email-receipt.tsx",
+      "find": "await send(orderId, email, clientEmailId)",
+      "replace": "await send(orderId, email, uuidv7())"
+    },
+    {
+      "name": "ea-queued",
+      "file": "apps/expo/components/email-receipt.tsx",
+      "find": "queue(email, true, clientEmailId)",
+      "replace": "queue(email, true, uuidv7())"
+    },
+    {
+      "name": "ea-sheetqueue",
+      "file": "apps/expo/components/email-receipt.tsx",
+      "find": "attempted, queueOrderId, clientEmailId)",
+      "replace": "attempted, queueOrderId)"
+    },
+    {
+      "name": "ea-row",
+      "file": "apps/expo/lib/receipt-email-queue.ts",
+      "find": "...(clientEmailId && { clientEmailId })",
+      "replace": ""
+    },
+    {
+      "name": "ea-drain",
+      "file": "apps/expo/lib/receipt-email-queue.ts",
+      "find": "await send(orderId, row.email, row.clientEmailId)",
+      "replace": "await send(orderId, row.email)"
+    },
+    {
+      "name": "ea-damaged",
+      "file": "apps/expo/lib/receipt-email-queue.ts",
+      "find": "id.length > 0 && id.length <= 64",
+      "replace": "id.length > 0"
+    },
+    {
+      "name": "ea-wire",
+      "file": "apps/expo/lib/receipt-email.ts",
+      "find": ", clientEmailId: options?.clientEmailId",
+      "replace": ""
+    },
+    {
+      "name": "ea-health",
+      "file": "apps/expo/components/health-queued-emails.tsx",
+      "find": "connector.emailReceipt!(context, orderId, email, { clientEmailId })",
+      "replace": "connector.emailReceipt!(context, orderId, email, {})"
+    },
+    {
+      "name": "ea-orders",
+      "file": "apps/expo/components/orders-screen.tsx",
+      "find": "connector.emailReceipt!(context, orderId, email, { clientEmailId })",
+      "replace": "connector.emailReceipt!(context, orderId, email, {})"
+    },
+    {
+      "name": "ea-sale",
+      "file": "apps/expo/components/sale-screen.tsx",
+      "find": "emailReceipt!(syncContext, orderId, email, { clientEmailId })",
+      "replace": "emailReceipt!(syncContext, orderId, email, {})"
+    },
+    {
+      "name": "ea-salequeue",
+      "file": "apps/expo/components/sale-screen.tsx",
+      "find": "attempted, undefined, clientEmailId)",
+      "replace": "attempted)"
+    }
+  ]
+}
