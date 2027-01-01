@@ -121,8 +121,9 @@ creates its `locking` table.
       change everything Medusa allows with them.
 
       The script marks the two roles, so you may rename them afterwards. A
-      role built on a POS role has the same limits, whatever else it is
-      given; give the login a second role instead.
+      role built on a POS role has the same limits on what it may edit,
+      whatever else it is given; give the login a second role instead. It
+      deletes only what its permissions say, as the POS roles do.
    3. In Medusa Admin, give each person who uses the till one of those
       roles. Super admins keep their access, and `npx medusa user` makes a
       super admin while RBAC is on. Give the right to manage roles only to

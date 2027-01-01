@@ -102,11 +102,18 @@ medusaIntegrationTestRunner({
         await limited([id])
       })
 
-      it('sets its limits for a role built on it, one and two levels up, whatever else that role is given', async () => {
+      it('sets its limits for a role built on it, one and two levels up, whatever edits that role is given', async () => {
         const { id } = await role({ name })
-        const senior = await shopRole(everyWrite, [id])
+        const edits = everyWrite.filter(key => !key.endsWith(':delete'))
+        const senior = await shopRole(edits, [id])
         await limited([senior])
-        await limited([await shopRole(everyWrite, [senior])])
+        await limited([await shopRole(edits, [senior])])
+      })
+
+      it('lets a role built on it delete what that role is given to delete, and changes nothing else', async () => {
+        const { id } = await role({ name })
+        const { headers } = await login([await shopRole(everyWrite, [id])])
+        expect(await statuses(headers)).toEqual(writes().map(([method, url]) => [method, url, method === 'DELETE' ? 200 : 403]))
       })
 
       it('sets no limits for a second role of the same login', async () => {
@@ -125,7 +132,7 @@ medusaIntegrationTestRunner({
         const { id } = await role({ name })
         const before = await login([id])
         expect((await send('POST', `/admin/customers/${customer}`, { first_name: 'New' }, before.headers)).status).toBe(200)
-        await rbac().deleteRbacRoles([id])
+        await rbac().softDeleteRbacRoles([id])
         expect(await role({ id })).toBeUndefined()
         expect(await statuses(before.headers)).toEqual(all(403))
       })
