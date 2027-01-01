@@ -686,6 +686,17 @@ medusaIntegrationTestRunner({
       expect(await stored(sale)).toEqual([[2004, -4]])
     })
 
+    it.each([['both units at once', false], ['one unit at a time', true]])('M5: a rest of one cent, written off by the cash rounding, %s', async (_, single) => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.10' } })
+      const sale = await sell(2003, 0, 1002, 2, -1)
+      if (single) expect((await ask(sale, 1, 0, 1002)).refund.byMethod).toEqual({ external: 1002 })
+      const lastMinor = single ? 1001 : 2003
+      const { refund } = await ask(sale, single ? 1 : 2, 0, lastMinor, { totalMinor: lastMinor, cashRoundingMinor: -1 })
+      expect([refund.byMethod, refund.refunds.map((entry: Row) => entry.totalMinor)]).toEqual([{ external: lastMinor }, [lastMinor]])
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.card]: 20.03, [sale.own]: 0.01 })
+      expect(await stored(sale)).toEqual(single ? [[1002, 0], [1002, -1]] : [[2004, -1]])
+    })
+
     it('M3: a card typed by hand gives back no more than it took over three refunds, and cash the rest', async () => {
       const sale = await sell(0, 0, 1000, 3, 0, 1500), parts: Row[] = []
       for (let unit = 0; unit < 3; unit++) parts.push((await ask(sale, 1, 0, 1000)).refund.byMethod)
