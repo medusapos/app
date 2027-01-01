@@ -24,8 +24,8 @@ const undone = row(0, before, 1000, failedAt)
 const second = row(0, after, 1000, '2026-01-02T12:00:00.000Z')
 const admin = (created_at: Date, id = 'admin', amountMinor = 524) => ({ created_at, id, amountMinor })
 const unpaid = "Something added to this order in Medusa Admin isn't paid yet. "
-const atMost = (amount: string) => `${unpaid}Until that is settled there, this order can pay back at most ${amount} besides returned goods and its own shipping.`
-const nothing = `${unpaid}Settle that in Medusa Admin, or refund the extra amount there.`
+const atMost = (amount: string) => `${unpaid}Until it is, the till can pay back at most ${amount} besides returned goods and the sale's own shipping. A manager can refund the rest in Medusa Admin: open the order and choose Refund in the payment's own menu.`
+const nothing = `${unpaid}A manager can refund this amount in Medusa Admin: open the order and choose Refund in the payment's own menu.`
 /** `balance` is what the order owes the customer, in minor units. */
 const answer = (extraMinor: number, balance: number, { rows = [undone], pendingMinor = 0, unbookedMajor = '0', unpaidMinor = 476,
   adminRepaid = [] as ReturnType<typeof admin>[], decimals = 2 } = {}) =>

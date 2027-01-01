@@ -472,7 +472,7 @@ It also undoes a till refund that went back to a web order's Stripe payment, onc
 
 The order's refunded total and transaction total move back by the refund. Its pending difference goes down by the refund, because the store still owes that money to the customer.
 
-**Paying it back afterwards.** Refund an extra amount without goods at the till, or refund in Medusa Admin. If something was added to the order in Medusa Admin and isn't paid yet, settle that first. Until then the till pays back at most the undone amount less what is still unpaid, and refuses more with `order_state` and `{ reason: 'added_not_paid' }`. Returned goods and the sale's own shipping don't count towards this limit. What was already paid back, as an extra amount at the till or in Medusa Admin, lowers it. If the order owes the customer more for another reason, the limit is that amount.
+**Paying it back afterwards.** Refund an extra amount without goods at the till, or refund in Medusa Admin. If something was added to the order in Medusa Admin and isn't paid yet, collect that first, or refund in Medusa Admin: open the order and choose Refund in the payment's own menu. Until it is paid, the till pays back at most the undone amount less what is still unpaid, and refuses more with `order_state` and `{ reason: 'added_not_paid' }`. Returned goods and the sale's own shipping don't count towards this limit. What was already paid back, as an extra amount at the till or in Medusa Admin, lowers it. If the order owes the customer more for another reason, the limit is that amount.
 
 **When it refuses.** Any of the following makes the command refuse and write nothing.
 
@@ -647,7 +647,7 @@ An old failure counts too. Once a card refund on the order has failed at Stripe,
 
 **A Stripe Dashboard refund made during a resume.** The check reads Stripe before it pays, and the order lock doesn't cover Stripe. A refund made in the Dashboard in the seconds between that read and the payment isn't seen, and the customer is paid twice. A refund made in Medusa Admin in that window is caught. Don't refund in the Stripe Dashboard while a `resume` or `move` of the same order runs (#1548).
 
-**A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed or parked refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back. If something added in Medusa Admin isn't paid yet, settle that first.
+**A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed or parked refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back. If something added in Medusa Admin isn't paid yet, the till limits an amount without goods: refund it from the payment's own menu in Medusa Admin.
 
 ### Removing a wrong baseline
 
