@@ -61,8 +61,6 @@ same time can lose stock updates. The plugin logs a warning at startup while
 the default provider is active; one instance is fine. After switching to
 `locking-postgres`, run `npx medusa db:migrate`: it ships a migration that
 creates its `locking` table.
-If your store has POS roles, open Settings, Users after this step and check
-that each person still has the role you gave them.
 
 ## Configure your store
 
@@ -117,11 +115,12 @@ that each person still has the role you gave them.
 
       Before you go back to an older plugin version, take `customer:update`,
       `customer_address:create` and `customer_address:update` away from both
-      roles: in Medusa Admin under Settings → Roles, open the role and choose
-      "Manage permissions" in its menu. On 0.9.0 the POS roles are not limited
-      as they are in this version. Go back only for as long as you must, and
-      upgrade again before cashiers use the till. If you renamed the two roles,
-      give them their old names back too.
+      roles, and `product:update` away from "POS manager": in Medusa Admin
+      under Settings → Roles, open the role and choose "Manage permissions" in
+      its menu. On 0.9.0 the POS roles are not limited as they are in this
+      version. Go back only for as long as you must, and upgrade again before
+      cashiers use the till. If you renamed the two roles, give them their old
+      names back too.
 
       The script marks the two roles, so you may rename them once it has run
       without an error. Don't give their old names to other roles: when the
