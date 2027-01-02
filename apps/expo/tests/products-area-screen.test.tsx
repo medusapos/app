@@ -4751,6 +4751,92 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       expect(error()).toBe('The count changed to 15 while this field was open. Press the field to read it again.');
     });
 
+    describe('beside a row that may be behind the store', () => {
+      const reservedLine = '50 in stock, 3 reserved';
+      const early = async (made: Awaited<ReturnType<typeof start>>, cell: HTMLInputElement, typed: string) => {
+        const answer = hold(made.fetchMock, made.store.quantity);
+        await enterCell(cell);
+        keys(typed);
+        await leaveCell(cell);
+        await answer();
+      };
+
+      it.each([
+        { row: 1, store: 47, then: 'nothing', after: '47' },
+        { row: 2, store: 47, then: 'the sync', synced: level(47, 0), after: '47' },
+        { row: 11, store: 47, then: 'a second read', after: '47' },
+        { row: 12, store: 53, then: 'the sync', synced: level(53, 3), after: '50' },
+      ])('line $row: 50 with 3 reserved, $store in the store, opened and left, then $then', async ({ store, then, synced, after }) => {
+        const { sent, show } = await start([item([level(50, 3)])], store);
+        const cell = await findCell(id);
+        expect(cell.value).toBe('47');
+        for (let reads = then === 'a second read' ? 2 : 1; reads > 0; reads -= 1) {
+          await enterCell(cell);
+          expect([shown(cell), line()]).toEqual([String(store), undefined]);
+          await leaveCell(cell);
+          expect([cell.value, error(), line()]).toEqual([String(store), undefined, undefined]);
+        }
+        if (synced) await show(item([synced]));
+        expect([cell.value, error(), line()]).toEqual([after, undefined, undefined]);
+        expect(sent()).toEqual([]);
+      });
+
+      it.each([
+        { row: 3, store: 47, says: undefined, typed: 46, after: '46' },
+        { row: 4, store: 50, says: reservedLine, typed: 48, after: '45' },
+      ])('line $row: 50 with 3 reserved, $store in the store, $typed typed after the read', async ({ store, says, typed, after }) => {
+        const { sent } = await start([item([level(50, 3)])], store);
+        const cell = await findCell(id);
+        await enterCell(cell);
+        expect([shown(cell), line()]).toEqual([String(store), says]);
+        await typeAndBlur(cell, String(typed));
+        expect(sent()).toEqual([[store, typed]]);
+        expect([cell.value, error(), line()]).toEqual([after, undefined, undefined]);
+      });
+
+      it('the reserved units count again once a later read agrees with the row', async () => {
+        const { store } = await start([item([level(50, 3)])], 47);
+        const cell = await findCell(id);
+        await enterCell(cell);
+        await leaveCell(cell);
+        expect(cell.value).toBe('47');
+        store.quantity = 50;
+        await enterCell(cell);
+        expect(line()).toBe(reservedLine);
+        await leaveCell(cell);
+        expect(cell.value).toBe('47');
+      });
+
+      it.runIf(keypad).each([
+        { row: 5, reserved: 3, store: 50, typed: '48', says: '50 are in stock and 3 of them are reserved. Press the field again to enter the number in stock.', beside: reservedLine, after: '47' },
+        { row: 7, reserved: 3, store: 50, typed: '50', after: '47' },
+        { row: 8, reserved: 3, store: 47, typed: '46', says: 'The count changed to 47 while this field was open. Press the field to read it again.', after: '47' },
+        { row: 9, reserved: 3, store: 50, typed: '47', says: '47 is what can still be sold: 50 are in stock and 3 of them are reserved. Press the field again to enter the number in stock.', beside: reservedLine, after: '47' },
+        { row: 10, reserved: 0, store: 50, typed: '48', written: [[50, 48]], after: '48' },
+      ])('line $row: 50 with $reserved reserved, $store in the store, $typed typed before the read', async ({ reserved, store, typed, written = [], says, beside, after }) => {
+        const made = await start([item([level(50, reserved)])], store);
+        const cell = await findCell(id);
+        await early(made, cell, typed);
+        expect(made.sent()).toEqual(written);
+        expect([error(), line()]).toEqual([says, beside]);
+        // A shown error keeps the typed number; leaving the field by Escape shows the list's own again.
+        if (says) { await enterCell(cell); await escapeCell(cell); }
+        expect([cell.value, error(), line()]).toEqual([after, undefined, undefined]);
+        expect(made.sent()).toEqual(written);
+      });
+
+      it.runIf(keypad)('line 6: stopped once, the next number typed before the read is written', async () => {
+        const made = await start([item([level(50, 3)])], 50);
+        const cell = await findCell(id);
+        await early(made, cell, '48');
+        expect(made.sent()).toEqual([]);
+        expect(error()).toContain('50 are in stock and 3 of them are reserved.');
+        await early(made, cell, '51');
+        expect(made.sent()).toEqual([[50, 51]]);
+        expect([cell.value, error(), line()]).toEqual(['48', undefined, undefined]);
+      });
+    });
+
     it.each([
       { row: 10, what: 'a kit', inventory: [item([level(60, 0)]), item([level(20, 0)], 2)], reason: 'Made up of several stock items. Count them in Medusa Admin.' },
       { row: 11, what: 'a pack', inventory: [item([level(60, 0)], 6)], reason: 'Uses 6 of its stock item per sale. Count the single items in Medusa Admin.' },
