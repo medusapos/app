@@ -4687,6 +4687,16 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
       expect(line()).toBe('11 in stock, 2 reserved');
     });
 
+    it('says nothing when the catalogue only catches up with the count just read', async () => {
+      const { sent, show } = await start([item([level(7, 2)])], 12);
+      const cell = await findCell(id);
+      await enterCell(cell);
+      await typeInCell(cell, '9');
+      await show(item([level(12, 2)]));
+      await typeAndBlur(cell, '12');
+      expect([sent(), error(), cell.value]).toEqual([[], undefined, '10']);
+    });
+
     it('a refused count keeps the line beside its notice', async () => {
       const { fetchMock } = await start([item([level(12, 2)])], 12);
       const cell = await findCell(id);
