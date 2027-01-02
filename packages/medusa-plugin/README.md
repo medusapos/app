@@ -133,7 +133,7 @@ plugins: [{
 }]
 ```
 
-Run `npx medusa db:migrate`. Add the hosted POS origin to both `ADMIN_CORS` and
+Run `npx medusa db:migrate`. Add the hosted POS origin to `STORE_CORS`, `ADMIN_CORS` and
 `AUTH_CORS`. Have a shipping option at the POS stock location on the POS products' shipping
 profile, or set `shippingOptionId`.
 The optional `salesChannelId` and `locationId` select the POS sales channel and stock location.
