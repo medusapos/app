@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { ScrollView, View } from 'react-native';
-import { CartColumnHeads, type CartColumnSettings, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text, useT } from '@tallyui/components';
+import { CartColumnHeads, type CartColumnSettings, CartLine, CheckoutTitle, discountLabel, I18nProvider, OrderSummaryLine, Text, useT } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, displayLineOriginalMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { couponDiscountMinor, CouponRow } from './coupon-field';
@@ -52,8 +52,8 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
   return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 py-4">
     {/* CheckoutTitle has 8 px of its own (px-2), so 4 px more. */}
     <View className="border-b border-border px-1 py-1">
-      <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
-        createdAt: posOrder.createdAt, customer: order.customer ?? null, addresses: order.addresses }} />
+      <I18nProvider><CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
+        createdAt: posOrder.createdAt, customer: order.customer ?? null, addresses: order.addresses }} /></I18nProvider>
     </View>
     <CartColumnHeads columns={columns} />
     <ScrollView testID="paid-summary-scroll" className="min-h-0 flex-1" contentContainerClassName="gap-3">

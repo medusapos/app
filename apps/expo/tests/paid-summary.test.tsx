@@ -18,7 +18,7 @@ vi.mock('react-native', async (original) => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[], pricesIncludeTax = false,
   takenAt: string[] = [], hour12?: boolean) {
@@ -131,6 +131,17 @@ it('strikes the regular price only on the sale line, alongside its unit price', 
 it('titles the summary with the finalized order reference, Guest and Today', () => {
   const { posOrder } = renderSummary();
   expect(screen.getByTestId('paid-summary-title').textContent).toContain(`${orderReference(posOrder)} · Guest · Today · `);
+});
+
+it.each([
+  { language: 'de-DE', hour12: undefined, amPm: false },
+  { language: 'en-US', hour12: undefined, amPm: true },
+  { language: 'de-DE', hour12: true, amPm: true },
+])("writes the title's time as a $language device does (hour12: $hour12)", ({ language, hour12, amPm }) => {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: language });
+  renderSummary(undefined, undefined, false, [], hour12);
+  expect(screen.getByTestId('paid-summary-title').textContent).toMatch(amPm ? / · Today · \d{2}:\d{2}\s[AP]M$/ : / · Today · \d{2}:\d{2}$/);
 });
 
 // v2 pos/cart/cart-header.tsx: the billing name, then the shipping name, then the account's.
