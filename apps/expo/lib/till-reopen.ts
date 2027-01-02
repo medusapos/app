@@ -55,6 +55,7 @@ const refusalText: Record<ReopenRefusal, string> = {
   carried_draft_exists: "A parked sale already carries this sale's coupons. Resume it, or discard it and reopen without the coupon.",
   coupon_carry_inexact: "This sale's coupons can't be carried exactly, so it can't be reopened here.",
   open_in_cart: 'This sale is already open in the cart. Finish it there.',
+  returned_line: "This sale holds a returned item, so it can't be reopened here.",
 };
 export function tillReopenText(failure: TillReopenFailure): string {
   if (failure.reason === 'checking_catalogue') return "The till is checking the store's catalogue for the item it refused. Try again in a moment.";

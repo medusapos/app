@@ -87,6 +87,10 @@ it('explains why a discarded draft cannot be reopened', () => {
   expect(tillReopenText({ reason: 'discarded_draft' })).toBe('This sale was parked and then discarded with a manager approval. It stays on the register report; start a new sale instead.');
 });
 
+it('explains why a sale with a returned item cannot be reopened', () => {
+  expect(tillReopenText({ reason: 'returned_line' })).toBe("This sale holds a returned item, so it can't be reopened here.");
+});
+
 it('offers explicit coupon dropping for coupon_invalid and only coupon-bearing unknown_variant sales', () => {
   const coupons = [{ code: 'ten', couponId: '1', discountMinor: 10, discountTaxMinor: 0 }];
   expect(reopensWithoutCoupons(order)).toBe(false);
