@@ -28,6 +28,9 @@ export const MAX_APPROVAL_FAILURES_PER_ACTOR = 5
 // A target email may receive ten failed checks per window.
 export const MAX_APPROVAL_FAILURES_PER_EMAIL = 10
 
+// The till names one answer carries; a shop has far fewer tills.
+export const MAX_REGISTER_NAMES = 200
+
 const COUNTERS = `json_build_object('lastClosureNumber', r.last_closure_number,
   'perpetualSalesTotalMinor', r.perpetual_sales_total_minor,
   'perpetualRefundsTotalMinor', r.perpetual_refunds_total_minor)`
@@ -431,6 +434,16 @@ export default class TallyRegisterModuleService extends MedusaService({
         order by (status in ('open','counting')) desc, opened_at desc limit 1`, [registerId])
       return { ...register, ...(session ? { session } : {}) }
     })
+  }
+
+  // Each till (device id) with the name of its newest named session, the most recently opened first.
+  @InjectManager()
+  async registerNames(@MedusaContext() sharedContext: Context = {}): Promise<{ id: string; name: string }[]> {
+    return (sharedContext.manager as EntityManager).execute(`select id, name from (
+        select distinct on (device_id) device_id as id, trim(device_name) as name, opened_at from tally_register_session
+        where device_id <> 'legacy' and trim(device_name) <> '' and deleted_at is null
+        order by device_id, opened_at desc, created_at desc) named
+      order by opened_at desc, id limit ?`, [MAX_REGISTER_NAMES])
   }
 
   @InjectManager()
