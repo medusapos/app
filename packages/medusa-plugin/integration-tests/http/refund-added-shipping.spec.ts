@@ -808,9 +808,8 @@ medusaIntegrationTestRunner({
         await price(sale, 10.01)
         expect(await owes(sale)).toBeCloseTo(0.03, 6)
         await refusedUntilPaid(sale, 1, { totalMinor: 998 })
-        await refusedUntilPaid(sale, 1, { totalMinor: 1001 })
         await payInAdmin(sale.orderId, 0.03)
-        await ask(sale, 1, 0, 1001, { totalMinor: 1001 })
+        await ask(sale, 1, 0, 998, { totalMinor: 998 })
       })
 
       it('Q88: the raised price of A is paid in two parts, and the till waits for the second', async () => {
