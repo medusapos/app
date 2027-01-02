@@ -37,6 +37,12 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
   } catch { throw new ClosureHistoryError('failed', 'Could not load closures'); }
   if (response.status === 401) throw new ClosureHistoryError('unauthorized', 'Please sign in again.');
   if (response.status === 403) throw new ClosureHistoryError('forbidden', NO_POS_ACCESS_MESSAGE);
+  if (response.status === 404) {
+    const refusal: unknown = await response.json().catch(() => null);
+    // The store has not seen this register's first opening yet, so it has no closures.
+    if (typeof refusal === 'object' && refusal !== null && 'message' in refusal && refusal.message === 'Unknown register')
+      return { closures: [], more: false };
+  }
   if (!response.ok) throw new ClosureHistoryError('failed', 'Could not load closures');
   const body: unknown = await response.json().catch(() => null);
   if (typeof body !== 'object' || body === null || !('closures' in body) || !Array.isArray(body.closures)
