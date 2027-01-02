@@ -5,7 +5,7 @@ import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/c
 import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
-import { storeOrderPaymentLabel } from '../lib/orders-table';
+import { orderFulfilmentText, storeOrderPaymentLabel } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
@@ -32,7 +32,7 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, fulfilment, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -52,6 +52,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   tendered?: StoreOrderTenderedChange | null;
   /** When the store captured the order's payments, from the same row read; drawn only on a single payment row. */
   capturedAt?: string | null;
+  /** Medusa's fulfilment status, from the same row read. */
+  fulfilment?: string | null;
   /** Product pictures by Medusa line id from the table's row read. */
   thumbnails?: ReadonlyMap<string, string>;
   onReopen?: (order: StoreOrder) => void;
@@ -142,7 +144,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
         couponCodes={order?.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
-        shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
+        shippingMethod={[[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', '),
+          orderFulfilmentText(order, fulfilment)].filter(Boolean).join(' · ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}
         // The empty slot only makes TallyUI draw the rule between the meta line and Items, as on the till sheet and in v2.
         customerSlot={<View testID="store-order-detail-top" />}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderPhone, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, orderViewAddresses, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderFulfilmentText, orderNoteCell, orderPhone, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, orderViewAddresses, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 import { storeOrderTillKinds } from './order-billing';
 
@@ -398,6 +398,23 @@ describe('orderNoteCell', () => {
     expect(orderNoteCell(store(storeOrder('one')), notes)).toBe('Ring the bell');
     expect(orderNoteCell(store(storeOrder('two')), notes)).toBe('—');
     expect(orderNoteCell(store(storeOrder('three')), notes)).toBe('');
+  });
+});
+
+describe('orderFulfilmentText', () => {
+  it.each([
+    ['not_fulfilled', 'Not fulfilled'], ['partially_fulfilled', 'Partially fulfilled'], ['fulfilled', 'Fulfilled'],
+    ['partially_shipped', 'Partially shipped'], ['shipped', 'Shipped'], ['partially_delivered', 'Partially delivered'],
+    ['delivered', 'Delivered'], ['canceled', 'Fulfilment canceled'],
+  ])('%s reads %s on a web order only', (status, text) => {
+    const web = storeOrder('web');
+    expect(orderFulfilmentText(web, status)).toBe(text);
+    expect(orderFulfilmentText({ ...web, clientOrderId: 'other-till-sale' }, status)).toBeUndefined();
+    expect(orderFulfilmentText({ ...web, status: 'canceled' }, status)).toBeUndefined();
+  });
+
+  it.each(['returned', 'constructor', '', null, undefined])('shows nothing for %s', (status) => {
+    expect(orderFulfilmentText(storeOrder('web'), status)).toBeUndefined();
   });
 });
 

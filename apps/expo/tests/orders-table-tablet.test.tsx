@@ -625,3 +625,34 @@ it('an empty billing sub-line is not drawn', () => {
   table.rerender(<OrdersTable {...props} billing={new Map([['missing', address]])} />);
   expect(screen.getByTestId('orders-row-local-customer-billing').textContent).toBe(address);
 });
+
+describe.each([['wide', 1024, 768], ['phone', 390, 844]])('the fulfilment line in a %s row', (_name, width, height) => {
+  const onFilterStatus = vi.fn();
+  const draw = (order: StoreOrder, status: string | null = 'not_fulfilled') => {
+    setWindowWidth(width, height);
+    render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: order.id, order }]} fulfilments={new Map([[order.id, status]])}
+      formatDate={String} onOpen={vi.fn()} onOpenStore={vi.fn()} onFilterStatus={onFilterStatus} />);
+  };
+  beforeEach(() => onFilterStatus.mockClear());
+
+  it('stands outside the status chip, muted and on one line, and does not filter', () => {
+    draw(sale);
+    const text = screen.getByTestId('orders-row-one-fulfilment');
+    expect(text.textContent).toBe('Not fulfilled');
+    expect(classes(text)).toEqual(['text-xs', 'text-muted-foreground']);
+    expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+    const chip = screen.getByTestId('orders-row-one-status-chip');
+    expect(chip.textContent).toBe('Completed');
+    expect(chip.getAttribute('aria-label')).toBe('Filter orders by Completed');
+    expect(chip.compareDocumentPosition(text)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(text);
+    expect(onFilterStatus).not.toHaveBeenCalled();
+  });
+
+  it('is absent on a sale from any till and while the status is unread', () => {
+    draw({ ...sale, clientOrderId: 'till-sale' });
+    draw(guest, null);
+    expect(screen.getByTestId('orders-row-two')).toBeTruthy();
+    expect(screen.queryAllByTestId(/-fulfilment$/)).toHaveLength(0);
+  });
+});

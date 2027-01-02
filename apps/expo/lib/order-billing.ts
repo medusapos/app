@@ -70,7 +70,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
   const thumbnails = new Map<string, Map<string, string>>();
-  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails };
+  const fulfilments = new Map<string, string | null>();
+  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...ADDRESS_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...ADDRESS_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'payment_collections.payments.captured_at', 'updated_at', 'items.id', 'items.thumbnail'].join(',');
@@ -84,7 +85,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const body = await response.json();
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
-  for (const order of body.orders as { id?: unknown; updated_at?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
+  for (const order of body.orders as { id?: unknown; updated_at?: unknown; fulfillment_status?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
     items?: unknown;
     metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
@@ -100,6 +101,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
       }
     }
     thumbnails.set(order.id, pictures);
+    // Medusa's order list answers this without being asked for it.
+    fulfilments.set(order.id, typeof order.fulfillment_status === 'string' ? order.fulfillment_status : null);
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const updated = order.updated_at;
@@ -143,5 +146,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     billing.set(order.id, formatOrderAddress(billingAddress));
     shipping.set(order.id, formatOrderAddress(shippingAddress));
   }
-  return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails };
+  return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments };
 }

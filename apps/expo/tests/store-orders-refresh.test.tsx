@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage, type SyncContext } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
 import OrdersScreen, { ORDERS_OFFLINE_TEXT } from '../components/orders-screen';
 import { useStoreOrders } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
@@ -370,3 +371,40 @@ it.each([['store', { baseUrl: 'https://other.test' }], ['token', { token: 'u' }]
     act(() => showSavedNote('1', 'Knock'));
     expect(result.current.notes.get('1')).toBe('Bell');
   });
+
+const fulfilmentAnswer = (fulfillment_status?: string) =>
+  ({ ok: true, status: 200, json: async () => ({ orders: [{ id: '1', fulfillment_status }] }) }) as unknown as Response;
+
+it('a later read replaces the fulfilment status, a failed one keeps it, and one without it drops it', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(fulfilmentAnswer('not_fulfilled')).mockResolvedValueOnce(fulfilmentAnswer('shipped'))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(fulfilmentAnswer());
+  const { result } = mount();
+  expect(result.current.fulfilments.size).toBe(0);
+  for (const status of ['not_fulfilled', 'shipped', 'shipped', null]) {
+    await advance(status === 'not_fulfilled' ? 0 : 60_000);
+    expect(result.current.fulfilments.get('1')).toBe(status);
+  }
+});
+
+it.each([['store', { baseUrl: 'https://other.test' }], ['token', { token: 'u' }]])(
+  'a changed %s drops the fulfilment status', async (_name, change) => {
+    vi.mocked(fetch).mockResolvedValueOnce(fulfilmentAnswer('shipped')).mockImplementation(() => new Promise(() => {}));
+    const { result, rerender } = renderHook(next => useStoreOrders(next, '', filters, 0, reportUnauthorized, true), { initialProps: session });
+    await advance(0);
+    expect(result.current.fulfilments.get('1')).toBe('shipped');
+    rerender({ ...session, ...change });
+    expect(result.current.fulfilments.size).toBe(0);
+    await advance(0);
+    expect(result.current.fulfilments.size).toBe(0);
+  });
+
+it('Orders shows the status its row read answered, in the table and in the sheet', async () => {
+  listOrders.mockResolvedValue(page({ ...order('1'), shipping: [{ name: 'Courier', totalMinor: 500, taxMinor: 0 }] }));
+  vi.mocked(fetch).mockResolvedValue(fulfilmentAnswer('not_fulfilled'));
+  render(<><OrdersScreen /><PortalHost /></>);
+  await advance(0);
+  expect(screen.getByTestId('orders-row-1-fulfilment').textContent).toBe('Not fulfilled');
+  fireEvent.click(screen.getByRole('button', { name: 'Open order #1' }));
+  await advance(0);
+  expect(screen.getByTestId('order-detail-shipping').textContent).toContain('Courier · Not fulfilled');
+});
