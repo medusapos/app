@@ -13,6 +13,7 @@ import { useReleaseApproval } from './release-approval';
 
 export const REFUND_IN_PROGRESS = 'This refund is still in progress. Try again in a moment.';
 export const REFUND_NOT_SAVED = 'This till could not save the refund, so it may or may not have gone through. Try again here before you refund it any other way.';
+export const ORDER_BEING_CHANGED = 'This order is being changed in Medusa Admin. Finish or cancel that there, then refund it here.';
 
 /** This till's refund records for one store order, live from `pos_refunds`. */
 export function useRefundRecords(refunds: PosRefundCollection | undefined, orderId: string | undefined): PosRefund[] | null {
@@ -39,7 +40,13 @@ export function useAppliedRefundCount(refunds: PosRefundCollection | undefined):
 export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'applied' | 'needs_admin' }>): string {
   switch (outcome.kind) {
     // TallyUI exports no cashier text for refund codes, so the store's own message shows.
-    case 'rejected': return outcome.error.message;
+    case 'rejected': {
+      const { code, message, data } = outcome.error;
+      const platformMessage = code === 'platform_error' ? data?.platformMessage : undefined;
+      if (typeof platformMessage !== 'string' || !platformMessage) return message;
+      // Medusa has no code for this refusal, only its text.
+      return platformMessage.includes('already has an existing active order change') ? ORDER_BEING_CHANGED : platformMessage;
+    }
     // An unknown answer leaves the envelope available for retry.
     case 'unknown': return outcome.reason === 'status_409'
       // The store answered `in_progress`: it still holds this refund.

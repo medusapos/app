@@ -41,6 +41,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **Tags, Collections and Categories open as a bottom sheet on a phone,** with the search in view while you scroll.
 - **The drawer count is locked while Cancel is being stored.** If it can't be stored, the count is free again with your figures still in it.
 - **A refund this till couldn't save says what to do in plain words:** try again there before you refund it any other way.
+- **A refund refused because the order is being changed in Medusa Admin says so.** Finish or cancel the open edit, return, claim or exchange there, then refund the order on the till. Before, the message was a technical one.
 - **The list of what was sold uses the full width of the paid screen,** so long names are cut less often.
 - **An opened closure says its store, register, times and cashier** instead of its number twice.
 - **The Open register card scrolls on a low screen,** such as a phone held sideways, so its button can always be reached.
