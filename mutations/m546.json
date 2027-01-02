@@ -1,0 +1,105 @@
+{
+ "kind": "app",
+ "sha": "1bc9f05bb7faf0d37fd6878be7685ee9c1ca2fe2",
+ "tests": [
+  "apps/expo/lib/reports.test.ts",
+  "apps/expo/lib/cashiers.test.ts",
+  "apps/expo/lib/report-panels.test.ts",
+  "apps/expo/tests/period-sales.test.tsx",
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reports-screen.test.tsx",
+  "apps/expo/tests/user-sheet.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "ps-resent",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "sendAt: { $exists: true }",
+   "replace": "sendAt: { $exists: false }"
+  },
+  {
+   "name": "ps-old-sent-again",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "|| (sendAt !== undefined && sendAt >= start)",
+   "replace": ""
+  },
+  {
+   "name": "ps-all-resent",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "sendAt !== undefined && sendAt >= start",
+   "replace": "sendAt !== undefined"
+  },
+  {
+   "name": "ps-twice",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "[...new Map([...period, ...resent].map((sale) => [sale.id, sale])).values()]",
+   "replace": "[...period, ...resent]"
+  },
+  {
+   "name": "ps-counted",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "countedSales(found).filter",
+   "replace": "found.filter"
+  },
+  {
+   "name": "ps-half",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "if (!period || !resent) return;",
+   "replace": "if (!period) return;"
+  },
+  {
+   "name": "ps-off",
+   "file": "apps/expo/lib/period-sales.ts",
+   "find": "const reading = !!orders && from !== null;",
+   "replace": "const reading = !!orders;"
+  },
+  {
+   "name": "rp-time",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "order.sendAt ?? order.createdAt;",
+   "replace": "order.createdAt;"
+  },
+  {
+   "name": "rp-refund-at",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "at = saleTime(order) })",
+   "replace": "at = order.createdAt })"
+  },
+  {
+   "name": "rp-not-sent",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "order.syncStatus === 'pending' && inRange(saleTime(order)",
+   "replace": "order.syncStatus === 'pending' && inRange(order.createdAt"
+  },
+  {
+   "name": "rp-period",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "periodOrders: matching.filter((order) => inRange(saleTime(order)",
+   "replace": "periodOrders: matching.filter((order) => inRange(order.createdAt"
+  },
+  {
+   "name": "rp-sort",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "(saleTime(a) < saleTime(b) ? 1 : saleTime(a) > saleTime(b) ? -1 : 0)",
+   "replace": "(a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)"
+  },
+  {
+   "name": "rp-refund-sort",
+   "file": "apps/expo/lib/reports.ts",
+   "find": "Date.parse(b.at ?? saleTime(b.order)) - Date.parse(a.at ?? saleTime(a.order))",
+   "replace": "Date.parse(b.at ?? b.order.createdAt) - Date.parse(a.at ?? a.order.createdAt)"
+  },
+  {
+   "name": "ca-time",
+   "file": "apps/expo/lib/cashiers.ts",
+   "find": "inRange(saleTime(sale)",
+   "replace": "inRange(sale.createdAt"
+  },
+  {
+   "name": "pa-time",
+   "file": "apps/expo/lib/report-panels.ts",
+   "find": "new Date(saleTime(order))",
+   "replace": "new Date(order.createdAt)"
+  }
+ ]
+}

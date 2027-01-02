@@ -1,0 +1,43 @@
+{
+ "kind": "app",
+ "sha": "8166267f0b818d6da8102e64b716a9ec818a46c9",
+ "tests": [
+  "apps/expo/tests/root-layout-display.test.tsx",
+  "apps/expo/tests/area-state-reports.test.tsx",
+  "apps/expo/tests/products-screen.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx",
+  "apps/expo/tests/first-screen.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "dd-layout",
+   "file": "apps/expo/app/_layout.tsx",
+   "find": "<I18nProvider><SessionProvider>",
+   "replace": "<I18nProvider locale=\"en\"><SessionProvider>"
+  },
+  {
+   "name": "dd-reports",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "<I18nProvider resources={FILTERS_BAR_RESOURCES}>",
+   "replace": "<I18nProvider locale=\"en\" resources={FILTERS_BAR_RESOURCES}>"
+  },
+  {
+   "name": "dd-catalogue",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "<I18nProvider resources={catalogueResources}>",
+   "replace": "<I18nProvider locale=\"en\" resources={catalogueResources}>"
+  },
+  {
+   "name": "dd-catalogue-words",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "<I18nProvider resources={catalogueResources}>",
+   "replace": "<I18nProvider>"
+  },
+  {
+   "name": "dd-reports-words",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "<I18nProvider resources={FILTERS_BAR_RESOURCES}>",
+   "replace": "<I18nProvider>"
+  }
+ ]
+}

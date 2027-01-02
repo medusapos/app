@@ -1,0 +1,19 @@
+{
+ "kind": "plugin",
+ "sha": "9a8db66338cd27874cf04847dd86c96685c61305",
+ "tests": [
+  "src/workflows/tally-order-refund/__tests__/store-credit.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/quote.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/payload-shape.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/price.unit.spec.ts"
+ ],
+ "suite": "unit",
+ "mutations": [
+  {
+   "name": "back-sums-instead-of-max",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "line => Math.max(refunded.get(line.id) ?? 0, line.returnedQuantity",
+   "replace": "line => (refunded.get(line.id) ?? 0) + Math.max(0, line.returnedQuantity"
+  }
+ ]
+}

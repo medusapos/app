@@ -1,0 +1,113 @@
+{
+ "kind": "app",
+ "sha": "c79be4a911616830e3aadad4925b537fad0c7288",
+ "tests": [
+  "apps/expo/lib/list-place.test.tsx",
+  "apps/expo/tests/area-state-screens.test.tsx",
+  "apps/expo/tests/area-state-reports.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "lp-key",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "back = kept?.key === next.key && kept.y > 0",
+   "replace": "back = kept && kept.y > 0"
+  },
+  {
+   "name": "lp-key-drop",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "if (kept?.key !== next.key) next.fields?.delete(next.slot);",
+   "replace": ""
+  },
+  {
+   "name": "lp-user-scroll",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "      if (y > 0) userWins();\n",
+   "replace": ""
+  },
+  {
+   "name": "lp-user-touch",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "onTouchStart: userWins,",
+   "replace": "onTouchStart: () => {},"
+  },
+  {
+   "name": "lp-user-drag",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "onScrollBeginDrag: userWins,",
+   "replace": "onScrollBeginDrag: () => {},"
+  },
+  {
+   "name": "lp-user-wheel",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "onWheel: userWins,",
+   "replace": "onWheel: () => {},"
+  },
+  {
+   "name": "lp-cap",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "back.pages >= MAX_PAGES",
+   "replace": "back.pages >= 99"
+  },
+  {
+   "name": "lp-failure",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "    if (back && now.state === 'stop') stop();\n",
+   "replace": ""
+  },
+  {
+   "name": "lp-same-list",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "back.pages > 0 && back.asked === now.list",
+   "replace": "Math.random() < 0"
+  },
+  {
+   "name": "lp-mount-zero",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "if (node && !back && now.state",
+   "replace": "if (node && now.state"
+  },
+  {
+   "name": "lp-gone-zero",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "if (node && !back && now.state",
+   "replace": "if (!back && now.state"
+  },
+  {
+   "name": "lp-hidden-zero",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "if (node && !back && now.state !== 'wait')",
+   "replace": "if (node && !back)"
+  },
+  {
+   "name": "lp-orders-key",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "JSON.stringify([search, filters]), { list: store.orders",
+   "replace": "'x', { list: store.orders"
+  },
+  {
+   "name": "lp-customers-key",
+   "file": "apps/expo/components/customers-screen.tsx",
+   "find": "'customers.place', query,",
+   "replace": "'customers.place', 'x',"
+  },
+  {
+   "name": "lp-coupons-key",
+   "file": "apps/expo/components/coupons-screen.tsx",
+   "find": "'coupons.place', JSON.stringify([query, filters])",
+   "replace": "'coupons.place', 'x'"
+  },
+  {
+   "name": "lp-reports-key",
+   "file": "apps/expo/components/reports-screen.tsx",
+   "find": "'reports.place', JSON.stringify(filters)",
+   "replace": "'reports.place', 'x'"
+  },
+  {
+   "name": "lp-closures-key",
+   "file": "apps/expo/components/closures-view.tsx",
+   "find": "JSON.stringify([tab, chosenRegister, closureFilters])",
+   "replace": "'x'"
+  }
+ ]
+}
