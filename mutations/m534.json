@@ -1,0 +1,9 @@
+{
+ "kind": "app",
+ "sha": "3c8991ab4fe945b5a46a8fa2ba4d3fb51ed64dfb",
+ "tests": ["apps/expo/lib/session.test.ts"],
+ "mutations": [
+  {"name": "ct-not-restored", "file": "apps/expo/lib/session.ts", "find": "'cashRounding', 'chargeTaxMode'] as const)", "replace": "'cashRounding'] as const)"},
+  {"name": "ct-any-value", "file": "apps/expo/lib/session.ts", "find": "'chargeTaxMode'] as const).flatMap((key) => typeof stored[key] === 'boolean' ?", "replace": "'chargeTaxMode'] as const).flatMap((key) => stored[key] !== undefined ?"}
+ ]
+}
