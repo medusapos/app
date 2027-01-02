@@ -35,6 +35,10 @@ section { border-top: 1px solid #000; padding-top: 2mm }
 header p:not(:last-child) { margin-bottom: 0 } header p + p { margin-top: 0 }
 footer { font-size: 9pt }
 `;
+const SIGNATURE_STYLE = `
+.signatures { break-inside: avoid; border-top: 0 }
+.signatures p { margin: 0 0 4mm; padding-bottom: 12mm; border-bottom: 1px solid #000; overflow-wrap: anywhere }
+`;
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -207,15 +211,15 @@ export function handoverSlipHtml(slip: HandoverSlipData): string {
   const { store, closure, order } = slip.document;
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>Hand-over slip</title><style>${STYLE}</style></head>
+<html><head><meta charset="utf-8"><title>Hand-over slip</title><style>${STYLE}${SIGNATURE_STYLE}</style></head>
 <body><main class="handover-slip">
   ${storeHeader(store)}
   <h2>Hand-over slip</h2>
+  <p class="note">Drawer handed over · session continues</p>
   <table class="rows"><tbody>
     ${slip.registerName ? row('Register', slip.registerName) : ''}
     ${row('Opened', closure.opened_at.datetime)}
     ${slip.openedByName ? row('Opened by', slip.openedByName) : ''}
-    ${row('Handed over by', slip.cashierName)}
     ${row('Sales', `${slip.salesCount} ${slip.salesCount === 1 ? 'sale' : 'sales'}`)}
     ${row('Opening float', closure.breakdowns.opening_float.counted_display)}
   </tbody></table>
@@ -224,6 +228,7 @@ export function handoverSlipHtml(slip: HandoverSlipData): string {
   </tbody></table></section>`).join('') + movementsSection(closure.breakdowns.movements) : ''}
   ${slip.unsentSales > 0 ? `<p class="warning">${escapeHtml(slip.unsentSales)} unsent ${slip.unsentSales === 1 ? 'sale' : 'sales'}</p>` : ''}
   ${slip.unsentTillUpdates > 0 ? `<p class="warning">${escapeHtml(slip.unsentTillUpdates)} unsent till ${slip.unsentTillUpdates === 1 ? 'update' : 'updates'}</p>` : ''}
+  <section class="signatures"><p>Handed over by${slip.cashierName.trim() ? `: ${escapeHtml(slip.cashierName)}` : ''}</p><p>Taken over by</p></section>
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
 </main></body></html>`;
 }
