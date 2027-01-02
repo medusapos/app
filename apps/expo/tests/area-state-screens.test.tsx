@@ -168,7 +168,7 @@ it.each([['Orders', Orders, 'orders-scroll'], ['Customers', Customers, 'customer
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (!url.includes('/promotions?all=true')) return new Response('{}', { status: 404 });
     const offset = Number(new URL(url).searchParams.get('offset'));
-    pages.push(offset + 1);
+    if (name === 'Coupons') pages.push(offset + 1); // Orders reads the codes too.
     return Response.json({ coupons: [{ id: `promo_${offset}`, code: `CODE${offset}`, label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: null }],
       limit: 100, truncated: offset < 2, count: 3, offset });
   }));
