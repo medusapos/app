@@ -1,7 +1,7 @@
 import { orderReference, type SalesCardId } from '@tallyui/components';
 import { buildReportDocument, csvFromCells, DEFAULT_REPORT_TEMPLATE, minorToDecimal, renderLogiclessTemplate, type ClosureContext, type GroupRow,
   type Margin, type PosOrder, type ReportTable, type SalesFigures } from '@tallyui/pos';
-import { paymentMethodLabel, type PeriodRefund } from './reports';
+import { paymentMethodLabel, saleTime, type PeriodRefund } from './reports';
 
 // Brands stays hidden because Medusa has no product brand to group by.
 export const UNADOPTED_CARDS = ['brands'] as const satisfies readonly SalesCardId[];
@@ -126,7 +126,7 @@ export function reportPanel(card: PanelCardId, input: {
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
       const rows = orders.map((order): Cell[] => {
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
-        return [orderReference(order), time(new Date(order.createdAt)),
+        return [orderReference(order), time(new Date(saleTime(order))),
           methods.length ? methods.join(' + ') : UNKNOWN, m(order.totalMinor)];
       });
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,

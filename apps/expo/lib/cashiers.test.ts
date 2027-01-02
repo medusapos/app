@@ -205,4 +205,13 @@ describe('reportCashierOptions', () => {
       names: { 'ana@store.test': 'Ana Archer', 'cy@store.test': 'Young@store.test' },
     })).toEqual([{ value: 'ana@store.test', label: 'Ana Archer' }, { value: 'cy@store.test', label: 'Young' }]);
   });
+
+  it.each([
+    ['the day it was sent again', '2027-01-02', true],
+    ['the day the wrong clock gave it', '2027-01-03', false],
+  ])('a sale sent again after a clock fix, asked for %s: its cashier is offered only where it counts', (_, day, offered) => {
+    const resent = { ...sale('ben@store.test', '2027-01-03'), sendAt: new Date('2027-01-02T12:00:00').toISOString() };
+    const values = reportCashierOptions({ ...input, sales: [resent], range: { from: day, to: day }, today: '2027-01-03' }).map(({ value }) => value);
+    expect(values.includes('ben@store.test')).toBe(offered);
+  });
 });

@@ -1,5 +1,6 @@
 import type { SalesOption } from '@tallyui/components';
 import { inRange, type DayRange, type PosOrder } from '@tallyui/pos';
+import { saleTime } from './reports';
 import type { Session, SessionStorage } from './session';
 
 const PREFIX = 'medusapos.cashiers.'; // Emails and display names only, never a credential.
@@ -61,7 +62,7 @@ export function handToCashiers(signIns: readonly { email: string; at: string }[]
 }
 
 export function reportCashierOptions(input: {
-  sales: readonly Pick<PosOrder, 'cashierRef' | 'createdAt'>[];
+  sales: readonly Pick<PosOrder, 'cashierRef' | 'createdAt' | 'sendAt'>[];
   signIns: readonly { email: string; at: string }[];
   range: DayRange;
   today: string;
@@ -71,7 +72,7 @@ export function reportCashierOptions(input: {
 }): SalesOption[] {
   const { sales, signIns, range, today, session, selectedId, names } = input;
   const refs = new Set<string>();
-  for (const sale of sales) if (sale.cashierRef && inRange(sale.createdAt, range, 'device')) refs.add(sale.cashierRef);
+  for (const sale of sales) if (sale.cashierRef && inRange(saleTime(sale), range, 'device')) refs.add(sale.cashierRef);
   for (const { email, at } of signIns) if (inRange(at, range, 'device')) refs.add(email);
   if (range.from <= today && today <= range.to) refs.add(session.email);
   if (selectedId !== null) refs.add(selectedId);
