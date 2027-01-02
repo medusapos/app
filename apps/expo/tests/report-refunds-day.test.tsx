@@ -201,7 +201,7 @@ describe('a refund counts on its day: the reads', () => {
     fetchMock.mockImplementation(async () => answer([old]));
     // The next read starts only once the last one's place is free again, which no result shows, so time passes until it has run.
     await waitFor(async () => {
-      if (view.result.current.incomplete) await act(async () => { vi.advanceTimersByTime(600_000); });
+      if (view.result.current.state !== 'ready' || view.result.current.incomplete) await act(async () => { vi.advanceTimersByTime(600_000); });
       expect(view.result.current).toMatchObject({ incomplete: false });
     }, { timeout: 5000 });
     expect(view.refunded()).toBe(400);
