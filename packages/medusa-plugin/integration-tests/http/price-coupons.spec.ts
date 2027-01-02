@@ -337,7 +337,7 @@ medusaIntegrationTestRunner({
       { ...buyOneGetOne, name: 'B4: buy 1 get 1 free on tax-inclusive lines frees the gross line',
         taxInclusive: true, netMinor: 1190, secondLineMinor: 595, amountMinor: 595 },
       { ...buyOneGetOne, name: 'B5: buy 1 get 1 half price', value: 50, amountMinor: 250 },
-      { ...buyOneGetOne, name: 'B6: a fixed buyget value is taken as net, as Medusa does', fixed: true, value: 2, amountMinor: 200 },
+      { ...buyOneGetOne, name: 'B6: a fixed buyget value has its tax in it when the coupon says so, as Medusa does', fixed: true, value: 2, amountMinor: 168 },
       { ...buyOneGetOne, name: 'B7: max_quantity 2 frees two of four units', max: 2,
         quantity: 4, netMinor: 4000, secondLineMinor: 0, lineId: 'line-a', amountMinor: 2000 },
       { ...buyOneGetOne, name: 'B8: buyget stacked with a percentage coupon leaves the free line alone', stacked: true },
@@ -489,7 +489,7 @@ medusaIntegrationTestRunner({
         return register(result.promotionCode, result.actions)
       }
 
-      it('reprices the kept code when Medusa refuses another code but adjusts one of its lines', async () => {
+      it('keeps the price of one code when Medusa refuses another over its budget', async () => {
         const codeA = `A-${randomUUID()}`, codeB = `B-${randomUUID()}`
         const [campaign] = await promotions.createCampaigns([{
           name: 'Partial coupon budget', campaign_identifier: randomUUID(), budget: { type: 'spend', limit: 10, used: 0, currency_code: 'eur' },
@@ -506,10 +506,9 @@ medusaIntegrationTestRunner({
         sale.lines.push({ ...sale.lines[0], lineId: 'line-b', variantId: data.variantB, netMinor: 500 })
         const context = await buildCouponContext(container, {}, sale)
         const actions = await promotions.computeActions([codeA, codeB], context.compute, { prevent_auto_promotions: true })
-        expect(actions.filter(action => action.code === codeB)).toEqual(expect.arrayContaining([
+        expect(actions.filter(action => action.code === codeB)).toEqual([
           expect.objectContaining({ action: 'campaignBudgetExceeded' }),
-          expect.objectContaining({ action: 'addItemAdjustment', item_id: 'line-b' }),
-        ]))
+        ])
         const [alone] = await priceCoupons(container, context, [codeA])
         if (!alone.ok) throw new Error(JSON.stringify(alone))
         expect(alone.lines).toEqual([{ lineId: 'line-a', amountMinor: 200 }, { lineId: 'line-b', amountMinor: 50 }])
@@ -671,7 +670,8 @@ medusaIntegrationTestRunner({
           expect(Number((await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })).budget!.used)).toBe(10)
         } else {
           expect(result).toEqual({ code, ok: false, storeCode: 'budget_exceeded', message: "This coupon's budget has run out." })
-          await expect(register(code, await rawActions(code, context))).rejects.toThrow('Promotion usage exceeds the budget limit.')
+          const actions = await promotions.computeActions([code], context.compute, { prevent_auto_promotions: true })
+          expect(actions).toEqual([expect.objectContaining({ action: 'campaignBudgetExceeded', code })])
         }
       })
 

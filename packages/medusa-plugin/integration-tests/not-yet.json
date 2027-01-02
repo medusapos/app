@@ -1,0 +1,307 @@
+{
+  "whole": [
+    "pos-role-mark.spec.ts",
+    "pos-access.spec.ts",
+    "pos-role-permission.unit.spec.ts"
+  ],
+  "failing": {
+    "roles": {
+      "about": "Roles for the till on this Medusa.",
+      "tests": {
+        "order-refund.spec.ts": [
+          "I7: refusals › a user without approve_variance (RBAC on) is forbidden",
+          "I7: refusals › Q6: a cashier without approve_variance is forbidden a refund quote"
+        ],
+        "refund-end.spec.ts": [
+          "E9 (rows 18, 19, 29): the till gets the stored refusal, also for a cancelled order and a login that may not refund"
+        ],
+        "refund-waiting.spec.ts": [
+          "W2 W3 writes nothing for a claim younger than the lease or a login that may not refund"
+        ],
+        "approval-checks.spec.ts": [
+          "recount counts wrong answers after the caller times out",
+          "recount stops counting checks that throw while reading the manager’s name",
+          "recount counts wrong passwords across a successful approval"
+        ],
+        "refund-record-first.spec.ts": [
+          "F1 a cashier sees an unfinished till refund until a manager finishes it",
+          "F1 a cashier sees an unfinished web refund until a manager finishes it",
+          "F2/F3 a cashier can resend a refund with a missing command",
+          "F2/F3 a cashier can resend a refund with a parked record",
+          "F4 a cashier gets the recorded refund when its command can be claimed",
+          "F5 a cashier leaves the first copy’s claim alone before its refund is recorded",
+          "F10 the manager finishes as applied between the cashier’s reads",
+          "F11 the manager finishes as needs_admin between the cashier’s reads",
+          "F12 a cashier finds a stored refusal without a refund record",
+          "F12 a cashier finds a other running command without a refund record",
+          "L1 a refund refused for a cashier stays refused for the manager’s late copy, and a new command pays once",
+          "L4 the manager’s copy waits while the refusal is being stored, then gets it",
+          "L5b a refund id sent under a new command is refused while the first command runs without a record",
+          "L6 a refused command does not take another payload",
+          "L8 a refusal that cannot be stored is not given",
+          "L9 a claim left behind before the refusal was stored ends after its lease"
+        ],
+        "orders-list.spec.ts": [
+          "refuses without auth 401 and without tally_pos:use 403"
+        ],
+        "terminal-settings.spec.ts": [
+          "I7 authenticates reads and reserves mutations for store editors"
+        ],
+        "release-approvals.spec.ts": [
+          "approves a manager with the variance right alone and returns their id and name",
+          "refuses the requesting cashier's own credentials",
+          "requires a token and tally_pos:use"
+        ],
+        "stock-levels.spec.ts": [
+          "S4: a role without edit_products is refused"
+        ],
+        "closure-recount.spec.ts": [
+          "T2: a cashier without approval is refused approval_required and nothing is written",
+          "T3: a cashier with a manager's approval recounts; actor and approver are recorded",
+          "T4: a wrong password is refused approval_invalid",
+          "T5: a non-manager approver is refused approval_forbidden",
+          "T8: unknown and soft-deleted closures answer 404; a user without tally_pos use is refused by the policy",
+          "T9: five failed recount approvals lock the recount and register approvals for that cashier",
+          "T10: five failed register approvals lock a recount approval for that cashier",
+          "T10b: a recount and a release approval share the limit in both directions",
+          "T11: the approver password appears in no log, body or stored row"
+        ],
+        "device-clear-approvals.spec.ts": [
+          "refuses a role with variance approval but not tally_pos:clear_device",
+          "refuses a POS cashier as approver",
+          "requires a token and tally_pos:use"
+        ]
+      }
+    },
+    "returns": {
+      "about": "Returns made or received in Medusa Admin.",
+      "tests": {
+        "refund-added-shipping.spec.ts": [
+          "R1: the shipping of a storefront return is refunded in Medusa Admin",
+          "R2: a till sale with its own shipping refunds that shipping, not the shipping of a storefront return",
+          "R5: the shipping of a storefront return does not stop a refund of goods",
+          "R4: an order paid after a storefront return refunds its own shipping, not the shipping of that return"
+        ],
+        "refund-end.spec.ts": [
+          "E2 (row 30): its own return was deleted before anything came back",
+          "E4 (row 9): refuses when its own return brought the unit back (requested again)",
+          "E4 (row 9): refuses when its own return brought the unit back (deleted)",
+          "E4 (row 9): refuses when one of its two units came back (deleted)",
+          "Z12: refuses end after both units came back on separate receipts",
+          "E28: a credit with only the parked refund's own return (deleted)"
+        ],
+        "refund-goods-returned.spec.ts": [
+          "J14: partly received own return (one line)",
+          "J14: partly received own return (one line and other return)",
+          "G11: same cannot displace an own return with a unit back (deleted, refund of 1)",
+          "G11: same cannot displace an own return with a unit back (deleted, refund of 2)",
+          "G11: same cannot displace an own return with a unit back (requested again, refund of 1)",
+          "G11: same cannot displace an own return with a unit back (requested again, refund of 2)",
+          "M4: 10.00 of a refund of 20.00 is still not booked (paid)",
+          "M4: 10.00 of a refund of 20.00 is still not booked (resume)",
+          "M4: 10.00 of a refund of 20.00 is still not booked (till retry)",
+          "M5: a refund booked too high adds nothing to what is owed (another is not booked: false)",
+          "M5: a refund booked too high adds nothing to what is owed (another is not booked: true)",
+          "M7: a first attempt and goodwill alone do not look for unbooked refunds",
+          "M8: goodwill Medusa never booked stops an honest refund (known limit)",
+          "M8: a unit and goodwill Medusa never booked stops an honest refund (known limit)",
+          "M9: a unit booked with the amount of a later goodwill stops an honest refund (known limit)",
+          "M12: the way out of the first part leaves too small a balance with nothing missing, and the second part stops",
+          "M14: neither balance is right when a refund is booked wrong and a charge is unpaid",
+          "M15: neither balance is right when goodwill is booked only in part",
+          "M16: neither balance is right when a refund with a credit line is booked only in part",
+          "T1 to T4: one of two units came back on an Admin return (plain)",
+          "T1 to T4: one of two units came back on an Admin return (adjustment)",
+          "T1 to T4: one of two units came back on an Admin return (shipping)"
+        ],
+        "parked-refund-receive.spec.ts": [
+          "R7: receives nothing when all units were received in Admin after the first check",
+          "R22: records the unit Medusa Admin received, by receive, from its own return (now deleted)",
+          "R22: records the unit the till received, by resume, from its own return (now deleted)",
+          "R28: records the unit Medusa Admin received, by receive, from its own return (now requested)",
+          "R28: records the unit the till received, by resume, from its own return (now requested)",
+          "R29: records the unit Medusa Admin received, by receive, from its own return (now requested, deleted)",
+          "R30: does not record a refund with one of its two units back on a return requested again",
+          "R31: replaces its own return when that was confirmed empty (partially_received) and deleted",
+          "R31: replaces its own return when that was confirmed empty (received) and deleted",
+          "R32: applies an Admin refund after it records the unit of a deleted return",
+          "R33: resume looks for unrecorded money before it records a unit already back (deleted return)",
+          "R33: resume looks for unrecorded money before it records a unit already back (requested return)",
+          "R34: does not take a second unit of one line for the missing unit of another",
+          "R35: takes an Admin return as its own goods after its own requested return was deleted",
+          "R36: records both units of a return that was deleted while Medusa called it partly received",
+          "R23: keeps the refund parked when its return was deleted with one of its two units back",
+          "R24: replaces a deleted requested return once the other Admin return is canceled",
+          "R37: an Admin return requested again, now requested, covers the card refund after resume",
+          "R37: an Admin return requested again, now requested, covers the card refund after receive",
+          "R37: an Admin return requested again, now deleted, covers the card refund after resume",
+          "R37: an Admin return requested again, now deleted, covers the card refund after receive",
+          "R38: the customer brought a different unit (Admin return live)",
+          "R38: the customer brought a different unit (Admin return deleted before other)",
+          "R38: the customer brought a different unit (Admin return deleted after other)",
+          "R39: a deleted request with nothing back leaves the refund free to return its unit",
+          "R40: one unit of a two-unit refund is back on a live Admin return",
+          "R40: one unit of a two-unit refund is back on a deleted Admin return",
+          "R42: a deleted Admin return belongs to the refund that took its received unit",
+          "R43: the sale has no units left and the Admin return is requested",
+          "R43: the sale has no units left and the Admin return is deleted",
+          "R44: naming the refund's own requested return",
+          "R44: naming the refund's own deleted return",
+          "R45: resume stopped before recording its return, now deleted in Admin",
+          "R46: records two separate receipts on a live Admin return",
+          "R47: records two separate receipts on a deleted Admin return",
+          "R48: two refunds each take one receipt on a live Admin return",
+          "R49: two refunds each take one receipt on a deleted Admin return",
+          "R50: one receipt on a live Admin return cannot cover two units",
+          "R51: one receipt on a deleted Admin return cannot cover two units",
+          "R52: resume records both receipts on the refund's own return",
+          "R53: receive records both receipts on the refund's own return",
+          "R54: one sellable receipt and one damaged receipt cover both units",
+          "R56: a deleted receipt change contributes no units",
+          "R56: a deleted receipt action contributes no units",
+          "Q1: an old unit is not the refund's, and the missing one is still out (units left on the sale)",
+          "Q1: an old unit is not the refund's, and the missing one is still out (no units left on the sale)",
+          "Q2: the missing unit comes back, and the old one was refunded in Admin: false",
+          "Q3: the missing unit comes back, and the old one was refunded in Admin: true",
+          "Q4: one of two missing units is back",
+          "Q5: a finished return with one old and one new unit holds only part of a two-unit refund",
+          "Q6: a unit received after the refund began counts when more are asked for",
+          "Q8: a deleted return with only an old unit does not hold the refund up",
+          "Q9: a deleted return with an old and a new unit covers the refund",
+          "Q10: an old unit that an earlier refund took is subtracted once",
+          "Q11: a line with an old unit still waits when the other line is back",
+          "Q12: a receipt two minutes before the refund began counts as new",
+          "D1, D2: the second refund waits for its own unit (sale of 5, old unit refunded in Admin: false)",
+          "D3: the second refund waits for its own unit (sale of 5, old unit refunded in Admin: true)",
+          "D4: the second refund waits for its own unit (sale of 3, old unit refunded in Admin: false)",
+          "D5: the only new unit belongs to the refund that took it",
+          "D6: 1 refunds that began earlier take the old units of one receipt, and the new unit is the last refund's",
+          "D6: 2 refunds that began earlier take the old units of one receipt, and the new unit is the last refund's",
+          "D7: one refund took a unit from before and one from after it",
+          "D7: the same, and nobody took the oldest unit",
+          "D9: two refunds took one unit each, and nobody took the oldest",
+          "D8: an old unit that a manager named by hand for an earlier refund is subtracted once",
+          "D14: units to spare: units received two minutes after another refund was recorded are not that refund's",
+          "D14: units to spare, and one more is still out: units received two minutes after another refund was recorded are not that refund's",
+          "D14b: no units left: units received two minutes after another refund was recorded are not that refund's",
+          "D15: two units each: units received two minutes after another refund was recorded are not that refund's",
+          "D16: a unit received ten seconds after another refund was recorded is not that refund's",
+          "D17: the database clock is behind, and a unit received just before a refund was recorded is that refund's",
+          "D18: the database clock is ahead, and a unit received just after a refund was recorded is not that refund's",
+          "D19: refunds take their units in the order they were recorded, so a third refund is not given the second one's",
+          "D10, D11: a unit asked for before the refund began is still out when a manager names the return",
+          "D13: a deleted return holds nothing for the second refund",
+          "W2: what to do when the missing unit of a refund (plain) never came back",
+          "W2: what to do when the missing unit of a refund (adjusted) never came back",
+          "W3: what to do when the rest of a refund (plain) never came back on a deleted return",
+          "W3: what to do when the rest of a refund (adjusted) never came back on a deleted return"
+        ]
+      }
+    },
+    "stripeRefunds": {
+      "about": "Repair of card refunds with Stripe.",
+      "tests": {
+        "terminal-adopt-stripe.spec.ts": [
+          "K2 losing the answer parks the refund with one Stripe refund and no Medusa refund row",
+          "C1 matches an ordinary till card refund on the same returned sale",
+          "C2 adds exactly one credit line for an adjustment with no goods and nothing owed",
+          "C3 records the card part and leaves only the cash for resume",
+          "C3 prints the partial refund message after the adoption receipt",
+          "C3b rolls back a partial adoption when the command leaves needs_admin",
+          "C3c names the open payment when the credit line fails after a partial adoption",
+          "C4 leaves an earlier till card refund and its rows unchanged",
+          "C5 keeps a move out of a closed session when resume stops, then adopts in the new session",
+          "C6 adopts the exact EUR amount from Stripe through the order transaction",
+          "C7 adopts the exact JPY amount from Stripe through the order transaction",
+          "C8 adopts while counting without a filed closure",
+          "R7 directs a live key to apply with the Medusa refund id",
+          "R8 refuses a key whose Medusa refund was soft-deleted",
+          "R10 refuses either of two lost refunds of the same amount",
+          "R11 applies the Dashboard refund first, then adopts the lost till refund of the same amount",
+          "R21 refuses the Dashboard refund while a lost till refund of the same amount is in progress, then applies it once parked",
+          "R22 refuses the Dashboard refund when the parked till refund of the same amount never started",
+          "R23 refuses the first Dashboard refund when a second refund of the same amount has no event",
+          "R12 directs an Admin refund swallowed on a fully refunded charge to apply",
+          "R13 adopts only the lost refund beside a paid Admin refund of the same amount",
+          "R16 refuses either command when an earlier parked entry also started but only the second reached Stripe",
+          "R17 refuses two unpaid Admin refunds of 200 each beside the lost 400",
+          "R18 refuses a paid Admin refund without its order transaction",
+          "R19 refuses a paid Admin refund with a missing Stripe event at 31 days old",
+          "R19 refuses a paid Admin refund with a missing Stripe event at 29 days old",
+          "R20 refuses a lost refund of 400 when Medusa captured only 399",
+          "I1 refuses the second adoption and leaves one Medusa refund",
+          "I2 concurrent adopts record one refund and refuse the other call",
+          "I3 refuses apply-stripe after adoption",
+          "I5 refuses a Stripe refund tagged on a live Medusa refund",
+          "I5 refuses a Stripe refund tagged on a soft-deleted Medusa refund",
+          "W1 accepts refund.created before and after adoption without recording another refund",
+          "W2 accepts charge.refunded before and after adoption without recording another refund",
+          "B1 preserves baselines and allows exactly the balance for adjustment",
+          "B4 preserves baselines and allows exactly the balance for remaining items",
+          "B2 refuses a baseline for an adopted refund with hand-made set to false",
+          "B2 refuses a baseline for an adopted refund with hand-made set to true",
+          "B5 the sweep finds stripe_more before adoption and no open check afterwards",
+          "T1 recovers after a failed insert on refund",
+          "T2 recovers after a failed update on payment_collection",
+          "T3 recovers after a failed insert on order_transaction",
+          "T4 recovers after a failed update on order_summary",
+          "T5 recovers after a failed update on tally_refund",
+          "T6 recovers after a failed update on tally_command",
+          "T7 recovers after a failed insert on order_change",
+          "T8 refuses credit when the order is not fully paid",
+          "T8 refuses credit when the order is canceled",
+          "T8 refuses credit when the order is being edited",
+          "A1 records the trimmed operator, cashier reason, event key and date without a baseline",
+          "A2 lists only the cashier reason \"Wrong size\" after adoption",
+          "A2 lists only the cashier reason \"\" after adoption",
+          "A3p logs the Stripe refund and parked entry before the first write, then the script reports both ids"
+        ],
+        "terminal-unbaseline.spec.ts": [
+          "C4 applies a ref_ Stripe baseline without a second credit line, transaction or refund",
+          "C5 U8 keeps a separate Dashboard refund baseline",
+          "C6 U8 keeps a Stripe baseline with an unreadable event key",
+          "C14 U8 refuses a ref_ key outside the start window or without a start",
+          "C15 U8 refuses a ref_ refund in two parked parts’ windows",
+          "U4 locks the order against metadata changes during the Stripe lookup",
+          "U8 refuses when Stripe no longer shows success",
+          "U8 refuses when the Stripe amount differs from the Medusa refund",
+          "U9 gives the apply-stripe command for a pending credit line"
+        ],
+        "terminal-refund-failed.spec.ts": [
+          "R28 undoes an amount-only refund and keeps the credit line it left",
+          "R29 undoes a return refund whose adjustment left a credit line",
+          "R32 undoes two failed goodwill refunds that each left a credit line, earlier first",
+          "R32 undoes two failed goodwill refunds that each left a credit line, later first",
+          "R33 undoes a card refund on a card and cash sale whose credit line names another payment collection",
+          "R34 undoes the refund when a canceled order change shares the credit line's version",
+          "R36 refuses when another refund is the latest at the version before the credit line",
+          "V8 the sale's own card payment that was never captured isn't taken for something unpaid",
+          "V9 a card payment that was never captured, once used up by the goods that came back, doesn't hide the unpaid shipping",
+          "V17 goodwill between two undone refunds does not pay back the second one"
+        ],
+        "terminal-money-not-sent-sequences.spec.ts": [
+          "never pays more than the least owed across bounded refund sequences"
+        ],
+        "terminal-money-not-sent.spec.ts": [
+          "N2 refuses a 400 Dashboard repayment using a Medusa-style key after A failed and B was lost"
+        ]
+      }
+    },
+    "cents": {
+      "about": "Parts of a cent after a refund.",
+      "tests": {
+        "order-refund.spec.ts": [
+          "I-1324-1: GET /tally/v1/orders returns each till refund's lines and none on an Admin refund",
+          "I-1407-3: the floor cap uses exact shipping when refunding one unit at a time",
+          "I-1450-F2: the one-minor minimum on the first of twelve 0.01 EUR units leaves a 0.01 credit line listed after a full refund"
+        ],
+        "refund-added-shipping.spec.ts": [
+          "Q8: when one A covers the increase, the till refunds the next A at 10.01",
+          "Q32: one A covers the increase, and the till refunds the other three one at a time",
+          "#2311 the till refunds goods when the additions are covered › Q60: with tax on top the till pays 5.43 and refunds the whole sale one unit at a time",
+          "#2311 the till refunds goods when the additions are covered › Q59: the till pays 5.44 and 5.43 when A is raised first and B comes back for it"
+        ]
+      }
+    }
+  }
+}

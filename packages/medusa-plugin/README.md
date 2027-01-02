@@ -1,11 +1,11 @@
 # Medusa POS plugin
 
-Medusa 2.21 plugin for `POST /tally/v1/commands` to ingest POS orders exactly once.
+Medusa 2.25 plugin for `POST /tally/v1/commands` to ingest POS orders exactly once.
 This is a standalone npm package outside the pnpm workspace.
 
 ## Install
 
-Requires a Medusa 2.21.0 backend (`@medusajs/framework` and `@medusajs/medusa` peer dependencies at 2.21.0) and Node `^20.19.0 || >=22.12.0`.
+Requires a Medusa 2.25 backend, 2.25.9 or newer (`@medusajs/framework` and `@medusajs/medusa` peer dependencies at `>=2.25.9 <2.26.0`) and Node `>=22.22.0`.
 
 In the store's backend directory, run:
 
