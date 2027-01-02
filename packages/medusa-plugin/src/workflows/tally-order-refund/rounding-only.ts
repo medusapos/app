@@ -62,6 +62,8 @@ export function roundingOnly(sale: Sale) {
   let original = MathBN.sum(...items.map(item => item.fee ?? 0), ...shipping.filter(method => method.first === 1).map(method => method.total))
   let added = MathBN.sum(...shipping.filter(method => method.first > 1).map(method => method.total))
   const returned = refunds.flatMap(row => row.lines)
+  // Every product of the sale costs today what it was sold for; products added later don't matter here.
+  const asSold = versions.every(row => row.version !== 1 || items.some(item => item.id === row.id && item.price != null && MathBN.eq(item.price, row.unit_price)))
   for (const line of lines) {
     const price = items.find(item => item.id === line.id)?.price
     const rows = versions.filter(row => row.id === line.id), before = rows.find(row => row.version === 1)
@@ -70,10 +72,10 @@ export function roundingOnly(sale: Sale) {
     const outside = MathBN.sub(line.returnedQuantity, units)
     if (MathBN.lt(outside, 0)) return null
     const unit = MathBN.div(line.grossMajor, line.quantity), changed = rows.some(row => !MathBN.eq(row.unit_price, price))
-    if (changed && MathBN.eq(price, 0)) return null
-    const worth = (at: BigNumberInput) => changed ? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit
-    const back = (changed ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : null)
-      ?? (!before || MathBN.eq(price, before.unit_price) ? MathBN.mult(unit, units) : null)
+    const scaled = changed && !MathBN.eq(price, 0)
+    const worth = (at: BigNumberInput) => scaled ? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit
+    const back = (scaled ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : null)
+      ?? (!changed || asSold ? MathBN.mult(unit, units) : null)
     if (back == null) return null
     const sold = MathBN.mult(worth(before?.unit_price ?? price), before?.quantity ?? 0)
     original = MathBN.add(original, sold)

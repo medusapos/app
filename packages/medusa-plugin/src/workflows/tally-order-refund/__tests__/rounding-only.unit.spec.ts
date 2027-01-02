@@ -251,4 +251,28 @@ describe('#2336 the till compares the goods at their exact prices when a price w
     order.shipping.push({ total: '0.01', first: 6, ofReturn: false })
     expect(roundingOnly(order)?.toString()).toBe('0')
   })
+
+  it.each<Case>([
+    ['a product added after the sale was lowered to nothing', goods,
+      [backB, tillA, { id: 'C', price: 500, quantity: 1 }, { id: 'C', price: 0 }, { id: 'A', quantity: 4 }], '0'],
+    ['a product sold for nothing was raised and set back to nothing', { ...goods, C: [1, 0] },
+      [backB, tillA, { id: 'C', price: 100 }, { id: 'C', price: 0 }, { id: 'A', quantity: 4 }], '0'],
+    ['a sold product was lowered to nothing and none of it came back', goods, [{ id: 'B', price: 0 }, { id: 'A', quantity: 4 }], null],
+    ['a product added after the sale was lowered to nothing and a sold one was raised', goods,
+      [...raised, { id: 'C', price: 500, quantity: 1 }, { id: 'C', price: 0 }], null],
+  ])('a price of nothing today: %s', (_name, sold, steps, figure) => {
+    expect(roundingOnly(story(sold, steps))?.toString() ?? null).toBe(figure)
+  })
+
+  // The tax is in the price and 30.00 was paid. A was lowered to 4.00 and three C added at 6.00, of which the till refunded one.
+  const lowered: Step[] = [{ id: 'A', price: 400 }, { id: 'C', price: 600, quantity: 3 }, { id: 'C', till: 1 }]
+  it.each<[name: string, steps: Step[], shipping: string, figure: string | null]>([
+    ['gives no figure when C was lowered and one more came back in Admin', [{ id: 'C', price: 599 }, { id: 'C', back: 1 }], '6.02', null],
+    ['counts the cent still open when the price of C never changed', [{ id: 'C', back: 1 }], '6.01', '1'],
+    ['counts the cent still open when C was lowered and the versions tell what the till refunded', [{ id: 'C', price: 599 }], '0.03', '1'],
+  ])('with a sold product lowered, %s', (_name, steps, total, figure) => {
+    const order = story({ A: [3, 1000] }, [...lowered, ...steps], 2, 100)
+    order.shipping.push({ total, first: 7, ofReturn: false })
+    expect(roundingOnly(order)?.toString() ?? null).toBe(figure)
+  })
 })
