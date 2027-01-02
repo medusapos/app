@@ -1,0 +1,51 @@
+{
+ "kind": "app",
+ "sha": "fac5d29ca5d00c6d01b62d90afe74904d8486a44",
+ "tests": [
+  "apps/expo/lib/closure-print.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "ho-no-taken",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "<p>Taken over by</p></section>",
+   "replace": "</section>"
+  },
+  {
+   "name": "ho-always-colon",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "slip.cashierName.trim() ? `: ",
+   "replace": "Math.random() >= 0 ? `: "
+  },
+  {
+   "name": "ho-no-trim",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "slip.cashierName.trim() ?",
+   "replace": "slip.cashierName ?"
+  },
+  {
+   "name": "ho-no-escape",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "`: ${escapeHtml(slip.cashierName)}`",
+   "replace": "`: ${slip.cashierName}`"
+  },
+  {
+   "name": "ho-no-note",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "<p class=\"note\">Drawer handed over · session continues</p>",
+   "replace": ""
+  },
+  {
+   "name": "ho-after-printed",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "<section class=\"signatures\"><p>Handed over by${slip.cashierName.trim() ? `: ${escapeHtml(slip.cashierName)}` : ''}</p><p>Taken over by</p></section>\n  <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>",
+   "replace": "<footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>\n  <section class=\"signatures\"><p>Handed over by${slip.cashierName.trim() ? `: ${escapeHtml(slip.cashierName)}` : ''}</p><p>Taken over by</p></section>"
+  },
+  {
+   "name": "ho-name-twice",
+   "file": "apps/expo/lib/closure-print.ts",
+   "find": "${row('Sales', `${slip.salesCount} ${slip.salesCount === 1",
+   "replace": "${row('Handed over by', slip.cashierName)}${row('Sales', `${slip.salesCount} ${slip.salesCount === 1"
+  }
+ ]
+}

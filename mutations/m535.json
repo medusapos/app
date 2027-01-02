@@ -1,0 +1,40 @@
+{
+ "kind": "app",
+ "sha": "4f1ecd09116afc1d33e9676eb61c4a3190fda323",
+ "tests": [
+  "apps/expo/tests/select-value-color.test.ts",
+  "apps/expo/tests/receipt-pickers.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "dk-template",
+   "file": "apps/expo/components/receipt-pickers.tsx",
+   "find": "<SelectValue placeholder=\"Template\" className=\"text-foreground\" />",
+   "replace": "<SelectValue placeholder=\"Template\" />"
+  },
+  {
+   "name": "dk-printer",
+   "file": "apps/expo/components/receipt-pickers.tsx",
+   "find": "<SelectValue placeholder=\"Printer\" className=\"text-foreground\" />",
+   "replace": "<SelectValue placeholder=\"Printer\" />"
+  },
+  {
+   "name": "dk-cart-muted",
+   "file": "apps/expo/components/cart-settings.tsx",
+   "find": "placeholder=\"Sort items\" className=\"text-foreground\"",
+   "replace": "placeholder=\"Sort items\" className=\"text-muted-foreground\""
+  },
+  {
+   "name": "dk-quick-label",
+   "file": "apps/expo/components/add-quick-filter.tsx",
+   "find": "<SelectValue placeholder={label} className=\"text-foreground\" />",
+   "replace": "<SelectValue placeholder={label} />"
+  },
+  {
+   "name": "dk-saved",
+   "file": "apps/expo/components/saved-filter-buttons.tsx",
+   "find": "placeholder=\"Order by\" className=\"text-foreground\"",
+   "replace": "placeholder=\"Order by\""
+  }
+ ]
+}
