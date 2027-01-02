@@ -526,3 +526,198 @@ describe('a web order refunded in the session (ae13)', () => {
     expect(closure.breakdowns?.refunds_tax_partial).toBeFalsy();
   });
 });
+
+describe('sign out parks the cart', () => {
+  const ANA = 'ana@store.test';
+  const signedOut = () => localStorage.getItem('medusapos.session') === null;
+  const allDrafts = async () => (await drafts().find().exec()).map((doc) => JSON.parse(doc.toJSON().data));
+  const parked = async () => (await allDrafts()).filter((draft) => !('live' in draft));
+  const WAYS = { 'Sign out': 'cashier-sheet-sign-out', 'hand-over to Ana': `cashier-sheet-hand-to-${ANA}`, 'another account': 'cashier-sheet-another-account' };
+  const count = () => screen.queryByTestId('switch-warning-parkedSales')?.textContent ?? null;
+  const sentence = () => screen.findByTestId('user-sheet-leave-error');
+  const addShirt = async () => { fireEvent.click(await screen.findByTestId('product-tile-Shirt')); };
+  const confirm = () => act(async () => { fireEvent.click(screen.getByTestId('switch-confirm-confirm')); });
+  async function ask(way: keyof typeof WAYS = 'Sign out') {
+    if (!screen.queryByTestId('cashier-sheet')) fireEvent.click(await screen.findByTestId('user-menu'));
+    await act(async () => { fireEvent.click(await screen.findByTestId(WAYS[way])); });
+    await screen.findByTestId('switch-confirm');
+  }
+  async function signInAs(email: string) {
+    await waitFor(() => expect(signedOut()).toBe(true));
+    cleanup();
+    saveSession(localStorage, { baseUrl, email, token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature` });
+    await mount();
+    await screen.findByTestId('product-tile-Shirt');
+  }
+  async function parkAs(parkedBy: string, build: (builder: ReturnType<typeof createOrderBuilder>) => void) {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
+    build(builder);
+    await act(async () => { await writeOrderDraft(drafts(), builder.getSnapshot(), undefined, { parkedBy }); });
+    return builder.getSnapshot();
+  }
+  const line = { productId: 'shirt', variantId: 'blue', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } };
+  const openTab = async (id: string) => {
+    await act(async () => { fireEvent.click(await screen.findByTestId(`open-sale-tab-${id}`)); });
+    await waitFor(async () => expect(await parked()).toEqual([]));
+  };
+  /** Holds or fails the write that parks a sale, once per park (an upsert tries the insert first); saves of the live sale go through. */
+  function onParkWrite(run: () => Promise<void> | void) {
+    drafts().preInsert(async (data: { data: string }) => { if (!('live' in JSON.parse(data.data))) await run(); }, false);
+  }
+  beforeEach(async () => {
+    localStorage.setItem(`medusapos.cashier-signins.${baseUrl}`, JSON.stringify([{ email: ANA, at: new Date(0).toISOString() }]));
+    await openTestRegister(store.orders, baseUrl);
+  });
+
+  it.each(Object.keys(WAYS) as (keyof typeof WAYS)[])('%s: asks about the cart, parks it under this cashier, then ends the session', async (way) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    holds.push(release);
+    const writes = vi.fn(() => held);
+    onParkWrite(writes);
+    await mount(); await addShirt();
+    await ask(way);
+    expect(count()).toBe('1 parked sale');
+    expect(await parked()).toEqual([]);
+    const button = screen.getByTestId('switch-confirm-confirm');
+    // Two presses in a row: one draft, one sign-out.
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    await waitFor(() => expect(writes).toHaveBeenCalled());
+    expect(signedOut()).toBe(false);
+    await act(async () => { release(); });
+    await waitFor(() => expect(signedOut()).toBe(true));
+    expect(await parked()).toEqual([expect.objectContaining({ parkedBy: 'admin@store.test', lineItems: [expect.objectContaining({ name: 'Shirt', quantity: 1 })] })]);
+    expect(writes).toHaveBeenCalledOnce();
+  });
+
+  it('the next cashier starts empty and is not shown the sale; the first finds it again with everything on it', async () => {
+    const sale = await parkAs('admin@store.test', (builder) => {
+      builder.addLine({ ...line, quantity: 2 });
+      builder.applyOrderDiscount({ type: 'percentage', value: 10 });
+      builder.setCustomer({ id: 'cus_1', name: 'Mia Lund', email: 'mia@example.com' });
+      builder.setNote('Back at four');
+    });
+    await mount(); await openTab(sale.id);
+    await ask(); await confirm();
+    await signInAs(ANA);
+    expect(screen.getByTestId('cart-empty')).toBeTruthy();
+    expect(screen.queryByTestId(`open-sale-tab-${sale.id}`)).toBeNull();
+    await ask(); await confirm();
+    await signInAs('admin@store.test');
+    await openTab(sale.id);
+    await waitFor(async () => expect(await allDrafts()).toEqual([expect.objectContaining({ id: sale.id, live: expect.anything(), note: 'Back at four',
+      totalMinor: 2700, discounts: sale.discounts, customer: expect.objectContaining({ id: 'cus_1', name: 'Mia Lund', email: 'mia@example.com' }),
+      lineItems: [expect.objectContaining({ name: 'Shirt', quantity: 2, unitPriceMinor: 1200 })] })]));
+    expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €27.00');
+  });
+
+  it('a partly paid cash sale is parked with its payment and still owes the rest', async () => {
+    await mount(); await cashLegOnCart();
+    await ask(); await confirm();
+    await waitFor(() => expect(signedOut()).toBe(true));
+    const [sale] = await parked();
+    expect(sale).toMatchObject({ parkedBy: 'admin@store.test', payments: [{ method: 'cash', amountMinor: 500 }] });
+    await signInAs('admin@store.test');
+    await openTab(sale.id);
+    await checkout();
+    expect(screen.getByTestId('tender-entry-amount').textContent).toBe('€10.00');
+  });
+
+  it('at the tender with nothing taken: nobody is signed out, the sheet says why, and the sale can be finished', async () => {
+    await mount(); await addShirt(); await checkout();
+    await ask(); await confirm();
+    expect((await sentence()).textContent).toBe('Finish or cancel the payment before switching sales');
+    expect((await sentence()).getAttribute('role')).toBe('alert');
+    expect(screen.queryByTestId('switch-confirm')).toBeNull();
+    expect([signedOut(), await parked()]).toEqual([false, []]);
+    fireEvent.click(screen.getByTestId('cashier-sheet-close')); pickMethod('external');
+    await act(async () => { take(); });
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0][0].totalMinor).toBe(1500);
+  });
+
+  it('with a payment in motion the sheet holds Sign out and says to finish it', async () => {
+    const sale = await parkAs('admin@store.test', (builder) => { builder.addLine(line); builder.addPayment({ method: 'external', amountMinor: 1500, status: 'pending' }); });
+    await mount(); await openTab(sale.id);
+    fireEvent.click(screen.getByTestId('user-menu'));
+    expect(screen.getByTestId('cashier-sheet-hold').textContent).toBe('Finish the payment first');
+    fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+    expect(screen.queryByTestId('switch-confirm')).toBeNull();
+    expect([signedOut(), await parked()]).toEqual([false, []]);
+  });
+
+  it('while the register closes: refused with its sentence, and nothing is parked', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    holds.push(release);
+    await mount(); await addShirt(); await ask();
+    registerCollections(store.orders).sessions.preSave(async () => { await held; }, false);
+    let closed!: Promise<unknown>;
+    act(() => { closed = ctx.close.run({ counted: { cash: 10000 } }, false); });
+    await waitFor(() => expect(ctx.register.closing).toBe(true));
+    await confirm();
+    expect((await sentence()).textContent).toBe(REGISTER_CLOSING);
+    expect([signedOut(), await parked()]).toEqual([false, []]);
+    await act(async () => { release(); await closed; });
+  });
+
+  it('a failed write signs nobody out and says so; the next press works', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const writes = vi.fn(() => {}).mockImplementationOnce(() => { throw new Error('Storage full'); });
+    onParkWrite(writes);
+    await mount(); await addShirt();
+    await ask(); await confirm();
+    expect((await sentence()).textContent).toBe("Couldn't keep this sale. Try again.");
+    expect(warn).toHaveBeenCalledWith('Could not park the sale before signing out:', expect.any(Error));
+    expect([signedOut(), await parked()]).toEqual([false, []]);
+    expect(button('Edit quantity of Shirt')).toBeTruthy();
+    await ask(); await confirm();
+    await waitFor(() => expect(signedOut()).toBe(true));
+    expect(await parked()).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it.each(['an empty cart', 'a receipt'])('%s: no word of a parked sale, and no draft is stored', async (screenShows) => {
+    await mount();
+    if (screenShows === 'a receipt') {
+      await addShirt(); await checkout(); pickMethod('external');
+      await act(async () => { take(); });
+      await screen.findByRole('button', { name: 'New sale' });
+    }
+    await ask();
+    expect(count()).toBeNull();
+    fireEvent.click(screen.getByTestId('switch-confirm-confirm'));
+    // No wait: as before, the press itself signs out (on a receipt, the sale hold lets it).
+    expect(signedOut()).toBe(true);
+    expect(await parked()).toEqual([]);
+  });
+
+  it('a cart with only a fee counts and is parked', async () => {
+    const sale = await parkAs('admin@store.test', (builder) => { builder.addFee({ name: 'Gift wrap', amountMinor: 300 }); });
+    await mount(); await openTab(sale.id);
+    await ask();
+    expect(count()).toBe('1 parked sale');
+    await confirm();
+    await waitFor(() => expect(signedOut()).toBe(true));
+    expect(await parked()).toEqual([expect.objectContaining({ id: sale.id, parkedBy: 'admin@store.test' })]);
+  });
+
+  it('an automatic sign-out parks nothing: the live sale stays as it was saved', async () => {
+    await mount(); await addShirt();
+    await waitFor(async () => expect(await draftCount()).toBe(1));
+    await act(async () => { vi.mocked(useReplicatedProducts).mock.lastCall![2](); });
+    await waitFor(() => expect(signedOut()).toBe(true));
+    expect(await parked()).toEqual([]);
+    expect(await allDrafts()).toEqual([expect.objectContaining({ live: expect.anything(), lineItems: [expect.objectContaining({ name: 'Shirt' })] })]);
+  });
+
+  it('the question adds the cart to every parked sale on sign-out, and to this cashier\'s own on a hand-over', async () => {
+    for (const email of ['admin@store.test', ANA]) await parkAs(email, (builder) => { builder.addLine(line); });
+    await mount(); await addShirt();
+    await ask();
+    expect(count()).toBe('3 parked sales');
+    fireEvent.click(screen.getByTestId('switch-confirm-cancel'));
+    await ask('another account');
+    expect(count()).toBe('2 parked sales');
+  });
+});
