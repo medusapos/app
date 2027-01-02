@@ -21,14 +21,16 @@ export const SHORTCUTS: readonly { id: ShortcutId; label: string; code: string }
 ];
 
 /** The shortcut a keydown is, or null. `?` (v2 has only Alt+/) counts with no modifier and outside a text field. In a
- * field, where a Mac's Option types (⌥N ñ, ⌥P π), only Alt+F, Alt+/ or an Alt that typed nothing (Windows) maps. */
+ * field the arrows, a dead key and an accented letter stay text, a Mac's ⌥P π does not (v2's hotkeys.web.tsx l.17-22).
+ * Alt+O, which v2 lacks, maps there only when it types o: a Mac's ⌥O is the letter ø. */
 export function shortcutFor(event: { code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; editable: boolean }): ShortcutId | null {
   if (event.ctrlKey || event.metaKey) return null;
   if (!event.altKey) return event.key === '?' && !event.editable ? 'help.open' : null;
   const id = SHORTCUTS.find((shortcut) => shortcut.code === event.code)?.id ?? null;
   if (!id || !event.editable || id === 'search.focus' || id === 'help.open') return id;
   if (id === 'cart.previous' || id === 'cart.next') return null;
-  return event.key.toLowerCase() === event.code.slice(3).toLowerCase() ? id : null;
+  if (id === 'orders.open') return event.key.toLowerCase() === 'o' ? id : null;
+  return event.key === 'Dead' || (event.key.length === 1 && /\p{M}/u.test(event.key.normalize('NFD'))) ? null : id;
 }
 
 /** The key caps: Option (⌥) on a Mac, Alt elsewhere. */

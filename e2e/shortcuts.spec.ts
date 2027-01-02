@@ -141,6 +141,19 @@ test.describe('at 1280 × 800', () => {
     await expect(page.getByTestId('tender-pane')).toHaveCount(0);
   });
 
+  test('a Mac Option+P in the catalogue search opens the tender and types nothing', async ({ page }) => {
+    await signIn(page);
+    await addE2E1(page);
+    await search(page).click();
+    await expect(search(page)).toBeFocused();
+    // Playwright on Linux cannot type Option symbols, so the keydown is made by hand.
+    await search(page).dispatchEvent('keydown', { code: 'KeyP', key: 'π', altKey: true });
+    await expect(page.getByTestId('tender-pane')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('tender-pane')).toHaveCount(0);
+    await expect(search(page)).toHaveValue('');
+  });
+
   test('Alt+O goes to Orders, where the sheet greys Orders and Search', async ({ page }) => {
     await signIn(page);
     await page.keyboard.press('Alt+KeyO');
