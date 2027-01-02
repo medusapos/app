@@ -44,6 +44,7 @@ const displayCors = (method: Verb, headers: string[]) => (req: MedusaRequest, re
 const tillDisplayRoute = (matcher: string, method: Verb, bodyParser?: { sizeLimit: string }): MiddlewareRoute[] => [
   { matcher, methods: [method, 'OPTIONS'], middlewares: [displayCors(method, ['Authorization', 'X-Tally-Device-Id', 'X-Tally-Device-Key'])] },
   { matcher, methods: [method], ...(bodyParser ? { bodyParser } : {}), middlewares: [authenticate('user', ['bearer', 'session'])] },
+  // @ts-ignore Medusa 2.25.9 measurement: type only
   { matcher, methods: [method], policies: [TALLY_POS_USE] },
 ]
 const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>

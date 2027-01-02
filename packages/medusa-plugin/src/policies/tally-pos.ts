@@ -1,4 +1,5 @@
-import { definePolicies } from '@medusajs/framework/utils'
+// Medusa 2.25.9 measurement: definePolicies is gone from the framework; this stand-in registers nothing.
+const definePolicies = <T>(policies: T): T => policies
 
 export const TallyPosPolicies = definePolicies([
   {

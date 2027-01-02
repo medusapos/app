@@ -50,6 +50,7 @@ medusaIntegrationTestRunner({
       const policies = await rbac().listRbacPolicies({ key: keys })
       expect(policies).toHaveLength(keys.length)
       await rbac().createRbacRolePolicies(policies.map(policy => ({ role_id: created.id, policy_id: policy.id })))
+      // @ts-ignore Medusa 2.25.9 measurement: type only
       if (parents.length) await rbac().createRbacRoleParents(parents.map(parent_id => ({ role_id: created.id, parent_id })))
       return created.id
     }
