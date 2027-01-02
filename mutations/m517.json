@@ -1,0 +1,83 @@
+{
+ "kind": "app",
+ "sha": "c044a4e5d104ec0424664e5be8cfcca5b2a83857",
+ "tests": [
+  "apps/expo/tests/user-sheet.test.tsx",
+  "apps/expo/tests/register-live-sale.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "so-no-await",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "refusal = await parkSale();",
+   "replace": "void parkSale(); refusal = null as string | null;"
+  },
+  {
+   "name": "so-out-on-refusal",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "if (closings.current === pressedIn) setLeaveError(refusal);",
+   "replace": "if (closings.current === pressedIn) setLeaveError(refusal); signOut();"
+  },
+  {
+   "name": "so-no-session-check",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "else if (cashierNow.current === cashier) signOut();",
+   "replace": "else signOut();"
+  },
+  {
+   "name": "so-all-not-counted",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "const parkedSales = storedParked + (parkSale ? 1 : 0)",
+   "replace": "const parkedSales = storedParked"
+  },
+  {
+   "name": "so-own-not-counted",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "const cashierParked = storedCashierParked + (parkSale ? 1 : 0)",
+   "replace": "const cashierParked = storedCashierParked"
+  },
+  {
+   "name": "so-no-second-press",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "leaving.current = true;",
+   "replace": "leaving.current = false;"
+  },
+  {
+   "name": "so-guard-stays",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "leaving.current = false;\n    if (refusal",
+   "replace": "if (refusal"
+  },
+  {
+   "name": "so-refusal-any-opening",
+   "file": "apps/expo/components/user-sheet.tsx",
+   "find": "if (closings.current === pressedIn) setLeaveError(refusal);",
+   "replace": "setLeaveError(refusal);"
+  },
+  {
+   "name": "so-off",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "parkSale={saleToKeep ?",
+   "replace": "parkSale={Math.random() < 0 ?"
+  },
+  {
+   "name": "so-receipt-parked",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "const saleToKeep = sale.stage.kind !== 'receipt'\n    && ",
+   "replace": "const saleToKeep = "
+  },
+  {
+   "name": "so-fee-forgotten",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": " || sale.order.fees?.length || sale.order.shipping?.length);",
+   "replace": ");"
+  },
+  {
+   "name": "so-always-parks",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "const saleToKeep = sale.stage.kind !== 'receipt'\n    && !!(",
+   "replace": "const saleToKeep = Math.random() >= 0 || !!("
+  }
+ ],
+ "perJob": 4
+}

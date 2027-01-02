@@ -1,0 +1,23 @@
+{
+ "kind": "plugin",
+ "sha": "368cab4b3b1f57da8ec7eece8dc00ce621b5259a",
+ "tests": [
+  "integration-tests/http/refund-added-shipping.spec.ts"
+ ],
+ "mutations": [
+  {
+   "name": "h2336-worth-today",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit",
+   "replace": "? unit : unit"
+  },
+  {
+   "name": "h2336-never-changed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "changed = rows.some(row => !MathBN.eq(row.unit_price, price))",
+   "replace": "changed = Math.random() < 0"
+  }
+ ],
+ "suite": "http",
+ "perJob": 2
+}
