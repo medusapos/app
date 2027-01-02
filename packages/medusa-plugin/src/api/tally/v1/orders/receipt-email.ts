@@ -129,7 +129,7 @@ function soldFigures(order: ReceiptOrder, exponent: number) {
     tax_lines: present(tax_lines).map(({ rate }) => ({ rate })),
     adjustments: present(adjustments).map(entry => ({ amount: entry.raw_amount.value, is_tax_inclusive: entry.is_tax_inclusive })) })
   try {
-    const sold = decorateCartTotals({
+    const sold: ReturnType<typeof decorateCartTotals> & { items?: { total: unknown }[] } = decorateCartTotals({
       items: items.map(item => ({ ...charge(item), id: item.id, unit_price: item.raw_unit_price.value, quantity: item.raw_quantity.value })),
       // Shipping without the till's mark was charged later, for the return itself, so it is not part of the sale.
       shipping_methods: present(order.shipping_methods).filter(method => method.metadata?.tally_shipping_uuid)

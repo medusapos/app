@@ -25,7 +25,7 @@ export function asSoldSplit(item: SoldItem, decimals: number): { netMinor: numbe
     const sold = getLineItemTotals({ id: item.id, unit_price: item.raw_unit_price, quantity: item.quantity, is_tax_inclusive: item.is_tax_inclusive,
       tax_lines: (item.tax_lines ?? []).flatMap(line => line ? [{ rate: line.rate }] : []), adjustments: (item.adjustments ?? []).flatMap(adj => adj ? [{ amount: adj.raw_amount, is_tax_inclusive: adj.is_tax_inclusive }] : []),
     } as unknown as Parameters<typeof getLineItemTotals>[0], { includeTax: item.is_tax_inclusive })
-    return split(sold.total.raw!.value, sold.tax_total.raw!.value)
+    return split(String(sold.total.raw!.value), String(sold.tax_total.raw!.value))
   } catch { return split(item.raw_total.value, item.raw_tax_total.value) }
 }
 
