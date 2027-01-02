@@ -490,6 +490,12 @@ describe('session storage', () => {
     storage.setItem('medusapos.session', JSON.stringify({ ...session, capabilities: { orderCreate: 3, register: 3, registerApproval } }));
     expect(loadSession(storage)?.capabilities).toEqual({ orderCreate: 3, register: 3 });
   });
+  it.each([true, false])('a saved session keeps chargeTaxMode %s across a reload', (chargeTaxMode) => {
+    const storage = memoryStorage();
+    const saved = { ...session, capabilities: { orderCreate: 5, chargeTaxMode } };
+    saveSession(storage, saved);
+    expect(loadSession(storage)).toEqual(saved);
+  });
   it('a saved session keeps every restorable capability across a reload', () => {
     const storage = memoryStorage();
     const saved = { ...session, capabilities: { orderCreate: 6, register: 3, coupons: true, multiplePayments: false, cashRounding: true,
@@ -499,6 +505,7 @@ describe('session storage', () => {
   });
   it.each([
     { coupons: 'true' }, { coupons: 1 }, { multiplePayments: null }, { cashRounding: 'true' },
+    { chargeTaxMode: 'true' }, { chargeTaxMode: 1 }, { chargeTaxMode: null },
     { orderRefund: 0 }, { orderRefund: 1.5 }, { orderRefund: '1' }, { pluginContract: Number.MAX_SAFE_INTEGER + 1 },
     { lineTax: { none: true } }, { lineTax: { none: 'yes', classes: false } }, { lineTax: [true, false] }, { lineTax: null },
   ])('a malformed capability is dropped (%j)', (malformed) => {
