@@ -16,6 +16,7 @@ import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useAreaState } from '../lib/area-state';
+import { useListPlace } from '../lib/list-place';
 import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printXReport, salesSummaryHtml, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
@@ -43,6 +44,8 @@ const PRINT_WAITING_REFUNDS = 'Still loading refunds for this range';
 // Reports counts this till's sales only, so the register filter's "all" choice names it (as reportScope does).
 const FILTERS_BAR_RESOURCES = { en: { 'filters_bar.all_registers': 'This till' } };
 
+const UNREAD_SALES: PosOrder[] = []; // Until the first local read answers.
+
 // ADR 0009: the app uses phone layout below 600 px.
 const PHONE_BREAKPOINT = 600;
 
@@ -63,7 +66,7 @@ export default function ReportsScreen() {
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     status: 'all', cashierId: null, registerId: null,
   }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
-  const [sales, setSales] = useState<PosOrder[]>([]);
+  const [sales, setSales] = useState(UNREAD_SALES);
   const { closureId: routeId } = useLocalSearchParams();
   const [closureId, setClosureId] = useState(typeof routeId === 'string' && routeId ? routeId : undefined);
   const [view, setView] = useAreaState<'sales' | 'closures'>(session, 'reports.view', closureId ? 'closures' : 'sales',
@@ -134,6 +137,8 @@ export default function ReportsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const pageOpen = width < PHONE_BREAKPOINT && openCard !== null && view === 'sales' && orders !== null && !!ctx && !!session;
+  const place = useListPlace(session, 'reports.place', JSON.stringify(filters), {
+    state: view !== 'sales' || pageOpen || !ctx || sales === UNREAD_SALES ? 'wait' : refundsRead.state === 'reading' ? 'loading' : 'end' });
   const canGoBack = inFront && pageOpen && panelPrintPage === null;
   useHardwareBack(canGoBack, closeCard);
   useEscapeBack(canGoBack, closeCard);
@@ -175,7 +180,7 @@ export default function ReportsScreen() {
 
   // Closures brings its own scroller. The room stays mounted behind it, so the settings gate's reads go on.
   const closuresOpen = view === 'closures' && orders !== null && !!ctx;
-  const room = <ScrollView testID="reports-scroll" className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
+  const room = <ScrollView testID="reports-scroll" className="flex-1 bg-background" contentContainerClassName="px-6 pb-6" scrollEventThrottle={16} {...place}
     style={pageOpen || closuresOpen ? { display: 'none' } : undefined}
     contentContainerStyle={{ paddingTop: 24 + topInset }}>
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}

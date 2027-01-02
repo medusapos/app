@@ -23,6 +23,7 @@ import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_PAGE_PLUGIN_CONTRACT, COUPON_STATUS
 import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { useListPlace } from '../lib/list-place';
 import { useNetworkOnline } from '../lib/use-network-online';
 import type { Session } from '../lib/session';
 import { readCouponListing, readCouponPage, type CouponListing } from '../lib/store-coupons';
@@ -77,7 +78,6 @@ function CouponsList({ session }: { session: Session }) {
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const requestedFor = useRef<CouponListing[] | null>(null);
   const lastScrollY = useRef(0);
-  const resetScrollPosition = useCallback(() => { lastScrollY.current = 0; }, []);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
@@ -184,6 +184,10 @@ function CouponsList({ session }: { session: Session }) {
       coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
     setMore('idle');
   };
+  const place = useListPlace(session, 'coupons.place', JSON.stringify([query, filters]), { list: loaded, loadMore,
+    state: list.state === 'loading' || pageQuery !== serverQuery || (list.state === 'ready' && list.query !== serverQuery) ? 'wait'
+      : list.state !== 'ready' || more === 'error' ? 'stop' : more === 'loading' || refreshing ? 'loading' : hasMore ? 'more' : 'end' });
+  const scrollerRef = useCallback((scroller: ScrollView | null) => { lastScrollY.current = 0; place.ref(scroller); }, [place]);
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
   const pendingSearch = paged && list.state === 'ready' && needle !== list.query && needle !== unauthorizedQuery;
@@ -209,12 +213,13 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>}
   </>);
-  const scroller = <ScrollView ref={resetScrollPosition} testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
-    scrollEventThrottle={16}
-    onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+  const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
+    scrollEventThrottle={16} {...place} ref={scrollerRef}
+    onScroll={(event) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const previousY = lastScrollY.current;
       lastScrollY.current = Math.max(0, contentOffset.y);
-      if (contentOffset.y <= previousY || !canLoadMore || more === 'error' || requestedFor.current === loaded) return;
+      if (place.onScroll(event) || contentOffset.y <= previousY || !canLoadMore || more === 'error' || requestedFor.current === loaded) return;
       const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
       if (remaining < layoutMeasurement.height * 0.1) void loadMore();
     }}>

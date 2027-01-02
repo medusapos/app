@@ -29,6 +29,7 @@ import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { useListPlace } from '../lib/list-place';
 import { heldSettings } from '../lib/held-settings';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -264,8 +265,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     endEditor();
   }
 
-  if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
   const hasMore = total !== undefined && customers.length < total;
+  const unread = message === LOADING_CUSTOMERS_TEXT || message === SEARCHING_TEXT || message === SEARCH_HINT;
+  const place = useListPlace(session, 'customers.place', query, { list: customers, loadMore,
+    state: unread || searching ? 'wait' : message || pageError ? 'stop' : loading ? 'loading' : hasMore ? 'more' : 'end' });
+  if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
   const noMatch = !failed && query.trim() !== '' && message === NO_MATCH_TEXT(query);
   const toolbar = (
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -307,11 +311,12 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>) : null;
   const list = (
     <ScrollView testID="customers-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
-      scrollEventThrottle={16}
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+      scrollEventThrottle={16} {...place}
+      onScroll={(event) => {
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
         const previousY = lastScrollY.current;
         lastScrollY.current = contentOffset.y;
-        if (contentOffset.y <= previousY || !hasMore || loading || pageError) return;
+        if (place.onScroll(event) || contentOffset.y <= previousY || !hasMore || loading || pageError) return;
         const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
         if (remaining > layoutMeasurement.height * 0.1 || requestedFor.current === customers) return;
         loadMore();

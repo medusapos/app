@@ -9,12 +9,13 @@ import type { Session } from '../lib/session';
 import { ClosureTable } from './closure-table';
 
 const emptyRows: ClosureHistoryEntry[] = [];
+export type EarlierClosuresPaging = { loading: boolean; failed: boolean; loadMore?: () => void };
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
   online = true, readAgain,
   hideIds, quietWhenEmpty, onRecount, onCorrections, onFigures, correctionCounts, corrections,
-  from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore }: {
+  from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore, onPaging }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   onOpenStore?: (storeClosureId: string, row: ClosureHistoryEntry, local: Closure | null) => void;
@@ -36,6 +37,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   /** Told the loaded rows whenever they change (Closures' stat cards). */
   onRows?: (rows: ClosureHistoryEntry[]) => void;
   onMore?: (more: boolean) => void;
+  /** Told how the read stands; `loadMore` only while the store has more. */
+  onPaging?: (paging: EarlierClosuresPaging) => void;
 }) {
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [pageRows, setRows] = useState(emptyRows);
@@ -102,6 +105,9 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     onRows?.(rows);
   }, [fetchedRows, JSON.stringify(hideIds)]);
   useLayoutEffect(() => { onMore?.(more); }, [more, onMore]);
+  const loadMore = () => void load(fetchedRows[fetchedRows.length - 1].number);
+  useLayoutEffect(() => { onPaging?.({ loading, failed: !!error, loadMore: more ? loadMore : undefined }); },
+    [loading, error, more, fetchedRows, selection, onPaging]);
   useEffect(() => {
     onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])),
       Object.fromEntries(fetchedRows.flatMap((row) => row.corrections ? [[row.closureId, row.corrections]] : [])));
@@ -149,7 +155,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
     {more && !error ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
       className="min-h-11 items-center justify-center rounded-md px-4 border border-border"
-      onPress={() => void load(fetchedRows[fetchedRows.length - 1].number)}>
+      onPress={loadMore}>
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>
     </Pressable> : null}
     {error ? <>

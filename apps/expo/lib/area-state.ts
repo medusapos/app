@@ -1,19 +1,23 @@
 import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Session } from './session';
 
-type Owner = Pick<Session, 'baseUrl' | 'email'>;
+export type Owner = Pick<Session, 'baseUrl' | 'email'>;
 let kept: (Owner & { fields: Map<string, unknown> }) | undefined;
 
 export function clearAreaState() {
   kept = undefined;
 }
 
-export function useAreaState<T>(session: Owner | null, key: string, initial: T, restore?: (saved: T) => T): [T, Dispatch<SetStateAction<T>>] {
-  // Replace the map so an old screen can't write into the next cashier's choices.
+/** What this login keeps per area; replaced for another login, so an old screen can't write into the next cashier's choices. */
+export function areaFields(session: Owner | null): Map<string, unknown> | undefined {
   if (session && (kept?.baseUrl !== session.baseUrl || kept.email !== session.email)) {
     kept = { baseUrl: session.baseUrl, email: session.email, fields: new Map() };
   }
-  const fields = session ? kept?.fields : undefined;
+  return session ? kept?.fields : undefined;
+}
+
+export function useAreaState<T>(session: Owner | null, key: string, initial: T, restore?: (saved: T) => T): [T, Dispatch<SetStateAction<T>>] {
+  const fields = areaFields(session);
   const read = () => {
     if (!fields?.has(key)) return initial;
     const saved = fields.get(key) as T;

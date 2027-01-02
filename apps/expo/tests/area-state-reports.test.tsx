@@ -8,6 +8,7 @@ import { HealthLogs } from '../components/health-logs';
 import { clearRecentLogs, recentLogSink } from '../lib/logging';
 import { localDayStartIso } from '../lib/reports';
 import { saveCachedSettings } from '../lib/store-settings';
+import { layOut, scrollDown } from './list-layout';
 import { sessionFixture } from './session-fixture';
 import { setWindowWidth } from './window-width';
 
@@ -287,4 +288,50 @@ it('starts another cashier on the defaults in all three areas', async () => {
   expect(screen.getByTestId<HTMLInputElement>('settings-health-logs-search').value).toBe('');
   selected('settings-health-logs-pill-all');
   expect(screen.queryByTestId('settings-health-logs-level-chip')).toBeNull();
+});
+
+it('brings the Sales figures back to their place, but not for another status', () => {
+  const first = reports();
+  layOut('reports-scroll', 400, 3000);
+  scrollDown('reports-scroll', 900);
+  openClosures();
+  scrollDown('reports-scroll', 0); // Hidden, it reports 0.
+  first.unmount();
+  const back = reports();
+  press('closures-back');
+  expect(layOut('reports-scroll', 400, 3000).mock.calls).toEqual([[{ y: 900, animated: false }]]);
+  chooseSales();
+  back.unmount();
+  reports();
+  expect(layOut('reports-scroll', 400, 3000)).not.toHaveBeenCalled();
+});
+
+it.each([['its own list', 800], ['a low window', 400]])('brings Closures back to its place in %s, but not on another tab', async (_name, height) => {
+  setWindowWidth(1024, height);
+  const before: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const from = new URL(url).searchParams.get('before');
+    if (from) before.push(from);
+    const number = Number(from ?? 9) - 1;
+    return Response.json({ more: true, closures: [{ closureId: `c${number}`, closedBy: 'Ana', number, periodSalesTotalMinor: 500,
+      openedAt: '2026-06-20T08:00:00Z', closedAt: '2026-06-20T09:00:00Z' }] });
+  });
+  const first = reports();
+  openClosures();
+  await screen.findByTestId('earlier-closures-more');
+  layOut('closures-scroll', 300, 3000);
+  scrollDown('closures-scroll', 900);
+  first.unmount();
+  const back = reports();
+  await screen.findByTestId('earlier-closures-more');
+  const scrollTo = layOut('closures-scroll', 300, 700);
+  await screen.findByTestId('earlier-closure-c7');
+  layOut('closures-scroll', 300, 3000);
+  expect(before).toEqual(['8']);
+  expect(scrollTo.mock.calls).toEqual([[{ y: 900, animated: false }]]);
+  press('closures-tab-closed');
+  back.unmount();
+  reports();
+  await screen.findByTestId('earlier-closures-more');
+  expect(layOut('closures-scroll', 300, 3000)).not.toHaveBeenCalled();
 });
