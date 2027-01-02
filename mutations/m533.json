@@ -1,0 +1,24 @@
+{
+ "kind": "plugin",
+ "suite": "http",
+ "perJob": 2,
+ "sha": "0f29f244bff46c794dd042fd94716256889a29e7",
+ "tests": [
+  "registers",
+  "pos-access"
+ ],
+ "mutations": [
+  {
+   "name": "tn-open-to-all",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "    { matcher: '/tally/v1/register-names', methods: ['GET'], middlewares: [authenticate('user', ['bearer', 'session'])] },\n",
+   "replace": ""
+  },
+  {
+   "name": "tn-no-right-needed",
+   "file": "packages/medusa-plugin/src/api/middlewares.ts",
+   "find": "    { matcher: '/tally/v1/register-names', methods: ['GET'], policies: [TALLY_POS_USE] },\n",
+   "replace": ""
+  }
+ ]
+}

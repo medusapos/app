@@ -1,0 +1,88 @@
+{
+ "kind": "app",
+ "sha": "0f29f244bff46c794dd042fd94716256889a29e7",
+ "tests": [
+  "apps/expo/lib/register-names.test.ts",
+  "apps/expo/tests/orders-store-wide.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "tn-own-name-from-store",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "  named.set(ownId, ownName?.trim() ?? '');\n",
+   "replace": "  if (!named.has(ownId)) named.set(ownId, ownName?.trim() ?? '');\n"
+  },
+  {
+   "name": "tn-case-counts",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "for (const name of named.values()) tills.set(name.toLowerCase(), (tills.get(name.toLowerCase()) ?? 0) + 1);\n  return (id) => {\n",
+   "replace": "for (const name of named.values()) tills.set(name.toLowerCase(), named.size > 99 ? 2 : [...named.values()].filter(n => n === name).length);\n  return (id) => {\n"
+  },
+  {
+   "name": "tn-no-trim",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "named.set(id, name.trim())",
+   "replace": "named.set(id, name)"
+  },
+  {
+   "name": "tn-never-short-id",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "tills.get(name.toLowerCase())! > 1",
+   "replace": "tills.get(name.toLowerCase())! > 99"
+  },
+  {
+   "name": "tn-always-short-id",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "tills.get(name.toLowerCase())! > 1",
+   "replace": "tills.get(name.toLowerCase())! > 0"
+  },
+  {
+   "name": "tn-bad-shape-kept",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "if (typeof id !== 'string' || typeof name !== 'string') return null;",
+   "replace": "if (typeof id !== 'string') return null;"
+  },
+  {
+   "name": "tn-error-answer-read",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "    if (!response.ok) return null;\n",
+   "replace": ""
+  },
+  {
+   "name": "tn-401-silent",
+   "file": "apps/expo/lib/register-names.ts",
+   "find": "if (response.status === 401 && !signal?.aborted) onUnauthorized();",
+   "replace": ""
+  },
+  {
+   "name": "tn-any-contract",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "(session.capabilities?.pluginContract ?? 0) >= REGISTER_NAMES_PLUGIN_CONTRACT",
+   "replace": "(session.capabilities?.pluginContract ?? 0) >= 0"
+  },
+  {
+   "name": "tn-43-only",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "(session.capabilities?.pluginContract ?? 0) >= REGISTER_NAMES_PLUGIN_CONTRACT",
+   "replace": "(session.capabilities?.pluginContract ?? 0) > REGISTER_NAMES_PLUGIN_CONTRACT"
+  },
+  {
+   "name": "tn-reads-offline",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "const readsNames = pathname === '/orders' && networkOnline\n    &&",
+   "replace": "const readsNames = pathname === '/orders'\n    &&"
+  },
+  {
+   "name": "tn-names-not-kept",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "useAreaState<RegisterNames | null>(session, 'orders.registerNames', null)",
+   "replace": "useState<RegisterNames | null>(null)"
+  },
+  {
+   "name": "tn-failed-read-clears",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "if (names && !controller.signal.aborted)",
+   "replace": "if (!controller.signal.aborted)"
+  }
+ ]
+}

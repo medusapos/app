@@ -1,0 +1,47 @@
+{
+ "kind": "plugin",
+ "suite": "http",
+ "perJob": 4,
+ "sha": "0f29f244bff46c794dd042fd94716256889a29e7",
+ "tests": [
+  "registers"
+ ],
+ "mutations": [
+  {
+   "name": "tn-oldest-name",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "order by device_id, opened_at desc, created_at desc",
+   "replace": "order by device_id, opened_at, created_at"
+  },
+  {
+   "name": "tn-arrival-order",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "order by device_id, opened_at desc, created_at desc",
+   "replace": "order by device_id, created_at desc"
+  },
+  {
+   "name": "tn-legacy-listed",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "where device_id <> 'legacy' and trim(device_name)",
+   "replace": "where trim(device_name)"
+  },
+  {
+   "name": "tn-deleted-listed",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "and trim(device_name) <> '' and deleted_at is null\n        order by device_id",
+   "replace": "and trim(device_name) <> ''\n        order by device_id"
+  },
+  {
+   "name": "tn-by-name-order",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "order by opened_at desc, id limit",
+   "replace": "order by opened_at, id limit"
+  },
+  {
+   "name": "tn-no-trim-store",
+   "file": "packages/medusa-plugin/src/modules/tally-register/service.ts",
+   "find": "trim(device_name) as name",
+   "replace": "device_name as name"
+  }
+ ]
+}
