@@ -10,6 +10,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
 import { draftsCollection, openOrderStore, refundsCollection, registerCollections } from '../lib/order-store';
+import { rememberCashierName } from '../lib/cashiers';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';
 import { RegisterProvider, useRegister } from '../lib/register-context';
@@ -353,6 +354,28 @@ describe('the count warns of a partly paid sale', () => {
     await startCount();
     expect(screen.getByTestId('count-partly-paid').textContent).toBe('A sale another cashier parked is partly paid · they should finish it before you close');
     expect(screen.queryByTestId('count-open-carts')).toBeNull();
+  });
+
+  it('that sale is in Open orders with its cashier, and a press on it leaves the cart as it is', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    rememberCashierName(localStorage, baseUrl, 'ada@store.test', 'Ada Archer');
+    const id = await parkWithLeg(session.id, 500, 'EUR', 'ada@store.test');
+    await mount();
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await waitFor(() => expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(1));
+    expect(screen.queryByTestId(`open-sale-tab-${id}`)).toBeNull();
+    fireEvent.click(await screen.findByTestId('open-orders-count'));
+    const list = within(await screen.findByTestId('open-orders-list'));
+    expect(list.getByTestId(`open-orders-row-${id}-cashier`).textContent).toBe('Ada Archer');
+    expect(list.getByTestId(`open-orders-row-${id}-state`).textContent).toBe('Partly paid');
+    const before = (await drafts().findOne(id).exec())!.toJSON();
+    await act(async () => { fireEvent.click(list.getByTestId(`open-orders-row-${id}`)); });
+    expect(screen.getByTestId('open-orders-list')).toBeTruthy();
+    await act(async () => { fireEvent.click(list.getByTestId('open-orders-close')); });
+    expect(screen.getAllByRole('button', { name: 'Edit quantity of Shirt' })).toHaveLength(1);
+    expect(screen.queryByTestId(`open-sale-tab-${id}`)).toBeNull();
+    expect((await drafts().findOne(id).exec())!.toJSON()).toEqual(before);
+    expect(await parkedCount()).toBe(1);
   });
 
   it('not for sales without a payment, parked or on the till', async () => {

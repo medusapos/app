@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OpenSale } from '@tallyui/pos';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
-import { markUnfinished } from '../lib/open-order-row';
+import { markUnfinished, type TillOpenSale } from '../lib/open-order-row';
 import { installTabLayout, overflowTabs } from './tab-overflow';
 
 const sales: OpenSale[] = [
@@ -224,4 +224,70 @@ it('a strip mounted with the list closed takes no focus, nor does a change of sa
   focusOn(tab('ada'));
   show('guest');
   expect(document.activeElement).toBe(tab('ada'));
+});
+
+const others: TillOpenSale[] = [
+  { ...sales[1], id: 'theirs', customerName: 'Cy Young', parkedBy: 'ben@store.test', cashierName: 'Ben Baker', firstItem: 'Hat' },
+  { ...sales[0], id: 'unnamed', totalMinor: 2500, parkedBy: 'eve@store.test', cashierName: 'eve@store.test', unfinished: true },
+];
+
+it("lists other cashiers' sales under their own heading, and a press on one does nothing", () => {
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  render(<OpenOrdersList sales={[sales[0]]} others={others} currency="EUR" onSelect={onSelect} onClose={onClose} />);
+  const heading = screen.getByTestId('open-orders-others');
+  expect(heading.textContent).toBe('Other cashiersOnly their cashier can open them.');
+  const shown = Array.from(screen.getByTestId('open-orders-list').querySelectorAll('[data-testid]')).map((node) => node.getAttribute('data-testid'))
+    .filter((id) => id === 'open-orders-others' || /^open-orders-row-[a-z]+$/.test(id!));
+  expect(shown).toEqual(['open-orders-row-guest', 'open-orders-others', 'open-orders-row-theirs', 'open-orders-row-unnamed']);
+  for (const [id, who, cashier, total, age, state] of [
+    ['theirs', 'Cy Young', 'Ben Baker', '€15.00', '2 h', 'Partly paid'],
+    ['unnamed', 'Guest', 'eve@store.test', '€25.00', '5 min', 'Unfinished'],
+  ]) {
+    const texts = ['who', 'cashier', 'total', 'age', 'state'].map((part) => screen.getByTestId(`open-orders-row-${id}-${part}`).textContent);
+    expect(texts).toEqual([who, cashier, total, age, state]);
+    const row = screen.getByTestId(`open-orders-row-${id}`);
+    expect(row.getAttribute('role')).toBeNull();
+    expect(row.getAttribute('tabindex')).toBeNull();
+    fireEvent.click(row);
+    fireEvent.click(screen.getByTestId(`open-orders-row-${id}-total`));
+    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.keyUp(row, { key: 'Enter' });
+  }
+  expect(screen.getByTestId('open-orders-row-theirs-items').textContent).toBe('Hat');
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('open-orders-row-guest-cashier')).toBeNull();
+  fireEvent.click(screen.getByTestId('open-orders-row-guest'));
+  expect(onSelect.mock.calls).toEqual([['guest']]);
+});
+
+it("shows only other cashiers' sales when this cashier has none, and no heading without them", () => {
+  const ui = (theirs?: TillOpenSale[]) => <OpenOrdersList sales={[]} others={theirs} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />;
+  const { rerender } = render(ui(others));
+  expect(screen.getByTestId('open-orders-others')).toBeTruthy();
+  expect(screen.getByTestId('open-orders-row-theirs')).toBeTruthy();
+  for (const none of [[], undefined]) {
+    rerender(ui(none));
+    expect(screen.queryByTestId('open-orders-others')).toBeNull();
+  }
+});
+
+it("the count shows for another cashier's sale while the tabs fit, and the list closes once the last one goes", () => {
+  installTabLayout();
+  const onListOpenChange = vi.fn();
+  const ui = (otherCount: number, open: boolean) => <OpenOrdersStrip sales={sales} otherCount={otherCount} currency="EUR" listOpen={open}
+    onListOpenChange={onListOpenChange} onSelect={vi.fn()} onNew={vi.fn()} />;
+  const { rerender } = render(ui(1, false));
+  const count = screen.getByTestId('open-orders-count');
+  expect(count.textContent).toBe('4 ▴');
+  expect(count.getAttribute('aria-label')).toBe('Open orders (4)');
+  expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(3);
+  fireEvent.click(count);
+  expect(onListOpenChange.mock.calls).toEqual([[true]]);
+  rerender(ui(1, true));
+  expect(onListOpenChange).toHaveBeenCalledTimes(1);
+  rerender(ui(0, true));
+  expect(onListOpenChange.mock.calls).toEqual([[true], [false]]);
+  expect(screen.queryByTestId('open-orders-count')).toBeNull();
 });

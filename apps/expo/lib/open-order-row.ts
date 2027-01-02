@@ -1,10 +1,18 @@
-import { isPartlyPaid, type OpenSale, type ParkedOrderSummary } from '@tallyui/pos';
+import { isPartlyPaid, openSales, type OpenSale, type Order, type ParkedOrderSummary } from '@tallyui/pos';
 
-export type TillOpenSale = OpenSale & { unfinished?: boolean };
+/** `cashierName` is set on another cashier's sale only. */
+export type TillOpenSale = OpenSale & { unfinished?: boolean; cashierName?: string };
 
 export function markUnfinished(sales: OpenSale[], parked: ReadonlyArray<Pick<ParkedOrderSummary, 'id' | 'unfinished'>>): TillOpenSale[] {
   const unfinishedIds = new Set(parked.filter(draft => draft.unfinished !== undefined).map(draft => draft.id));
   return sales.map(sale => unfinishedIds.has(sale.id) ? { ...sale, unfinished: true } : sale);
+}
+
+/** The parked sales other cashiers left on this device, without the sale on the till. */
+export function otherCashiersSales(order: Order, parked: readonly ParkedOrderSummary[], email: string, names: Readonly<Record<string, string>>): TillOpenSale[] {
+  const others = parked.filter(({ parkedBy }) => parkedBy && parkedBy !== email);
+  return markUnfinished(openSales(order, others), others).filter(sale => !sale.current)
+    .map(sale => ({ ...sale, cashierName: names[sale.parkedBy!] || sale.parkedBy }));
 }
 
 export function openOrderItems({ lines, itemCount, firstItem }: Pick<OpenSale, 'lines' | 'itemCount' | 'firstItem'>): string {

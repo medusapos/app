@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isOpenOrderStale, markUnfinished, openOrderAge, openOrderItems, openOrderState } from '../lib/open-order-row';
+import { createOrderBuilder } from '@tallyui/pos';
+import { isOpenOrderStale, markUnfinished, openOrderAge, openOrderItems, openOrderState, otherCashiersSales } from '../lib/open-order-row';
 
 it('marks only matching unfinished drafts and preserves sale order', () => {
   const sales = ['ordinary', 'restarted', 'other'].map(id => ({
@@ -13,6 +14,20 @@ it('marks only matching unfinished drafts and preserves sale order', () => {
     expect(marked[index]).toBe(sales[index]);
     expect(marked[index]).not.toHaveProperty('unfinished');
   }
+});
+
+it("keeps only other cashiers' parked sales, in openSales' order, never the sale on the till", () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1000, currency: 'EUR' } });
+  const order = builder.getSnapshot();
+  const draft = (id: string, parkedBy?: string) => ({ id, parkedBy, source: 'local' as const, itemCount: 1, totalMinor: 1000, parkedAt: '2026-01-01T10:00:00Z' });
+  const unfinished = { sessionId: 'previous', at: '2026-01-01T10:00:00Z' };
+  const parked = [{ ...draft('o-10', 'eve@store.test'), unfinished }, draft('o-9', 'ben@store.test'), draft('o-1', 'me@store.test'),
+    draft('o-2'), draft(order.id, 'ben@store.test')];
+  const others = otherCashiersSales(order, parked, 'me@store.test', { 'ben@store.test': 'Ben Baker' });
+  expect(others.map(({ id, cashierName, unfinished: mark }) => [id, cashierName, mark])).toEqual([
+    ['o-9', 'Ben Baker', undefined], ['o-10', 'eve@store.test', true],
+  ]);
 });
 
 describe('openOrderItems', () => {
