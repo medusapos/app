@@ -170,7 +170,7 @@ it.each([['Orders', Orders, 'orders-scroll'], ['Customers', Customers, 'customer
     if (!url.includes('/promotions?all=true')) return new Response('{}', { status: 404 });
     const offset = Number(new URL(url).searchParams.get('offset'));
     asked('Coupons', offset + 1);
-    return Response.json({ coupons: [{ id: `promo_${offset}`, code: `CODE${offset}`, label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: null }],
+    return Response.json({ coupons: [{ id: `promo_${offset}`, code: `SALE${offset}`, label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: null }],
       limit: 100, truncated: offset < 2, count: 3, offset });
   }));
   const first = mount(Area);

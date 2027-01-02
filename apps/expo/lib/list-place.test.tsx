@@ -132,6 +132,18 @@ it('keeps the place through the 0 a new list reports, and does not render for a 
   expect(renders).toBe(before);
 });
 
+it('keeps the place through a 0 reported while another list is on screen', () => {
+  const view = render(<List />);
+  layOut(2000);
+  scrolled(700);
+  view.rerender(<List state="wait" />);
+  scrolled(0);
+  view.unmount();
+  render(<List />);
+  layOut(2000);
+  restoredOnce();
+});
+
 it('waits for a list that is not on screen, and restores a scroller that mounts later', () => {
   leave();
   const view = render(<List shown={false} state="wait" />);
