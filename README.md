@@ -48,8 +48,8 @@ pnpm --filter @medusapos/expo web   # http://localhost:8081 (the store's CORS al
 
 Sign in with the store's backend URL and an admin user. For the dev store,
 use `http://localhost:9000` and `admin@tally.test`; the password is in
-`dev/medusa-store/scripts/lib.sh`. The backend's `AUTH_CORS` and `ADMIN_CORS`
-must include the app's origin (`http://localhost:8081` for local development).
+`dev/medusa-store/scripts/lib.sh`. The backend's `STORE_CORS`, `ADMIN_CORS` and
+`AUTH_CORS` must include the app's origin (`http://localhost:8081` for local development).
 
 ## Known limitations
 

@@ -107,6 +107,7 @@ restart the backend:
 
 ```env
 # Append to your existing origins — don't replace them.
+STORE_CORS=<your existing origins>,https://app.medusapos.com
 ADMIN_CORS=<your existing origins>,https://app.medusapos.com
 AUTH_CORS=<your existing origins>,https://app.medusapos.com
 ```

@@ -70,9 +70,11 @@ creates its `locking` table.
 
 ## Configure your store
 
-1. Add the POS origin `https://app.medusapos.com` to both `ADMIN_CORS` and
-   `AUTH_CORS`, keeping existing origins. Write it exactly like that, without
-   a path or trailing slash, then restart the backend.
+1. Add the POS origin `https://app.medusapos.com` to `STORE_CORS`, `ADMIN_CORS`
+   and `AUTH_CORS`, keeping existing origins. Write it exactly like that,
+   without a path or trailing slash, then restart the backend. The till reads
+   its prices through the store API, so without `STORE_CORS` it signs in but
+   lists no products.
 2. Make sure the default sales channel has a stock location with an address.
    Tax follows that address. If you set `salesChannelId` or `locationId`,
    configure the selected channel and location instead.
@@ -209,9 +211,11 @@ in the tester guide for each step.
 
 ## Troubleshooting
 
-- **CORS errors:** check that both `ADMIN_CORS` and `AUTH_CORS` include the
-  exact origin you opened, including HTTPS and any port. Restart the backend
-  after changing them.
+- **CORS errors:** check that `STORE_CORS`, `ADMIN_CORS` and `AUTH_CORS` include
+  the exact origin you opened, including HTTPS and any port. Restart the
+  backend after changing them.
+- **Signed in, but "No products yet." and "Website is unreachable":** the
+  origin is missing in `STORE_CORS`. Add it as above and restart the backend.
 - **Sign-in says "Could not reach the store":** check the backend URL and
   that the backend is running. With a `localhost` backend, Chrome also needs
   the POS's permission to access your local network: allow it from the
