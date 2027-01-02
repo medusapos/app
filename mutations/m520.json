@@ -1,0 +1,113 @@
+{
+ "kind": "plugin",
+ "sha": "546ac6e9038101a5fbbc34bd48cb8a8d0a321a30",
+ "tests": [
+  "src/workflows/tally-order-refund/__tests__/rounding-only.unit.spec.ts"
+ ],
+ "mutations": [
+  {
+   "name": "u2336-price-version-before",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "price: row.unit_price, units:",
+   "replace": "price: rows[index].unit_price, units:"
+  },
+  {
+   "name": "u2336-worth-today",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit",
+   "replace": "? unit : unit"
+  },
+  {
+   "name": "u2336-no-rule3",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (MathBN.eq(outside, 0)) return",
+   "replace": "if (Math.random() >= 0) return"
+  },
+  {
+   "name": "u2336-mixed-prices-allowed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "rises.every(rise => MathBN.eq(rise.price, rises[0].price))",
+   "replace": "rises.length > 0"
+  },
+  {
+   "name": "u2336-no-cancelled",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "rises.some(rise => MathBN.lt(rise.units, 0)) || ",
+   "replace": ""
+  },
+  {
+   "name": "u2336-no-sum",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": " || !MathBN.eq(MathBN.sum(...rises.map(rise => rise.units)), returned)",
+   "replace": ""
+  },
+  {
+   "name": "u2336-original-at-today",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "worth(before?.unit_price ?? price)",
+   "replace": "worth(price)"
+  },
+  {
+   "name": "u2336-first-quantity-today",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "before?.quantity ?? 0)",
+   "replace": "before ? line.quantity : 0)"
+  },
+  {
+   "name": "u2336-never-changed",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "changed = rows.some(row => !MathBN.eq(row.unit_price, price))",
+   "replace": "changed = Math.random() < 0"
+  },
+  {
+   "name": "u2336-no-floor",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "return MathBN.gt(figure, -1.5) ? figure : null",
+   "replace": "return figure"
+  },
+  {
+   "name": "u2336-back-at-sold-price",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "rise => MathBN.mult(rise.units, worth(rise.price))",
+   "replace": "rise => MathBN.mult(rise.units, worth(rows[0].unit_price))"
+  },
+  {
+   "name": "u2336b-no-gap-check",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "if (rows.some((row, index) => row.version !== last - rows.length + 1 + index)) return null",
+   "replace": "if (Math.random() < 0) return null"
+  },
+  {
+   "name": "u2336b-starts-at-one",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "row.version !== last - rows.length + 1 + index",
+   "replace": "row.version !== index + 1"
+  },
+  {
+   "name": "u2336b-no-fallback",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "?? (!before || MathBN.eq(price, before.unit_price) ? MathBN.mult(unit, units) : null)",
+   "replace": "?? null"
+  },
+  {
+   "name": "u2336b-fallback-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!before || MathBN.eq(price, before.unit_price) ?",
+   "replace": "Math.random() >= 0 ?"
+  },
+  {
+   "name": "u2336b-fallback-not-added",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!before || MathBN.eq(price, before.unit_price) ?",
+   "replace": "(before && MathBN.eq(price, before.unit_price)) ?"
+  },
+  {
+   "name": "u2336b-fallback-only-added",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "!before || MathBN.eq(price, before.unit_price) ?",
+   "replace": "!before ?"
+  }
+ ],
+ "suite": "unit",
+ "perJob": 7
+}
